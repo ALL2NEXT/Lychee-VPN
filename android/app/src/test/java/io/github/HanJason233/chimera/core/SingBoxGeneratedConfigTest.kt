@@ -9,6 +9,9 @@ import io.github.HanJason233.chimera.core.xray.XrayConfigGenerator
 import io.github.HanJason233.chimera.data.model.Node
 import io.github.HanJason233.chimera.data.model.NodeType
 import io.github.HanJason233.chimera.data.model.ProxyMode
+import io.github.HanJason233.chimera.data.model.SmartRoutingRuleAction
+import io.github.HanJason233.chimera.data.model.SmartRoutingRuleType
+import io.github.HanJason233.chimera.data.model.SmartRoutingSettings
 import io.github.HanJason233.chimera.network.subscription.SubscriptionParser
 import io.github.HanJason233.chimera.util.normalizeEchConfig
 import io.github.HanJason233.chimera.util.parseShadowsocksMethodPassword
@@ -29,12 +32,29 @@ class SingBoxGeneratedConfigTest {
     private val generator = SingBoxConfigGenerator()
     private val uuid = "11111111-1111-1111-1111-111111111111"
     private val echConfig = "AEn+DQBFKwAgACABWIHUGj4u+PIggYXcR5JF0gYk3dCRioBW8uJq9H4mKAAIAAEAAQABAANAEnB1YmxpYy50bHMtZWNoLmRldgAA"
+    private val smartRoutingSettings = SmartRoutingSettings(rules = listOf(
+        SmartRoutingSettings.custom(
+            name = "CN domains",
+            type = SmartRoutingRuleType.CUSTOM_DOMAIN,
+            action = SmartRoutingRuleAction.DIRECT,
+            values = listOf("geosite:cn")
+        )
+    ))
 
     private fun node(uri: String): Node = requireNotNull(SubscriptionParser().parseNodeLink(uri))
 
     private fun outbound(node: Node) = JsonParser.parseString(
         generator.generateTestConfig(node, 20800)
     ).asJsonObject.getAsJsonArray("outbounds")[0].asJsonObject
+
+    private fun smartConfig(node: Node): String = generator.generateConfig(
+        nodes = listOf(node),
+        selectedNodeId = node.id,
+        proxyMode = ProxyMode.SMART,
+        internalSocksEndpoint = LocalSocksEndpoint.unauthenticated(20800),
+        smartRoutingSettings = smartRoutingSettings,
+        ruleSetDirectory = File("src/main/assets/rule-sets")
+    )
 
     private fun export(name: String, node: Node) {
         val directory = File("build/singbox-config-fixtures").apply { mkdirs() }
@@ -43,16 +63,7 @@ class SingBoxGeneratedConfigTest {
             nodes = listOf(node), selectedNodeId = node.id, proxyMode = ProxyMode.GLOBAL,
             internalSocksEndpoint = LocalSocksEndpoint.unauthenticated(20800)
         ))
-        val smart = JsonParser.parseString(generator.generateConfig(
-            nodes = listOf(node), selectedNodeId = node.id, proxyMode = ProxyMode.SMART,
-            internalSocksEndpoint = LocalSocksEndpoint.unauthenticated(20800)
-        )).asJsonObject
-        smart.getAsJsonObject("route").getAsJsonArray("rule_set").forEach { element ->
-            val rule = element.asJsonObject
-            rule.addProperty("path", File("src/main/assets/rule-sets", rule.get("path").asString)
-                .absolutePath.replace('\\', '/'))
-        }
-        File(directory, "$name-smart-vpn.json").writeText(smart.toString())
+        File(directory, "$name-smart-vpn.json").writeText(smartConfig(node))
         if (node.type in setOf(NodeType.VLESS, NodeType.VMESS, NodeType.TROJAN,
                 NodeType.SHADOWSOCKS, NodeType.SOCKS, NodeType.HTTP, NodeType.WIREGUARD, NodeType.HYSTERIA2)) {
             val xrayDirectory = File("build/native-config-fixtures").apply { mkdirs() }
@@ -65,10 +76,7 @@ class SingBoxGeneratedConfigTest {
     @Test
     fun exitIpChecksPrecedeSmartDirectRules() {
         val node = node("socks://proxy.example:1080#sample")
-        val config = JsonParser.parseString(generator.generateConfig(
-            nodes = listOf(node), selectedNodeId = node.id, proxyMode = ProxyMode.SMART,
-            internalSocksEndpoint = LocalSocksEndpoint.unauthenticated(20800)
-        )).asJsonObject
+        val config = JsonParser.parseString(smartConfig(node)).asJsonObject
         val rules = config.getAsJsonObject("route").getAsJsonArray("rules").map { it.asJsonObject }
         val index = rules.indexOfFirst { candidate ->
             candidate.getAsJsonArray("domain")?.any { it.asString == "api.ipify.org" } == true

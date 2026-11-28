@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	box "github.com/sagernet/sing-box"
 	C "github.com/sagernet/sing-box/constant"
 )
 
@@ -14,7 +15,7 @@ func TestKotlinConfigurationFixtures(t *testing.T) {
 	// An "unknown" version only warns about removed configuration fields;
 	// match the actual Android build so these regressions fail here too.
 	originalVersion := C.Version
-	C.Version = "1.14.4"
+	C.Version = "1.14.6"
 	defer func() { C.Version = originalVersion }()
 	files, err := filepath.Glob("../../app/build/singbox-config-fixtures/*.json")
 	if err != nil {
@@ -30,7 +31,17 @@ func TestKotlinConfigurationFixtures(t *testing.T) {
 		}
 		t.Run(filepath.Base(path), func(t *testing.T) {
 			t.Chdir(t.TempDir())
-			instance, err := create(context.Background(), path, "")
+			ctx := runnerContext(context.Background(), "")
+			options, err := loadConfig(ctx, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Keep the controller enabled without relying on the app's fixed port.
+			if experimental := options.Experimental; experimental != nil && experimental.ClashAPI != nil &&
+				experimental.ClashAPI.ExternalController != "" {
+				experimental.ClashAPI.ExternalController = "127.0.0.1:0"
+			}
+			instance, err := box.New(box.Options{Context: ctx, Options: options})
 			if err != nil {
 				t.Fatal(err)
 			}
