@@ -14,7 +14,7 @@ import io.github.HanJason233.chimera.core.CoreSession
 import io.github.HanJason233.chimera.core.PreparedCore
 import io.github.HanJason233.chimera.data.model.NodeType
 import io.github.HanJason233.chimera.data.model.ProxyCore
-import io.github.HanJason233.chimera.platform.UnderlayController
+import io.github.HanJason233.chimera.platform.TunProvider
 import io.github.HanJason233.chimera.platform.awaitExit
 import io.github.HanJason233.chimera.platform.isRunningCompat
 import io.github.HanJason233.chimera.platform.terminateCompat
@@ -52,7 +52,9 @@ internal class SingBoxBackend : CoreBackend {
                     hysteriaDownMbps = request.hysteriaDownMbps,
                     ruleSetDirectory = RuleManager.ruleSetDirectory(context),
                     ruleSetUrls = RuleManager.ruleSetUrls(),
-                    failoverProbeEndpoints = request.failoverProbeEndpoints
+                    failoverProbeEndpoints = request.failoverProbeEndpoints,
+                    coreTun = request.coreTun(id),
+                    coreTunStack = request.inboundMode(id).singBoxStack
                 )
             } else {
                 generator.generateTestConfig(
@@ -69,11 +71,12 @@ internal class SingBoxBackend : CoreBackend {
         context: Context,
         scope: CoroutineScope,
         prepared: PreparedCore,
-        underlay: UnderlayController?,
+        tunProvider: TunProvider?,
         onFailure: (String) -> Unit
     ): CoreSession = withContext(Dispatchers.IO) {
         require(prepared.core == id)
-        SingBoxNativeSession(context, prepared.request.endpoint, onFailure).start(prepared.config)
+        SingBoxNativeSession(context, prepared.request.endpoint, onFailure)
+            .start(prepared.config, tunProvider, prepared.coreTun)
     }
 
     private fun validate(context: Context, config: String) {

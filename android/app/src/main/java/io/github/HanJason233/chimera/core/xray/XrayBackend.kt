@@ -14,7 +14,7 @@ import io.github.HanJason233.chimera.data.model.Node
 import io.github.HanJason233.chimera.data.model.ProtocolCoreSettings
 import io.github.HanJason233.chimera.data.model.ProxyCore
 import io.github.HanJason233.chimera.data.repository.RoutingAssetsRepository
-import io.github.HanJason233.chimera.platform.UnderlayController
+import io.github.HanJason233.chimera.platform.TunProvider
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -87,8 +87,9 @@ internal class XrayBackend : CoreBackend {
     }
 
     override suspend fun start(context: Context, scope: CoroutineScope, prepared: PreparedCore,
-        underlay: UnderlayController?, onFailure: (String) -> Unit): CoreSession {
+        tunProvider: TunProvider?, onFailure: (String) -> Unit): CoreSession {
         require(prepared.core == id)
-        return XrayNativeSession(context, prepared.request.endpoint, onFailure).start(prepared.config)
+        return XrayNativeSession(context, prepared.request.endpoint, onFailure)
+            .start(prepared.config, tunProvider, prepared.coreTun)
     }
 }

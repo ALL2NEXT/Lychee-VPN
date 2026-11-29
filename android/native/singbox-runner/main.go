@@ -46,8 +46,8 @@ func runnerContext(ctx context.Context, directory string, checkOnly ...bool) con
 		ctx = service.ContextWith[adapter.PlatformInterface](ctx, (*platformInterfaceStub)(nil))
 	}
 	ctx = include.Context(ctx)
-	if traffic := service.FromContext[*lanTrafficCounters](ctx); traffic != nil {
-		ctx = service.ContextWith[adapter.InboundRegistry](ctx, &lanInboundRegistry{
+	if traffic := service.FromContext[*sessionTrafficCounters](ctx); traffic != nil {
+		ctx = service.ContextWith[adapter.InboundRegistry](ctx, &trafficInboundRegistry{
 			InboundRegistry: service.FromContext[adapter.InboundRegistry](ctx),
 			traffic:         traffic,
 		})
@@ -85,6 +85,7 @@ func main() {
 	token := flag.String("token", "", "session token")
 	directory := flag.String("directory", "", "private working directory")
 	check := flag.Bool("check", false, "parse and build without starting sing-box")
+	useTun := flag.Bool("tun", false, "receive an Android VPN TUN descriptor")
 	flag.Parse()
 
 	var err error
@@ -94,7 +95,7 @@ func main() {
 	case *check:
 		err = validate(*configPath, *directory)
 	default:
-		err = run(*configPath, *controlPath, *token, *directory)
+		err = run(*configPath, *controlPath, *token, *directory, *useTun)
 	}
 	if err != nil {
 		emit(map[string]any{

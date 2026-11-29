@@ -7,13 +7,16 @@ import (
 	"github.com/xtls/xray-core/features/stats"
 )
 
-const lanInboundTag = "lan-socks-in"
+const (
+	lanInboundTag     = "lan-socks-in"
+	coreTunInboundTag = "core-tun-in"
+)
 
-func lanTrafficReader(server *core.Instance) func() (int64, int64) {
+func inboundTrafficReader(server *core.Instance, tag string) func() (int64, int64) {
 	manager := server.GetFeature(stats.ManagerType()).(stats.Manager)
 	// Keep direct references for the final snapshot after core shutdown.
-	upload := manager.GetCounter("inbound>>>" + lanInboundTag + ">>>traffic>>>uplink")
-	download := manager.GetCounter("inbound>>>" + lanInboundTag + ">>>traffic>>>downlink")
+	upload := manager.GetCounter("inbound>>>" + tag + ">>>traffic>>>uplink")
+	download := manager.GetCounter("inbound>>>" + tag + ">>>traffic>>>downlink")
 	return func() (int64, int64) {
 		var up, down int64
 		if upload != nil {
@@ -26,10 +29,10 @@ func lanTrafficReader(server *core.Instance) func() (int64, int64) {
 	}
 }
 
-func startLanTrafficReporter(read func() (int64, int64)) func() {
+func startInboundTrafficReporter(event string, read func() (int64, int64)) func() {
 	report := func() {
 		upload, download := read()
-		emit(map[string]any{"event": "lan-traffic", "upload": upload, "download": download})
+		emit(map[string]any{"event": event, "upload": upload, "download": download})
 	}
 	stop, done := make(chan struct{}), make(chan struct{})
 	go func() {

@@ -13,9 +13,8 @@ import (
 	"github.com/sagernet/sing/common/x/list"
 )
 
-// platformInterfaceStub mirrors the validation-only platform supplied by
-// sing-box's libbox.CheckConfig. It must never be used by the runtime path:
-// the standalone runner has no Android VPN/TUN platform callbacks.
+// platformInterfaceStub provides the validation callbacks used by libbox.CheckConfig.
+// fdTunPlatform overrides TUN creation and uses the core's network monitor.
 type platformInterfaceStub struct{}
 
 var _ adapter.PlatformInterface = (*platformInterfaceStub)(nil)

@@ -8,6 +8,8 @@ require (
 	github.com/sagernet/sing-box v0.0.0
 	github.com/sagernet/sing-tun v0.9.7-0.20261126024553-adc31e26d330
 	golang.org/x/net v0.58.0
+	golang.org/x/sys v0.49.0
+	xyz.a202132/mobile/tunfd v0.0.0
 )
 
 require (
@@ -168,7 +170,6 @@ require (
 	golang.org/x/mod v0.38.0 // indirect
 	golang.org/x/oauth2 v0.36.0 // indirect
 	golang.org/x/sync v0.22.0 // indirect
-	golang.org/x/sys v0.49.0 // indirect
 	golang.org/x/term v0.45.0 // indirect
 	golang.org/x/text v0.41.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
@@ -183,3 +184,5 @@ require (
 )
 
 replace github.com/sagernet/sing-box => ../../../core/sing-box
+
+replace xyz.a202132/mobile/tunfd => ../tunfd

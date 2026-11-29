@@ -16,8 +16,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import io.github.HanJason233.chimera.data.model.ProxyCore
 import io.github.HanJason233.chimera.data.repository.RoutingAssetsRepository
+import io.github.HanJason233.chimera.platform.TunProvider
+import io.github.HanJason233.chimera.platform.TunnelSpec
 import io.github.HanJason233.chimera.platform.awaitExit
 import io.github.HanJason233.chimera.platform.isRunningCompat
+import io.github.HanJason233.chimera.platform.sendTunDescriptor
 import io.github.HanJason233.chimera.platform.terminateCompat
 import java.io.File
 import java.util.Collections
@@ -42,16 +45,27 @@ internal class NativeCoreSession(
     private val ready = CompletableDeferred<Unit>()
     private val output = NativeProcessOutput()
     private val lanCounter = LanTrafficCounter()
+    private val tunCounter = LanTrafficCounter()
     private val connections = Collections.synchronizedSet(mutableSetOf<LocalSocket>())
     private val controlWriteLock = Any()
     private var server: LocalServerSocket? = null
     @Volatile private var controlSocket: LocalSocket? = null
     private var process: Process? = null
     private var configFile: File? = null
+    @Volatile private var tunProvider: TunProvider? = null
     @Volatile private var selectedOutboundTag: String? = null
 
-    suspend fun start(config: String): NativeCoreSession = withContext(Dispatchers.IO) {
+    suspend fun start(
+        config: String,
+        tunProvider: TunProvider? = null,
+        tunnel: TunnelSpec? = null
+    ): NativeCoreSession = withContext(Dispatchers.IO) {
         try {
+            require((tunProvider == null) == (tunnel == null))
+            if (tunnel != null) {
+                checkNotNull(tunProvider).openTun(tunnel)
+                this@NativeCoreSession.tunProvider = tunProvider
+            }
             server = LocalServerSocket(socketName)
             scope.launch {
                 while (isActive && !stopped.get()) {
@@ -76,6 +90,7 @@ internal class NativeCoreSession(
                 "--token", token
             )
             arguments += extraArguments
+            if (tunnel != null) arguments += "--tun"
             val processBuilder = ProcessBuilder(arguments)
                 .directory(context.filesDir)
                 .redirectErrorStream(true)
@@ -92,6 +107,7 @@ internal class NativeCoreSession(
                     when (event?.get("event")?.asString) {
                         "ready" -> ready.complete(Unit)
                         "lan-traffic" -> lanCounter.record(event)
+                        "tun-traffic" -> tunCounter.record(event)
                         "outbound" -> selectedOutboundTag = event.get("tag")?.asString
                         "error" -> {
                             val message = event.get("message")?.asString.orEmpty()
@@ -134,10 +150,13 @@ internal class NativeCoreSession(
                     if (value == 10) break
                     header.append(value.toChar())
                 }
-                if (header.toString() == "WATCH $token") {
-                    controlSocket = socket
-                    socket.soTimeout = 0
-                    input.read()
+                when (header.toString()) {
+                    "WATCH $token" -> {
+                        controlSocket = socket
+                        socket.soTimeout = 0
+                        input.read()
+                    }
+                    "TUN $token" -> tunProvider?.sendTunDescriptor(socket)
                 }
             }
         } catch (_: Exception) {
@@ -168,6 +187,7 @@ internal class NativeCoreSession(
     }
 
     override fun lanTraffic(): CoreTraffic? = lanCounter.total
+    override fun traffic(): CoreTraffic? = sumTraffic(tunCounter.total, lanCounter.total)
 
     override fun selectedOutboundTag(): String? = selectedOutboundTag
 
@@ -190,6 +210,8 @@ internal class NativeCoreSession(
             }.onFailure { notifyFailure("$processLabel 停止失败: ${it.javaClass.simpleName}") }
             output.awaitDrain(1, TimeUnit.SECONDS)
         }
+        runCatching { tunProvider?.closeTun() }.onFailure { Log.w(TAG, "TUN close failed", it) }
+        tunProvider = null
         scope.cancel()
         configFile?.delete()
         configFile = null

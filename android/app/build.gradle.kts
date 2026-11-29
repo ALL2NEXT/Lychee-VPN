@@ -32,6 +32,7 @@ val targetAbis = listOf("arm64-v8a")
 // application process.
 val singBoxSourceDir = rootProject.file("../core/sing-box")
 val singBoxRunnerDir = rootProject.file("native/singbox-runner")
+val coreTunFdDir = rootProject.file("native/tunfd")
 val generatedSingBoxJniDir = layout.buildDirectory.dir("generated/singbox/jniLibs")
 val singBoxCoreVersion = "1.14.6"
 val xraySourceDir = rootProject.file("../core/xray-core")
@@ -102,6 +103,7 @@ val buildSingBoxCore = tasks.register<NativeBinaryBuildTask>("buildSingBoxCore")
         exclude("dist/**")
     })
     inputs.files(fileTree(singBoxRunnerDir) { exclude("*.exe") })
+    inputs.files(fileTree(coreTunFdDir))
     inputs.property("version", singBoxCoreVersion)
     inputs.property("ndkVersion", singBoxNdkVersion)
     inputs.property("androidApi", 24)
@@ -192,6 +194,7 @@ val buildXrayCore = tasks.register<NativeBinaryBuildTask>("buildXrayCore") {
         exclude("release/**")
     })
     inputs.files(fileTree(xrayRunnerDir) { exclude("*.exe") })
+    inputs.files(fileTree(coreTunFdDir))
     inputs.property("ndkVersion", singBoxNdkVersion)
     inputs.property("androidApi", 24)
     val processRunner = project.objects.newInstance<InjectedExecOperations>().execOperations

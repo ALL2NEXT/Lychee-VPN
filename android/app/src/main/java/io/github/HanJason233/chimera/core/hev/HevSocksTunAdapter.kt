@@ -11,6 +11,7 @@ import io.github.HanJason233.chimera.data.model.IpFamilyRoutingSettings
 import io.github.HanJason233.chimera.platform.TunProvider
 import io.github.HanJason233.chimera.platform.awaitExit
 import io.github.HanJason233.chimera.platform.isRunningCompat
+import io.github.HanJason233.chimera.platform.sendTunDescriptor
 import io.github.HanJason233.chimera.platform.terminateCompat
 import java.io.File
 import java.util.Collections
@@ -133,12 +134,7 @@ private class HevNativeSession(
                         socket.soTimeout = 0
                         input.read()
                     }
-                    "TUN $token" -> {
-                        socket.setFileDescriptorsForSend(arrayOf(tunProvider.tunDescriptor()))
-                        socket.outputStream.write(1)
-                        socket.outputStream.flush()
-                        socket.setFileDescriptorsForSend(null)
-                    }
+                    "TUN $token" -> tunProvider.sendTunDescriptor(socket)
                     else -> Unit
                 }
             }

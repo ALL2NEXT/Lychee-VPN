@@ -5,7 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import org.junit.Assert.*
 import org.junit.Test
 import io.github.HanJason233.chimera.data.model.*
-import io.github.HanJason233.chimera.platform.UnderlayController
+import io.github.HanJason233.chimera.platform.TunProvider
 
 class CoreRegistryTest {
     private class Backend(
@@ -15,7 +15,7 @@ class CoreRegistryTest {
         override val capabilities = CoreCapabilities(protocols)
         override suspend fun prepare(context: Context, request: CoreRequest): PreparedCore = error("unused")
         override suspend fun start(context: Context, scope: CoroutineScope, prepared: PreparedCore,
-            underlay: UnderlayController?, onFailure: (String) -> Unit): CoreSession = error("unused")
+            tunProvider: TunProvider?, onFailure: (String) -> Unit): CoreSession = error("unused")
     }
     @Test fun registeredXrayBackendParticipatesWithoutDispatchBranches() {
         val xray = Backend(ProxyCore.XRAY, setOf(NodeType.TROJAN))

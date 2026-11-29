@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.Lan
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -64,9 +65,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import io.github.HanJason233.chimera.data.model.LanInboundSettings
 import io.github.HanJason233.chimera.data.model.NodeGroupKey
+import io.github.HanJason233.chimera.data.model.ProxyCore
+import io.github.HanJason233.chimera.data.model.VpnInboundMode
 import io.github.HanJason233.chimera.data.model.VpnState
 import io.github.HanJason233.chimera.ui.components.AppAlertDialog
 import io.github.HanJason233.chimera.ui.components.AppScreenScaffold
+import io.github.HanJason233.chimera.ui.components.SettingsListChoiceRow
 import io.github.HanJason233.chimera.util.NetworkUtils
 import io.github.HanJason233.chimera.viewmodel.MainViewModel
 
@@ -112,10 +116,10 @@ fun InboundOutboundScreen(
     }
 }
 
-/** 只展示核心实际拥有的入站对象；应用过滤和 TUN 参数不属于核心入站。 */
 @Composable
 private fun InboundContent(viewModel: MainViewModel) {
     val context = LocalContext.current
+    val vpnInboundSettings by viewModel.vpnInboundSettings.collectAsStateWithLifecycle()
     val lanInbound by viewModel.lanInboundSettings.collectAsStateWithLifecycle()
     val vpnState by viewModel.vpnState.collectAsStateWithLifecycle()
     val lanIpv4Addresses by produceState(initialValue = emptyList<String>(), key1 = context) {
@@ -137,10 +141,27 @@ private fun InboundContent(viewModel: MainViewModel) {
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        CoreSection(title = "核心入站") {
+        CoreSection(title = "VPN 入站") {
+            val enabled = vpnState == VpnState.CONNECTED || vpnState == VpnState.DISCONNECTED
+            ProxyCore.entries.forEach { core ->
+                val selected = vpnInboundSettings.modeFor(core)
+                SettingsListChoiceRow(
+                    icon = Icons.Outlined.Lan,
+                    title = core.displayName,
+                    subtitle = selected.displayName,
+                    options = VpnInboundMode.entries.filter { it.supports(core) },
+                    selected = selected,
+                    optionLabel = VpnInboundMode::displayName,
+                    enabled = enabled,
+                    onSelected = { viewModel.setVpnInboundMode(core, it) }
+                )
+            }
+        }
+
+        CoreSection(title = "SOCKS5 入站") {
                 InboundCard(
-                    title = "本地 SOCKS5 入站（HEV 对接）",
-                    description = "核心实际监听 127.0.0.1 端口，接收 HEV 数据面转换后的 SOCKS5 请求。",
+                    title = "本地 SOCKS5 入站",
+                    description = "监听回环地址，供应用内探测和 HEV 模式使用。",
                     status = if (vpnState == VpnState.CONNECTED) "运行中" else "VPN 启动后运行"
                 )
 

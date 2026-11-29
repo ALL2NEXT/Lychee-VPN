@@ -39,7 +39,7 @@ func startTestCore(t *testing.T, internal, lan int) (func() (int64, int64), func
 	if err := server.Start(); err != nil {
 		t.Fatal(err)
 	}
-	return lanTrafficReader(server), closeCore
+	return inboundTrafficReader(server, lanInboundTag), closeCore
 }
 
 func freeTCPPort(t *testing.T) int {
@@ -228,7 +228,7 @@ func TestReporterFlushesFinalSnapshotWithoutWaitingForTicker(t *testing.T) {
 	os.Stdout = output
 	defer func() { os.Stdout = original; output.Close() }()
 	var up, down atomic.Int64
-	stop := startLanTrafficReporter(func() (int64, int64) { return up.Load(), down.Load() })
+	stop := startInboundTrafficReporter("lan-traffic", func() (int64, int64) { return up.Load(), down.Load() })
 	up.Store(150)
 	down.Store(280)
 	stop()

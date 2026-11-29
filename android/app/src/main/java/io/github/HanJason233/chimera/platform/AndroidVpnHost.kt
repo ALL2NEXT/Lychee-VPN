@@ -3,6 +3,7 @@ package io.github.HanJason233.chimera.platform
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.LocalSocket
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.VpnService
@@ -11,15 +12,33 @@ import android.os.ParcelFileDescriptor
 import android.util.Log
 import java.io.FileDescriptor
 import java.net.NetworkInterface
+import io.github.HanJason233.chimera.AppConfig
+import io.github.HanJason233.chimera.data.model.IpFamilyRoutingSettings
 import io.github.HanJason233.chimera.data.model.PerAppInboundSettings
 
-internal data class IpPrefix(val address: String, val length: Int)
+internal data class IpPrefix(val address: String, val length: Int) {
+    val cidr: String get() = "$address/$length"
+}
 internal data class TunnelSpec(
     val mtu: Int,
     val addresses: List<IpPrefix>,
     val routes: List<IpPrefix>,
     val dnsServers: List<String>
 )
+
+internal fun vpnTunnelSpec(settings: IpFamilyRoutingSettings): TunnelSpec {
+    val families = settings.normalized()
+    val addresses = buildList {
+        if (families.ipv4Enabled) add(IpPrefix("172.19.0.1", 30))
+        if (families.ipv6Enabled) add(IpPrefix("fdfe:dcba:9876::1", 126))
+    }
+    val routes = buildList {
+        if (families.ipv4Enabled) add(IpPrefix("0.0.0.0", 0))
+        if (families.ipv6Enabled) add(IpPrefix("::", 0))
+    }
+    val dns = if (families.ipv4Enabled) AppConfig.VPN_DNS_PRIMARY else AppConfig.VPN_DNS_PRIMARY_IPV6
+    return TunnelSpec(AppConfig.VPN_MTU, addresses, routes, listOf(dns))
+}
 
 /** Core-facing view of the physical network. It never exposes the Android TUN. */
 internal interface UnderlayController {
@@ -33,6 +52,16 @@ internal interface TunProvider {
     fun openTun(spec: TunnelSpec): Int
     fun tunDescriptor(): FileDescriptor
     fun closeTun()
+}
+
+internal fun TunProvider.sendTunDescriptor(socket: LocalSocket) {
+    socket.setFileDescriptorsForSend(arrayOf(tunDescriptor()))
+    try {
+        socket.outputStream.write(1)
+        socket.outputStream.flush()
+    } finally {
+        socket.setFileDescriptorsForSend(null)
+    }
 }
 
 /** Coordinates one system-default underlay and one Android TUN. */
@@ -146,8 +175,10 @@ internal class AndroidVpnHost(
                 addApplication(builder, packageName, allow = false)
             }
         } else {
-            selectedPackages.forEach { packageName ->
-                addApplication(builder, packageName, allow = true)
+            val allowed = selectedPackages.count { addApplication(builder, it, allow = true) }
+            check(allowed > 0) {
+                // An empty allowlist would capture every UID, including the core.
+                "分应用入站选中的应用均未安装"
             }
         }
     }
@@ -156,12 +187,14 @@ internal class AndroidVpnHost(
         builder: VpnService.Builder,
         packageName: String,
         allow: Boolean
-    ) {
-        try {
+    ): Boolean {
+        return try {
             if (allow) builder.addAllowedApplication(packageName)
             else builder.addDisallowedApplication(packageName)
+            true
         } catch (error: PackageManager.NameNotFoundException) {
             Log.w(TAG, "Skipping unavailable per-app VPN package: $packageName", error)
+            false
         }
     }
 

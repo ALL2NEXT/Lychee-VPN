@@ -12,15 +12,16 @@
 | 会话控制器 | 串行替换、取消请求、回收迟到的启动结果、停止失败时保留所有权 | [CoreSessionController](../app/src/main/java/io/github/HanJason233/chimera/core/CoreSessionController.kt) |
 | 后端契约与注册表 | `prepare/start/CoreSession`、协议与 TUN 能力、已安装后端发现 | [CoreBackend](../app/src/main/java/io/github/HanJason233/chimera/core/CoreBackend.kt)、[CoreBackends](../app/src/main/java/io/github/HanJason233/chimera/core/CoreBackends.kt) |
 | Android 平台层 | VpnService.Builder、TUN FD、protect、本应用回环排除、物理网络监测 | [AndroidVpnHost](../app/src/main/java/io/github/HanJason233/chimera/platform/AndroidVpnHost.kt) |
-| sing-box 适配器 | SOCKS5 配置、配置预检、独立子进程生命周期 | [SingBoxBackend](../app/src/main/java/io/github/HanJason233/chimera/core/singbox/SingBoxBackend.kt)、[运行器](../native/singbox-runner/main.go) |
-| Xray 适配器 | SOCKS5 配置、配置预检、独立子进程生命周期 | [XrayBackend](../app/src/main/java/io/github/HanJason233/chimera/core/xray/XrayBackend.kt)、[运行器](../native/xray-runner/main.go) |
+| sing-box 适配器 | SOCKS5 与 TUN 配置、预检、独立子进程生命周期 | [SingBoxBackend](../app/src/main/java/io/github/HanJason233/chimera/core/singbox/SingBoxBackend.kt)、[运行器](../native/singbox-runner/main.go) |
+| Xray 适配器 | SOCKS5 与 TUN 配置、预检、独立子进程生命周期 | [XrayBackend](../app/src/main/java/io/github/HanJason233/chimera/core/xray/XrayBackend.kt)、[运行器](../native/xray-runner/main.go) |
 | 规则缓存 | 从共同的 SRS 源生成域名/IP 快照 | [CoreRuleRepository](../app/src/main/java/io/github/HanJason233/chimera/core/route/CoreRuleRepository.kt) |
 | 测速 | 同一后端契约上的无 TUN 会话 | [NodeTestProxyManager](../app/src/main/java/io/github/HanJason233/chimera/network/nodetest/common/NodeTestProxyManager.kt)、[UrlTestManager](../app/src/main/java/io/github/HanJason233/chimera/network/nodetest/latency/UrlTestManager.kt) |
 
 实际数据路径：
 
 ```text
-选中任意核心：Android TUN → HEV tun2socks → 核心 loopback SOCKS5 → 网络
+HEV（默认）：Android TUN → HEV tun2socks → 核心 loopback SOCKS5 → 网络
+核心 TUN：Android TUN → 当前核心的 TUN 入站 → 网络
 
 控制关系：UI → BoxVpnService → CoreSessionController → 已注册 CoreBackend
 平台资源：AndroidVpnHost → 当前会话的 TUN FD / protect / 底层网络
@@ -39,8 +40,7 @@
 - sing-box runner 依赖 `github.com/sagernet/sing` `v0.9.7-0.20261127131305-db09250ecaed` 与 `github.com/sagernet/sing-tun` `v0.9.7-0.20261126024553-adc31e26d330`；Xray runner 继续依赖 `github.com/sagernet/sing` `v0.5.1`，使用 Go 1.27.3 工具链，维持独立 Go 构建。
 
 `libsingbox.so` 和 `libxray.so` 都是打包到 `nativeLibraryDir` 的 Android PIE 可执行文件，通过
-`ProcessBuilder` 运行；它们不是供 Kotlin 加载的 JNI 动态库。两个核心只提供 loopback
-SOCKS5，Android TUN 由 HEV 独占。
+`ProcessBuilder` 在独立进程中运行。回环 SOCKS5 入口供应用内探测使用，也承接 HEV 模式的流量。
 
 公共进程生命周期位于 [NativeCoreSession](../app/src/main/java/io/github/HanJason233/chimera/core/NativeCoreSession.kt)，
 官方 sing-box 和 Xray 分别由 [SingBoxNativeSession](../app/src/main/java/io/github/HanJason233/chimera/core/singbox/SingBoxNativeSession.kt)
@@ -49,7 +49,7 @@ SOCKS5，Android TUN 由 HEV 独占。
 控制协议由两个运行器各自实现，当前统一使用 `WATCH` 存活通道：
 
 1. 为会话创建随机抽象 Unix socket 和 token，检查连接方 UID 与 token。
-2. HEV 通过自己的控制通道接收 Android TUN FD；核心控制通道不传输业务数据包。
+2. HEV 或当前核心用带 token 的 `TUN` 请求接收 Android TUN FD。业务数据直接通过文件描述符传输。
 3. `WATCH` 持有父进程存活通道；父进程退出或关闭通道后，运行器退出。
 4. stdout 返回就绪和通用错误事件；配置文件保存在私有缓存目录，就绪或失败后删除，不向 UI 转发原始配置及敏感错误。
 
@@ -57,17 +57,15 @@ SOCKS5，Android TUN 由 HEV 独占。
 
 ## DNS、IPv6、规则与统计
 
-[XrayVpnConfig](../app/src/main/java/io/github/HanJason233/chimera/core/xray/XrayVpnConfig.kt) 只为 Xray 生成 SOCKS5、DNS、出站和路由。DNS 53 端口拦截排在私网直连前；节点域名使用独立直连 DNS bootstrap，远程 DoH 经代理出站，防止解析代理服务器时递归进入自身代理。Android TUN 地址与路由统一由 HEV 配置。
+[XrayVpnConfig](../app/src/main/java/io/github/HanJason233/chimera/core/xray/XrayVpnConfig.kt) 将 VPN 入站加入 DNS、分流和故障转移规则。DNS 53 端口拦截排在私网直连前。节点域名使用独立直连 DNS bootstrap，远程 DoH 经代理出站。两种入站模式共用 Android VpnService 的地址、路由和分应用设置。
 
 智能分流使用当前下载的 `geoip-cn.srs` 和 `geosite-cn.srs`，与 sing-box 共用数据源。规则转换仅在源内容 SHA-256 改变时运行，快照写入应用私有目录。下载替换使用同目录原子 rename，避免旧文件删除与新文件落地之间的空窗。
 
 转换器接受 SRS 1–4 中的正向平面域名/IP 集合，拒绝逻辑、反选及其他不能无损转换的条件。快照 schema 1 的 `domains` 使用 `full:`、`domain:`、`keyword:`、`regexp:` 表达匹配类型，`ips` 使用 CIDR。以点开头的后缀保留“只匹配子域名”语义，不扩大到根域名。当前内置资源包含 8,528 条域名匹配、7,638 个 IP 前缀。
 
-两个核心都通过同一个 HEV tun2socks 数据平面运行，不再保留 core-owned TUN stack 选择。
-
 HEV 不提供 ICMP 转发，不能用 ping 成败代替 TCP/UDP 连通判定。Xray DNS 的 A/AAAA 使用内置解析器；SRV/TXT/HTTPS 等其他类型通过所选代理转发到远端 TCP DNS，避免把非地址查询发回虚拟 TUN DNS 地址。
 
-流量从各会话的原生计数器读取。Xray 通过 dispatcher 装饰器统计内部 SOCKS 的有效载荷，复用原 MultiBuffer；停止时尽量读取最终计数。sing-box 使用自身状态流。核心会话计数不代表底层加密后的线速字节；停止瞬间及进程异常死亡可能有采样尾差，不使用应用 UID 总流量代替核心流量。
+HEV 模式合计 HEV 计数器与核心的局域网入站计数。核心 TUN 模式合计核心的 TUN 和局域网入站计数。核心计数基于入站有效载荷，停止时读取最终计数。
 
 ## 生命周期与测速
 
@@ -79,13 +77,11 @@ URL 测速不再依赖正在运行的 VPN 或 Clash API，每个节点通过自�
 
 核心输出管道关闭、读取失败或事件解析异常会转换为会话失败，避免从 `SupervisorJob` 下的独立 `launch` 传播到 Android 未捕获异常处理器。读取线程不等待子进程退出，以便失败回调及时停止运行器。单节点启动及清理失败由测速层隔离；整批异常在界面层显示错误，协程取消仍正常向上传播。
 
-## HEV 数据平面
+## VPN 入站
 
-纯 HEV 路径不再依赖 Xray 的 `proxy/tun` 实现。Android TUN 只由 HEV 打开和消费，核心统一接收 loopback SOCKS5 流量：
-
-- HEV 负责 TUN FD、IPv4/IPv6 路由、UDP/QUIC 转发和 mapped DNS。
-- 核心只需要提供 `internal-socks-in`，不再初始化或接收 Android TUN。
-- HEV 和核心以组合会话关闭，先停止 HEV，再停止核心。
+- **HEV（TUN2SOCKS）** 通过回环 SOCKS5 连接核心。会话先停止 HEV，再停止核心。
+- **核心 TUN** 将 TUN FD 交给当前核心。sing-box 支持 gVisor、system 和 mixed，Xray 使用自带的协议栈。会话停止核心后关闭 Android TUN。
+- 「出入站 → 入站 → VPN 入站」按核心保存选项。修改正在运行的核心时重连。旧的全局核心 TUN 设置分别继承为 sing-box gVisor 和 Xray 内置 TUN。节点测速使用回环 SOCKS5。
 
 ## 验证与构建
 
@@ -126,6 +122,4 @@ AndroidVpnHost TUN -> hev-runner (HEV 2.16.0) -> core loopback SOCKS5 -> selecte
 
 The HEV runner is a standalone Android PIE executable. It exchanges the TUN descriptor, liveness, and statistics through a private abstract Unix socket; packet data does not cross Kotlin or JNI. The build pins HEV 2.16.0, stages the source to resolve Git symlink headers on Windows, and currently packages `libhev.so` for `arm64-v8a` only. URL Test never starts HEV.
 
-Mapped DNS is enabled for domain preservation (`198.18.0.2` with the `198.18.0.0/16` fake-IP map). The HEV adapter is mandatory for VPN sessions; device-level TUN, socket protection, IPv6, UDP/QUIC, and teardown validation still require an Android device.
-
-VPN settings do not expose a per-core TUN selector. The Android TUN is always opened by HEV and each selected core only provides the loopback SOCKS5 inbound.
+HEV is the default VPN inbound mode. Selecting Core TUN hands the Android TUN descriptor to the active core. Both modes keep node probes on loopback SOCKS5.
