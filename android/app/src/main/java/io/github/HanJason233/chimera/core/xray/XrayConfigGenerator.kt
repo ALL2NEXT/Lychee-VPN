@@ -5,11 +5,13 @@ import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import io.github.HanJason233.chimera.core.CORE_TUN_INBOUND_TAG
 import io.github.HanJason233.chimera.core.LocalSocksEndpoint
 import io.github.HanJason233.chimera.data.model.Node
 import io.github.HanJason233.chimera.data.model.NodeType
 import io.github.HanJason233.chimera.data.model.LanInboundSettings
 import io.github.HanJason233.chimera.data.model.ProtocolCoreSettings
+import io.github.HanJason233.chimera.platform.TunnelSpec
 import io.github.HanJason233.chimera.util.applyXrayEch
 import io.github.HanJason233.chimera.util.decodeBase64Compat
 import io.github.HanJason233.chimera.util.parseCsvParams
@@ -45,16 +47,18 @@ class XrayConfigGenerator {
         endpoint: LocalSocksEndpoint,
         hysteriaUpMbps: Int = 0,
         hysteriaDownMbps: Int = 0,
-        lanInbound: LanInboundSettings = LanInboundSettings()
+        lanInbound: LanInboundSettings = LanInboundSettings(),
+        coreTun: TunnelSpec? = null
     ): String {
         require(node.type in XRAY_SUPPORTED_TYPES) { "Unsupported Xray protocol" }
         return gson.toJson(JsonObject().apply {
             add("log", JsonObject().apply { addProperty("loglevel", "warning") })
             add("inbounds", JsonArray().apply {
                 add(createSocksInbound(endpoint))
+                if (coreTun != null) add(createTunInbound(coreTun))
                 if (lanInbound.enabled) add(createLanSocksInbound(lanInbound))
             })
-            if (lanInbound.enabled) {
+            if (lanInbound.enabled || coreTun != null) {
                 add("stats", JsonObject())
                 add("policy", JsonObject().apply {
                     add("system", JsonObject().apply {
@@ -96,15 +100,18 @@ class XrayConfigGenerator {
             addProperty("udp", true)
             addProperty("ip", "127.0.0.1")
         })
-        add("sniffing", JsonObject().apply {
-            addProperty("enabled", true)
-            addProperty("routeOnly", true)
-            add("destOverride", JsonArray().apply {
-                add("http")
-                add("tls")
-                add("quic")
-            })
+        add("sniffing", createSniffingConfig())
+    }
+
+    private fun createTunInbound(tunnel: TunnelSpec): JsonObject = JsonObject().apply {
+        addProperty("protocol", "tun")
+        addProperty("tag", CORE_TUN_INBOUND_TAG)
+        add("settings", JsonObject().apply {
+            addProperty("name", "chimera-tun")
+            addProperty("mtu", tunnel.mtu)
+            add("gateway", JsonArray().apply { tunnel.addresses.forEach { add(it.cidr) } })
         })
+        add("sniffing", createSniffingConfig())
     }
 
     /** 局域网入站直接进入当前 Xray 出站，不经过 Android VPN TUN。 */
@@ -126,14 +133,16 @@ class XrayConfigGenerator {
             addProperty("udp", true)
             // 省略 ip，让 UDP 回复使用客户端实际连接的本机地址（Wi-Fi/热点）。
         })
-        add("sniffing", JsonObject().apply {
-            addProperty("enabled", true)
-            addProperty("routeOnly", true)
-            add("destOverride", JsonArray().apply {
-                add("http")
-                add("tls")
-                add("quic")
-            })
+        add("sniffing", createSniffingConfig())
+    }
+
+    private fun createSniffingConfig(): JsonObject = JsonObject().apply {
+        addProperty("enabled", true)
+        addProperty("routeOnly", true)
+        add("destOverride", JsonArray().apply {
+            add("http")
+            add("tls")
+            add("quic")
         })
     }
 

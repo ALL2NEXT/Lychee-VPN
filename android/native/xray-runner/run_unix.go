@@ -9,12 +9,16 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/xtls/xray-core/common/platform"
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/features/routing"
+	"golang.org/x/sys/unix"
+	"xyz.a202132/mobile/tunfd"
 )
 
 const (
@@ -35,7 +39,7 @@ func controlConnection(path, token, command string) (*net.UnixConn, error) {
 	return conn, nil
 }
 
-func run(config *core.Config, path, token string) error {
+func run(config *core.Config, path, token string, useTun bool) error {
 	if path == "" || len(token) < 16 {
 		return fmt.Errorf("missing control session")
 	}
@@ -47,6 +51,16 @@ func run(config *core.Config, path, token string) error {
 	_ = watcher.SetDeadline(time.Time{})
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	if useTun {
+		fd, err := tunfd.Receive(path, token)
+		if err != nil {
+			return fmt.Errorf("receive Android TUN: %w", err)
+		}
+		defer unix.Close(fd)
+		if err := os.Setenv(platform.TunFdKey, strconv.Itoa(fd)); err != nil {
+			return err
+		}
+	}
 	// Bound teardown even on Android 7, where Process.destroyForcibly is
 	// unavailable to the host.
 	go func() { <-ctx.Done(); time.Sleep(2 * time.Second); os.Exit(0) }()
@@ -68,12 +82,15 @@ func run(config *core.Config, path, token string) error {
 	go watchControlCommands(ctx, watcher, balancer, cancel)
 	stopOutboundReporting := startOutboundSelectionReporter(ctx, balancer)
 	emit(map[string]any{"event": "ready"})
-	stopReporting := startLanTrafficReporter(lanTrafficReader(server))
+	stopReporting := startInboundTrafficReporter("lan-traffic", inboundTrafficReader(server, lanInboundTag))
+	defer stopReporting()
+	if useTun {
+		stopTunReporting := startInboundTrafficReporter("tun-traffic", inboundTrafficReader(server, coreTunInboundTag))
+		defer stopTunReporting()
+	}
 	<-ctx.Done()
 	stopOutboundReporting()
-	err = server.Close()
-	stopReporting()
-	return err
+	return server.Close()
 }
 
 func failoverBalancer(server *core.Instance) routing.BalancerOverrider {

@@ -14,7 +14,7 @@ import java.net.ServerSocket
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Builds a complete VPN session without leaking data-plane concerns into a core backend. */
+/** Starts the selected core with either a native TUN inbound or the HEV adapter. */
 internal class VpnSessionFactory(
     private val registry: CoreRegistry = CoreBackends.registry,
     private val dataPlane: TunAdapter = HevSocksTunAdapter()
@@ -69,7 +69,9 @@ internal class VpnSessionFactory(
         onFailure: (String) -> Unit
     ): CoreSession {
         prepared.releasePortForBinding()
-        val core = prepared.backend.start(context, scope, prepared.core, host, onFailure)
+        val coreTun = prepared.core.coreTun != null
+        val core = prepared.backend.start(context, scope, prepared.core, host.takeIf { coreTun }, onFailure)
+        if (coreTun) return core
         return try {
             val adapter = dataPlane.start(
                 context,

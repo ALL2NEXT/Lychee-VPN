@@ -6,6 +6,9 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import io.github.HanJason233.chimera.data.model.ProxyMode
+import io.github.HanJason233.chimera.data.model.ProxyCore
+import io.github.HanJason233.chimera.data.model.VpnInboundMode
+import io.github.HanJason233.chimera.data.model.VpnInboundSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -21,6 +24,38 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], manifest = Config.NONE, application = Application::class)
 class LanInboundSettingsTest {
+    @Test
+    fun vpnInboundDefaultsToHevAndPersistsEachCoreIndependently() = runBlocking {
+        val store = MemoryStore()
+        val repository = SettingsRepository(RuntimeEnvironment.getApplication(), store)
+        assertEquals(VpnInboundSettings(), repository.getVpnRuntimeSettings().vpnInboundSettings)
+        repository.setVpnInboundMode(ProxyCore.SING_BOX, VpnInboundMode.SING_BOX_MIXED)
+        assertEquals(
+            VpnInboundMode.HEV,
+            repository.getVpnRuntimeSettings().vpnInboundSettings.modeFor(ProxyCore.XRAY)
+        )
+        repository.setVpnInboundMode(ProxyCore.XRAY, VpnInboundMode.XRAY_TUN)
+        val reloaded = SettingsRepository(RuntimeEnvironment.getApplication(), store)
+        val expected = VpnInboundSettings(VpnInboundMode.SING_BOX_MIXED, VpnInboundMode.XRAY_TUN)
+        assertEquals(expected, reloaded.vpnInboundSettings.first())
+        assertEquals(expected, reloaded.getVpnRuntimeSettings().vpnInboundSettings)
+    }
+
+    @Test
+    fun legacyCoreTunMapsToThePreviousStackForBothCores() = runBlocking {
+        val store = MemoryStore()
+        store.updateData { it.toMutablePreferences().apply {
+            this[stringPreferencesKey("vpn_inbound_mode")] = "CORE_TUN"
+        } }
+        val repository = SettingsRepository(RuntimeEnvironment.getApplication(), store)
+        val migrated = VpnInboundSettings(VpnInboundMode.SING_BOX_GVISOR, VpnInboundMode.XRAY_TUN)
+        assertEquals(migrated, repository.getVpnRuntimeSettings().vpnInboundSettings)
+
+        repository.setVpnInboundMode(ProxyCore.XRAY, VpnInboundMode.HEV)
+        val reloaded = SettingsRepository(RuntimeEnvironment.getApplication(), store)
+        assertEquals(migrated.copy(xray = VpnInboundMode.HEV), reloaded.vpnInboundSettings.first())
+    }
+
     @Test
     fun legacySharedModeIsPreservedWhenPhoneModeChanges() = runBlocking {
         val store = MemoryStore()

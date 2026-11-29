@@ -5,8 +5,12 @@ import kotlinx.coroutines.CoroutineScope
 import io.github.HanJason233.chimera.data.model.Node
 import io.github.HanJason233.chimera.data.model.NodeType
 import io.github.HanJason233.chimera.data.model.ProxyCore
+import io.github.HanJason233.chimera.data.model.VpnInboundMode
 import io.github.HanJason233.chimera.data.repository.VpnRuntimeSettings
-import io.github.HanJason233.chimera.platform.UnderlayController
+import io.github.HanJason233.chimera.platform.TunProvider
+import io.github.HanJason233.chimera.platform.vpnTunnelSpec
+
+internal const val CORE_TUN_INBOUND_TAG = "core-tun-in"
 
 /** Control-plane contract. Packet buffers never cross this boundary. */
 internal interface CoreBackend {
@@ -18,7 +22,7 @@ internal interface CoreBackend {
         context: Context,
         scope: CoroutineScope,
         prepared: PreparedCore,
-        underlay: UnderlayController?,
+        tunProvider: TunProvider?,
         onFailure: (String) -> Unit
     ): CoreSession
 }
@@ -79,11 +83,23 @@ internal data class CoreRequest(
 
     val isVpn: Boolean get() = settings != null
     val socksPort: Int get() = endpoint.port
+    fun inboundMode(core: ProxyCore): VpnInboundMode =
+        settings?.vpnInboundSettings?.modeFor(core) ?: VpnInboundMode.HEV
+
+    fun coreTun(core: ProxyCore) =
+        settings?.takeIf { inboundMode(core).usesCoreTun }?.let { vpnTunnelSpec(it.ipFamilySettings) }
 }
 
-internal data class PreparedCore(val core: ProxyCore, val request: CoreRequest, val config: String)
+internal data class PreparedCore(val core: ProxyCore, val request: CoreRequest, val config: String) {
+    val inboundMode = request.inboundMode(core)
+    val coreTun = request.coreTun(core)
+}
 
 internal data class CoreTraffic(val upload: Long, val download: Long)
+
+internal fun sumTraffic(first: CoreTraffic?, second: CoreTraffic?): CoreTraffic? =
+    if (first == null) second else if (second == null) first
+    else CoreTraffic(first.upload + second.upload, first.download + second.download)
 
 internal interface CoreSession : AutoCloseable {
     val core: ProxyCore

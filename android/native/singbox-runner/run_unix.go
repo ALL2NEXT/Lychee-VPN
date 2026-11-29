@@ -11,6 +11,8 @@ import (
 	"syscall"
 
 	"github.com/sagernet/sing/service"
+	"golang.org/x/sys/unix"
+	"xyz.a202132/mobile/tunfd"
 )
 
 func controlConnection(path string, token string) (*net.UnixConn, error) {
@@ -25,7 +27,7 @@ func controlConnection(path string, token string) (*net.UnixConn, error) {
 	return conn, nil
 }
 
-func run(configPath string, controlPath string, token string, directory string) error {
+func run(configPath string, controlPath string, token string, directory string, useTun bool) error {
 	if controlPath == "" || len(token) < 16 {
 		return fmt.Errorf("missing control session")
 	}
@@ -44,7 +46,19 @@ func run(configPath string, controlPath string, token string, directory string) 
 		cancel()
 	}()
 
-	traffic := new(lanTrafficCounters)
+	if useTun {
+		fd, err := tunfd.Receive(controlPath, token)
+		if err != nil {
+			return fmt.Errorf("receive Android TUN: %w", err)
+		}
+		defer unix.Close(fd)
+		ctx, err = withTunPlatform(ctx, fd)
+		if err != nil {
+			return err
+		}
+	}
+
+	traffic := new(sessionTrafficCounters)
 	ctx = service.ContextWith(ctx, traffic)
 	instance, err := create(ctx, configPath, directory)
 	if err != nil {
@@ -55,10 +69,13 @@ func run(configPath string, controlPath string, token string, directory string) 
 		return err
 	}
 	emit(map[string]any{"event": "ready"})
-	stopReporting := startLanTrafficReporter(traffic.snapshot)
+	stopReporting := startInboundTrafficReporter("lan-traffic", traffic.lan.snapshot)
+	defer stopReporting()
+	if useTun {
+		stopTunReporting := startInboundTrafficReporter("tun-traffic", traffic.tun.snapshot)
+		defer stopTunReporting()
+	}
 
 	<-ctx.Done()
-	err = instance.Close()
-	stopReporting()
-	return err
+	return instance.Close()
 }

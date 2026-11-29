@@ -27,7 +27,7 @@ func startTestCore(t *testing.T, internal, lan int) (func() (int64, int64), func
 	if err := os.WriteFile(path, []byte(config), 0600); err != nil {
 		t.Fatal(err)
 	}
-	traffic := new(lanTrafficCounters)
+	traffic := new(sessionTrafficCounters)
 	instance, err := create(service.ContextWith(context.Background(), traffic), path, directory)
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +38,7 @@ func startTestCore(t *testing.T, internal, lan int) (func() (int64, int64), func
 	if err := instance.Start(); err != nil {
 		t.Fatal(err)
 	}
-	return traffic.snapshot, closeCore
+	return traffic.lan.snapshot, closeCore
 }
 
 func freeTCPPort(t *testing.T) int {
@@ -227,7 +227,7 @@ func TestReporterFlushesFinalSnapshotWithoutWaitingForTicker(t *testing.T) {
 	os.Stdout = output
 	defer func() { os.Stdout = original; output.Close() }()
 	var up, down atomic.Int64
-	stop := startLanTrafficReporter(func() (int64, int64) { return up.Load(), down.Load() })
+	stop := startInboundTrafficReporter("lan-traffic", func() (int64, int64) { return up.Load(), down.Load() })
 	up.Store(150)
 	down.Store(280)
 	stop()

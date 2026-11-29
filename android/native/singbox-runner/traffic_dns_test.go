@@ -35,7 +35,7 @@ func TestLanTrafficIncludesHijackedDNS(t *testing.T) {
 	if err := os.WriteFile(path, []byte(config), 0600); err != nil {
 		t.Fatal(err)
 	}
-	traffic := new(lanTrafficCounters)
+	traffic := new(sessionTrafficCounters)
 	instance, err := create(service.ContextWith(context.Background(), traffic), path, directory)
 	if err != nil {
 		t.Fatal(err)
@@ -58,5 +58,5 @@ func TestLanTrafficIncludesHijackedDNS(t *testing.T) {
 	if len(response.Answer) != 1 {
 		t.Fatalf("missing DNS answer: %v", response)
 	}
-	waitTraffic(t, traffic.snapshot, int64(len(payload)), int64(len(reply)))
+	waitTraffic(t, traffic.lan.snapshot, int64(len(payload)), int64(len(reply)))
 }

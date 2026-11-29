@@ -7,6 +7,6 @@ import (
 	"github.com/xtls/xray-core/core"
 )
 
-func run(*core.Config, string, string) error {
+func run(*core.Config, string, string, bool) error {
 	return errors.New("Android runner cannot run on Windows")
 }

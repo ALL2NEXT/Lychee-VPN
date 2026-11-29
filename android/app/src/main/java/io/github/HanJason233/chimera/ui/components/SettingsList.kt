@@ -180,24 +180,27 @@ internal fun <T> SettingsListChoiceRow(
     options: List<T>,
     selected: T,
     optionLabel: (T) -> String,
+    enabled: Boolean = true,
     onSelected: (T) -> Unit
 ) {
-    var expanded by rememberSaveable(title) { mutableStateOf(false) }
+    var expanded by rememberSaveable(title, enabled) { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxWidth()) {
         SettingsListRow(
             icon = icon,
             title = title,
             subtitle = subtitle,
-            onClick = { expanded = true },
-            trailingContent = {
-                Icon(
-                    imageVector = Icons.Filled.KeyboardArrowDown,
-                    contentDescription = "选择$title",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
+            onClick = if (enabled) ({ expanded = true }) else null,
+            trailingContent = if (enabled) {
+                {
+                    Icon(
+                        imageVector = Icons.Filled.KeyboardArrowDown,
+                        contentDescription = "选择$title",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            } else null
         )
         DropdownMenu(
             expanded = expanded,

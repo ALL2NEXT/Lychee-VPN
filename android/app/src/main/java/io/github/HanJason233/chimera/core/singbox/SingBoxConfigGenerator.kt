@@ -5,6 +5,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import io.github.HanJason233.chimera.AppConfig
+import io.github.HanJason233.chimera.core.CORE_TUN_INBOUND_TAG
 import io.github.HanJason233.chimera.core.LocalSocksEndpoint
 import io.github.HanJason233.chimera.data.model.Node
 import io.github.HanJason233.chimera.data.model.NodeType
@@ -23,6 +24,7 @@ import io.github.HanJason233.chimera.data.model.effectiveOutboundTag
 import io.github.HanJason233.chimera.data.model.decodeRoutingRuleValues
 import io.github.HanJason233.chimera.data.model.UrlTestTargets
 import io.github.HanJason233.chimera.data.model.LinkTypeTestTargets
+import io.github.HanJason233.chimera.platform.TunnelSpec
 import io.github.HanJason233.chimera.util.checkedSingBoxTransport
 import io.github.HanJason233.chimera.util.createSingBoxTls
 import io.github.HanJason233.chimera.util.createTransport
@@ -66,7 +68,7 @@ class SingBoxConfigGenerator {
      * @param selectedNodeId 当前选择的节点ID（如果为null则默认选择auto）
      * @param ipv6Mode 兼容旧调用方的 IPv6 路由模式。
      */
-    fun generateConfig(
+    internal fun generateConfig(
         nodes: List<Node>,
         selectedNodeId: String?,
         proxyMode: ProxyMode,
@@ -80,20 +82,26 @@ class SingBoxConfigGenerator {
         ruleSetDirectory: File? = null,
         ruleSetUrls: Map<String, String> = emptyMap(),
         failoverProbeEndpoints: Map<String, LocalSocksEndpoint> = emptyMap(),
-        ipFamilySettings: IpFamilyRoutingSettings = ipv6Mode.toIpFamilyRoutingSettings()
+        ipFamilySettings: IpFamilyRoutingSettings = ipv6Mode.toIpFamilyRoutingSettings(),
+        coreTun: TunnelSpec? = null,
+        coreTunStack: String? = null
     ): String {
         // 如果没有节点，生成一个空配置防止崩溃
         if (nodes.isEmpty()) {
             return generateEmptyConfig()
         }
 
+        val phoneInboundTags = buildList {
+            add("internal-socks-in")
+            if (coreTun != null) add(CORE_TUN_INBOUND_TAG)
+        }
         val smartInboundTags = buildList {
-            if (proxyMode == ProxyMode.SMART) add("internal-socks-in")
+            if (proxyMode == ProxyMode.SMART) addAll(phoneInboundTags)
             if (lanInbound.enabled && lanInbound.proxyMode == ProxyMode.SMART) add("lan-socks-in")
         }
         // 用户路由规则始终作用于 VPN 流量；智能 LAN 入站仅在跟随当前模式时共享规则。
         val routingInboundTags = buildList {
-            add("internal-socks-in")
+            addAll(phoneInboundTags)
             if (lanInbound.enabled && lanInbound.proxyMode == proxyMode) add("lan-socks-in")
         }
 
@@ -117,7 +125,9 @@ class SingBoxConfigGenerator {
                     smartInboundTags
                 )
             )
-            add("inbounds", createInbounds(internalSocksEndpoint, lanInbound, nodes, failoverProbeEndpoints))
+            add("inbounds", createInbounds(
+                internalSocksEndpoint, lanInbound, nodes, failoverProbeEndpoints, coreTun, coreTunStack
+            ))
             add(
                 "outbounds",
                 outboundBuilder.createOutbounds(
@@ -657,10 +667,12 @@ class SingBoxConfigGenerator {
         endpoint: LocalSocksEndpoint?,
         lanInbound: LanInboundSettings,
         nodes: List<Node> = emptyList(),
-        failoverProbeEndpoints: Map<String, LocalSocksEndpoint> = emptyMap()
+        failoverProbeEndpoints: Map<String, LocalSocksEndpoint> = emptyMap(),
+        coreTun: TunnelSpec? = null,
+        coreTunStack: String? = null
     ): JsonArray {
         return JsonArray().apply {
-            // HEV 独占 Android VPN TUN，并将数据包转发到这个环回 SOCKS5 入口。
+            // 这个环回入口供应用内探测使用，HEV 模式也通过它转发流量。
             endpoint?.let { socks ->
                 add(JsonObject().apply {
                     addProperty("type", "socks")
@@ -675,6 +687,17 @@ class SingBoxConfigGenerator {
                             })
                         })
                     }
+                })
+            }
+
+            coreTun?.let { tunnel ->
+                add(JsonObject().apply {
+                    addProperty("type", "tun")
+                    addProperty("tag", CORE_TUN_INBOUND_TAG)
+                    addProperty("mtu", tunnel.mtu)
+                    addProperty("stack", requireNotNull(coreTunStack))
+                    addProperty("auto_route", false)
+                    add("address", JsonArray().apply { tunnel.addresses.forEach { add(it.cidr) } })
                 })
             }
 
@@ -918,10 +941,7 @@ class SingBoxConfigGenerator {
                 })
             }
             
-            // The core is now a standalone child process and HEV owns the
-            // Android VPN TUN. The child shares the app UID and is excluded
-            // from the VPN, so native interface auto-detection is neither
-            // needed nor available through the old libbox platform bridge.
+            // Android assigns the routes and excludes the shared app and core UID.
             addProperty("final", "proxy")
             addProperty("default_domain_resolver", "dns-direct")
         }

@@ -33,6 +33,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import io.github.HanJason233.chimera.AppConfig
 import io.github.HanJason233.chimera.BuildConfig
 import io.github.HanJason233.chimera.data.local.AppDatabase
@@ -398,6 +400,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope,
         SharingStarted.Lazily,
         ProxyMode.SMART
+    )
+
+    private val vpnInboundModeLock = Mutex()
+    val vpnInboundSettings = settingsRepository.vpnInboundSettings.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        VpnInboundSettings()
     )
 
     val lanInboundSettings = settingsRepository.lanInboundSettings.stateIn(
@@ -1138,6 +1147,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     Log.i(tag, "Restarting VPN to apply Proxy Mode: $mode")
                     ServiceManager.startVpn(getApplication(), node, mode)
                 }
+            }
+        }
+    }
+
+    fun setVpnInboundMode(core: ProxyCore, mode: VpnInboundMode) {
+        viewModelScope.launch {
+            vpnInboundModeLock.withLock {
+                if (vpnState.value == VpnState.CONNECTING || vpnState.value == VpnState.DISCONNECTING) {
+                    return@withLock
+                }
+                if (settingsRepository.vpnInboundSettings.first().modeFor(core) == mode) return@withLock
+                settingsRepository.setVpnInboundMode(core, mode)
+                if (BoxVpnService.currentCore == core) restartVpnIfNeeded()
             }
         }
     }

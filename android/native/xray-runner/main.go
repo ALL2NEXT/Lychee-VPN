@@ -29,7 +29,7 @@ func loadConfig(path string) (*core.Config, error) {
 	if err := json.Unmarshal(data, &config); err != nil {
 		return nil, err
 	}
-	// Build protobuf configuration only. The Android TUN is owned by HEV, not Xray.
+	// Build protobuf configuration without opening listeners or the TUN.
 	result, err := config.Build()
 	if err != nil {
 		return nil, err
@@ -42,6 +42,7 @@ func main() {
 	control := flag.String("control", "", "private Android control socket")
 	token := flag.String("token", "", "session token")
 	check := flag.Bool("check", false, "parse/build without starting Xray")
+	useTun := flag.Bool("tun", false, "receive an Android VPN TUN descriptor")
 	export := flag.String("export-rules", "", "export shared domain/IP rule snapshot to this file")
 	geosite := flag.String("geosite", "", "source geosite SRS")
 	geoip := flag.String("geoip", "", "source geoip SRS")
@@ -53,7 +54,7 @@ func main() {
 		var config *core.Config
 		config, err = loadConfig(*path)
 		if err == nil && !*check {
-			err = run(config, *control, *token)
+			err = run(config, *control, *token, *useTun)
 		}
 	}
 	if err != nil {

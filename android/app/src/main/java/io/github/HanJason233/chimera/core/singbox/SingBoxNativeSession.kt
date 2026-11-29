@@ -7,6 +7,8 @@ import io.github.HanJason233.chimera.core.CoreSession
 import io.github.HanJason233.chimera.core.LocalSocksEndpoint
 import io.github.HanJason233.chimera.core.NativeCoreSession
 import io.github.HanJason233.chimera.data.model.ProxyCore
+import io.github.HanJason233.chimera.platform.TunProvider
+import io.github.HanJason233.chimera.platform.TunnelSpec
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.Proxy
@@ -30,6 +32,7 @@ internal class SingBoxNativeSession(
     override val core = ProxyCore.SING_BOX
 
     override fun lanTraffic() = delegate.lanTraffic()
+    override fun traffic() = delegate.traffic()
 
     override fun selectedOutboundTag(): String? = runCatching {
         val connection = URL("http://127.0.0.1:9090/proxies/proxy")
@@ -65,8 +68,12 @@ internal class SingBoxNativeSession(
         }
     }.getOrDefault(false)
 
-    suspend fun start(config: String): SingBoxNativeSession {
-        delegate.start(config)
+    suspend fun start(
+        config: String,
+        tunProvider: TunProvider? = null,
+        tunnel: TunnelSpec? = null
+    ): SingBoxNativeSession {
+        delegate.start(config, tunProvider, tunnel)
         return this
     }
 

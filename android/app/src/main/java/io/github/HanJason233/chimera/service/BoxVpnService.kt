@@ -224,7 +224,7 @@ class BoxVpnService : VpnService() {
                                 }
                             }
                         }
-                        Log.i(TAG, "Native VPN started: core=" + prepared.selectedCore)
+                        Log.i(TAG, "Native VPN started: core=${prepared.selectedCore}, inbound=${prepared.core.inboundMode}")
                     } finally {
                         prepared.close()
                     }

@@ -4,11 +4,14 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import io.github.HanJason233.chimera.AppConfig
+import io.github.HanJason233.chimera.core.CORE_TUN_INBOUND_TAG
 import io.github.HanJason233.chimera.core.CoreRequest
 import io.github.HanJason233.chimera.data.model.DnsDomainStrategy
 import io.github.HanJason233.chimera.data.model.DnsSettings
 import io.github.HanJason233.chimera.data.model.IpFamilyRoutingSettings
+import io.github.HanJason233.chimera.data.model.LanInboundSettings
 import io.github.HanJason233.chimera.data.model.LinkTypeTestTargets
+import io.github.HanJason233.chimera.data.model.ProxyCore
 import io.github.HanJason233.chimera.data.model.SmartRoutingRuleType
 import io.github.HanJason233.chimera.data.model.decodeRoutingRuleValues
 import io.github.HanJason233.chimera.data.model.effectiveOutboundTag
@@ -21,7 +24,8 @@ internal object XrayVpnConfig {
             request.endpoint,
             request.hysteriaUpMbps,
             request.hysteriaDownMbps,
-            request.settings?.lanInbound ?: io.github.HanJason233.chimera.data.model.LanInboundSettings()
+            request.settings?.lanInbound ?: LanInboundSettings(),
+            request.coreTun(ProxyCore.XRAY)
         )).asJsonObject
         return compose(base, request)
     }
@@ -126,9 +130,12 @@ internal object XrayVpnConfig {
             val settings = request.settings!!
             val ipFamilySettings = settings.ipFamilySettings.normalized()
             val dnsSettings = settings.dnsSettings
-            // 全局与智能模式使用各自的规则集，均需作用于 VPN 的 SOCKS 入站。
-            val routingInboundTags = buildList {
+            val phoneInboundTags = buildList {
                 add("internal-socks-in")
+                if (request.inboundMode(ProxyCore.XRAY).usesCoreTun) add(CORE_TUN_INBOUND_TAG)
+            }
+            val routingInboundTags = buildList {
+                addAll(phoneInboundTags)
                 if (settings.lanInbound.enabled && settings.lanInbound.proxyMode == settings.proxyMode) {
                     add("lan-socks-in")
                 }
@@ -199,10 +206,9 @@ internal object XrayVpnConfig {
                 addProperty("port", "53")
                 add(
                     "inboundTag",
-                    if (settings.lanInbound.enabled) {
-                        strings("internal-socks-in", "lan-socks-in")
-                    } else {
-                        strings("internal-socks-in")
+                    JsonArray().apply {
+                        phoneInboundTags.forEach(::add)
+                        if (settings.lanInbound.enabled) add("lan-socks-in")
                     }
                 )
             })

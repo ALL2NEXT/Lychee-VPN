@@ -5,8 +5,8 @@ import io.github.HanJason233.chimera.data.model.IpFamilyRoutingSettings
 import io.github.HanJason233.chimera.platform.TunProvider
 
 /**
- * The single Android VPN data-plane adapter. Cores expose a local SOCKS5
- * inbound while HEV owns the Android TUN.
+ * The data plane for HEV mode. HEV reads Android TUN packets and sends
+ * SOCKS5 requests to the selected core.
  */
 internal interface TunAdapter {
     suspend fun start(
@@ -43,15 +43,7 @@ private class VpnSession(
 
     // These inputs are disjoint: HEV counts phone traffic, and the core counts
     // only LAN ingress. Whole-core counters would count the phone twice.
-    override fun traffic(): CoreTraffic? {
-        val phone = adapter.traffic()
-        val lan = delegate.lanTraffic()
-        if (phone == null && lan == null) return null
-        return CoreTraffic(
-            (phone?.upload ?: 0) + (lan?.upload ?: 0),
-            (phone?.download ?: 0) + (lan?.download ?: 0)
-        )
-    }
+    override fun traffic(): CoreTraffic? = sumTraffic(adapter.traffic(), delegate.lanTraffic())
 
     override fun close() {
         var failure: Throwable? = null

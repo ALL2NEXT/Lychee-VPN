@@ -21,6 +21,8 @@ import io.github.HanJason233.chimera.data.model.IPv6RoutingMode
 import io.github.HanJason233.chimera.data.model.toIpFamilyRoutingSettings
 import io.github.HanJason233.chimera.data.model.toLegacyIPv6RoutingMode
 import io.github.HanJason233.chimera.data.model.LanInboundSettings
+import io.github.HanJason233.chimera.data.model.VpnInboundMode
+import io.github.HanJason233.chimera.data.model.VpnInboundSettings
 import io.github.HanJason233.chimera.data.model.FailoverDetectionSettings
 import io.github.HanJason233.chimera.data.model.FailoverSettings
 import io.github.HanJason233.chimera.data.model.FailoverTransferSettings
@@ -57,7 +59,8 @@ data class VpnRuntimeSettings(
     val lanInbound: LanInboundSettings = LanInboundSettings(),
     val dnsSettings: DnsSettings = DnsSettings(),
     val smartRoutingSettings: SmartRoutingSettings = SmartRoutingSettings(),
-    val perAppInboundSettings: PerAppInboundSettings = PerAppInboundSettings()
+    val perAppInboundSettings: PerAppInboundSettings = PerAppInboundSettings(),
+    val vpnInboundSettings: VpnInboundSettings = VpnInboundSettings()
 ) {
     @Deprecated("Use ipFamilySettings")
     val ipv6RoutingMode: IPv6RoutingMode
@@ -73,7 +76,8 @@ data class VpnRuntimeSettings(
         lanInbound: LanInboundSettings = LanInboundSettings(),
         dnsSettings: DnsSettings = DnsSettings(),
         smartRoutingSettings: SmartRoutingSettings = SmartRoutingSettings(),
-        perAppInboundSettings: PerAppInboundSettings = PerAppInboundSettings()
+        perAppInboundSettings: PerAppInboundSettings = PerAppInboundSettings(),
+        vpnInboundSettings: VpnInboundSettings = VpnInboundSettings()
     ) : this(
         proxyMode,
         ipv6RoutingMode.toIpFamilyRoutingSettings(),
@@ -83,7 +87,8 @@ data class VpnRuntimeSettings(
         lanInbound,
         dnsSettings,
         smartRoutingSettings,
-        perAppInboundSettings
+        perAppInboundSettings,
+        vpnInboundSettings
     )
 }
 
@@ -116,6 +121,9 @@ class SettingsRepository(
 
         private val SELECTED_NODE_ID = stringPreferencesKey("selected_node_id")
         private val PROXY_MODE = stringPreferencesKey("proxy_mode")
+        private val LEGACY_VPN_INBOUND_MODE = stringPreferencesKey("vpn_inbound_mode")
+        private val SING_BOX_VPN_INBOUND_MODE = stringPreferencesKey("sing_box_vpn_inbound_mode")
+        private val XRAY_VPN_INBOUND_MODE = stringPreferencesKey("xray_vpn_inbound_mode")
         // Keep these persisted names so the terminology change preserves existing selections.
         private val PER_APP_INBOUND_ENABLED = booleanPreferencesKey("per_app_proxy_enabled")
         private val PER_APP_INBOUND_BYPASS_MODE = booleanPreferencesKey("per_app_proxy_bypass_mode")
@@ -262,6 +270,31 @@ class SettingsRepository(
                 testedNodeIds = preferences[NODE_LIST_TEST_RESULT_NODE_IDS] ?: emptySet()
             )
         }
+
+    val vpnInboundSettings: Flow<VpnInboundSettings> = store.data.map(::decodeVpnInboundSettings)
+
+    suspend fun setVpnInboundMode(core: ProxyCore, mode: VpnInboundMode) {
+        require(mode.supports(core)) { "该入站模式不适用于此核心" }
+        store.edit { it[vpnInboundKey(core)] = mode.name }
+    }
+
+    private fun vpnInboundKey(core: ProxyCore) = when (core) {
+        ProxyCore.SING_BOX -> SING_BOX_VPN_INBOUND_MODE
+        ProxyCore.XRAY -> XRAY_VPN_INBOUND_MODE
+    }
+
+    private fun decodeVpnInboundSettings(preferences: Preferences): VpnInboundSettings {
+        val legacyCoreTun = preferences[LEGACY_VPN_INBOUND_MODE] == "CORE_TUN"
+        fun modeFor(core: ProxyCore, formerCoreTun: VpnInboundMode): VpnInboundMode {
+            val fallback = if (legacyCoreTun) formerCoreTun else VpnInboundMode.HEV
+            return enumValueOrDefault(preferences[vpnInboundKey(core)], fallback)
+                .takeIf { it.supports(core) } ?: fallback
+        }
+        return VpnInboundSettings(
+            singBox = modeFor(ProxyCore.SING_BOX, VpnInboundMode.SING_BOX_GVISOR),
+            xray = modeFor(ProxyCore.XRAY, VpnInboundMode.XRAY_TUN)
+        )
+    }
 
     /** 局域网入站设置默认关闭，避免意外暴露代理端口。 */
     val lanInboundSettings: Flow<LanInboundSettings> = store.data.map { preferences ->
@@ -444,6 +477,7 @@ class SettingsRepository(
             // VPN 启动时原子读取当前模式对应的规则与应用范围。
             smartRoutingSettings = decodeSmartRoutingSettings(preferences, mode),
             perAppInboundSettings = decodePerAppInboundSettings(preferences, mode),
+            vpnInboundSettings = decodeVpnInboundSettings(preferences)
         )
     }
 
