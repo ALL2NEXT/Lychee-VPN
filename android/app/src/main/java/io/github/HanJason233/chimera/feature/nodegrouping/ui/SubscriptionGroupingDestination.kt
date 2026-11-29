@@ -111,6 +111,34 @@ internal fun SubscriptionGroupingDestination(
             }
         }
     }
+    val onDeleteNodes: (List<Node>, (String, Boolean) -> Unit) -> Unit =
+        { nodesToDelete, onComplete ->
+            val uniqueNodes = nodesToDelete.distinctBy(Node::id)
+            var deletedCount = 0
+            var failedCount = 0
+
+            fun deleteNext(index: Int) {
+                if (index >= uniqueNodes.size) {
+                    val detail = if (failedCount > 0) {
+                        "，$failedCount 条未删除（可能正在使用或已不存在）"
+                    } else {
+                        ""
+                    }
+                    onComplete(
+                        "已删除 $deletedCount 条不合格线路$detail",
+                        deletedCount > 0 || failedCount == 0
+                    )
+                    return
+                }
+
+                onDeleteNode(uniqueNodes[index]) { _, success ->
+                    if (success) deletedCount++ else failedCount++
+                    deleteNext(index + 1)
+                }
+            }
+
+            deleteNext(0)
+        }
 
     SubscriptionGroupingScreen(
         nodes = nodes,
@@ -145,6 +173,7 @@ internal fun SubscriptionGroupingDestination(
         screenTitle = screenTitle,
         onImportNodeUris = onImportNodeUris,
         onUpdateNode = onUpdateLocalNode,
-        onDeleteNode = onDeleteNode
+        onDeleteNode = onDeleteNode,
+        onDeleteNodes = onDeleteNodes
     )
 }

@@ -23,9 +23,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Button
@@ -59,6 +58,9 @@ import io.github.HanJason233.chimera.data.model.NodeDisplaySettings
 import io.github.HanJason233.chimera.data.model.ManualGroupTestStage
 import io.github.HanJason233.chimera.data.model.ProtocolCoreSettings
 import io.github.HanJason233.chimera.data.local.HomeNodeTestResultsEntity
+import io.github.HanJason233.chimera.feature.nodetest.data.HomeTestResultCodec
+import io.github.HanJason233.chimera.network.nodetest.linktype.LinkTypeTestState
+import io.github.HanJason233.chimera.network.nodetest.unlock.UnlockTestState
 import io.github.HanJason233.chimera.ui.components.AppScreenScaffold
 import io.github.HanJason233.chimera.feature.nodetest.model.SpeedTestProgress
 
@@ -84,7 +86,8 @@ internal fun SubscriptionGroupingScreen(
     screenTitle: String = "仓库源",
     onImportNodeUris: ((String, (String, Boolean) -> Unit) -> Unit)? = null,
     onUpdateNode: ((Node, String, String, (String, Boolean) -> Unit) -> Unit)? = null,
-    onDeleteNode: ((Node, (String, Boolean) -> Unit) -> Unit)? = null
+    onDeleteNode: ((Node, (String, Boolean) -> Unit) -> Unit)? = null,
+    onDeleteNodes: ((List<Node>, (String, Boolean) -> Unit) -> Unit)? = null
 ) {
     var isClosing by remember { mutableStateOf(false) }
     val canManageNodes = onImportNodeUris != null && onUpdateNode != null && onDeleteNode != null
@@ -100,8 +103,19 @@ internal fun SubscriptionGroupingScreen(
     var manualTestDialogHidden by rememberSaveable { mutableStateOf(false) }
     var clearTestDataDialogVisible by rememberSaveable { mutableStateOf(false) }
     var isClearingTestData by rememberSaveable { mutableStateOf(false) }
+    var unqualifiedDeleteDialogVisible by rememberSaveable { mutableStateOf(false) }
+    var isDeletingUnqualifiedNodes by rememberSaveable { mutableStateOf(false) }
+    var pendingUnqualifiedNodes by remember { mutableStateOf<List<Node>>(emptyList()) }
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    val unqualifiedNodes = remember(nodes, testResults, displayedTestStage) {
+        nodes.filter { node ->
+            node.hasUnqualifiedLatestResult(
+                result = testResults[node.id],
+                fallbackStage = displayedTestStage
+            )
+        }
+    }
 
     LaunchedEffect(testProgress?.isManualGroupTest) {
         if (testProgress?.isManualGroupTest == true) {
@@ -149,17 +163,28 @@ internal fun SubscriptionGroupingScreen(
             Box {
                 IconButton(
                     onClick = { manualTestMenuExpanded = true },
-                    enabled = !isTesting && nodes.isNotEmpty()
+                    enabled = !isTesting && (nodes.isNotEmpty() || canManageNodes)
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Speed,
-                        contentDescription = "分组内手动测试"
+                        imageVector = Icons.Outlined.MoreVert,
+                        contentDescription = "更多操作"
                     )
                 }
                 DropdownMenu(
                     expanded = manualTestMenuExpanded,
                     onDismissRequest = { manualTestMenuExpanded = false }
                 ) {
+                    if (canManageNodes) {
+                        DropdownMenuItem(
+                            text = { Text("添加节点") },
+                            onClick = {
+                                manualTestMenuExpanded = false
+                                nodeUris = ""
+                                addNodeDialogVisible = true
+                            }
+                        )
+                        Divider()
+                    }
                     DropdownMenuItem(
                         text = { Text("TCPing") },
                         onClick = {
@@ -216,26 +241,28 @@ internal fun SubscriptionGroupingScreen(
                     )
                     Divider()
                     DropdownMenuItem(
+                        text = {
+                            Text(
+                                "删除不合格线路",
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        },
+                        onClick = {
+                            manualTestMenuExpanded = false
+                            pendingUnqualifiedNodes = unqualifiedNodes
+                            unqualifiedDeleteDialogVisible = true
+                        },
+                        enabled = !isTesting && !isDeletingUnqualifiedNodes &&
+                            onDeleteNodes != null && unqualifiedNodes.isNotEmpty()
+                    )
+                    Divider()
+                    DropdownMenuItem(
                         text = { Text("按照测试结果排序") },
                         onClick = {
                             manualTestMenuExpanded = false
                             onSortByTestResults()
                         },
                         enabled = !isTesting && nodes.isNotEmpty()
-                    )
-                }
-            }
-            // 节点编辑和删除已移到卡片滑动操作中；顶部只保留添加入口。
-            if (canManageNodes) {
-                IconButton(
-                    onClick = {
-                        nodeUris = ""
-                        addNodeDialogVisible = true
-                    }
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "添加节点"
                     )
                 }
             }
@@ -382,6 +409,57 @@ internal fun SubscriptionGroupingScreen(
         )
     }
 
+    if (unqualifiedDeleteDialogVisible) {
+        AppAlertDialog(
+            onDismissRequest = {
+                if (!isDeletingUnqualifiedNodes) {
+                    unqualifiedDeleteDialogVisible = false
+                    pendingUnqualifiedNodes = emptyList()
+                }
+            },
+            title = { Text("删除不合格线路？") },
+            text = {
+                Text(
+                    "将从当前列表删除 ${pendingUnqualifiedNodes.size} 条线路。按每条线路最近一次测试结果判定：TCPing、URL Test、带宽测速失败，链路检测未连接或失败，或解锁测试没有成功项的线路会被删除；未测试或结果不明确的线路会保留。"
+                )
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        unqualifiedDeleteDialogVisible = false
+                        pendingUnqualifiedNodes = emptyList()
+                    },
+                    enabled = !isDeletingUnqualifiedNodes
+                ) {
+                    Text("取消")
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val deleteNodes = onDeleteNodes ?: return@TextButton
+                        isDeletingUnqualifiedNodes = true
+                        deleteNodes(pendingUnqualifiedNodes) { message, success ->
+                            isDeletingUnqualifiedNodes = false
+                            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                            if (success) {
+                                unqualifiedDeleteDialogVisible = false
+                                pendingUnqualifiedNodes = emptyList()
+                            }
+                        }
+                    },
+                    enabled = !isDeletingUnqualifiedNodes && pendingUnqualifiedNodes.isNotEmpty()
+                ) {
+                    if (isDeletingUnqualifiedNodes) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                    } else {
+                        Text("删除", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        )
+    }
+
     if (addNodeDialogVisible && onImportNodeUris != null) {
         AppAlertDialog(
             onDismissRequest = { if (!isManagingNodes) addNodeDialogVisible = false },
@@ -510,6 +588,47 @@ internal fun SubscriptionGroupingScreen(
         }
     }
 
+}
+
+private fun Node.hasUnqualifiedLatestResult(
+    result: HomeNodeTestResultsEntity?,
+    fallbackStage: ManualGroupTestStage
+): Boolean {
+    val latestStage = result?.lastTestStage
+        ?.let { runCatching { ManualGroupTestStage.valueOf(it) }.getOrNull() }
+        ?: fallbackStage
+
+    return when (latestStage) {
+        ManualGroupTestStage.TCPING -> {
+            val latency = result?.tcpingLatency?.takeIf { it != -1 }
+                ?: if (result == null) tcpingLatency.takeIf { it != -1 } else null
+            latency != null && latency < 0
+        }
+
+        ManualGroupTestStage.URL_TEST -> {
+            val latency = result?.urlTestLatency?.takeIf { it != -1 }
+                ?: if (result == null) urlTestLatency.takeIf { it != -1 } else null
+            latency != null && latency < 0
+        }
+
+        ManualGroupTestStage.BANDWIDTH ->
+            result?.let {
+                it.lastTestStage == ManualGroupTestStage.BANDWIDTH.name &&
+                    it.downloadMbps <= 0f
+            } == true
+
+        ManualGroupTestStage.LINK_TYPE -> {
+            val json = result?.linkTypeResultJson?.takeIf(String::isNotBlank)
+            val state = json?.let { HomeTestResultCodec.decodeLinkType(it)?.state }
+            state == LinkTypeTestState.NOT_CONNECTED || state == LinkTypeTestState.ERROR
+        }
+
+        ManualGroupTestStage.IP_QUALITY -> {
+            val json = result?.unlockTestResultJson?.takeIf(String::isNotBlank)
+            val results = json?.let { HomeTestResultCodec.decodeUnlockTests(it)?.items }.orEmpty()
+            results.isNotEmpty() && results.none { it.state == UnlockTestState.UNLOCKED }
+        }
+    }
 }
 
 @Composable
