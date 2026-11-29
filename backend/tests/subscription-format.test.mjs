@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isUsableNode, toStandardUris } from "../src/domain/subscription-format/index.ts";
-import { decodeBase64, encodeBase64 } from "../src/domain/subscription-format/text.ts";
-import { decodeExternalSubscriptionContent, fetchExternalSubscription, readExternalSubscription } from "../src/services/subscriptions.ts";
-import { MAX_MANAGED_SUBSCRIPTION_BYTES } from "../src/config.ts";
+import { isUsableNode, toStandardUris } from "../src/modules/subscription/format/index.ts";
+import { decodeBase64, encodeBase64 } from "../src/modules/subscription/format/text.ts";
+import { decodeExternalSubscriptionContent } from "../src/modules/subscription/format/content.ts";
+import { fetchExternalSubscription, readExternalSubscription } from "../src/modules/subscription/subscription.service.ts";
+import { MAX_MANAGED_SUBSCRIPTION_BYTES } from "../src/modules/subscription/subscription.constants.ts";
 
 const uuid = "11111111-1111-1111-1111-111111111111";
 const localUri = `vless://${uuid}@local.example:443`;

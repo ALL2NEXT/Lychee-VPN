@@ -1,11 +1,11 @@
 package io.github.HanJason233.chimera.feature.account
 
 import android.util.Log
-import io.github.HanJason233.chimera.AppConfig
-import io.github.HanJason233.chimera.data.model.AccountInfo
-import io.github.HanJason233.chimera.data.model.ClientNotification
-import io.github.HanJason233.chimera.data.model.VpnState
-import io.github.HanJason233.chimera.network.account.AccountManager
+import io.github.HanJason233.chimera.core.platform.configuration.AppConfig
+import io.github.HanJason233.chimera.feature.account.data.model.AccountInfo
+import io.github.HanJason233.chimera.feature.notification.data.ClientNotification
+import io.github.HanJason233.chimera.shared.model.VpnState
+import io.github.HanJason233.chimera.feature.account.data.AccountManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow

@@ -1,35 +1,26 @@
 # 网络与订阅代码组织
 
-应用源码根包为 `io.github.HanJason233.chimera`。网络代码按业务职责组织，公共 HTTP 客户端与后端接口位于 `network` 根包。
+应用源码根包为 `io.github.HanJason233.chimera`。公共 HTTP 与传输层在 `core/network`，各功能维护自己的 Retrofit 接口和数据类型。
 
 ```text
-network/
-├── NetworkClient.kt
-├── ApiService.kt
-├── transport/               # native AES-GCM 通信拦截、密钥引导和响应恢复
-├── account/                 # 账号注册、登录、绑定和流量上报
-├── location/                # 节点地址与地理位置查询
-├── subscription/
-│   ├── SubscriptionParser.kt
-│   ├── SubscriptionUserInfo.kt
-│   ├── SubscriptionListParser.kt
-│   └── importer/
-│       ├── SubscriptionInputDetector.kt
-│       ├── SubscriptionTextNormalizer.kt
-│       ├── SubscriptionConverter.kt
-│       ├── ClashYamlParser.kt
-│       ├── JsonSubscriptionParser.kt
-│       └── NodeUriEncoder.kt
-└── nodetest/
-    ├── common/              # 测试代理会话与 SOCKS HTTP 探测
-    ├── latency/             # TCPing、URL 测试及各内核批量会话
-    ├── bandwidth/           # 节点带宽和上下行测速
-    ├── linktype/            # 链路类型识别
-    └── unlock/              # 解锁目标、分类与执行
+core/network/
+├── NetworkClient.kt            Retrofit 实例、通用拦截器和转换器
+├── socks/                      本机 SOCKS 端点与 HTTP 探测
+├── security/                   业务 HTTP 请求的网络策略
+└── transport/                  加密通信拦截和密钥引导
 
-feature/nodegrouping/data/icon/
-├── SubscriptionFaviconLoader.kt
-└── PersonalSourceIconStore.kt
+feature/
+├── account/data/               账号 API、账号偏好、设备身份和上报请求
+├── subscription/
+│   ├── official/               后端订阅列表加载与刷新
+│   ├── importer/               混合输入、格式转换与二维码
+│   └── SubscriptionParser.kt  下载与节点构建
+├── node/
+│   ├── location/               节点地区和 GeoIP
+│   ├── grouping/data/          私人源和图标
+│   └── testing/                延迟、带宽、链路类型与解锁测试
+├── notification/data/          公告 API 与模型
+└── settings/update/            客户端应用更新查询
 ```
 
 ## 订阅导入流程
@@ -41,7 +32,7 @@ Android 与自有后端的接口经统一拦截器封装为 native AES-256-GCM �
 3. 本地配置保存为 `LocalSubscriptionContent`，直接携带片段列表进入转换器。多份 YAML/JSON 的边界保留在列表中，不拼接后再次解码。
 4. 远程响应使用 `SubscriptionConverter` 的字符串入口，先归一化，再复用同一套片段转换流程。
 5. YAML/JSON 解析器读取节点字段，`NodeUriEncoder` 统一编码节点 URI，并补充连接参数。
-6. `SubscriptionParser` 将 URI 解析成应用节点；`MainViewModel` 负责私人源分组、导入结果与入库。
+6. `SubscriptionParser` 将 URI 解析成应用节点；`SubscriptionGroupCoordinator` 负责私人源分组、导入结果与入库。
 
 ## 依赖边界
 
@@ -49,7 +40,7 @@ Android 与自有后端的接口经统一拦截器封装为 native AES-256-GCM �
 - `SubscriptionConverter` 调度格式解析器；`NodeUriEncoder` 不反向依赖转换器或解析器。
 - `JsonSubscriptionParser` 将 JSON 字段映射到编码器使用的连接参数。`ClashYamlParser` 的原生出站 YAML 分支可以复用 JSON 适配器。
 - `SubscriptionParser` 提供本地内容与远程抓取入口，格式适配器不发起网络请求。
-- 节点测试共用 `nodetest/common` 的会话和探测能力，各测试类型在自己的子包内维护。
+- 节点测试共用 `feature/node/testing/common` 的测试会话和 `core/network/socks` 的探测能力，各测试类型在自己的子包内维护。
 - 私人源图标属于节点分组的数据能力。远程图标加载使用公共客户端，本地图标存储管理应用私有文件。
 
 相关单元测试按生产代码的包结构组织于 `app/src/test/java`。

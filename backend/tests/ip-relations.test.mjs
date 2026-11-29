@@ -5,10 +5,11 @@ import { fileURLToPath } from "node:url";
 import { setTimeout } from "node:timers/promises";
 import test from "node:test";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-import { normalizeClientIp } from "../src/domain/ip.ts";
-import { initializeUserSchemaDatabase } from "../src/services/user-store.ts";
-import { writeUserIpLink } from "../src/services/user-ip-links.ts";
-import { SYSTEM_LOG_SETTINGS_KEY, USER_SCHEMA_VERSION } from "../src/config.ts";
+import { normalizeClientIp } from "../src/infrastructure/http/client-ip.ts";
+import { initializeUserSchemaDatabase } from "../src/infrastructure/storage/user-schema.ts";
+import { writeUserIpLink } from "../src/modules/security/user-ip.repository.ts";
+import { SYSTEM_LOG_SETTINGS_KEY } from "../src/modules/system-log/system-log-settings.repository.ts";
+import { USER_SCHEMA_VERSION } from "../src/infrastructure/storage/user-schema.ts";
 
 test("IP 规范化合并 IPv6 别名，并拒绝无效地址和转发链", () => {
   assert.equal(normalizeClientIp(" 192.0.2.65 "), "192.0.2.65");

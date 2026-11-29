@@ -1,0 +1,110 @@
+
+  <section class="card tab-panel" role="tabpanel" data-panel="users">
+    <div class="user-admin-layout">
+      <section class="user-admin-workspace" aria-label="用户总表">
+        <div id="userAdminTable" class="traffic-detail-wrap">
+          <div class="loading-state">打开此模块后读取用户数据</div>
+        </div>
+      </section>
+      <aside class="user-admin-sidebar" aria-label="用户筛选和操作">
+        <section class="user-admin-control-panel user-admin-filter-panel">
+          <h3>筛选条件</h3>
+          <div class="user-admin-filter-controls">
+            <label class="user-admin-filter-field">
+              <span>关键词</span>
+              <input id="userAdminSearch" type="search" placeholder="搜索 UID、昵称、邮箱、品牌或型号" oninput="renderAdminUsers()">
+            </label>
+            <fieldset class="user-admin-filter-section">
+              <legend>封禁状态</legend>
+              <label class="user-admin-filter-toggle">
+                <span>启用筛选</span>
+                <span class="user-admin-filter-switch"><input type="checkbox" data-admin-user-filter-toggle="status" aria-label="启用封禁状态筛选" onchange="renderAdminUsers()"><span aria-hidden="true"></span></span>
+              </label>
+              <div class="user-admin-filter-options" role="radiogroup" aria-label="按封禁状态筛选">
+                <label class="user-admin-filter-option"><input type="radio" name="userAdminStatusFilter" data-admin-user-filter="status" value="active" checked disabled onchange="renderAdminUsers()">正常</label>
+                <label class="user-admin-filter-option"><input type="radio" name="userAdminStatusFilter" data-admin-user-filter="status" value="banned" disabled onchange="renderAdminUsers()">封禁</label>
+              </div>
+            </fieldset>
+            <fieldset class="user-admin-filter-section">
+              <legend>风控状态</legend>
+              <label class="user-admin-filter-toggle">
+                <span>启用筛选</span>
+                <span class="user-admin-filter-switch"><input type="checkbox" data-admin-user-filter-toggle="identity" aria-label="启用风控状态筛选" onchange="renderAdminUsers()"><span aria-hidden="true"></span></span>
+              </label>
+              <div class="user-admin-filter-options" role="radiogroup" aria-label="按风控状态筛选">
+                <label class="user-admin-filter-option"><input type="radio" name="userAdminRiskFilter" data-admin-user-filter="identity" value="human" checked disabled onchange="renderAdminUsers()">真人</label>
+                <label class="user-admin-filter-option"><input type="radio" name="userAdminRiskFilter" data-admin-user-filter="identity" value="bot" disabled onchange="renderAdminUsers()">机器人</label>
+              </div>
+            </fieldset>
+            <fieldset class="user-admin-filter-section">
+              <legend>会员状态</legend>
+              <label class="user-admin-filter-toggle">
+                <span>启用筛选</span>
+                <span class="user-admin-filter-switch"><input type="checkbox" data-admin-user-filter-toggle="membership" aria-label="启用会员状态筛选" onchange="renderAdminUsers()"><span aria-hidden="true"></span></span>
+              </label>
+              <div class="user-admin-filter-options" role="radiogroup" aria-label="按会员状态筛选">
+                <label class="user-admin-filter-option"><input type="radio" name="userAdminMembershipFilter" data-admin-user-filter="membership" value="member" checked disabled onchange="renderAdminUsers()">会员</label>
+                <label class="user-admin-filter-option"><input type="radio" name="userAdminMembershipFilter" data-admin-user-filter="membership" value="non_member" disabled onchange="renderAdminUsers()">非会员</label>
+              </div>
+            </fieldset>
+            <fieldset class="user-admin-filter-section">
+              <legend>流量条件</legend>
+              <div class="traffic-zero-filters" role="group" aria-label="流量过滤">
+                <button class="secondary user-admin-zero-filter" type="button" data-admin-zero-filter="today" aria-pressed="false" onclick="toggleAdminUserZeroFilter('today')">过滤今日零流量</button>
+                <button class="secondary user-admin-zero-filter" type="button" data-admin-zero-filter="month" aria-pressed="false" onclick="toggleAdminUserZeroFilter('month')">过滤本月零流量</button>
+                <button class="secondary user-admin-zero-filter" type="button" data-admin-zero-filter="total" aria-pressed="false" onclick="toggleAdminUserZeroFilter('total')">过滤累计零流量</button>
+              </div>
+            </fieldset>
+            <label class="user-admin-filter-field">
+              <span>排序方式</span>
+              <select id="userAdminSort" aria-label="排序用户" onchange="renderAdminUsers()">
+                <option value="created_desc">注册时间（新到旧）</option>
+                <option value="created_asc">注册时间（旧到新）</option>
+                <option value="today_desc">今日流量（高到低）</option>
+                <option value="today_asc">今日流量（低到高）</option>
+                <option value="month_desc">本月流量（高到低）</option>
+                <option value="month_asc">本月流量（低到高）</option>
+                <option value="total_desc">累计流量（高到低）</option>
+                <option value="total_asc">累计流量（低到高）</option>
+                <option value="last_report_desc">最后上报（新到旧）</option>
+                <option value="last_report_asc">最后上报（旧到新）</option>
+                <option value="nickname_asc">昵称（A-Z）</option>
+              </select>
+            </label>
+            <p id="userAdminSummary" class="user-admin-summary" role="status" aria-live="polite"></p>
+          </div>
+        </section>
+        <section class="user-admin-control-panel user-admin-operations-panel">
+          <div class="user-admin-operations-heading">
+            <div>
+              <h3>账户管理操作</h3>
+              <span id="userAdminSelectionCount" class="security-selection-count">已选择 0 个用户</span>
+            </div>
+            <div class="user-admin-header-actions">
+              <button class="secondary" type="button" onclick="openAdminUserColumnDialog()">列显示</button>
+              <button class="secondary" type="button" onclick="exportAdminUsersCsv()">导出当前结果</button>
+            </div>
+          </div>
+          <div class="user-admin-operation-controls">
+            <button id="userAdminClearSelection" class="secondary" type="button" disabled onclick="clearAdminUserSelection()">清空选择</button>
+            <button id="userAdminBatchBan" class="danger" type="button" disabled onclick="batchSetAdminUserBan(true)">封禁账户</button>
+            <button id="userAdminBatchUnban" class="secondary" type="button" disabled onclick="batchSetAdminUserBan(false)">解封账户</button>
+            <button id="userAdminBatchDelete" class="danger" type="button" disabled onclick="batchDeleteAdminUsers()">删除账户</button>
+          </div>
+          <p class="user-admin-separation-note">设备封禁请前往“设备管理”单独操作。</p>
+        </section>
+      </aside>
+    </div>
+    <dialog id="userAdminColumnDialog" class="user-admin-column-dialog" aria-labelledby="userAdminColumnDialogTitle">
+      <div class="user-admin-column-dialog-header">
+        <h3 id="userAdminColumnDialogTitle">列显示设置</h3>
+        <button class="secondary" type="button" onclick="closeAdminUserColumnDialog()">关闭</button>
+      </div>
+      <p class="user-admin-column-dialog-description">选择需要显示的用户总表列，设置保存在当前浏览器。</p>
+      <div id="userAdminColumnOptions" class="user-admin-column-groups"></div>
+      <div class="user-admin-column-dialog-actions">
+        <button class="secondary" type="button" onclick="resetAdminUserColumnVisibility()">恢复默认</button>
+        <button type="button" onclick="closeAdminUserColumnDialog()">完成</button>
+      </div>
+    </dialog>
+  </section>

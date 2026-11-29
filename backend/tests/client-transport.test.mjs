@@ -8,7 +8,7 @@ import { createInterface } from "node:readline";
 import { once } from "node:events";
 import test from "node:test";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-import { handleClientTransport, openRequestPacket, sealResponsePacket } from "../src/http/client-transport.ts";
+import { handleClientTransport, openRequestPacket, sealResponsePacket } from "../src/infrastructure/transport/client-transport.ts";
 
 const encoder = new TextEncoder();
 const requestAad = encoder.encode("chimera-transport-v1/request");

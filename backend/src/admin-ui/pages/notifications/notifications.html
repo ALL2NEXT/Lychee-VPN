@@ -1,0 +1,41 @@
+
+  <section class="card tab-panel" role="tabpanel" data-panel="notifications">
+    <div class="dashboard-heading dashboard-actions notification-admin-heading">
+      <button id="notificationCreate" type="button">新建通知</button>
+    </div>
+    <div id="notificationAdminStatus" class="notification-admin-status" role="status" aria-live="polite"></div>
+    <div id="notificationAdminList" class="notification-admin-list">
+      <div class="loading-state">打开通知管理后加载通知。</div>
+    </div>
+    <div id="notificationEditor" class="notification-modal" hidden>
+      <div class="notification-modal-scrim" data-notification-close></div>
+      <section class="notification-modal-card" role="dialog" aria-modal="true" aria-labelledby="notificationEditorTitle">
+        <header class="notification-modal-header">
+          <h3 id="notificationEditorTitle">新建通知</h3>
+          <button class="notification-modal-close" type="button" data-notification-close aria-label="关闭">×</button>
+        </header>
+        <input id="notificationId" type="hidden">
+        <label class="notification-field">标题
+          <input id="notificationTitle" maxlength="100" required placeholder="通知标题">
+        </label>
+        <label class="notification-field">正文
+          <textarea id="notificationBody" maxlength="10000" rows="8" required placeholder="支持纯文本和换行"></textarea>
+        </label>
+        <div class="notification-form-grid">
+          <label class="notification-field">重要程度
+            <select id="notificationLevel"><option value="info">普通</option><option value="important">重要</option></select>
+          </label>
+          <label class="notification-field">状态
+            <select id="notificationStatus"><option value="draft">草稿</option><option value="published">已发布</option><option value="archived">已撤回</option></select>
+          </label>
+          <label class="notification-field">开始显示时间（可选）<input id="notificationStartsAt" type="datetime-local"></label>
+          <label class="notification-field">失效时间（可选）<input id="notificationExpiresAt" type="datetime-local"></label>
+        </div>
+        <p class="notification-form-hint">时间按当前管理浏览器时区填写。已发布通知可撤回；已读状态按用户账户同步。</p>
+        <footer class="notification-modal-actions">
+          <button class="secondary" type="button" data-notification-close>取消</button>
+          <button id="notificationSave" type="button">保存通知</button>
+        </footer>
+      </section>
+    </div>
+  </section>

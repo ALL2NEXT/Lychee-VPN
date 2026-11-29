@@ -1,0 +1,13 @@
+
+     .security-selection-count { color: #5f6368; font-size: 13px; }
+
+     .security-account-table { width: max-content; min-width: 100%; border-collapse: collapse; font-size: 13px; }
+     .security-account-table th, .security-account-table td { padding: 10px 12px; text-align: left; vertical-align: middle; border-right: 1px solid #dadce0; border-bottom: 1px solid #dadce0; white-space: nowrap; }
+     .security-account-table th { position: sticky; top: 0; z-index: 1; color: #5f6368; background: #f1f3f4; }
+     .security-account-table td { color: #202124; }
+     .security-account-table code { color: #6941c6; }
+
+     .security-badge { display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 999px; color: #137333; background: #e6f4ea; font-size: 13px; font-weight: 700; }
+     .security-badge.banned { color: #b3261e; background: #fce8e6; }
+
+     .security-device-empty { margin-top: 14px; padding: 12px; color: #5f6368; border: 1px dashed #dadce0; border-radius: 8px; }

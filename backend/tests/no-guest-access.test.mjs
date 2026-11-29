@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-import { USER_SCHEMA_STATEMENTS } from "../src/config.ts";
+import { USER_SCHEMA_STATEMENTS } from "../src/infrastructure/storage/user-schema.ts";
 
 test("残留的空邮箱记录不能用于设备同步、资料修改或订阅", async (t) => {
   const buildDir = fileURLToPath(new URL("../.wrangler/build/", import.meta.url));

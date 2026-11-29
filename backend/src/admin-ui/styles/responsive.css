@@ -1,0 +1,87 @@
+    @media (max-width: 1280px) {
+      .subscription-manager-layout { grid-template-columns: 250px minmax(0, 1fr); }
+      .system-logs-toolbar { flex-wrap: wrap; }
+      .system-logs-toolbar input[type="search"] { flex: 1 1 100%; }
+      .system-logs-toolbar select { flex: 1 1 130px; }
+      .system-logs-date-filter { flex: 1 1 135px; }
+      .source-list-header, .source-row { grid-template-columns: 18px minmax(74px, 1.1fr) minmax(68px, .7fr) minmax(76px, 1fr) 42px 64px; }
+      .source-list-header-remark, .source-row > .source-row-remark,
+      .source-list-header-expiry, .source-row > .source-expiry-cell { display: none; }
+    }
+    @container user-admin-workspace (max-width: 1280px) {
+      .user-admin-table { width: max-content; min-width: 100%; table-layout: auto; }
+      .user-admin-table th, .user-admin-table td { width: auto; white-space: nowrap; overflow-wrap: normal; word-break: normal; }
+      .user-admin-table th:nth-child(2), .user-admin-table td:nth-child(2) { min-width: 200px; max-width: 320px; }
+      .user-admin-cell-ellipsis { max-width: 210px; white-space: nowrap; overflow-wrap: normal; }
+    }
+    @media (max-width: 1050px) {
+      .subscription-manager-layout { grid-template-columns: 250px minmax(0, 1fr); }
+      .source-list-header, .source-row { grid-template-columns: 18px minmax(80px, 1fr) minmax(68px, .7fr) minmax(85px, .9fr) 42px 64px; }
+      .user-admin-layout { grid-template-columns: minmax(0, 1fr) minmax(250px, 290px); gap: 12px; }
+    }
+    @media (max-width: 900px) {
+      .user-admin-layout { grid-template-columns: minmax(0, 1fr); }
+      .user-admin-workspace { order: 0; }
+      .user-admin-sidebar { order: 1; }
+    }
+    @media (max-width: 700px) {
+      :root { --dashboard-title-row-height: 96px; }
+      .dashboard-title-row { flex-wrap: wrap; gap: 8px 14px; padding: 8px 12px; }
+      .dashboard-title-row h2 { flex: 1 1 100%; }
+      .settings-save-toolbar { flex: 1 1 100%; gap: 8px 14px; }
+      .user-admin-filter-panel { padding: 14px; }
+      .user-admin-device-toolbar { grid-template-columns: minmax(0, 1fr); align-items: stretch; padding: 12px; }
+      .user-admin-device-actions { justify-content: flex-start; }
+      .user-admin-device-actions button { flex: 1 1 130px; }
+      .user-admin-device-toolbar .user-admin-summary { grid-column: auto; }
+      .user-admin-column-dialog { width: calc(100vw - 24px); max-height: calc(100vh - 24px); padding: 16px; }
+      .user-admin-column-groups, .user-admin-column-options { grid-template-columns: minmax(0, 1fr); }
+      .registration-code-issue-row { grid-template-columns: repeat(2, minmax(110px, 150px)); }
+      .registration-code-issue-row > button { grid-column: 1 / -1; justify-self: start; }
+      .registration-code-usages-dialog { width: calc(100% - 24px); padding: 16px; }
+      .system-logs-table-heading { align-items: flex-start; flex-direction: column; padding-right: 12px; padding-left: 12px; }
+      .system-logs-selection-actions { width: 100%; justify-content: flex-start; }
+      .system-logs-toolbar { align-items: stretch; flex-wrap: wrap; padding: 12px; }
+      .system-logs-toolbar input[type="search"], .system-logs-toolbar select,
+      .system-logs-date-filter, .system-logs-toolbar > button { flex: 1 1 100%; width: 100%; }
+      .api-statistics-category { min-height: 320px; }
+      .system-logs-date-separator { display: none; }
+      .system-logs-wrap { max-height: 60vh; }
+      .system-logs-pagination { grid-template-columns: 1fr auto; align-items: start; }
+      .system-logs-pagination > span { grid-column: 1 / -1; }
+      .system-logs-page-buttons { flex-wrap: wrap; }
+      .system-log-detail-drawer { width: 100vw; min-width: 0; }
+      .tab-panel[data-panel="system-logs"] .system-logs-workspace { min-height: 500px; padding: 0; }
+      body.subscriptions-fullscreen { overflow: auto; }
+      body.subscriptions-fullscreen #dashboard, body.subscriptions-fullscreen .dashboard-workspace { height: auto; min-height: 100vh; overflow: visible; }
+      body.subscriptions-fullscreen .tab-panel[data-panel="subscriptions"].active { min-height: 100vh; height: auto; overflow: visible; padding: 8px; }
+      .subscription-manager { min-height: calc(100vh - 16px); }
+      .subscription-manager-layout { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+      .subscription-group-sidebar { min-height: 138px; max-height: 180px; }
+      .subscription-group-navigation { grid-template-columns: minmax(0, 1fr); overflow-y: auto; }
+      .subscription-group-sidebar-heading { padding-bottom: 6px; }
+      .subscription-group-workspace { min-height: 520px; padding: 10px; }
+      .subscription-editor { width: calc(100vw - 16px); max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); }
+      .source-list-header, .source-row { grid-template-columns: 18px minmax(64px, 1fr) minmax(54px, .75fr) 42px 64px; column-gap: 5px; }
+      .source-list-header-traffic, .source-row > .source-traffic,
+      .source-list-header-expiry, .source-row > .source-expiry-cell,
+      .source-list-header-remark, .source-row > .source-row-remark { display: none; }
+      .source-list-header-enabled { display: block; }
+      .subscription-list-footer { align-items: flex-start; flex-direction: column; padding: 10px 0; }
+      .subscription-list-footer-actions { width: 100%; align-items: flex-end; flex-direction: column; gap: 10px; }
+      .subscription-pagination { width: 100%; justify-content: flex-end; }
+    }
+    @media (max-width: 420px) {
+      .registration-code-issue-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .subscription-group-sidebar { max-height: 220px; }
+      .subscription-group-nav-entry { grid-template-columns: 24px minmax(0, 1fr); }
+      .subscription-group-order-proxy { width: 24px; }
+      .subscription-group-nav-entry .subscription-group-nav-item { grid-template-columns: 18px minmax(0, 1fr); gap: 4px; padding: 6px 4px; }
+      .subscription-group-nav-entry .subscription-nav-count { display: none; }
+      .subscription-group-nav-actions { gap: 2px; }
+      .subscription-group-nav-toggle { width: 32px; min-width: 32px; min-height: 32px; }
+      .subscription-group-nav-toggle .subscription-switch-control { width: 32px; flex-basis: 32px; }
+      .subscription-group-nav-toggle .subscription-switch-control input { width: 32px; }
+      .subscription-group-nav-toggle .subscription-switch-control input:checked + .subscription-switch-track > span { transform: translateX(10px); }
+      .subscription-group-nav-settings { width: 30px; min-width: 30px; min-height: 32px; }
+    }
