@@ -27,11 +27,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.InsertDriveFile
-import androidx.compose.material.icons.rounded.Refresh
 import io.github.HanJason233.chimera.ui.components.AppAlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -247,7 +244,7 @@ private fun SubscriptionGroupSelectionScreen(
     var stagedLocalIconFile by remember { mutableStateOf<String?>(null) }
     var iconUrlError by remember { mutableStateOf<String?>(null) }
     var isImportingLocalIcon by remember { mutableStateOf(false) }
-    var openSwipeCardId by rememberSaveable { mutableStateOf<String?>(null) }
+    var actionGroupId by rememberSaveable { mutableStateOf<String?>(null) }
     val importScope = rememberCoroutineScope()
     val availableCountryCodes = remember(countryOptions) {
         countryOptions.mapTo(mutableSetOf()) { it.code }
@@ -515,58 +512,17 @@ private fun SubscriptionGroupSelectionScreen(
                             if (normalizedSearchQuery.isNotEmpty() || officialGroupsExpanded) {
                                 items(
                                     items = visibleSubscriptionGroups,
-                                    key = { "subscription:${it.sourceId}" }
+                                    key = { NodeGroupKey.Subscription(it.sourceId).value }
                                 ) { group ->
-                                    val swipeKey = "subscription:${group.sourceId}"
-                                    val refresh = {
-                                        onRefreshOfficialSubscription(group.sourceId) { success ->
-                                            Toast.makeText(
-                                                context,
-                                                if (success) "官方源已更新" else "官方源更新失败或当前操作繁忙",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                        }
-                                    }
-                                    SwipeActionCard(
-                                        itemKey = swipeKey,
-                                        actions = listOf(
-                                            SwipeCardAction(
-                                                icon = Icons.Rounded.ChevronRight,
-                                                label = "详情",
-                                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                onClick = { onViewSubscriptionDetails(group) }
-                                            ),
-                                            SwipeCardAction(
-                                                icon = Icons.Rounded.Refresh,
-                                                label = "刷新",
-                                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                onClick = refresh
-                                            ),
-                                        ),
-                                        revealed = openSwipeCardId == swipeKey,
-                                        onRevealedChange = { isRevealed ->
-                                            openSwipeCardId = if (isRevealed) swipeKey else null
-                                        },
-                                        onSwipeRight = {
-                                            openSwipeCardId = null
-                                            confirmDeleteOfficialSubscription(group)
-                                        }
-                                    ) { swipeModifier ->
-                                        SubscriptionGroupCard(
-                                            modifier = swipeModifier,
-                                            group = group,
-                                            nodeCount = nodeCounts[group.sourceId] ?: 0,
-                                            isRefreshing = group.sourceId in refreshingSourceIds,
-                                            selected = selectedNodeGroupId ==
-                                                NodeGroupKey.Subscription(group.sourceId).value,
-                                            onClick = {
-                                                openSwipeCardId = null
-                                                onSubscriptionSelected(group)
-                                            }
-                                        )
-                                    }
+                                    val groupId = NodeGroupKey.Subscription(group.sourceId).value
+                                    SubscriptionGroupCard(
+                                        group = group,
+                                        nodeCount = nodeCounts[group.sourceId] ?: 0,
+                                        isRefreshing = group.sourceId in refreshingSourceIds,
+                                        selected = selectedNodeGroupId == groupId,
+                                        onLongClick = { actionGroupId = groupId },
+                                        onClick = { onSubscriptionSelected(group) }
+                                    )
                                     Divider(
                                         modifier = Modifier.fillMaxWidth(),
                                         color = MaterialTheme.colorScheme.outlineVariant
@@ -590,73 +546,16 @@ private fun SubscriptionGroupSelectionScreen(
                                     items = visibleUserGroups,
                                     key = NodeGroupSummary::id
                                 ) { group ->
-                                    val swipeKey = group.id
-                                    val refresh = {
-                                        onRefreshUserGroup(group.id.removePrefix("imported:")) { result ->
-                                            val message = when (result) {
-                                                SubscriptionGroupRefreshResult.REFRESHED ->
-                                                    "私人源已更新"
-                                                SubscriptionGroupRefreshResult.INVALID ->
-                                                    "订阅内容中未找到可用节点"
-                                                SubscriptionGroupRefreshResult.FETCH_FAILED ->
-                                                    "订阅链接获取失败"
-                                                SubscriptionGroupRefreshResult.NOT_FOUND ->
-                                                    "私人源不存在"
-                                                SubscriptionGroupRefreshResult.BUSY ->
-                                                    "当前操作繁忙，请稍后重试"
-                                            }
-                                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                    val edit = { editGroup(group) }
-                                    SwipeActionCard(
-                                        itemKey = swipeKey,
-                                        actions = listOf(
-                                            SwipeCardAction(
-                                                icon = Icons.Rounded.ChevronRight,
-                                                label = "详情",
-                                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                onClick = { onViewUserGroupDetails(group) }
-                                            ),
-                                            SwipeCardAction(
-                                                icon = Icons.Rounded.Refresh,
-                                                label = "刷新",
-                                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                onClick = refresh
-                                            ),
-                                            SwipeCardAction(
-                                                icon = Icons.Rounded.Edit,
-                                                label = "编辑",
-                                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                                                onClick = edit
-                                            )
-                                        ),
-                                        revealed = openSwipeCardId == swipeKey,
-                                        onRevealedChange = { isRevealed ->
-                                            openSwipeCardId = if (isRevealed) swipeKey else null
-                                        },
-                                        onSwipeRight = {
-                                            openSwipeCardId = null
-                                            confirmDeleteGroup(group)
-                                        }
-                                    ) { swipeModifier ->
-                                        UserSubscriptionGroupCard(
-                                            modifier = swipeModifier,
-                                            group = group,
-                                            nodeCount = personalNodeCounts[
-                                                group.id.removePrefix("imported:")
-                                            ] ?: 0,
-                                            isRefreshing = group.id in refreshingSourceIds,
-                                            selected = selectedNodeGroupId == group.id,
-                                            onClick = {
-                                                openSwipeCardId = null
-                                                onUserGroupSelected(group)
-                                            }
-                                        )
-                                    }
+                                    UserSubscriptionGroupCard(
+                                        group = group,
+                                        nodeCount = personalNodeCounts[
+                                            group.id.removePrefix("imported:")
+                                        ] ?: 0,
+                                        isRefreshing = group.id in refreshingSourceIds,
+                                        selected = selectedNodeGroupId == group.id,
+                                        onLongClick = { actionGroupId = group.id },
+                                        onClick = { onUserGroupSelected(group) }
+                                    )
                                     Divider(
                                         modifier = Modifier.fillMaxWidth(),
                                         color = MaterialTheme.colorScheme.outlineVariant
@@ -710,6 +609,55 @@ private fun SubscriptionGroupSelectionScreen(
                 text = { Text("智能导入") }
             )
         }
+    }
+
+    when (val groupKey = NodeGroupKey.parse(actionGroupId)) {
+        is NodeGroupKey.Subscription -> {
+            subscriptionGroups.firstOrNull { it.sourceId == groupKey.sourceId }?.let { group ->
+                SubscriptionGroupActionsDialog(
+                    sourceName = group.name,
+                    onDismissRequest = { actionGroupId = null },
+                    onViewDetails = { onViewSubscriptionDetails(group) },
+                    onRefresh = {
+                        onRefreshOfficialSubscription(group.sourceId) { success ->
+                            Toast.makeText(
+                                context,
+                                if (success) "官方源已更新" else "官方源更新失败或当前操作繁忙",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    onDelete = { confirmDeleteOfficialSubscription(group) },
+                    deleteLabel = "移除"
+                )
+            }
+        }
+
+        is NodeGroupKey.Imported -> {
+            userGroups.firstOrNull { it.id == groupKey.value }?.let { group ->
+                SubscriptionGroupActionsDialog(
+                    sourceName = group.name,
+                    onDismissRequest = { actionGroupId = null },
+                    onViewDetails = { onViewUserGroupDetails(group) },
+                    onRefresh = {
+                        onRefreshUserGroup(groupKey.groupId) { result ->
+                            val message = when (result) {
+                                SubscriptionGroupRefreshResult.REFRESHED -> "私人源已更新"
+                                SubscriptionGroupRefreshResult.INVALID -> "订阅内容中未找到可用节点"
+                                SubscriptionGroupRefreshResult.FETCH_FAILED -> "订阅链接获取失败"
+                                SubscriptionGroupRefreshResult.NOT_FOUND -> "私人源不存在"
+                                SubscriptionGroupRefreshResult.BUSY -> "当前操作繁忙，请稍后重试"
+                            }
+                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onDelete = { confirmDeleteGroup(group) },
+                    onEdit = { editGroup(group) }
+                )
+            }
+        }
+
+        else -> Unit
     }
 
     if (countryDialogVisible) {

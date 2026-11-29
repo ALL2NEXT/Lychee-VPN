@@ -206,7 +206,7 @@ fun NodeGroupingDestination(
 
             NodeGroupingMode.WAREHOUSE -> SubscriptionGroupSelectionDestination(
                 viewModel = viewModel,
-                // 卡片点击只更新主页筛选范围，右侧箭头才进入该订阅的线路详情。
+                // 点按更新主页筛选范围，长按弹窗中的「详情」进入订阅线路列表。
                 onSubscriptionSelected = { group ->
                     viewModel.setSubscriptionSource(group.sourceId)
                 },

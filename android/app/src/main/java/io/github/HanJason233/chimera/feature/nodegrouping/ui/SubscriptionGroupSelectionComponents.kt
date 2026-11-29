@@ -6,9 +6,14 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +32,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material3.Button
@@ -36,6 +44,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -46,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -64,6 +74,7 @@ import io.github.HanJason233.chimera.data.model.PersonalSourceUserAgentMode
 import io.github.HanJason233.chimera.data.model.SubscriptionGroup
 import io.github.HanJason233.chimera.feature.nodegrouping.data.icon.SubscriptionFaviconLoader
 import io.github.HanJason233.chimera.feature.nodegrouping.data.icon.PersonalSourceIconStore
+import io.github.HanJason233.chimera.ui.components.AppAlertDialog
 import io.github.HanJason233.chimera.util.TrafficUsageFormatter
 import java.time.Instant
 import java.time.ZoneId
@@ -184,6 +195,7 @@ internal fun SubscriptionGroupCard(
     nodeCount: Int,
     isRefreshing: Boolean,
     selected: Boolean,
+    onLongClick: () -> Unit,
     onClick: () -> Unit
 ) {
     GroupCard(
@@ -194,6 +206,7 @@ internal fun SubscriptionGroupCard(
         updatedAt = group.updatedAt,
         status = "长期有效",
         selected = selected,
+        onLongClick = onLongClick,
         onClick = onClick
     )
 }
@@ -205,6 +218,7 @@ internal fun UserSubscriptionGroupCard(
     nodeCount: Int,
     isRefreshing: Boolean,
     selected: Boolean,
+    onLongClick: () -> Unit,
     onClick: () -> Unit
 ) {
     GroupCard(
@@ -220,8 +234,79 @@ internal fun UserSubscriptionGroupCard(
         updatedAt = group.subscriptionUpdatedAt,
         status = personalSubscriptionStatus(group),
         selected = selected,
+        onLongClick = onLongClick,
         onClick = onClick
     )
+}
+
+@Composable
+internal fun SubscriptionGroupActionsDialog(
+    sourceName: String,
+    onDismissRequest: () -> Unit,
+    onViewDetails: () -> Unit,
+    onRefresh: () -> Unit,
+    onDelete: () -> Unit,
+    deleteLabel: String = "删除",
+    onEdit: (() -> Unit)? = null
+) {
+    fun selectAction(action: () -> Unit) {
+        onDismissRequest()
+        action()
+    }
+
+    AppAlertDialog(
+        onDismissRequest = onDismissRequest,
+        title = { Text(sourceName, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                SubscriptionGroupActionRow("详情", Icons.Rounded.ChevronRight) {
+                    selectAction(onViewDetails)
+                }
+                SubscriptionGroupActionRow("刷新", Icons.Rounded.Refresh) {
+                    selectAction(onRefresh)
+                }
+                if (onEdit != null) {
+                    SubscriptionGroupActionRow("编辑", Icons.Rounded.Edit) {
+                        selectAction(onEdit)
+                    }
+                }
+                SubscriptionGroupActionRow(
+                    label = deleteLabel,
+                    icon = Icons.Rounded.Delete,
+                    color = MaterialTheme.colorScheme.error
+                ) {
+                    selectAction(onDelete)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismissRequest) {
+                Text("取消")
+            }
+        }
+    )
+}
+
+@Composable
+private fun SubscriptionGroupActionRow(
+    label: String,
+    icon: ImageVector,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = color)
+        Text(text = label, color = color, style = MaterialTheme.typography.bodyLarge)
+    }
 }
 
 @Composable
@@ -302,6 +387,7 @@ private fun GroupCard(
     updatedAt: Long? = null,
     status: String? = null,
     selected: Boolean,
+    onLongClick: () -> Unit,
     onClick: () -> Unit
 ) {
     ModernGroupCard(
@@ -317,10 +403,12 @@ private fun GroupCard(
         updatedAt = updatedAt,
         status = status,
         selected = selected,
+        onLongClick = onLongClick,
         onClick = onClick
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ModernGroupCard(
     modifier: Modifier = Modifier,
@@ -335,6 +423,7 @@ private fun ModernGroupCard(
     updatedAt: Long?,
     status: String?,
     selected: Boolean,
+    onLongClick: () -> Unit,
     onClick: () -> Unit
 ) {
     val parsedIconMode = remember(iconMode) {
@@ -418,7 +507,16 @@ private fun ModernGroupCard(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .combinedClickable(
+                role = Role.Button,
+                onLongClickLabel = "打开仓库源操作",
+                onLongClick = onLongClick,
+                onClick = onClick
+            )
+            .pointerInput(Unit) {
+                // 横向拖动取消点按和长按，避免滑动误触。
+                detectHorizontalDragGestures { _, _ -> }
+            },
         color = if (selected) {
             MaterialTheme.colorScheme.primaryContainer
         } else {
