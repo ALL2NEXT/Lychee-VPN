@@ -55,6 +55,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.HanJason233.chimera.AppConfig
 import io.github.HanJason233.chimera.data.model.BackendAppSettings
 
 @Composable
@@ -131,9 +132,9 @@ fun StartupAccountScreen(
                     )
                     Text(
                         text = if (isRegistration) {
-                            "注册荔枝VPN，开启全新体验"
+                            "注册 ${AppConfig.BRAND_NAME}，开启全新体验"
                         } else {
-                            "登录荔枝VPN，继续你的旅程"
+                            "登录 ${AppConfig.BRAND_NAME}，继续你的旅程"
                         },
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -306,7 +307,7 @@ fun StartupAccountScreen(
                         )
                     }
                     Text(
-                        text = "跳过登录与注册，使用本机保存的数据，不连接 Chimera 后台。",
+                        text = "跳过登录与注册，使用本机保存的数据，不连接 ${AppConfig.BRAND_NAME} 后台。",
                         modifier = Modifier.fillMaxWidth(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp

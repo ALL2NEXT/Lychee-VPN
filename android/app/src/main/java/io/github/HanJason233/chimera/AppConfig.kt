@@ -9,6 +9,9 @@ import io.github.HanJason233.chimera.data.model.UrlTestTargets
  * 应用配置常量
  */
 object AppConfig {
+    const val BRAND_NAME = BuildConfig.BRAND_NAME
+    const val HTTP_USER_AGENT = BRAND_NAME
+
     // Cloudflare Worker 默认地址；主页连续点击标题五次可以切换到其他后端。
     const val DEFAULT_BACKEND_URL = "https://test.11145149.xyz"
     private const val LEGACY_DEFAULT_BACKEND_URL = "https://chimera.11145149.xyz"
@@ -112,10 +115,6 @@ object AppConfig {
     const val VPN_DNS_PRIMARY = "8.8.8.8"
     const val VPN_DNS_PRIMARY_IPV6 = "2001:4860:4860::8888"
     const val VPN_DNS_CHINA = "223.5.5.5" // 国内 DNS（智能分流模式使用）
-    val HTTP_USER_AGENT: String
-        get() = "Chimera/${io.github.HanJason233.chimera.BuildConfig.VERSION_NAME}"
-
-
     // Notification
     const val NOTIFICATION_CHANNEL_ID = "vpn_service"
     const val NOTIFICATION_ID = 1

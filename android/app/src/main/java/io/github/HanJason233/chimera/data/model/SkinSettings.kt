@@ -27,8 +27,6 @@ enum class HomeIconMotionEffect(val storageName: String, val displayName: String
 
 /** 应用唯一的全局外观配置，修改后直接作用于整个应用。 */
 data class SkinSettings(
-    /** 启动器图标预设决定应用显示名称和图标。 */
-    val appDisplayName: String = DEFAULT_APP_DISPLAY_NAME,
     val appIconPresetId: String = DEFAULT_APP_ICON_PRESET_ID,
     val baseColorArgb: Long = DEFAULT_BASE_COLOR_ARGB,
     val themeMode: SkinThemeMode = SkinThemeMode.LIGHT,
@@ -74,7 +72,6 @@ data class SkinSettings(
         )
 
     companion object {
-        const val DEFAULT_APP_DISPLAY_NAME = "荔枝VPN"
         const val DEFAULT_APP_ICON_PRESET_ID = "android"
         const val DEFAULT_BASE_COLOR_ARGB: Long = 0xFF37474FL
     }

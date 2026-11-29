@@ -3,6 +3,7 @@ package io.github.HanJason233.chimera.core.singbox
 import android.content.Context
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import io.github.HanJason233.chimera.AppConfig
 import io.github.HanJason233.chimera.core.CoreSession
 import io.github.HanJason233.chimera.core.LocalSocksEndpoint
 import io.github.HanJason233.chimera.core.NativeCoreSession
@@ -39,6 +40,7 @@ internal class SingBoxNativeSession(
             .openConnection(Proxy.NO_PROXY) as HttpURLConnection
         try {
             connection.requestMethod = "GET"
+            connection.setRequestProperty("User-Agent", AppConfig.HTTP_USER_AGENT)
             connection.connectTimeout = 750
             connection.readTimeout = 750
             if (connection.responseCode == HttpURLConnection.HTTP_OK) {
@@ -55,6 +57,7 @@ internal class SingBoxNativeSession(
             .openConnection(Proxy.NO_PROXY) as HttpURLConnection
         try {
             connection.requestMethod = "PUT"
+            connection.setRequestProperty("User-Agent", AppConfig.HTTP_USER_AGENT)
             connection.doOutput = true
             connection.connectTimeout = 750
             connection.readTimeout = 750

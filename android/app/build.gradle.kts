@@ -23,6 +23,24 @@ abstract class NativeBinaryBuildTask : DefaultTask() {
     abstract val outputDirectory: DirectoryProperty
 }
 
+val brandingProperties = Properties().apply {
+    load(providers.fileContents(rootProject.layout.projectDirectory.file("branding.properties"))
+        .asText.get().reader())
+}
+val appDisplayName = providers.gradleProperty("branding.appName")
+    .getOrElse(brandingProperties.getProperty("appName", "")).trim()
+val brandName = providers.gradleProperty("branding.brandName")
+    .getOrElse(brandingProperties.getProperty("brandName", "")).trim()
+require(appDisplayName.isNotEmpty() && appDisplayName.none(Char::isISOControl)) {
+    "branding.properties appName must be non-empty and contain no control characters"
+}
+require(brandName.isNotEmpty() && brandName.all { it in ' '..'~' }) {
+    "branding.properties brandName must be non-empty printable ASCII for HTTP User-Agent"
+}
+
+fun quotedBrandingValue(value: String): String =
+    "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
 val singBoxNdkVersion = "28.0.13004108"
 // Android 构建固定只生成 arm64-v8a（64 位 ARM / V8）版本。
 val targetAbis = listOf("arm64-v8a")
@@ -370,6 +388,8 @@ android {
         targetSdk = 35
         versionCode = 23
         versionName = "1.0.0"
+        resValue("string", "app_name", quotedBrandingValue(appDisplayName))
+        buildConfigField("String", "BRAND_NAME", quotedBrandingValue(brandName))
         buildConfigField("String", "SING_BOX_CORE_VERSION", "\"$singBoxCoreVersion\"")
         buildConfigField("String", "XRAY_CORE_VERSION", "\"$xrayCoreVersion\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -461,6 +481,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        resValues = true
     }
 
     packaging {

@@ -18,6 +18,7 @@ import okio.Buffer
 import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.toByteString
 import java.io.IOException
+import io.github.HanJason233.chimera.AppConfig
 import io.github.HanJason233.chimera.security.handling.SecurityReportRequestTag
 
 private const val TRANSPORT_TYPE = "application/vnd.chimera.encrypted"
@@ -70,7 +71,7 @@ internal class BackendTransportInterceptor(
             crypto.create(publicKey).use { session ->
                 val packet = try { session.seal(plaintext) } finally { plaintext.fill(0) }
                 val encrypted = Request.Builder().url(endpoint)
-                    .header("User-Agent", original.header("User-Agent") ?: "Chimera")
+                    .header("User-Agent", original.header("User-Agent") ?: AppConfig.HTTP_USER_AGENT)
                     .header("Accept", TRANSPORT_TYPE)
                     .header("Cache-Control", "no-store")
                     .tag(
@@ -108,7 +109,7 @@ internal class BackendTransportInterceptor(
         val keyUrl = endpoint.newBuilder().addPathSegment("key").build()
         cachedKey?.takeIf { it.url == keyUrl && it.expiresAt > clock() }?.let { return it.bytes }
         val request = Request.Builder().url(keyUrl)
-            .header("User-Agent", original.header("User-Agent") ?: "Chimera")
+            .header("User-Agent", original.header("User-Agent") ?: AppConfig.HTTP_USER_AGENT)
             .header("Accept", "application/pkix-key")
             .tag(
                 SecurityReportRequestTag::class.java,

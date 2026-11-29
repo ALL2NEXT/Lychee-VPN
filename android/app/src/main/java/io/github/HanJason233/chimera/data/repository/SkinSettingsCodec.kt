@@ -25,11 +25,6 @@ internal object SkinSettingsCodec {
                 .takeIf { it.isNotBlank() && it != JSONObject.NULL.toString() }
 
             return SkinSettings(
-                appDisplayName = storedSettings.optString(
-                    "appDisplayName",
-                    SkinSettings.DEFAULT_APP_DISPLAY_NAME
-                ).trim().ifBlank { SkinSettings.DEFAULT_APP_DISPLAY_NAME }
-                    .let { if (it == "Firefly") "Chimera" else it },
                 appIconPresetId = storedSettings.optString(
                     "appIconPresetId",
                     SkinSettings.DEFAULT_APP_ICON_PRESET_ID
@@ -125,7 +120,6 @@ internal object SkinSettingsCodec {
     }
 
     internal fun encodeSkinSettings(settings: SkinSettings): String = JSONObject().apply {
-        put("appDisplayName", settings.appDisplayName)
         put("appIconPresetId", settings.appIconPresetId)
         put("baseColorArgb", normalizeSkinColor(settings.baseColorArgb))
         put("themeMode", settings.themeMode.storageName)

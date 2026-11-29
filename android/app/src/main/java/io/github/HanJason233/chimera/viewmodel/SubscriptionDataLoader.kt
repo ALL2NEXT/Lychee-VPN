@@ -86,7 +86,7 @@ internal class SubscriptionDataLoader(
         forceSourceRefresh: Boolean = false
     ): Boolean {
         if (accountManager.isOfflineMode()) {
-            onMessage("离线模式下不会连接 Chimera 后台刷新线路")
+            onMessage("离线模式下不会连接 ${AppConfig.BRAND_NAME} 后台刷新线路")
             return false
         }
         return initializeMutex.withLock {

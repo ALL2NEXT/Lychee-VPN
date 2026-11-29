@@ -1,6 +1,16 @@
-# Chimera Android
+# Android 客户端
 
 Native security checks and their Gradle build switches are documented in [docs/native-security.md](docs/native-security.md).
+
+## 应用名称与品牌
+
+修改 [branding.properties](branding.properties) 后重新构建 APK。`appName` 设置桌面、应用内名称和系统 VPN 会话名称，`brandName` 设置品牌文案和应用自身请求的默认 HTTP User-Agent。私人源可以自动匹配兼容的 User-Agent，也可按源设定固定值。
+
+也可以在一条构建命令中临时覆盖两个值。
+
+```powershell
+.\gradlew.bat :app:assembleDebug '-Pbranding.appName=示例应用' '-Pbranding.brandName=example'
+```
 
 ## 安全防护构建配置
 

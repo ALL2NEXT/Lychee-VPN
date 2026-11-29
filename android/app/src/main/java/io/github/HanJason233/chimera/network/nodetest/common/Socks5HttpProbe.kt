@@ -3,6 +3,7 @@ package io.github.HanJason233.chimera.network.nodetest.common
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Call
+import io.github.HanJason233.chimera.AppConfig
 import io.github.HanJason233.chimera.core.LocalSocksEndpoint
 import io.github.HanJason233.chimera.security.handling.SecurityNetworkPolicy
 import java.io.BufferedInputStream
@@ -146,7 +147,7 @@ internal object Socks5HttpProbe {
             .build()
         val request = Request.Builder()
             .url(targetUrl)
-            .header("User-Agent", "liuying-vpn-probe")
+            .header("User-Agent", AppConfig.HTTP_USER_AGENT)
             .get()
             .build()
         try {
@@ -518,7 +519,7 @@ internal object Socks5HttpProbe {
             "Host" to hostHeader,
             "Connection" to "close",
             "Accept-Encoding" to "identity",
-            "User-Agent" to "liuying-vpn-probe"
+            "User-Agent" to AppConfig.HTTP_USER_AGENT
         )
         headers.forEach { (name, value) ->
             require(name.isNotBlank() && '\r' !in name && '\n' !in name)

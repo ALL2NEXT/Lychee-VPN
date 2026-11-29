@@ -143,14 +143,12 @@ internal class UnlockTestRunner(private val endpoint: LocalSocksEndpoint) : Clos
     private fun request(
         url: String,
         followRedirects: Boolean = true,
-        userAgent: String = BROWSER_USER_AGENT,
-        accept: String = BROWSER_ACCEPT,
+        accept: String = DEFAULT_ACCEPT,
         headers: Map<String, String> = emptyMap(),
         method: String = "GET",
         requestBody: String? = null
     ): UnlockHttpResponse {
         val requestHeaders = linkedMapOf(
-            "User-Agent" to userAgent,
             "Accept" to accept,
             "Accept-Language" to "en-US,en;q=0.9,zh-CN;q=0.8,zh;q=0.7",
             "Cache-Control" to "no-cache"
@@ -195,10 +193,7 @@ internal class UnlockTestRunner(private val endpoint: LocalSocksEndpoint) : Clos
     private companion object {
         const val TIMEOUT_MILLISECONDS = 15_000L
         const val MAX_BODY_BYTES = 1 * 1024 * 1024
-        const val BROWSER_USER_AGENT =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-                "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-        const val BROWSER_ACCEPT =
+        const val DEFAULT_ACCEPT =
             "text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.8,*/*;q=0.7"
         const val OPENAI_TRACE_URL = "https://chat.openai.com/cdn-cgi/trace"
         const val OPENAI_COMPLIANCE_URL = "https://api.openai.com/compliance/cookie_requirements"
