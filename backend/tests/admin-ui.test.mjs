@@ -1,10 +1,23 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
 
-const scripts = ['user-management', 'settings-drafts', 'settings'].map(name =>
-  readFileSync(new URL('../src/admin-ui/scripts/' + name + '.client.js', import.meta.url), 'utf8'));
+const readScript = path => readFileSync(new URL('../src/admin-ui/' + path, import.meta.url), 'utf8');
+const scripts = [
+  readScript('pages/users/user-management.client.js'),
+  readScript('pages/settings/settings-drafts.client.js'),
+  [
+    'pages/subscriptions/subscriptions.client.js',
+    'pages/settings/fill-state.client.js',
+    'pages/subscriptions/read-subscriptions.client.js',
+    'pages/settings/form.client.js',
+    'pages/registration-codes/registration-codes.client.js',
+    'pages/vip-codes/vip-codes.client.js',
+    'pages/registration-codes/issue-registration-codes.client.js',
+    'pages/settings/settings.client.js',
+  ].map(readScript).join(''),
+];
 
 // Small DOM/API adapters keep these tests focused on browser-script behavior,
 // without accessing a real Worker or substituting the save/filter functions.
@@ -101,7 +114,12 @@ function harness() {
 
 test('注册状态筛选已移除，封禁状态筛选仍可用', () => {
   const h = harness();
-  const html = readFileSync(new URL('../src/admin-ui/document.html', import.meta.url), 'utf8');
+  const pages = new URL('../src/admin-ui/pages/', import.meta.url);
+  const panels = readdirSync(pages, { recursive: true })
+    .filter(path => path.endsWith('.html'))
+    .map(path => readFileSync(new URL(path.replaceAll('\\', '/'), pages), 'utf8'));
+  const document = readFileSync(new URL('../src/admin-ui/layout/document.html', import.meta.url), 'utf8');
+  const html = document.replace('<!-- __ADMIN_PANELS__ -->', () => panels.join(''));
   assert.equal(html.includes('data-admin-user-filter-toggle="type"'), false);
   assert.equal(scripts[2].includes('data-field="allowedAccountTypes"'), false);
   h.filterState.enabled = true;

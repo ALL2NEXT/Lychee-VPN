@@ -1,0 +1,12 @@
+     .login-gate { max-width: 430px; margin: 12vh auto 0; }
+     .login-gate h1 { margin-bottom: 10px; }
+     .login-gate .card { margin-top: 18px; }
+     #loginStatus { min-height: 24px; color: #b3261e; margin-top: 10px; }
+     .field { display: flex; flex-direction: column; gap: 6px; }
+    input, textarea, select { box-sizing: border-box; width: 100%; color: #202124; background: #ffffff; border: 1px solid #dadce0; border-radius: 8px; padding: 10px; }
+    input[type="checkbox"] { width: auto; accent-color: #1a73e8; transform: scale(1.15); margin-right: 8px; }
+    textarea { min-height: 110px; resize: vertical; }
+    button { cursor: pointer; border: 0; border-radius: 8px; padding: 10px 14px; margin: 10px 8px 0 0; background: #1a73e8; color: #ffffff; font-weight: 700; }
+    button.secondary { background: #dadce0; color: #202124; }
+    button.danger { background: #fce8e6; color: #b3261e; }
+    .check { display: flex; align-items: center; margin: 8px 0; }

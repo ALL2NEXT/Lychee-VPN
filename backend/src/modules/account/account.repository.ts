@@ -1,0 +1,188 @@
+import type { Env } from "../../infrastructure/runtime/env.ts";
+import type { AccountType, PublicAccount, User } from "./account.types.ts";
+import type { AccountRow, TrafficFields, UserRow } from "./account.rows.ts";
+import {
+  accountTypeForUser,
+  defaultNickname,
+  normalizeAndroidSdk,
+  normalizeNickname,
+  normalizeStoredUid,
+  normalizeUserIdentityType,
+  normalizeUid,
+  normalizeUserReference,
+} from "./account.domain.ts";
+import { bytesToMegabytes } from "../../shared/traffic-bytes.ts";
+import { usagePeriodKeys } from "../../shared/time.ts";
+import { cleanText } from "../../shared/values.ts";
+import { ensureUserSchema } from "../../infrastructure/storage/user-schema.ts";
+
+export async function resolveUserIdentity(env: Env, reference: unknown) {
+  const normalized = normalizeUserReference(reference);
+  if (!normalized) return null;
+  const db = await ensureUserSchema(env);
+  let row = null;
+  if (normalizeUid(normalized)) {
+    row = await db.prepare("SELECT id AS user_id, uid FROM users_mb WHERE uid = ?")
+      .bind(normalized).first<{ user_id: number; uid: string }>();
+  } else {
+    row = await db.prepare(
+      "SELECT u.id AS user_id, u.uid FROM users_mb u " +
+      "JOIN user_devices_mb d ON d.user_id = u.id WHERE d.device_id = ?",
+    ).bind(normalized).first<{ user_id: number; uid: string }>();
+  }
+  return row
+    ? { userId: Number(row.user_id), uid: normalizeStoredUid(row.uid) }
+    : null;
+}
+
+export async function readUser(env: Env, userId: number) {
+  const db = await ensureUserSchema(env);
+  const normalizedUserId = Number(userId);
+  if (!Number.isInteger(normalizedUserId) || normalizedUserId <= 0) return null;
+  const row = await db.prepare(
+    "SELECT u.*, d.brand AS device_brand, d.model AS device_model, " +
+    "d.android_version AS device_android_version, d.android_sdk AS device_android_sdk, " +
+    "d.app_version AS device_app_version " +
+    "FROM users_mb u LEFT JOIN user_devices_mb d ON d.id = (" +
+    "SELECT id FROM user_devices_mb WHERE user_id = u.id " +
+    "ORDER BY last_seen_at DESC, id DESC LIMIT 1" +
+    ") WHERE u.id = ?",
+  ).bind(normalizedUserId).first<UserRow>();
+  return row ? rowToUser(row) : null;
+}
+
+export async function readUserWithTraffic(env: Env, userId: number, now = new Date()) {
+  const db = await ensureUserSchema(env);
+  const normalizedUserId = Number(userId);
+  if (!Number.isInteger(normalizedUserId) || normalizedUserId <= 0) return null;
+  const { day, month } = usagePeriodKeys(now);
+  const row = await db.prepare(
+    `SELECT
+       u.*,
+       d.brand AS device_brand,
+       d.model AS device_model,
+       d.android_version AS device_android_version,
+       d.android_sdk AS device_android_sdk,
+       d.app_version AS device_app_version,
+       COALESCE(SUM(CASE WHEN r.usage_day = ? THEN r.upload_bytes ELSE 0 END), 0)
+         AS today_upload_bytes,
+       COALESCE(SUM(CASE WHEN r.usage_day = ? THEN r.download_bytes ELSE 0 END), 0)
+         AS today_download_bytes,
+       COALESCE(SUM(CASE WHEN substr(r.usage_day, 1, 7) = ? THEN r.upload_bytes ELSE 0 END), 0)
+         AS month_upload_bytes,
+       COALESCE(SUM(CASE WHEN substr(r.usage_day, 1, 7) = ? THEN r.download_bytes ELSE 0 END), 0)
+         AS month_download_bytes,
+       COALESCE(SUM(r.upload_bytes), 0) AS total_upload_bytes,
+       COALESCE(SUM(r.download_bytes), 0) AS total_download_bytes,
+       MAX(r.reported_at) AS last_report_at
+     FROM users_mb u
+     LEFT JOIN user_devices_mb d ON d.id = (
+       SELECT id FROM user_devices_mb
+       WHERE user_id = u.id
+       ORDER BY last_seen_at DESC, id DESC LIMIT 1
+     )
+     LEFT JOIN user_usage_mb r ON r.user_id = u.id
+     WHERE u.id = ?
+     GROUP BY u.id`,
+  ).bind(day, day, month, month, normalizedUserId).first<UserRow>();
+  if (!row) return null;
+  return {
+    ...rowToUser(row),
+    traffic: accountTrafficFromRow(row),
+  };
+}
+
+function accountTrafficFromRow(row: Partial<TrafficFields>) {
+  const period = (uploadValue: unknown, downloadValue: unknown) => {
+    const uploadBytes = safeTrafficBytes(uploadValue);
+    const downloadBytes = safeTrafficBytes(downloadValue);
+    return {
+      uploadBytes,
+      downloadBytes,
+      totalBytes: safeTrafficBytes(uploadBytes + downloadBytes),
+    };
+  };
+  return {
+    today: period(row.today_upload_bytes, row.today_download_bytes),
+    month: period(row.month_upload_bytes, row.month_download_bytes),
+    total: period(row.total_upload_bytes, row.total_download_bytes),
+    lastReportAt: cleanText(row.last_report_at) || null,
+  };
+}
+
+function safeTrafficBytes(value: unknown) {
+  const bytes = Number(value);
+  if (!Number.isFinite(bytes) || bytes <= 0) return 0;
+  return Math.min(Math.round(bytes), Number.MAX_SAFE_INTEGER);
+}
+
+export function rowToUser(row: AccountRow): User {
+  const uid = normalizeStoredUid(row.uid);
+  return {
+    uid,
+    nickname: normalizeNickname(row.nickname, defaultNickname(uid)),
+    accountType: accountTypeForUser(row),
+    email: cleanText(row.email),
+    brand: cleanText(row.device_brand ?? row.brand),
+    model: cleanText(row.device_model ?? row.model),
+    androidVersion: cleanText(row.device_android_version ?? row.android_version),
+    androidSdk: normalizeAndroidSdk(row.device_android_sdk ?? row.android_sdk),
+    appVersion: cleanText(row.device_app_version ?? row.app_version),
+    createdAt: cleanText(row.created_at),
+    vipExpiresAt: cleanText(row.vip_expires_at) || null,
+    vipActive: Date.parse(cleanText(row.vip_expires_at)) > Date.now(),
+  };
+}
+
+export function publicAccount(user: User | null): PublicAccount {
+  if (!user) throw new Error("account_not_found");
+  if (!cleanText(user.email)) throw new Error("account_not_found");
+  const accountType: AccountType = user.accountType === "banned" || user.deviceBlocked
+    ? "banned" : "formal";
+  const account: PublicAccount = {
+    uid: user.uid,
+    nickname: user.nickname,
+    accountType,
+    email: cleanText(user.email),
+    brand: user.brand,
+    model: user.model,
+    androidVersion: user.androidVersion,
+    androidSdk: normalizeAndroidSdk(user.androidSdk),
+    appVersion: user.appVersion,
+    deviceBlocked: Boolean(user.deviceBlocked),
+    vipActive: user.vipActive,
+    vipExpiresAt: user.vipExpiresAt,
+  };
+  if (user.traffic) account.traffic = user.traffic;
+  return account;
+}
+
+export function publicAdminUser(row: UserRow) {
+  const todayUpload = bytesToMegabytes(row.today_upload_bytes);
+  const todayDownload = bytesToMegabytes(row.today_download_bytes);
+  const monthUpload = bytesToMegabytes(row.month_upload_bytes);
+  const monthDownload = bytesToMegabytes(row.month_download_bytes);
+  const totalUpload = bytesToMegabytes(row.total_upload_bytes);
+  const totalDownload = bytesToMegabytes(row.total_download_bytes);
+  return {
+    ...publicAccount(rowToUser(row)),
+    identityType: normalizeUserIdentityType(row.identity_type),
+    createdAt: cleanText(row.created_at),
+    lastReportAt: cleanText(row.last_report_at) || null,
+    totalUploadMb: totalUpload,
+    totalDownloadMb: totalDownload,
+    totalMb: totalUpload + totalDownload,
+    activeToday: Number(row.active_today) === 1,
+    activeThisMonth: Number(row.active_this_month) === 1,
+    today: {
+      uploadMb: todayUpload,
+      downloadMb: todayDownload,
+      totalMb: todayUpload + todayDownload,
+    },
+    month: {
+      uploadMb: monthUpload,
+      downloadMb: monthDownload,
+      totalMb: monthUpload + monthDownload,
+    },
+  };
+}

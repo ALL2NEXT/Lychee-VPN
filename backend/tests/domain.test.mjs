@@ -1,21 +1,24 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  accountTypeForUser, normalizeAccountType, normalizeAccountId,
-  normalizeAccountPassword, normalizeRegistrationCode, reportBytes,
-} from "../src/domain/account.ts";
+  accountTypeForUser,
+  normalizeAccountType,
+  normalizeAccountId,
+  normalizeAccountPassword,
+} from "../src/modules/account/account.domain.ts";
+import { normalizeRegistrationCode } from "../src/modules/registration/registration.domain.ts";
+import { reportBytes } from "../src/shared/traffic-bytes.ts";
 import {
   buildUserActivityPoints, buildUserGrowthPoints, buildUserTrafficPoints,
   normalizeGrowthDateKey,
-} from "../src/domain/analytics.ts";
-import { beijingTimestamp, normalizeReportTimestamp, usagePeriodKeys } from "../src/domain/time.ts";
-import { readJsonObject } from "../src/http/request.ts";
-import { DEFAULT_SUBSCRIPTION_CACHE_MINUTES, MAX_MANAGED_SUBSCRIPTION_BYTES } from "../src/config.ts";
-import {
-  autoRenameSubscriptionContent, decodeExternalSubscriptionContent,
-  isAppVersionAtLeast, normalizeSubscriptionCacheMinutes,
-} from "../src/services/subscriptions.ts";
-import { normalizeState, readState, writeState } from "../src/services/state.ts";
+} from "../src/modules/analytics/analytics.domain.ts";
+import { beijingTimestamp, normalizeReportTimestamp, usagePeriodKeys } from "../src/shared/time.ts";
+import { readJsonObject } from "../src/infrastructure/http/request.ts";
+import { DEFAULT_SUBSCRIPTION_CACHE_MINUTES, MAX_MANAGED_SUBSCRIPTION_BYTES } from "../src/modules/subscription/subscription.constants.ts";
+import { autoRenameSubscriptionContent, decodeExternalSubscriptionContent } from "../src/modules/subscription/format/content.ts";
+import { isAppVersionAtLeast } from "../src/shared/app-version.ts";
+import { normalizeSubscriptionCacheMinutes } from "../src/modules/subscription/subscription.domain.ts";
+import { normalizeState, readState, writeState } from "../src/modules/subscription/state.repository.ts";
 
 const now = new Date("2026-10-07T02:00:00Z");
 const node = "vless://id@example.com:443#日本";

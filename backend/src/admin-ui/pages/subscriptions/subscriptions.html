@@ -1,0 +1,59 @@
+
+  <section class="card tab-panel" role="tabpanel" data-panel="subscriptions">
+    <div class="subscription-manager">
+      <div class="subscription-manager-layout">
+        <aside class="subscription-group-sidebar" aria-label="分组管理">
+          <div class="subscription-group-sidebar-heading">
+            <h3>分组管理</h3>
+            <button class="secondary" type="button" data-action="add-group" aria-label="添加分组" title="添加分组"><svg class="subscription-icon" aria-hidden="true"><use href="#subscription-icon-plus"></use></svg></button>
+          </div>
+          <nav id="subscriptionGroupNavigation" class="subscription-group-navigation" aria-label="分组列表"></nav>
+        </aside>
+
+        <section class="subscription-group-workspace">
+          <div class="subscription-list-empty" data-subscription-empty hidden>暂无订阅</div>
+          <div id="subscriptionRows" class="subscription-groups-host"></div>
+          <footer class="subscription-list-footer">
+            <label class="subscription-selection-count"><input class="subscription-select-page" type="checkbox" aria-label="选择当前页订阅"><span data-subscription-selection-meta>已选择 0 项</span></label>
+            <div class="subscription-list-footer-actions">
+              <div class="subscription-pagination"><span data-subscription-count>共 0 条</span><button class="secondary" type="button" data-subscription-page-prev aria-label="上一页" disabled><svg class="subscription-icon" aria-hidden="true"><use href="#subscription-icon-prev"></use></svg></button><span data-subscription-page-number>1</span><button class="secondary" type="button" data-subscription-page-next aria-label="下一页" disabled><svg class="subscription-icon" aria-hidden="true"><use href="#subscription-icon-next"></use></svg></button><select data-subscription-page-size aria-label="每页显示条数"><option value="20" selected>20 条/页</option><option value="50">50 条/页</option><option value="100">100 条/页</option></select></div>
+              <div class="subscription-group-add-row"><button class="secondary" type="button" data-action="move-selected-subscriptions" aria-label="移动已选订阅" disabled><svg class="subscription-icon" aria-hidden="true"><use href="#subscription-icon-folder"></use></svg> 移动订阅</button><button class="danger subscription-delete-selected" type="button" data-action="delete-selected-subscriptions" aria-label="删除已选订阅" disabled><svg class="subscription-icon" aria-hidden="true"><use href="#subscription-icon-close"></use></svg> 删除订阅</button><button class="secondary" type="button" data-action="refresh-subscriptions" aria-label="更新已选订阅" disabled><svg class="subscription-icon" aria-hidden="true"><use href="#subscription-icon-refresh"></use></svg><span data-refresh-label>更新订阅</span></button><button class="secondary" type="button" data-action="create-empty-subscription" aria-label="新建订阅"><svg class="subscription-icon" aria-hidden="true"><use href="#subscription-icon-plus"></use></svg> 新建订阅</button></div>
+            </div>
+          </footer>
+        </section>
+
+        <dialog class="subscription-editor" id="subscriptionEditor" aria-labelledby="subscriptionEditorTitle">
+          <div class="subscription-editor-header"><h3 id="subscriptionEditorTitle">编辑订阅</h3><button class="secondary" type="button" data-action="close-subscription-editor" aria-label="关闭编辑订阅弹窗" title="关闭"><svg class="subscription-icon" aria-hidden="true"><use href="#subscription-icon-close"></use></svg></button></div>
+          <div class="subscription-editor-empty" data-subscription-editor-empty>选择一条订阅以查看和编辑详细信息。</div>
+          <div class="subscription-editor-content" data-subscription-editor-content hidden>
+            <div class="subscription-editor-scroll">
+              <section class="subscription-editor-section">
+                <label class="subscription-editor-field">名称 <span class="required-mark">*</span><input data-editor-field="name" type="text" maxlength="120" required></label>
+                <label class="subscription-editor-field">备注<textarea data-editor-field="remark" maxlength="200" rows="3" placeholder="仅后台保存"></textarea></label>
+                <label class="subscription-editor-field">类型<select data-editor-field="sourceType"><option value="url">远程</option><option value="content">本地</option></select></label>
+                <label class="subscription-editor-field">配置 <span class="required-mark">*</span><span class="subscription-editor-copy-field"><textarea data-editor-source-info data-editor-field="url" rows="3" placeholder="https://example.com/sub"></textarea><button class="secondary" type="button" data-action="copy-subscription-info" aria-label="复制配置"><svg class="subscription-icon" aria-hidden="true"><use href="#subscription-icon-copy"></use></svg></button></span></label>
+              </section>
+              <fieldset class="subscription-cache-setting subscription-source-update-settings" data-editor-update-settings hidden>
+                <legend>更新设置</legend>
+                <label class="subscription-switch subscription-update-toggle"><span>启用更新</span><span class="subscription-switch-control"><input data-editor-field="updateEnabled" type="checkbox" aria-label="启用远程订阅自动更新"><span class="subscription-switch-track"><span></span></span></span></label>
+                <label><span>接口缓存时间（分钟）</span><input data-editor-field="cacheMinutes" type="number" min="0" max="10080" step="1" value="30"></label>
+                <label class="check subscription-editor-check subscription-update-option"><input data-editor-field="autoRename" type="checkbox">自动重命名节点</label>
+                <label class="check subscription-editor-check subscription-update-option"><input data-editor-field="deduplicate" type="checkbox">节点去重</label>
+                <small>关闭自动更新后使用最近成功获取的内容；没有缓存时，保存订阅会尝试获取一次。启用更新后，达到缓存时间才请求上游；设为 0 时每次请求上游。</small>
+              </fieldset>
+            </div>
+          </div>
+        </dialog>
+
+        <dialog class="subscription-editor subscription-move-dialog" id="subscriptionMoveDialog" aria-labelledby="subscriptionMoveTitle">
+          <div class="subscription-editor-header"><h3 id="subscriptionMoveTitle">移动订阅</h3><button class="secondary" type="button" data-action="close-subscription-move" aria-label="关闭移动订阅弹窗" title="关闭"><svg class="subscription-icon" aria-hidden="true"><use href="#subscription-icon-close"></use></svg></button></div>
+          <div class="subscription-move-dialog-content">
+            <p data-move-selection-count>将移动 0 条订阅。</p>
+            <label class="subscription-editor-field">目标分组<select data-move-target-group required></select></label>
+            <div class="subscription-move-dialog-actions"><button class="secondary" type="button" data-action="close-subscription-move">取消</button><button type="button" data-action="confirm-move-subscriptions" disabled>确认移动</button></div>
+          </div>
+        </dialog>
+      </div>
+    </div>
+    <datalist id="subscriptionAppVersionOptions"></datalist>
+   </section>

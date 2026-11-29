@@ -22,7 +22,7 @@ npx.cmd wrangler secret put CLIENT_TRANSPORT_PRIVATE_KEY
 
 本地 Wrangler：把生成文件中的整行配置加入 `backend/.dev.vars`。Linux：把同一行加入服务的环境文件，例如 `/etc/chimera/backend.env`，重启服务。
 
-需要部署包含 `src/http/client-transport.ts` 的新版后端，并绑定 `USERS_DB`。Android 不需要内置服务端私钥或配置共享 AES 密钥。新版应用要求加密通信；后端未配置密钥时公钥接口返回 503，应用不会回退到明文。已配置私钥的后端拒绝客户端业务接口的直接明文访问，返回 426；管理后台和健康检查保留现有协议。没有配置密钥的后端保留旧客户端接口，供后端先行升级，不能用于新版应用的正式通信。
+需要部署包含 `src/infrastructure/transport/client-transport.ts` 的新版后端，并绑定 `USERS_DB`。Android 不需要内置服务端私钥或配置共享 AES 密钥。新版应用要求加密通信；后端未配置密钥时公钥接口返回 503，应用不会回退到明文。已配置私钥的后端拒绝客户端业务接口的直接明文访问，返回 426；管理后台和健康检查保留现有协议。没有配置密钥的后端保留旧客户端接口，供后端先行升级，不能用于新版应用的正式通信。
 
 ## 密钥和报文
 

@@ -44,27 +44,29 @@ Xray JSON 中的代理节点聚合为一个本地私人源。配置字段内的 
 丢弃入站、路由、日志和策略组等其他配置；连接或测速时再生成对应内核的配置。
 JSON 可使用完整配置、单独的出站对象或对象数组，Xray 同时支持传统列表和简化出站写法。
 
-网络代码按账号、下载、订阅、节点测试和位置查询拆包；智能导入集中于
-`network/subscription/importer`，私人源图标位于 `feature/nodegrouping/data/icon`。
-目录职责与导入依赖关系见[网络架构说明](docs/network-architecture.md)。
+Kotlin 源码以 `app`、`feature`、`core`、`shared` 组织。公共 HTTP、加密传输和 SOCKS 位于 `core/network`。智能导入集中于 `feature/subscription/importer`，私人源图标位于 `feature/node/grouping/data/icon`。
+
+代码定位见[工程架构](../docs/architecture.md)与[网络架构](docs/network-architecture.md)。
 
 ## 常用命令
 
-在本目录执行：
+在本目录执行 Windows 构建任务。
 
 ```powershell
 .\gradlew.bat :app:testDebugUnitTest
 .\gradlew.bat :app:assembleDebug
+.\gradlew.bat :app:assembleRelease
 ```
 
-Linux 或 macOS 使用：
+Linux 或 macOS 使用 Gradle Wrapper。
 
 ```bash
 ./gradlew :app:testDebugUnitTest
 ./gradlew :app:assembleDebug
+./gradlew :app:assembleRelease
 ```
 
-应用模块位于 `app/`。本地 Android SDK 配置、签名配置与密钥文件也应放在本目录，具体配置和功能说明见仓库根目录的 `README.md`。
+应用模块位于 `app/`。通过 `local.properties` 的 `sdk.dir` 或 `ANDROID_HOME` 指定 Android SDK。安装平台 37、NDK `28.0.13004108` 和 CMake `3.22.1`。APK 任务读取本目录下 `keystore.properties` 中配置的签名信息。构建产物位于 `app/build/outputs/apk/`。
 
 ### sing-box 源码构建
 

@@ -4,7 +4,7 @@ import { build } from "esbuild";
 const outputDirectory = "dist/linux";
 
 await build({
-  entryPoints: ["src/linux/server.ts"],
+  entryPoints: ["src/entry/linux/server.ts"],
   bundle: true,
   platform: "node",
   format: "esm",

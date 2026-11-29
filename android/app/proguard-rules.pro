@@ -5,12 +5,17 @@
 -keep class io.github.HanJason233.chimera.network.transport.NativeTransportCrypto { *; }
 
 # HEV is the runtime-selected Android TUN adapter used by all proxy cores.
--keep class io.github.HanJason233.chimera.core.hev.** { *; }
+-keep class io.github.HanJason233.chimera.core.engine.tun.** { *; }
 
 # Keep data models for Gson
--keep class io.github.HanJason233.chimera.data.model.** { *; }
--keep interface io.github.HanJason233.chimera.data.model.** { *; }
--keep class io.github.HanJason233.chimera.data.local.PendingDailyTrafficRecord { *; }
+-keep class io.github.HanJason233.chimera.shared.model.** { *; }
+-keep interface io.github.HanJason233.chimera.shared.model.** { *; }
+-keep class io.github.HanJason233.chimera.feature.account.data.model.** { *; }
+-keep class io.github.HanJason233.chimera.feature.notification.data.** { *; }
+-keep class io.github.HanJason233.chimera.feature.settings.update.** { *; }
+-keep class io.github.HanJason233.chimera.core.database.NodeGroup* { *; }
+-keep class io.github.HanJason233.chimera.feature.home.model.** { *; }
+-keep class io.github.HanJason233.chimera.feature.connection.traffic.PendingDailyTrafficRecord { *; }
 -keepattributes Signature
 -keepattributes *Annotation*
 
@@ -25,7 +30,10 @@
 -keepclasseswithmembers class * {
     @retrofit2.http.* <methods>;
 }
--keep interface io.github.HanJason233.chimera.network.ApiService { *; }
+-keep interface io.github.HanJason233.chimera.feature.account.data.AccountApi { *; }
+-keep interface io.github.HanJason233.chimera.feature.notification.data.NotificationApi { *; }
+-keep interface io.github.HanJason233.chimera.feature.subscription.SubscriptionApi { *; }
+-keep interface io.github.HanJason233.chimera.feature.settings.update.AppUpdateApi { *; }
 -keep class kotlin.coroutines.Continuation
 
 # OkHttp

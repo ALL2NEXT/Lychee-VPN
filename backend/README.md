@@ -1,27 +1,21 @@
 # Chimera 后端
 
-这是 Chimera 的后端，服务端业务实现使用 TypeScript 严格模式，可部署到 Cloudflare Workers 或独立 Linux/Node.js。Worker 部署入口保持为 `serverless.js`。迁移范围和选择依据见 [TypeScript 迁移分析](docs/typescript-migration.md)。
+这是 Chimera 的后端，服务端业务实现使用 TypeScript 严格模式，可部署到 Cloudflare Workers 或独立 Linux/Node.js。Worker 部署入口为 `serverless.js`。平台适配器、业务模块和 Web 管理页的代码位置见[工程架构](../docs/architecture.md#后端)。
 
 Android 的业务接口使用 native AES-256-GCM 双向加密。部署新版应用前，需要运行 `node scripts/generate-transport-key.mjs` 并配置 `CLIENT_TRANSPORT_PRIVATE_KEY` Secret / 环境变量；具体步骤和协议见 [加密通信说明](../android/docs/encrypted-transport.md)。
 
 ## 目录结构
 
-- `serverless.js`、`src/worker/entry.ts`：Cloudflare Worker 稳定入口和绑定适配器。
-- `src/worker-core.ts`：Worker 与 Linux 共用的路由组合、请求分发和统一异常日志。
-- `src/storage/contracts.ts`：共享业务层使用的平台无关数据库和配置存储接口。
-- `src/storage/cloudflare.ts`：Cloudflare D1/KV 绑定适配器。
-- `src/linux/`：Node.js HTTP 入口和 SQLite 存储适配器；仅 Linux 构建会包含 Node.js 运行时模块。
-- `src/config.ts`：运行时常量、默认状态和用户数据库初始化 schema。
-- `src/domain/`：账号字段、时间周期和统计聚合等纯业务规则。
-- `src/services/`：用户数据库仓储、订阅、配置状态、导航图标和后台访问记录。
-- `src/http/`、`src/lib/`：HTTP 响应、安全校验和通用值处理。
-- `src/routes/client.ts`：客户端配置、订阅中转路由。
-- `src/routes/account.ts`：注册、绑定、登录、账户维护和流量上报路由。
-- `src/routes/admin.ts`：管理 API 组合器，具体路由按安全、统计、用户和状态拆在 `src/routes/admin/`。
-- `src/admin-ui.ts`：管理页资源组合器；HTML、CSS 和浏览器脚本位于 `src/admin-ui/`，浏览器脚本继续使用 JavaScript。
-- `src/types/`：运行环境、业务模型、查询行和路由依赖类型。
-- `tests/`：核心规则测试和使用本地 D1/KV 的 Worker 集成测试。
-- `schema.sql`：D1 schema 的可读副本。
+| 目录 | 职责 |
+| --- | --- |
+| `serverless.js`、`src/entry/worker/` | Cloudflare Worker 入口及 D1/KV 适配 |
+| `src/entry/linux/` | Node.js HTTP 服务与 SQLite 适配 |
+| `src/app/`、`src/middleware/` | 请求处理链、路由分发和入站日志观测 |
+| `src/modules/` | 各业务的客户端与管理接口、规则和存储 |
+| `src/infrastructure/`、`src/shared/` | 跨平台存储契约、数据库引导、HTTP、加密传输和共享工具 |
+| `src/admin-ui/` | Web 管理后台的页面、布局、样式、经典脚本和资源组合 |
+| `tests/` | 规则、浏览器脚本和本地 D1/KV 集成测试 |
+| `migrations/`、`schema.sql` | 数据库迁移及用户库 schema 副本 |
 
 ## 客户端应用名单端点
 
