@@ -63,6 +63,7 @@ import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import io.github.HanJason233.chimera.AppConfig
 import io.github.HanJason233.chimera.data.model.LanInboundSettings
 import io.github.HanJason233.chimera.data.model.NodeGroupKey
 import io.github.HanJason233.chimera.data.model.ProxyCore
@@ -265,7 +266,7 @@ private fun InboundContent(viewModel: MainViewModel) {
                             onCopy = { uri ->
                                 val clipboard = context.getSystemService(ClipboardManager::class.java)
                                 clipboard?.setPrimaryClip(
-                                    ClipData.newPlainText("荔枝VPN SOCKS5", uri)
+                                    ClipData.newPlainText("${AppConfig.BRAND_NAME} SOCKS5", uri)
                                 )
                                 Toast.makeText(context, "URI 已复制", Toast.LENGTH_SHORT).show()
                             }

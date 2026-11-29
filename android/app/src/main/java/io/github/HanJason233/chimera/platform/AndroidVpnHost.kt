@@ -13,6 +13,7 @@ import android.util.Log
 import java.io.FileDescriptor
 import java.net.NetworkInterface
 import io.github.HanJason233.chimera.AppConfig
+import io.github.HanJason233.chimera.R
 import io.github.HanJason233.chimera.data.model.IpFamilyRoutingSettings
 import io.github.HanJason233.chimera.data.model.PerAppInboundSettings
 
@@ -147,7 +148,9 @@ internal class AndroidVpnHost(
         require(spec.addresses.isNotEmpty() && spec.routes.isNotEmpty()) {
             "TUN addresses and routes must not be empty"
         }
-        val builder = service.Builder().setSession("荔枝VPN").setMtu(spec.mtu)
+        val builder = service.Builder()
+            .setSession(service.getString(R.string.app_name))
+            .setMtu(spec.mtu)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
         spec.addresses.forEach { builder.addAddress(it.address, it.length) }
         spec.routes.forEach { builder.addRoute(it.address, it.length) }

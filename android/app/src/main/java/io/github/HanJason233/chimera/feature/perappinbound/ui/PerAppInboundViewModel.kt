@@ -225,7 +225,6 @@ class PerAppInboundViewModel(application: Application) : AndroidViewModel(applic
         val request = Request.Builder()
             .url("${AppConfig.BACKEND_URL.trimEnd('/')}$PROXY_APP_LIST_PATH")
             .header("Accept", "text/plain")
-            .header("User-Agent", "Chimera-Android")
             .build()
         httpClient.newCall(request).execute().use { response ->
             check(response.isSuccessful) { "Proxy app list request failed: ${response.code}" }

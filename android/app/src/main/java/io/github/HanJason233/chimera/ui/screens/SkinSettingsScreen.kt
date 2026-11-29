@@ -286,7 +286,6 @@ fun SkinSettingsScreen(
         val oldCustomIconPath = settings.customImagePath
         updateGlobalSettings {
             copy(
-                appDisplayName = preset.displayName,
                 appIconPresetId = preset.id,
                 customImagePath = null
             )
@@ -373,14 +372,14 @@ fun SkinSettingsScreen(
                 .verticalScroll(rememberScrollState())
         ) {
             val selectedIdentity = LauncherIdentityPresets.find(settings.appIconPresetId)
-            SettingsListSectionHeader("应用名称与图标")
+            SettingsListSectionHeader("应用图标")
             SettingsListChoiceRow(
                 icon = Icons.Outlined.Palette,
                 title = "启动器图标",
-                subtitle = selectedIdentity.displayName,
+                subtitle = selectedIdentity.iconLabel,
                 options = LauncherIdentityPresets.all,
                 selected = selectedIdentity,
-                optionLabel = LauncherIdentityPreset::displayName,
+                optionLabel = LauncherIdentityPreset::iconLabel,
                 onSelected = ::applyLauncherIdentity
             )
 

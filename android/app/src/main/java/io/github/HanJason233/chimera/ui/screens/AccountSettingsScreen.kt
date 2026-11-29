@@ -411,7 +411,6 @@ fun AccountSettingsScreen(
             feedbackEmail = backendSettings.feedbackEmail,
             feedbackUrl = backendSettings.feedbackUrl,
             telegramUrl = backendSettings.telegramUrl,
-            appDisplayName = appIdentity.displayName,
             appIconResourceId = appIdentity.previewIconResource,
             onOpenBackendDialog = {
                 backendUrlDraft = AppConfig.BACKEND_URL

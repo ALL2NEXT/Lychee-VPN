@@ -645,7 +645,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     ?: UnlockTestUiState()
             }
         }
-        // 地区查询只使用用户配置的三种方式，不依赖 Chimera 后台端点。
+        // 地区查询只使用用户配置的三种方式，不依赖应用后台端点。
         viewModelScope.launch {
             nodeDaoFlow.flatMapLatest { dao -> dao.getAllNodes() }
                 .map { nodes -> nodes.filter { it.country == null } }
@@ -677,7 +677,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 // data should not blank and rewrite DataStore on every launch.
                 _isInitialized.value = true
 
-                // 离线模式不执行 Chimera 后台同步；在线账户才启动后台同步。
+                // 在线账户才启动应用后台同步。
 
                 subscriptionDataLoader.loadCachedSubscriptionList()
                 if (!accountManager.isOfflineMode() && accountManager.currentAccount() != null) {
@@ -1641,7 +1641,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         forceSourceRefresh: Boolean = false
     ): Boolean {
         if (accountManager.isOfflineMode()) {
-            _error.value = "离线模式下不会连接 Chimera 后台刷新线路"
+            _error.value = "离线模式下不会连接 ${AppConfig.BRAND_NAME} 后台刷新线路"
             return false
         }
         return subscriptionDataLoader.initialize(

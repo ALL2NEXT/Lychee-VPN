@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -23,6 +24,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import io.github.HanJason233.chimera.R
 import io.github.HanJason233.chimera.data.model.ProxyMode
 import io.github.HanJason233.chimera.data.model.HomeNavigationStyle
 import io.github.HanJason233.chimera.data.model.NodeGroupKey
@@ -30,7 +32,7 @@ import io.github.HanJason233.chimera.data.model.VpnState
 import io.github.HanJason233.chimera.ui.components.*
 import io.github.HanJason233.chimera.ui.theme.*
 import io.github.HanJason233.chimera.viewmodel.MainViewModel
-import io.github.HanJason233.chimera.platform.LauncherIdentityPresets
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MainScreen(
@@ -131,10 +133,7 @@ fun MainScreen(
                     onOpenSplitRoutingSettings = { closeDrawerThen(onOpenSplitRoutingSettings) },
                     onOpenInboundOutbound = { closeDrawerThen(onOpenInboundOutbound) },
                     onOpenSpeedTestSettings = { closeDrawerThen(onOpenSpeedTestSettings) },
-                    onOpenSkin = { closeDrawerThen(onOpenSkin) },
-                    appDisplayName = LauncherIdentityPresets.find(
-                        skinSettings.appIconPresetId
-                    ).displayName,
+                    onOpenSkin = { closeDrawerThen(onOpenSkin) }
                 )
             }
         },
@@ -168,9 +167,7 @@ fun MainScreen(
                     },
                     title = {
                         Text(
-                            text = LauncherIdentityPresets.find(
-                                skinSettings.appIconPresetId
-                            ).displayName,
+                            text = stringResource(R.string.app_name),
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground,

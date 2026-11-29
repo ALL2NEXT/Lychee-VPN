@@ -65,6 +65,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.HanJason233.chimera.AppConfig
 import io.github.HanJason233.chimera.data.model.SmartRoutingDomainStrategy
 import io.github.HanJason233.chimera.data.model.SmartRoutingPreset
 import io.github.HanJason233.chimera.data.model.SmartRoutingRule
@@ -331,7 +332,7 @@ fun CoreRoutingScreen(
                                         as? ClipboardManager
                                     clipboard?.setPrimaryClip(
                                         ClipData.newPlainText(
-                                            "荔枝VPN 路由规则",
+                                            "${AppConfig.BRAND_NAME} 路由规则",
                                             SmartRoutingRulesCodec.encode(routingSettings.rules)
                                         )
                                     )

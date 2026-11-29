@@ -45,7 +45,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
             android:roundIcon="@mipmap/ic_launcher_round"
-            android:label="@string/launcher_name_chimera">
+            android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -59,7 +59,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher_shield"
             android:roundIcon="@mipmap/ic_launcher_shield"
-            android:label="@string/launcher_name_shield">
+            android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -73,7 +73,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher_bolt"
             android:roundIcon="@mipmap/ic_launcher_bolt"
-            android:label="@string/launcher_name_bolt">
+            android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

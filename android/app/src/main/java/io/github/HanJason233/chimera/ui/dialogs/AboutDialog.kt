@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,11 +45,11 @@ fun AboutDialog(
     feedbackUrl: String = "",
     onOpenBackendDialog: () -> Unit = {},
     telegramUrl: String = "",
-    appDisplayName: String = "荔枝VPN",
     appIconResourceId: Int = R.mipmap.ic_launcher,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val appDisplayName = stringResource(R.string.app_name)
     val hasFeedbackAction = feedbackEmail.isNotBlank() || feedbackUrl.isNotBlank()
     var iconClickCount by remember { mutableIntStateOf(0) }
     var lastIconClickAt by remember { mutableLongStateOf(0L) }
@@ -150,7 +151,7 @@ fun AboutDialog(
                     }
                     Image(
                         bitmap = iconBitmap,
-                        contentDescription = "${appDisplayName.trim()} 应用图标",
+                        contentDescription = "$appDisplayName 应用图标",
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .size(iconSize)
@@ -161,7 +162,7 @@ fun AboutDialog(
 
                     // App名字
                     Text(
-                        text = appDisplayName.trim().ifBlank { "荔枝VPN" },
+                        text = appDisplayName,
                         fontSize = if (isLargeScreen) 24.sp else 22.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -176,7 +177,7 @@ fun AboutDialog(
 
                     // 标语
                     Text(
-                        text = appDisplayName.trim().ifBlank { "荔枝VPN" },
+                        text = appDisplayName,
                         fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
