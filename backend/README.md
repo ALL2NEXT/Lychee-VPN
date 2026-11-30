@@ -8,14 +8,17 @@ Android 的业务接口使用 native AES-256-GCM 双向加密。部署新版应�
 
 | 目录 | 职责 |
 | --- | --- |
-| `serverless.js`、`src/entry/worker/` | Cloudflare Worker 入口及 D1/KV 适配 |
-| `src/entry/linux/` | Node.js HTTP 服务与 SQLite 适配 |
-| `src/app/`、`src/middleware/` | 请求处理链、路由分发和入站日志观测 |
-| `src/modules/` | 各业务的客户端与管理接口、规则和存储 |
-| `src/infrastructure/`、`src/shared/` | 跨平台存储契约、数据库引导、HTTP、加密传输和共享工具 |
-| `src/admin-ui/` | Web 管理后台的页面、布局、样式、经典脚本和资源组合 |
-| `tests/` | 规则、浏览器脚本和本地 D1/KV 集成测试 |
+| `serverless.js`、`server/entry/worker/` | Cloudflare Worker 入口及 D1/KV 适配 |
+| `server/entry/linux/` | Node.js HTTP 服务与 SQLite 适配 |
+| `server/app/`、`server/middleware/` | 请求处理链、路由组装和观测 |
+| `server/modules/` | 业务接口、流程、规则和仓储 |
+| `server/infrastructure/`、`server/shared/` | 可移植存储、数据库引导、HTTP、加密传输和公共工具 |
+| `admin-ui/` | Web 管理模块、布局、ES Modules 及页面资源组装 |
+| `contracts/` | 两端共享的管理 API 契约 |
+| `tests/`、`scripts/architecture/` | 回归测试和依赖检查 |
 | `migrations/`、`schema.sql` | 数据库迁移及用户库 schema 副本 |
+
+[后台架构](docs/architecture.md) · [模块边界](docs/module-boundaries.md)
 
 ## 客户端应用名单端点
 
@@ -45,7 +48,7 @@ Authorization: Bearer <ADMIN_TOKEN>
 
 ## 数据库初始化
 
-首次访问 `/health` 或任意账户接口时，Worker 会检查并初始化 D1 schema。当前用户数据库 schema 版本为 `28`。升级至 v28 会删除邮箱为空的游客账号及其流量、IP 和账号关联记录，并保留设备记录和封禁信息；部署前应备份用户数据库。后台账号身份只有真人和机器人，新账号及历史未标记账号默认按真人处理，身份标记不会下发到客户端。
+首次访问 `/health` 或任意账户接口时，Worker 会检查并初始化 D1 schema。当前用户数据库 schema 版本为 `31`。升级至 v28 会删除邮箱为空的游客账号及其流量、IP 和账号关联记录，并保留设备记录和封禁信息；部署前应备份用户数据库。后台账号身份只有真人和机器人，新账号及历史未标记账号默认按真人处理，身份标记不会下发到客户端。
 
 如果绑定的 D1 已有数据但缺少版本标记，Worker 会拒绝自动覆盖，并返回 `users_db_unversioned_schema_detected`，请先备份并完成迁移。
 
@@ -94,16 +97,18 @@ cd backend
 npm.cmd ci
 npm.cmd run types
 npm.cmd run typecheck
+npm.cmd run architecture
 npm.cmd test
 npm.cmd run build:tiered
+npm.cmd run linux:build
 npm.cmd run dev
 ```
 
-`npm test` 先进行严格类型检查和主 Worker dry-run 打包，再运行规则测试及本地 Worker 集成测试。`npm run build` 单独检查并打包主 Worker，`npm run build:tiered` 检查并打包分级 Worker；两者均不发布。测试使用临时的本地 D1/KV 数据。
+`npm test` 先运行架构检查、严格类型检查和主 Worker dry-run，再运行规则测试及本地 Worker 集成测试。`npm run build` 单独检查并打包主 Worker，`npm run build:tiered` 检查并打包分级 Worker；两者均不发布。测试使用临时的本地 D1/KV 数据。
 
 类型文件生成于被 Git 忽略的 `.wrangler/worker-configuration.d.ts`；修改 Wrangler 绑定、模块规则或兼容日期后，重新运行 `npm run types`。实际部署前请运行对应的 build 命令，因为直接调用 `wrangler deploy` 只转译 TypeScript，不执行 `tsc` 类型检查。
 
-`wrangler.jsonc` 使用 Text 模块规则导入管理页的 HTML、CSS 和 `*.client.js`，新增管理页资源时应沿用对应扩展名。
+Wrangler 与 Linux 构建调用 `scripts/build-admin-ui.mjs`，从 `admin-ui/app/main.client.js` 生成内嵌的 ES Module。HTML、CSS 和生成的 `*.client.js` 文件以文本资源导入。
 
 ## Worker 部署
 

@@ -1,0 +1,44 @@
+   <section class="card tab-panel" role="tabpanel" data-panel="user-trends">
+    <article class="growth-card">
+      <div class="growth-toolbar">
+        <div>
+          <h3>用户增长</h3>
+          <small>按日、按周、按月统计注册新增用户，折线显示累计用户数量。</small>
+          <div class="growth-range-controls" aria-label="用户增长时间范围">
+            <label class="growth-range-field">开始日期<input id="growthStartDate" type="date"></label>
+            <label class="growth-range-field">结束日期<input id="growthEndDate" type="date"></label>
+            <button class="secondary" type="button" data-dashboard-action="growth-apply">应用范围</button>
+            <button class="secondary" type="button" data-dashboard-action="growth-clear">全部时间</button>
+          </div>
+        </div>
+        <div class="growth-period-switch" role="group" aria-label="用户增长统计粒度">
+          <button class="growth-period-button active" type="button" data-growth-period="day" data-dashboard-action="growth-day">按日</button>
+          <button class="growth-period-button" type="button" data-growth-period="week" data-dashboard-action="growth-week">按周</button>
+           <button class="growth-period-button" type="button" data-growth-period="month" data-dashboard-action="growth-month">按月</button>
+         </div>
+       </div>
+        <div id="userGrowthChart" class="growth-chart-host"><div class="loading-state">正在读取用户增长数据…</div></div>
+       <div id="userGrowthSummary" class="growth-summary" aria-live="polite"></div>
+     </article>
+     <article class="growth-card">
+       <div class="growth-toolbar">
+         <div>
+           <h3>活跃用户</h3>
+           <small>按日、按周、按月统计有流量上报的去重用户数，周/月周期内同一用户只计算一次。</small>
+           <div class="growth-range-controls" aria-label="用户活跃时间范围">
+             <label class="growth-range-field">开始日期<input id="activityStartDate" type="date"></label>
+             <label class="growth-range-field">结束日期<input id="activityEndDate" type="date"></label>
+             <button class="secondary" type="button" data-dashboard-action="activity-apply">应用范围</button>
+             <button class="secondary" type="button" data-dashboard-action="activity-clear">全部时间</button>
+           </div>
+         </div>
+         <div class="growth-period-switch" role="group" aria-label="用户活跃统计粒度">
+           <button class="growth-period-button active" type="button" data-activity-period="day" data-dashboard-action="activity-day">按日</button>
+           <button class="growth-period-button" type="button" data-activity-period="week" data-dashboard-action="activity-week">按周</button>
+           <button class="growth-period-button" type="button" data-activity-period="month" data-dashboard-action="activity-month">按月</button>
+         </div>
+       </div>
+       <div id="userActivityChart" class="growth-chart-host"><div class="loading-state">正在读取用户活跃数据…</div></div>
+       <div id="userActivitySummary" class="growth-summary" aria-live="polite"></div>
+     </article>
+   </section>

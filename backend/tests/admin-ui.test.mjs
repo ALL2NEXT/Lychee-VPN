@@ -2,22 +2,22 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
 
-const readScript = path => readFileSync(new URL('../src/admin-ui/' + path, import.meta.url), 'utf8');
-const scripts = [
-  readScript('pages/users/user-management.client.js'),
-  readScript('pages/settings/settings-drafts.client.js'),
-  [
-    'pages/subscriptions/subscriptions.client.js',
-    'pages/settings/fill-state.client.js',
-    'pages/subscriptions/read-subscriptions.client.js',
-    'pages/settings/form.client.js',
-    'pages/registration-codes/registration-codes.client.js',
-    'pages/vip-codes/vip-codes.client.js',
-    'pages/registration-codes/issue-registration-codes.client.js',
-    'pages/settings/settings.client.js',
-  ].map(readScript).join(''),
-];
+const { outputFiles: [testBundle] } = await build({
+  stdin: {
+    contents: `
+      export { initializeAdminUsers, loadAdminUsers, resetAdminUsers } from "./admin-ui/modules/account/index.client.js";
+      export { initializeSettingsDrafts, fillState, clearSavedSettings, hasUnsavedAdminChanges } from "./admin-ui/app/settings.client.js";
+    `,
+    resolveDir: fileURLToPath(new URL('../', import.meta.url)),
+  },
+  bundle: true,
+  write: false,
+  format: 'iife',
+  globalName: 'modules',
+});
 const settingsSections = ['subscriptions', 'about-page', 'update-management', 'registration-control'];
 
 // Small DOM/API adapters keep these tests focused on browser-script behavior,
@@ -26,7 +26,7 @@ function element() {
   const classes = new Set();
   return {
     value: '', checked: false, disabled: false, textContent: '', innerHTML: '',
-    children: [], dataset: {}, listeners: {}, open: false,
+    children: [], dataset: {}, listeners: {}, open: false, style: {},
     classList: { toggle(name, enabled) { if (enabled) classes.add(name); else classes.delete(name); } },
     querySelector() { return null; }, querySelectorAll() { return []; },
     addEventListener(type, handler) { this.listeners[type] = handler; },
@@ -51,12 +51,13 @@ function harness(t) {
     panels.set(section, panel);
   }
   const calls = [];
-  const messages = [];
   const windowEvents = new Map();
   const documentEvents = new Map();
+  const timers = new Map();
+  let timerId = 0;
   const serverUsers = [{uid: 'a', nickname: 'Alice', accountType: 'formal', email: 'alice@example.test'}, {uid: 'b', nickname: 'Bob', accountType: 'banned', email: 'bob@example.test'}];
   const filterState = {enabled: false, status: 'active'};
-  let requestHandler = async (url, options) => {
+  async function requestHandler(url, options) {
     if (url.endsWith('/state')) return {state: JSON.parse(options.body)};
     if (url.endsWith('/security/accounts')) return {accounts: []};
     if (url.endsWith('/users')) return {users: serverUsers};
@@ -66,18 +67,15 @@ function harness(t) {
       return {changed: uids.length};
     }
     return {ok: true};
-  };
+  }
+  function dispatch(type, target) {
+    for (const listener of documentEvents.get(type) || []) listener({ target });
+  }
   const context = vm.createContext({
-    el: get, value: id => get(id).value.trim(),
-    setValue: (id, value) => { get(id).value = String(value ?? ''); },
-    checked: (id, value) => { get(id).checked = Boolean(value); },
-    esc: value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;'),
-    headers: () => ({}), ADMIN_API_BASE: '/local-admin/api', adminToken: 'test',
-    currentState: {subscriptionGroups: [], settings: {}},
-    parseResponseJson: JSON.parse, adminErrorMessage: (error, fallback) => error || fallback,
-    formatMegabytes: value => (value || 0) + ' MB',
-    show: (message, error) => messages.push({message, error: Boolean(error)}), confirm: () => true,
-    URL, setTimeout, clearTimeout,
+    confirm: () => true,
+    URL,
+    setTimeout(callback) { timers.set(++timerId, callback); return timerId; },
+    clearTimeout(id) { timers.delete(id); },
     document: {
       getElementById: get,
       querySelector(selector) {
@@ -89,10 +87,13 @@ function harness(t) {
         if (selector === '[data-admin-user-filter="status"]:checked') return [{value: filterState.status}];
         return [];
       },
-      addEventListener(type, handler) { documentEvents.set(type, handler); },
+      addEventListener(type, handler) {
+        const listeners = documentEvents.get(type) || [];
+        listeners.push(handler);
+        documentEvents.set(type, listeners);
+      },
     },
     window: {location: {origin: 'https://worker.test'}, addEventListener(type, handler) { windowEvents.set(type, handler); }},
-    initializeGrowthRange() {}, initializeActivityRange() {}, initializeTrafficRange() {},
     fetch: async (url, options = {}) => {
       calls.push({url, ...options});
       const data = await requestHandler(url, options);
@@ -100,47 +101,66 @@ function harness(t) {
       return {ok, status: ok ? 200 : 400, text: async () => JSON.stringify(data), json: async () => data};
     },
   });
-  scripts.forEach((script, index) => {
-    const source = index === 2 ? script.replace('initializeSubscriptionManager();', '') : script;
-    vm.runInContext(source, context);
-  });
-  vm.runInContext('fillState(currentState)', context);
-  t.after(() => vm.runInContext('resetSettingsDrafts()', context));
-  context.fixtureUsers = serverUsers;
-  vm.runInContext('adminUserData = {users: fixtureUsers, securityAccounts: []}', context);
+  vm.runInContext(testBundle.text.replaceAll('__ADMIN_BASE_PATH__', '/local-admin'), context);
+  const modules = context.modules;
+  modules.initializeAdminUsers();
+  modules.initializeSettingsDrafts();
+  modules.fillState({subscriptionGroups: [], settings: {}});
+  t.after(() => modules.clearSavedSettings());
   return {
-    get, panels, calls, messages, windowEvents, documentEvents, context, filterState,
-    run: code => vm.runInContext(code, context),
+    get, panels, calls, windowEvents, modules, filterState,
+    changeUserFilter() {
+      const control = { getAttribute: () => 'render' };
+      dispatch('change', { closest: selector => selector === '[data-account-action]' ? control : null });
+    },
+    edit(section) {
+      dispatch('input', {
+        closest: selector => selector === '.tab-panel[data-panel]' ? panels.get(section) || {dataset: {panel: section}} : null,
+      });
+    },
+    async runNextSave() {
+      const [id, callback] = timers.entries().next().value;
+      timers.delete(id);
+      callback();
+      await new Promise(resolve => setImmediate(resolve));
+    },
   };
 }
 
-test('注册状态筛选已移除，封禁状态筛选仍可用', t => {
+test('注册状态筛选已移除，封禁状态筛选仍可用', async t => {
   const h = harness(t);
-  const pages = new URL('../src/admin-ui/pages/', import.meta.url);
+  const pages = new URL('../admin-ui/modules/', import.meta.url);
   const panels = readdirSync(pages, { recursive: true })
     .filter(path => path.endsWith('.html'))
     .map(path => readFileSync(new URL(path.replaceAll('\\', '/'), pages), 'utf8'));
-  const document = readFileSync(new URL('../src/admin-ui/layout/document.html', import.meta.url), 'utf8');
+  const document = readFileSync(new URL('../admin-ui/layout/document.html', import.meta.url), 'utf8');
   const html = document.replace('<!-- __ADMIN_PANELS__ -->', () => panels.join(''));
   assert.equal(html.includes('data-admin-user-filter-toggle="type"'), false);
-  assert.equal(scripts[2].includes('data-field="allowedAccountTypes"'), false);
+  const subscriptions = readFileSync(new URL('subscription/subscriptions.client.js', pages), 'utf8');
+  assert.equal(subscriptions.includes('data-field="allowedAccountTypes"'), false);
+  assert.equal(await h.modules.loadAdminUsers(), true);
   h.filterState.enabled = true;
   h.filterState.status = 'banned';
-  assert.equal(h.run('adminUserList().map(user => user.uid).join()'), 'b');
+  h.changeUserFilter();
+  assert.match(h.get('userAdminTable').innerHTML, /data-admin-user-row="b"/);
+  assert.doesNotMatch(h.get('userAdminTable').innerHTML, /data-admin-user-row="a"/);
   h.filterState.status = 'active';
-  assert.equal(h.run('adminUserList().map(user => user.uid).join()'), 'a');
+  h.changeUserFilter();
+  assert.match(h.get('userAdminTable').innerHTML, /data-admin-user-row="a"/);
+  assert.doesNotMatch(h.get('userAdminTable').innerHTML, /data-admin-user-row="b"/);
 });
 
 test('保存关于页时保留未提交的更新管理草稿', async t => {
   const h = harness(t);
-  assert.equal(h.run('SETTINGS_SECTIONS.join(",")'), settingsSections.join(','));
-  assert.equal(h.run('SETTINGS_SECTIONS.includes("notice") || SETTINGS_SECTIONS.includes("app-update")'), false);
+  for (const panel of h.panels.values()) assert.equal(panel.dataset.settingsDirty, 'false');
   h.get('websiteUrl').value = 'https://example.test';
   h.get('latestAppVersion').value = '2.0.0';
   h.get('appDownloadUrl').value = 'https://example.test/app.apk';
-  h.run('markSettingsDirty("about-page"); markSettingsDirty("update-management")');
-  assert.equal(await h.run('pushSection("about-page")'), true);
+  h.edit('about-page');
+  h.edit('update-management');
+  await h.runNextSave();
   const request = h.calls.find(call => call.method === 'PUT');
+  assert.equal(request.url, '/local-admin/api/state');
   const payload = JSON.parse(request.body);
   assert.equal(payload.settings.websiteUrl, 'https://example.test');
   assert.equal(Object.hasOwn(payload.settings, 'latestAppVersion'), false);
@@ -148,7 +168,8 @@ test('保存关于页时保留未提交的更新管理草稿', async t => {
   assert.equal(Object.hasOwn(payload, 'notice'), false);
   assert.equal(Object.hasOwn(payload, 'appUpdate'), false);
   assert.equal(h.get('latestAppVersion').value, '2.0.0');
-  assert.equal(h.run('settingsDirtySections.has("update-management")'), true);
+  assert.equal(h.panels.get('about-page').dataset.settingsDirty, 'false');
+  assert.equal(h.panels.get('update-management').dataset.settingsDirty, 'true');
 });
 
 
@@ -157,11 +178,14 @@ test('离开提示只检查未保存的设置', t => {
   let prevented = false;
   const event = {preventDefault() { prevented = true; }};
   const beforeUnload = h.windowEvents.get('beforeunload');
+  h.edit('notice');
+  h.edit('app-update');
   beforeUnload(event);
   assert.equal(prevented, false);
-  h.run('markSettingsDirty("about-page")');
+  h.edit('about-page');
   beforeUnload(event);
   assert.equal(prevented, true);
-  h.run('resetAdminUsers(); resetSettingsDrafts()');
-  assert.equal(h.run('hasUnsavedAdminChanges()'), false);
+  h.modules.resetAdminUsers();
+  h.modules.clearSavedSettings();
+  assert.equal(h.modules.hasUnsavedAdminChanges(), false);
 });

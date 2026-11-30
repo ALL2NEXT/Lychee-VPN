@@ -12,6 +12,7 @@
     "node": ">=22.18.0"
   },
   "scripts": {
+    "architecture": "node scripts/architecture/check.mjs",
     "types": "wrangler types .wrangler/worker-configuration.d.ts --env-interface CloudflareBindings",
     "typecheck": "npm run types && tsc --noEmit",
     "build": "npm run typecheck && wrangler deploy --dry-run --outdir .wrangler/build",
@@ -19,7 +20,7 @@
     "linux:build": "npm run typecheck && node scripts/build-linux.mjs",
     "linux:start": "node dist/linux/server.mjs",
     "dev": "npm run types && wrangler dev --local",
-    "test": "npm run build && node --test tests/*.test.mjs"
+    "test": "npm run architecture && npm run build && node --test tests/*.test.mjs"
   },
   "dependencies": {
     "yaml": "^2.9.1"

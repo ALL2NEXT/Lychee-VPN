@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-import { SYSTEM_LOG_SETTINGS_KEY } from "../src/modules/system-log/system-log-settings.repository.ts";
-import { USER_SCHEMA_VERSION } from "../src/infrastructure/storage/user-schema.ts";
+import { SYSTEM_LOG_SETTINGS_KEY } from "../server/modules/system-log/system-log-settings.repository.ts";
+import { USER_SCHEMA_VERSION } from "../server/infrastructure/storage/user-schema.ts";
 
 test("本地 Worker 的账号、订阅和管理接口", async (t) => {
   const buildDir = fileURLToPath(new URL("../.wrangler/build/", import.meta.url));
@@ -57,6 +57,10 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     const html = (await call("/local-admin")).data;
     assert.ok(html.includes("/local-admin"));
     assert.equal(html.includes("__ADMIN_BASE_PATH__"), false);
+    assert.match(html, /<script type="module">/);
+    assert.match(html, /id="vipCodesTable"/);
+    assert.match(html, /id="apiStatisticsConfiguredList"/);
+    assert.doesNotMatch(html, /\son(?:click|input|change)="/);
     await call("/missing", { status: 404 });
   });
 

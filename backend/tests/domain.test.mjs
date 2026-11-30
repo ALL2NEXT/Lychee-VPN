@@ -3,29 +3,30 @@ import test from "node:test";
 import {
   accountTypeForUser,
   normalizeAccountType,
-  normalizeAccountId,
   normalizeAccountPassword,
-} from "../src/modules/account/account.domain.ts";
-import { normalizeRegistrationCode } from "../src/modules/registration/registration.domain.ts";
-import { reportBytes } from "../src/shared/traffic-bytes.ts";
+} from "../server/modules/account/domain/account.domain.ts";
+import { normalizeRegistrationCode } from "../server/modules/registration/domain/registration.domain.ts";
+import { normalizeDeviceId } from "../server/modules/device/device.domain.ts";
+import { normalizeReportTimestamp, reportBytes } from "../server/modules/traffic/traffic.domain.ts";
 import {
   buildUserActivityPoints, buildUserGrowthPoints, buildUserTrafficPoints,
   normalizeGrowthDateKey,
-} from "../src/modules/analytics/analytics.domain.ts";
-import { beijingTimestamp, normalizeReportTimestamp, usagePeriodKeys } from "../src/shared/time.ts";
-import { readJsonObject } from "../src/infrastructure/http/request.ts";
-import { DEFAULT_SUBSCRIPTION_CACHE_MINUTES, MAX_MANAGED_SUBSCRIPTION_BYTES } from "../src/modules/subscription/subscription.constants.ts";
-import { autoRenameSubscriptionContent, decodeExternalSubscriptionContent } from "../src/modules/subscription/format/content.ts";
-import { isAppVersionAtLeast } from "../src/shared/app-version.ts";
-import { normalizeSubscriptionCacheMinutes } from "../src/modules/subscription/subscription.domain.ts";
-import { normalizeState, readState, writeState } from "../src/modules/subscription/state.repository.ts";
+} from "../server/modules/analytics/analytics.domain.ts";
+import { beijingTimestamp, usagePeriodKeys } from "../server/shared/time.ts";
+import { readJsonObject } from "../server/infrastructure/http/request.ts";
+import { DEFAULT_SUBSCRIPTION_CACHE_MINUTES, MAX_MANAGED_SUBSCRIPTION_BYTES } from "../server/modules/subscription/domain/subscription.constants.ts";
+import { autoRenameSubscriptionContent, decodeExternalSubscriptionContent } from "../server/modules/subscription/format/content.ts";
+import { isAppVersionAtLeast } from "../server/shared/app-version.ts";
+import { normalizeSubscriptionCacheMinutes } from "../server/modules/subscription/domain/subscription.domain.ts";
+import { readState, writeState } from "../server/modules/subscription/repository/state.repository.ts";
+import { normalizeState } from "../server/modules/subscription/domain/state-normalization.ts";
 
 const now = new Date("2026-10-07T02:00:00Z");
 const node = "vless://id@example.com:443#日本";
 
 test("账号输入限制及封禁优先级", () => {
-  assert.equal(normalizeAccountId(" A" + "a".repeat(63) + " "), "a".repeat(64));
-  assert.equal(normalizeAccountId({ deviceId: "a".repeat(64) }), "");
+  assert.equal(normalizeDeviceId(" A" + "a".repeat(63) + " "), "a".repeat(64));
+  assert.equal(normalizeDeviceId({ deviceId: "a".repeat(64) }), "");
   assert.equal(normalizeAccountPassword("short"), "");
   assert.equal(normalizeAccountPassword("  password  "), "  password  ");
   assert.equal(normalizeRegistrationCode("reg-abcd-efgh-jkmn"), "REGABCDEFGHJKMN");
@@ -57,9 +58,9 @@ test("北京时间跨日、跨月和非法上报时间", () => {
 
 test("增长补齐无新增日期并保留查询范围之前的累计人数", () => {
   assert.deepEqual(buildUserGrowthPoints([
-    { date_key: "2026-10-01", new_users: 5 },
-    { date_key: "2026-10-03", new_users: 2 },
-    { date_key: "2026-10-05", new_users: 1 },
+    { dateKey: "2026-10-01", newUsers: 5 },
+    { dateKey: "2026-10-03", newUsers: 2 },
+    { dateKey: "2026-10-05", newUsers: 1 },
   ], "day", now, "2026-10-03", "2026-10-05"), [
     { key: "2026-10-03", newUsers: 2, totalUsers: 7 },
     { key: "2026-10-04", newUsers: 0, totalUsers: 7 },
@@ -69,14 +70,14 @@ test("增长补齐无新增日期并保留查询范围之前的累计人数", ()
 
 test("同一用户一周内的活跃记录去重，流量按周累计", () => {
   assert.deepEqual(buildUserActivityPoints([
-    { date_key: "2026-10-05", user_id: 1 },
-    { date_key: "2026-10-06", user_id: 1 },
-    { date_key: "2026-10-06", user_id: 2 },
-    { date_key: "2026-10-07", user_id: null },
+    { dateKey: "2026-10-05", userId: 1 },
+    { dateKey: "2026-10-06", userId: 1 },
+    { dateKey: "2026-10-06", userId: 2 },
+    { dateKey: "2026-10-07", userId: null },
   ], "week", now), [{ key: "2026-10-05", activeUsers: 2 }]);
   assert.deepEqual(buildUserTrafficPoints([
-    { date_key: "2026-10-05", upload_bytes: 1048576, download_bytes: 2097152 },
-    { date_key: "2026-10-06", upload_bytes: 1048576, download_bytes: 0 },
+    { dateKey: "2026-10-05", uploadBytes: 1048576, downloadBytes: 2097152 },
+    { dateKey: "2026-10-06", uploadBytes: 1048576, downloadBytes: 0 },
   ], "week", now), [{ key: "2026-10-05", uploadMb: 2, downloadMb: 2, totalMb: 4 }]);
 });
 

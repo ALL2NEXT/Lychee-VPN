@@ -34,38 +34,20 @@ Manifest 在应用命名空间下注册 `app.MainActivity`、`app.initialization
 
 | 目录 | 查找内容 |
 | --- | --- |
-| `backend/serverless.js`、`src/entry/worker/` | Wrangler 入口及 D1/KV 绑定适配 |
-| `src/entry/linux/` | Node HTTP 入口、本机 SQLite 和 KV 兼容存储 |
-| `src/app/` | 加密入口与处理链装配、公开路由、账号路径及管理路由分发 |
-| `src/middleware/` | 入站观测、细节采集、日志和用户 IP 关联的编排 |
-| `src/modules/account/` | 账号与身份验证、用户查询、账号关联设备仓储和用户管理 |
-| `src/modules/subscription/` | 订阅中转、格式和权限、远程缓存、KV/D1 配置快照及版本 |
-| `src/modules/configuration/` | 客户端设置归一化及代理应用名单 |
-| `src/modules/registration/`、`membership/`、`traffic/` | 注册和注册码、VIP 激活及卡密、会话流量上报 |
-| `src/modules/notification/`、`analytics/`、`security/`、`system-log/` | 公告、分析、安全与关联查询、系统日志及记录设置 |
-| `src/infrastructure/` | 运行环境契约、可移植存储契约、HTTP、加密传输和数据库引导 |
-| `src/shared/` | 通用值、时间、字节单位与请求观测契约 |
-| `migrations/`、`schema.sql` | 订阅迁移、历史用户迁移和用户 schema 副本 |
+| `backend/serverless.js`、`backend/server/entry/` | Worker D1/KV 与 Linux Node/SQLite 入口及绑定适配 |
+| `backend/server/app/`、`server/middleware/` | 加密传输、请求观测、路由分发与综合 API 组装 |
+| `backend/server/modules/` | 账号、设备、安全、注册、会员、订阅、流量、配置、通知、分析和系统日志 |
+| `backend/server/infrastructure/`、`server/shared/` | 可移植存储、HTTP、传输、数据库引导和公共工具 |
+| `backend/contracts/` | 服务端与管理页使用的 API 契约 |
+| `backend/migrations/`、`backend/schema.sql` | 订阅迁移、历史用户迁移和用户 schema 副本 |
 
-入口将平台绑定转换为 `Env`。请求沿 `fetchBackend`、加密传输入口、入站观测和路由分发执行。系统日志和 IP 关联保留原来的执行上下文。`user-schema.ts` 维护用户库的初始化状态和迁移顺序。设备关联与用户表共用这套存储契约。
-
-路由由所属模块导出命名函数，组合器负责路径、方法匹配和调用顺序。管理端 `/api/state` 是同时保存设置与订阅分组的历史综合接口，因此快照读写和相关路由位于 `modules/subscription/` 的 `state.*` 文件。设置字段的归一化归 `modules/configuration/`。多个领域的数据库行类型放在实际拥有该查询边界的模块中。
+服务以模块化单体运行。应用使用业务模块的 `routes.ts` 组装 HTTP 入口，跨模块能力通过 `index.ts` 与 `policy.ts` 公开。设备模块管理身份、绑定和历史关联，安全模块作出客户端授权决定。综合状态接口在应用层组合。快照与旧 KV 数据兼容由订阅模块维护，设置字段由配置模块维护。[后台架构与迁移清单](../backend/docs/architecture.md) · [模块边界和依赖图](../backend/docs/module-boundaries.md)
 
 ## Web 管理后台
 
-管理页面位于 `backend/src/admin-ui/`。Wrangler 和 Linux 构建都将 HTML、CSS 与 `*.client.js` 当作文本资源。服务端在管理入口一次返回完整文档。
+管理页源代码位于 `backend/admin-ui/`。`modules/` 按业务持有模板、样式、交互和 API 调用。`app/` 组织导航、跨模块草稿和页面启动。`layout/` 持有页面外壳，`core/` 持有网络及会话能力，`shared/` 持有公共组件和样式。
 
-| 目录 | 查找内容 |
-| --- | --- |
-| `app/` | 资源组合、浏览器启动与登录会话 |
-| `layout/` | 文档、面板排列、导航和页面刷新 |
-| `pages/` | 用户、设备、订阅、分析、仪表板、安全、公告、系统日志、应用设置、注册码和 VIP 卡密 |
-| `services/` | 管理 API URL 和响应解析 |
-| `styles/` | 共享样式、主题、响应式覆盖和样式顺序 |
-
-`layout/panels.ts` 决定 HTML 片段顺序，`styles/index.ts` 决定 CSS 层叠顺序，`app/scripts.ts` 决定经典脚本拼接顺序。各页面自己的片段、脚本和样式放在同一页面目录。注册码与 VIP 卡密共用注册控制面板，VIP 页目录持有该面板的卡密脚本。多个页面共用的覆盖样式保留在共享样式目录。
-
-浏览器脚本在同一个作用域执行。新页面加入时，在三个组合文件里明确它的渲染位置、样式顺序和初始化位置。事件绑定依赖的 DOM 标识随模板一起维护。
+Worker 和 Linux 构建共用 esbuild 浏览器模块入口。管理地址返回带样式和 ES Module 脚本的完整 HTML。模块在浏览器通过 HTTP 使用服务端业务能力，构建期页面集成位于 `backend/server/app/admin-ui.ts`。
 
 ## 新代码归属
 
@@ -87,12 +69,7 @@ Manifest 在应用命名空间下注册 `app.MainActivity`、`app.initialization
 | Android `network/ApiService.kt`、`data/model/ApiModels.kt` | 账号、公告、订阅、更新的 Retrofit 接口及数据类型，连接通用状态放入 `shared/model/` |
 | Android `viewmodel/SubscriptionDataLoader.kt`、`network/subscription/` | `feature/subscription/official/`、`feature/subscription/` 和 `feature/subscription/importer/` |
 | Android `feature/nodegrouping/`、`network/nodetest/` | `feature/node/grouping/`、`feature/node/testing/` |
-| 后端 `worker-core.ts`、`routes/admin.ts` | `app/bootstrap.ts`、`app/*router.ts` 和 `middleware/observe-request.ts` |
-| 后端 `config.ts`、`types/models.ts`、`types/routes.ts` | 用户 schema 归数据基础设施，常量和数据类型归各领域，路由导入所调用的具体实现 |
-| 后端 `routes/account.ts`、`routes/client.ts`、`routes/admin/` | 各模块的客户端和管理 API |
-| 后端 `services/state.ts`、`services/subscriptions.ts`、`services/user-store.ts` | 订阅状态、订阅格式与缓存、账号与设备仓储、用户 schema |
-| 后端 `services/system-logs.ts` | `modules/system-log/` 与运行时观测基础设施 |
-| 后端 `admin-ui.ts`、`admin-ui/{document.html,styles.css,scripts/}` | `admin-ui/app/`、`layout/`、`pages/`、`services/` 和 `styles/` |
+| 后端 `src/` 内的服务端和管理页 | `backend/server/` 与 `backend/admin-ui/`，详细路径见[后台源码迁移](../backend/docs/architecture.md#文件迁移与拆分) |
 
 ## 构建和部署
 
@@ -109,6 +86,7 @@ SDK、签名和内核说明见 [Android README](../android/README.md)。后端�
 ```text
 npm ci
 npm run typecheck
+npm run architecture
 npm test
 npm run build
 npm run build:tiered
