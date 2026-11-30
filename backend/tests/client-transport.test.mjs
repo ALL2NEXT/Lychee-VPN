@@ -75,7 +75,7 @@ test("客户端加密传输覆盖账号、查询参数、错误响应和持久�
   }));
   t.after(() => mf.dispose());
   const send = (packet) => mf.dispatchFetch("https://worker.test/api/transport", {
-    method: "POST", headers: { "content-type": mediaType, "user-agent": "lizhi/1.0.0" }, body: packet,
+    method: "POST", headers: { "content-type": mediaType, "user-agent": "client-test/1.0.0" }, body: packet,
   });
 
   await t.test("只公开公钥，配置密钥后拒绝明文业务请求", async () => {
@@ -150,7 +150,7 @@ test("密钥未配置或格式错误时不发送伪加密成功响应", async ()
   }
 });
 
-const executable = process.env.LIZHI_NATIVE_TRANSPORT_TEST_EXE ?? process.env.CHIMERA_NATIVE_TRANSPORT_TEST_EXE;
+const executable = process.env.NATIVE_TRANSPORT_TEST_EXE;
 for (const corrupt of [false, true]) {
   test(`C++ native 与 WebCrypto 互通${corrupt ? "并拒绝损坏的响应标签" : "并限制会话只能使用一次"}`,
     { skip: !executable }, async () => {

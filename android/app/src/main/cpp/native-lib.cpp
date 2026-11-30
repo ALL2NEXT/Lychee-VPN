@@ -39,7 +39,7 @@ jobjectArray toJavaFindings(JNIEnv* env, const std::vector<std::string>& finding
 }
 
 jobjectArray nativeScan(JNIEnv* env, jclass, jobject context) {
-    const std::vector<std::string> findings = lizhi::security::scan(env, context);
+    const std::vector<std::string> findings = vpn::security::scan(env, context);
     return toJavaFindings(env, findings);
 }
 
@@ -47,13 +47,13 @@ jobjectArray nativeScan(JNIEnv* env, jclass, jobject context) {
 
 jobjectArray nativeApplyActivitySecurity(JNIEnv* env, jclass, jobject activity) {
     std::vector<std::string> findings;
-    lizhi::security::applyScreenshotProtection(env, activity, &findings);
+    vpn::security::applyScreenshotProtection(env, activity, &findings);
     return toJavaFindings(env, findings);
 }
 
 jobjectArray nativeRefreshCapturePolicy(JNIEnv* env, jclass, jobject context) {
     std::vector<std::string> findings;
-    lizhi::security::detectCapture(env, context, &findings);
+    vpn::security::detectCapture(env, context, &findings);
     return toJavaFindings(env, findings);
 }
 
@@ -64,7 +64,7 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
     }
 
     jclass detectorClass = env->FindClass(
-            "io/github/HanJason233/lizhi/security/detection/NativeSecurityDetector");
+            "io/github/all2next/vpn/core/platform/security/NativeSecurityDetector");
     if (detectorClass == nullptr) return JNI_ERR;
 
     JNINativeMethod methods[] = {
@@ -79,6 +79,6 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
         return JNI_ERR;
     }
     env->DeleteLocalRef(detectorClass);
-    if (!lizhi::transport::registerNatives(env)) return JNI_ERR;
+    if (!vpn::transport::registerNatives(env)) return JNI_ERR;
     return JNI_VERSION_1_6;
 }

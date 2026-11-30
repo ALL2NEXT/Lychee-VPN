@@ -62,13 +62,13 @@ val hevRunnerDir = rootProject.file("native/hev-runner")
 val generatedHevJniDir = layout.buildDirectory.dir("generated/hev/jniLibs")
 val hevTunnelVersion = "2.16.0"
 
-fun securityProperty(name: String) = providers.gradleProperty("lizhi.security.$name")
+fun securityProperty(name: String) = providers.gradleProperty("security.$name")
     .orElse(providers.gradleProperty("chimera.security.$name"))
 
 fun readSecurityFlag(name: String, defaultValue: Boolean): Boolean {
     val rawValue = securityProperty(name).orElse(defaultValue.toString()).get()
     return rawValue.toBooleanStrictOrNull()
-        ?: error("lizhi.security.$name must be either true or false")
+        ?: error("security.$name must be either true or false")
 }
 
 val securityFlagProperties = linkedMapOf(
@@ -102,13 +102,13 @@ val expectedSecurityCertSha256 = securityProperty("expectedCertSha256")
     .get()
     .uppercase()
 check(expectedSecurityCertSha256.matches(Regex("[0-9A-F]{64}"))) {
-    "lizhi.security.expectedCertSha256 must contain 64 hexadecimal characters"
+    "security.expectedCertSha256 must contain 64 hexadecimal characters"
 }
 fun securityCmakeOptions(flags: Map<String, Boolean>): List<String> = flags
     .filterKeys { it != "SECURITY_REPORT_FINDINGS" }
     .map { (name, enabled) ->
-        "-DLIZHI_${name.removePrefix("SECURITY_")}=${if (enabled) "ON" else "OFF"}"
-    } + "-DLIZHI_EXPECTED_CERT_SHA256=$expectedSecurityCertSha256"
+        "-D$name=${if (enabled) "ON" else "OFF"}"
+    } + "-DSECURITY_EXPECTED_CERT_SHA256=$expectedSecurityCertSha256"
 
 // sing-box is compiled as a standalone Android PIE process and packaged into
 // nativeLibraryDir. HEV owns TUN; LAN sharing can add a separate SOCKS inbound.
@@ -382,12 +382,11 @@ val buildHevTunnel = tasks.register<NativeBinaryBuildTask>("buildHevTunnel") {
 }
 
 android {
-    namespace = "io.github.HanJason233.lizhi"
+    namespace = "io.github.all2next.vpn"
     compileSdk = 37
 
     defaultConfig {
-        // Keep the installed app identity so existing APKs can be upgraded in place.
-        applicationId = "io.github.HanJason233.chimera"
+        applicationId = "io.github.all2next.vpn"
         minSdk = 24
         targetSdk = 35
         versionCode = 23
@@ -431,9 +430,9 @@ android {
             storeFile = if (keystoreProperties["storeFile"] != null) {
                 rootProject.file(keystoreProperties["storeFile"] as String)
             } else {
-                listOf("lizhi-release.jks", "chimera-release.jks", "firefly-release.jks")
+                listOf("release.jks", "chimera-release.jks", "firefly-release.jks")
                     .map { rootProject.file(it) }
-                    .firstOrNull { it.isFile } ?: rootProject.file("lizhi-release.jks")
+                    .firstOrNull { it.isFile } ?: rootProject.file("release.jks")
             }
             storePassword = keystoreProperties["storePassword"] as String? ?: ""
             keyAlias = keystoreProperties["keyAlias"] as String? ?: ""

@@ -3,7 +3,7 @@
 #include <stdexcept>
 #include <string>
 
-using lizhi::transport::Bytes;
+using vpn::transport::Bytes;
 
 Bytes unhex(const std::string& text) {
     if (text.size() % 2) throw std::runtime_error("invalid hex");
@@ -24,7 +24,7 @@ int main() {
     try {
         std::string publicKey, plaintext, response;
         if (!std::getline(std::cin, publicKey) || !std::getline(std::cin, plaintext)) return 2;
-        lizhi::transport::Session session(unhex(publicKey));
+        vpn::transport::Session session(unhex(publicKey));
         hex(session.seal(unhex(plaintext)));
         if (!std::getline(std::cin, response)) return 2;
         hex(session.open(unhex(response)));

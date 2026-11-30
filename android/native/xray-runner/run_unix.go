@@ -22,8 +22,8 @@ import (
 )
 
 const (
-	failoverBalancerTag    = "lizhi-failover"
-	failoverOutboundPrefix = "lizhi-failover-node-"
+	failoverBalancerTag    = "vpn-failover"
+	failoverOutboundPrefix = "vpn-failover-node-"
 )
 
 func controlConnection(path, token, command string) (*net.UnixConn, error) {

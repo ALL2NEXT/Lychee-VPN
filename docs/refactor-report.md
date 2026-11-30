@@ -12,7 +12,7 @@
 
 ## 职责与依赖
 
-- Android 保留 `AccountSessionCoordinator`、`NodeTestExecutor`、`SubscriptionGroupCoordinator` 和 `CoreSessionController`。导航从 Activity 移出，当前入口为 `LizhiNavigation`。首页把 DNS 与分流设置、地区补全、官方订阅刷新、Hy2 自适应测速和应用更新交给对应实现。
+- Android 保留 `AccountSessionCoordinator`、`NodeTestExecutor`、`SubscriptionGroupCoordinator` 和 `CoreSessionController`。导航从 Activity 移出，当前入口为 `AppNavigation`。首页把 DNS 与分流设置、地区补全、官方订阅刷新、Hy2 自适应测速和应用更新交给对应实现。
 - 设置按路由、故障转移和订阅偏好拆分。所有实现使用同一个 DataStore，VPN 启动从一次快照解码。账号偏好独立于请求和状态管理。账号、公告、订阅和更新分别声明 Retrofit 接口，共用后端地址切换和传输配置。
 - VPN 服务继续持有会话和后台任务，故障转移监控与候选节点查询独立。Android 系统组件和 JNI 桥接保留注册类名。VPN 通知继续使用原来的显式 Activity 组件。
 - 后端按领域放置路由、类型和存储，拆出用户 schema、设备关联仓储、订阅转换与缓存、日志设置与记录。Worker 与 Linux 共用请求装配、观测与分发，平台绑定在各自入口适配。

@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "lizhi"
+rootProject.name = "vpn-client"
 include(":app")

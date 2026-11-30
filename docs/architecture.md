@@ -4,7 +4,7 @@
 
 ## Android
 
-Kotlin 源码位于 `android/app/src/main/java/io/github/HanJason233/lizhi/`。测试在 `android/app/src/test/java/` 按对应职责组织。
+Kotlin 源码位于 `android/app/src/main/java/io/github/all2next/vpn/`。测试在 `android/app/src/test/java/` 按对应职责组织。
 
 | 目录 | 查找内容 |
 | --- | --- |
@@ -28,7 +28,7 @@ Kotlin 源码位于 `android/app/src/main/java/io/github/HanJason233/lizhi/`。�
 
 `BoxVpnService` 持有服务作用域、会话控制器、故障转移和流量任务句柄。故障转移监控使用该作用域，由服务停止和等待任务。内核进程与 TUN 通道仍由原适配器管理。
 
-Android 升级沿用已发布的应用 ID 和 Manifest 组件名，包括 `MainActivity`、`VpnApplication`、`service.BoxVpnService` 和桌面启动器别名。VPN 通知引用同一 Activity。JNI 在新源码命名空间下解析 `security.detection.NativeSecurityDetector`、`security.handling.NativeSecurityActions` 和 `network.transport.NativeTransportCrypto`。修改这些桥接类时同时核对 JNI 注册、`@Keep` 和 R8 规则。
+Manifest 在应用命名空间下注册 `app.MainActivity`、`app.initialization.VpnApplication`、`feature.connection.session.BoxVpnService` 和桌面启动器别名。VPN 通知引用同一 Activity。JNI 使用 `core.platform.security` 中的检测和处理类，以及 `core.network.transport.NativeTransportCrypto`。修改这些桥接类时同时核对 JNI 注册、`@Keep` 和 R8 规则。
 
 ## 后端
 
@@ -79,7 +79,7 @@ Android 升级沿用已发布的应用 ID 和 Manifest 组件名，包括 `MainA
 
 | 原路径 | 当前入口或主要拆分 |
 | --- | --- |
-| Android `MainActivity.kt`、`VpnApplication.kt` | `app/MainActivity.kt`、`app/navigation/LizhiNavigation.kt`、`app/initialization/VpnApplication.kt` |
+| Android `MainActivity.kt`、`VpnApplication.kt` | `app/MainActivity.kt`、`app/navigation/AppNavigation.kt`、`app/initialization/VpnApplication.kt` |
 | Android `viewmodel/MainViewModel.kt`、`ui/screens/MainScreen.kt` | `feature/home/`，配置、地区归属、应用更新和订阅刷新交由对应业务 |
 | Android `data/repository/SettingsRepository.kt` | `feature/settings/data/` 的设置入口和偏好读写，`core/datastore/SettingsDataStore.kt` 提供唯一委托 |
 | Android `network/account/AccountManager.kt`、`feature/account/AccountSessionCoordinator.kt` | `feature/account/`，偏好和持久化代码位于 `data/AccountPreferences.kt` |

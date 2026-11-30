@@ -2,18 +2,18 @@
 
 #include "detection_utils.h"
 
-#ifndef LIZHI_VERIFY_SIGNATURE
-#define LIZHI_VERIFY_SIGNATURE 1
+#ifndef SECURITY_VERIFY_SIGNATURE
+#define SECURITY_VERIFY_SIGNATURE 1
 #endif
-#ifndef LIZHI_EXPECTED_CERT_SHA256
-#define LIZHI_EXPECTED_CERT_SHA256 "0C2E2593E6D882994D2E8F19F60B5CE84FEA2BE609E07803978752A423EBD39F"
+#ifndef SECURITY_EXPECTED_CERT_SHA256
+#define SECURITY_EXPECTED_CERT_SHA256 "0C2E2593E6D882994D2E8F19F60B5CE84FEA2BE609E07803978752A423EBD39F"
 #endif
 
-namespace lizhi {
+namespace vpn {
 namespace security {
 namespace {
 
-#if LIZHI_VERIFY_SIGNATURE
+#if SECURITY_VERIFY_SIGNATURE
 bool currentSignerMatches(JNIEnv* env, jobject context, bool* available) {
     using namespace detection_utils;
 
@@ -149,7 +149,7 @@ bool currentSignerMatches(JNIEnv* env, jobject context, bool* available) {
                             actual.push_back(hex[(bytes[byteIndex] >> 4) & 0x0F]);
                             actual.push_back(hex[bytes[byteIndex] & 0x0F]);
                         }
-                        std::string expected = LIZHI_EXPECTED_CERT_SHA256;
+                        std::string expected = SECURITY_EXPECTED_CERT_SHA256;
                         expected = toLower(expected);
                         actual = toLower(actual);
                         *available = true;
@@ -183,7 +183,7 @@ bool currentSignerMatches(JNIEnv* env, jobject context, bool* available) {
 }  // 匿名命名空间结束
 
 void detectSignature(JNIEnv* env, jobject context, std::vector<std::string>* findings) {
-#if LIZHI_VERIFY_SIGNATURE
+#if SECURITY_VERIFY_SIGNATURE
     // 签名不匹配或无法读取时立即执行终止策略。
     bool signatureAvailable = false;
     const bool signatureMatches = currentSignerMatches(env, context, &signatureAvailable);
@@ -200,4 +200,4 @@ void detectSignature(JNIEnv* env, jobject context, std::vector<std::string>* fin
 }
 
 }  // security 命名空间结束
-}  // lizhi 命名空间结束
+}  // vpn 命名空间结束

@@ -117,7 +117,7 @@ GitHub → Settings → Secrets and variables → Actions → New repository sec
 
 ## 四、同步 GitHub Release
 
-仓库已配置 [GitHub Actions 工作流](../../.github/workflows/sync-apk-to-r2.yml)。如需在其他仓库使用，可将[模板](sync-apk-to-r2.yml)保存到该仓库的 `.github/workflows/sync-apk-to-r2.yml`。
+仓库已配置 [GitHub Actions 工作流](../../.github/workflows/sync-apk-to-r2.yml)。附件名读取 [branding.properties](../../android/branding.properties) 的 `releaseApkName`，也可以用 GitHub Actions 仓库变量 `RELEASE_APK_NAME` 覆盖。如需在其他仓库使用，可将[模板](sync-apk-to-r2.yml)保存到该仓库的 `.github/workflows/sync-apk-to-r2.yml` 并设置该变量。
 
 按 [Android 构建说明](../../android/README.md) 生成 Release APK，并以 `lizhi.apk` 为文件名上传到 GitHub Release。发布或编辑 Release 会触发同步。也可以在 GitHub Actions 中手动运行，填入要同步的 Release tag。
 

@@ -1,11 +1,11 @@
 #include "security.h"
 #include "detection_utils.h"
 
-namespace lizhi {
+namespace vpn {
 namespace security {
 
 void detectNpatch(JNIEnv* env, jobject context, std::vector<std::string>* findings) {
-#if LIZHI_DETECT_NPATCH
+#if SECURITY_DETECT_NPATCH
     detection_utils::LocalFrame frame(env);
     if (!frame) { addFinding(findings, "npatch_detection_unavailable"); return; }
     const auto info = detection_utils::getAppInfo(env, context);
@@ -58,4 +58,4 @@ void detectNpatch(JNIEnv* env, jobject context, std::vector<std::string>* findin
 }
 
 }  // namespace security
-}  // namespace lizhi
+}  // namespace vpn

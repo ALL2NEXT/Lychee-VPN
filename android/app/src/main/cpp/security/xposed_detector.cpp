@@ -2,11 +2,11 @@
 
 #include "detection_utils.h"
 
-#ifndef LIZHI_DETECT_XPOSED
-#define LIZHI_DETECT_XPOSED 1
+#ifndef SECURITY_DETECT_XPOSED
+#define SECURITY_DETECT_XPOSED 1
 #endif
 
-namespace lizhi {
+namespace vpn {
 namespace security {
 namespace {
 
@@ -43,7 +43,7 @@ bool hasPopulatedCache(JNIEnv* env, jclass owner, const char* fieldName) {
 }  // namespace
 
 void detectXposed(JNIEnv* env, jobject context, std::vector<std::string>* findings) {
-#if LIZHI_DETECT_XPOSED
+#if SECURITY_DETECT_XPOSED
     detection_utils::LocalFrame frame(env);
     if (!frame) { addFinding(findings, "xposed_classloader_unavailable"); return; }
     const auto loaders = detection_utils::collectClassLoaders(env, context);
@@ -88,4 +88,4 @@ void detectXposed(JNIEnv* env, jobject context, std::vector<std::string>* findin
 }
 
 }  // security 命名空间结束
-}  // lizhi 命名空间结束
+}  // vpn 命名空间结束

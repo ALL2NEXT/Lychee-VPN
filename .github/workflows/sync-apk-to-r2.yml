@@ -27,7 +27,6 @@ jobs:
       R2_BUCKET: ${{ secrets.R2_BUCKET }}
       R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
-      APK_NAME: lizhi.apk
       LEGACY_APK_NAME: Chimera.apk
 
       # 你的公开下载域名（你这里应当设置为 https://download.example.com）
@@ -38,8 +37,23 @@ jobs:
       AWS_DEFAULT_REGION: auto
 
     steps:
-      - name: Checkout (optional)
+      - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Read release APK filename
+        env:
+          RELEASE_APK_NAME: ${{ vars.RELEASE_APK_NAME }}
+        run: |
+          set -euo pipefail
+          apk_name="$RELEASE_APK_NAME"
+          if [ -z "$apk_name" ] && [ -f android/branding.properties ]; then
+            apk_name=$(sed -n 's/^releaseApkName=//p' android/branding.properties | tr -d '\r')
+          fi
+          if [[ ! "$apk_name" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*\.apk$ ]]; then
+            echo "Set releaseApkName in android/branding.properties or the RELEASE_APK_NAME repository variable to a valid APK filename."
+            exit 1
+          fi
+          printf 'APK_NAME=%s\n' "$apk_name" >> "$GITHUB_ENV"
 
       - name: Install awscli
         run: |

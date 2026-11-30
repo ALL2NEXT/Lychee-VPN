@@ -2,22 +2,22 @@
 
 #include "detection_utils.h"
 
-#ifndef LIZHI_BLOCK_SCREENSHOTS
-#define LIZHI_BLOCK_SCREENSHOTS 1
+#ifndef SECURITY_BLOCK_SCREENSHOTS
+#define SECURITY_BLOCK_SCREENSHOTS 1
 #endif
 
-namespace lizhi {
+namespace vpn {
 namespace security {
 
 void applyScreenshotProtection(
         JNIEnv* env, jobject activity, std::vector<std::string>* findings) {
-#if LIZHI_BLOCK_SCREENSHOTS
+#if SECURITY_BLOCK_SCREENSHOTS
     if (env == nullptr || activity == nullptr) {
         addFinding(findings, "screenshot_protection_unavailable");
         return;
     }
     jclass actions = env->FindClass(
-            "io/github/HanJason233/lizhi/security/handling/NativeSecurityActions");
+            "io/github/all2next/vpn/core/platform/security/NativeSecurityActions");
     jmethodID block = actions == nullptr ? nullptr : env->GetStaticMethodID(
             actions, "blockScreenshots", "(Landroid/app/Activity;)V");
     if (block == nullptr) {
@@ -39,4 +39,4 @@ void applyScreenshotProtection(
 }
 
 }  // security 命名空间结束
-}  // lizhi 命名空间结束
+}  // vpn 命名空间结束

@@ -8,7 +8,7 @@
 #include <unordered_map>
 #include <mbedtls/platform_util.h>
 
-namespace lizhi::transport {
+namespace vpn::transport {
 namespace {
 std::mutex sessionsMutex;
 std::unordered_map<jlong, std::unique_ptr<Session>> sessions;
@@ -86,7 +86,7 @@ void release(JNIEnv*, jclass, jlong handle) {
 }  // namespace
 
 bool registerNatives(JNIEnv* env) {
-    jclass type = env->FindClass("io/github/HanJason233/lizhi/network/transport/NativeTransportCrypto");
+    jclass type = env->FindClass("io/github/all2next/vpn/core/network/transport/NativeTransportCrypto");
     if (type == nullptr) return false;
     JNINativeMethod methods[] = {
         {"nativeCreate", "([B)J", reinterpret_cast<void*>(create)},
@@ -98,4 +98,4 @@ bool registerNatives(JNIEnv* env) {
     env->DeleteLocalRef(type);
     return ok;
 }
-}  // namespace lizhi::transport
+}  // namespace vpn::transport
