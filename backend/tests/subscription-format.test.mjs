@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
+import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { isUsableNode, toStandardUris } from "../src/modules/subscription/format/index.ts";
 import { decodeBase64, encodeBase64 } from "../src/modules/subscription/format/text.ts";
 import { decodeExternalSubscriptionContent } from "../src/modules/subscription/format/content.ts";
-import { fetchExternalSubscription, readExternalSubscription } from "../src/modules/subscription/subscription.service.ts";
+import { fetchExternalSubscription, readExternalSubscription, subscriptionCacheKey } from "../src/modules/subscription/subscription.service.ts";
 import { MAX_MANAGED_SUBSCRIPTION_BYTES } from "../src/modules/subscription/subscription.constants.ts";
 
 const uuid = "11111111-1111-1111-1111-111111111111";
@@ -87,6 +89,19 @@ test("元数据命名保留标题原文，认证订阅以 Basic Auth 获取", as
 });
 
 test("远程格式自动尝试 User-Agent，更新及 KV 缓存仍使用同一转换器", async t => {
+  const mf = new Miniflare(convertV4MiniflareOptions({
+    modules: true,
+    script: "export default {}",
+    kvNamespaces: ["CONFIG"],
+    d1Databases: ["SUBSCRIPTIONS_DB"],
+  }));
+  t.after(() => mf.dispose());
+  const env = {
+    CONFIG: await mf.getKVNamespace("CONFIG"),
+    SUBSCRIPTIONS_DB: await mf.getD1Database("SUBSCRIPTIONS_DB"),
+  };
+  const cacheSchema = readFileSync(new URL("../migrations/subscriptions/0007_subscription_runtime_cache.sql", import.meta.url), "utf8");
+  await env.SUBSCRIPTIONS_DB.prepare(cacheSchema).run();
   let calls = 0;
   t.mock.method(globalThis, "fetch", async (_, options) => {
     calls++;
@@ -97,10 +112,9 @@ test("远程格式自动尝试 User-Agent，更新及 KV 缓存仍使用同一�
   assert.equal(remote.name, "example.com");
   assert.equal(calls, 2);
   assert.equal(remote.content, decodeExternalSubscriptionContent(encodeBase64(encodeBase64(yaml))));
-  const cache = new Map();
-  const env = { CONFIG: { get: async key => cache.get(key), put: async (key, value) => cache.set(key, JSON.parse(value)), delete: async key => cache.delete(key) } };
   const source = { id: "1", url: "https://example.com/sub", cacheMinutes: 30 };
   assert.equal(await readExternalSubscription(env, source), remote.content);
+  assert.equal(await env.CONFIG.get(subscriptionCacheKey(source)), remote.content);
   assert.equal(await readExternalSubscription(env, source), remote.content);
   assert.equal(calls, 4);
 });

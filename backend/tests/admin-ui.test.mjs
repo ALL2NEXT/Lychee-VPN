@@ -18,6 +18,7 @@ const scripts = [
     'pages/settings/settings.client.js',
   ].map(readScript).join(''),
 ];
+const settingsSections = ['subscriptions', 'about-page', 'update-management', 'registration-control'];
 
 // Small DOM/API adapters keep these tests focused on browser-script behavior,
 // without accessing a real Worker or substituting the save/filter functions.
@@ -34,14 +35,14 @@ function element() {
   };
 }
 
-function harness() {
+function harness(t) {
   const elements = new Map();
   const get = id => {
     if (!elements.has(id)) elements.set(id, element());
     return elements.get(id);
   };
   const panels = new Map();
-  for (const section of ['subscriptions', 'about-page', 'registration-control']) {
+  for (const section of settingsSections) {
     const panel = element();
     panel.dataset.panel = section;
     const controls = new Map(['[data-settings-save-status]', '[data-settings-save]', '[data-settings-discard]'].map(selector => [selector, element()]));
@@ -76,7 +77,7 @@ function harness() {
     parseResponseJson: JSON.parse, adminErrorMessage: (error, fallback) => error || fallback,
     formatMegabytes: value => (value || 0) + ' MB',
     show: (message, error) => messages.push({message, error: Boolean(error)}), confirm: () => true,
-    URL,
+    URL, setTimeout, clearTimeout,
     document: {
       getElementById: get,
       querySelector(selector) {
@@ -104,6 +105,7 @@ function harness() {
     vm.runInContext(source, context);
   });
   vm.runInContext('fillState(currentState)', context);
+  t.after(() => vm.runInContext('resetSettingsDrafts()', context));
   context.fixtureUsers = serverUsers;
   vm.runInContext('adminUserData = {users: fixtureUsers, securityAccounts: []}', context);
   return {
@@ -112,8 +114,8 @@ function harness() {
   };
 }
 
-test('注册状态筛选已移除，封禁状态筛选仍可用', () => {
-  const h = harness();
+test('注册状态筛选已移除，封禁状态筛选仍可用', t => {
+  const h = harness(t);
   const pages = new URL('../src/admin-ui/pages/', import.meta.url);
   const panels = readdirSync(pages, { recursive: true })
     .filter(path => path.endsWith('.html'))
@@ -129,22 +131,29 @@ test('注册状态筛选已移除，封禁状态筛选仍可用', () => {
   assert.equal(h.run('adminUserList().map(user => user.uid).join()'), 'a');
 });
 
-test('管理端设置仅保存仍支持的模块，不提交更新或公告字段', async () => {
-  const h = harness();
-  assert.equal(h.run('SETTINGS_SECTIONS.join(",")'), 'subscriptions,about-page,registration-control');
+test('保存关于页时保留未提交的更新管理草稿', async t => {
+  const h = harness(t);
+  assert.equal(h.run('SETTINGS_SECTIONS.join(",")'), settingsSections.join(','));
   assert.equal(h.run('SETTINGS_SECTIONS.includes("notice") || SETTINGS_SECTIONS.includes("app-update")'), false);
   h.get('websiteUrl').value = 'https://example.test';
-  h.run('markSettingsDirty("about-page")');
+  h.get('latestAppVersion').value = '2.0.0';
+  h.get('appDownloadUrl').value = 'https://example.test/app.apk';
+  h.run('markSettingsDirty("about-page"); markSettingsDirty("update-management")');
   assert.equal(await h.run('pushSection("about-page")'), true);
   const request = h.calls.find(call => call.method === 'PUT');
   const payload = JSON.parse(request.body);
+  assert.equal(payload.settings.websiteUrl, 'https://example.test');
+  assert.equal(Object.hasOwn(payload.settings, 'latestAppVersion'), false);
+  assert.equal(Object.hasOwn(payload.settings, 'appDownloadUrl'), false);
   assert.equal(Object.hasOwn(payload, 'notice'), false);
   assert.equal(Object.hasOwn(payload, 'appUpdate'), false);
+  assert.equal(h.get('latestAppVersion').value, '2.0.0');
+  assert.equal(h.run('settingsDirtySections.has("update-management")'), true);
 });
 
 
-test('离开提示只检查未保存的设置', () => {
-  const h = harness();
+test('离开提示只检查未保存的设置', t => {
+  const h = harness(t);
   let prevented = false;
   const event = {preventDefault() { prevented = true; }};
   const beforeUnload = h.windowEvents.get('beforeunload');
