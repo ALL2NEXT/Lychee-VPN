@@ -2,22 +2,22 @@
 
 #include "detection_utils.h"
 
-#ifndef CHIMERA_BLOCK_SCREENSHOTS
-#define CHIMERA_BLOCK_SCREENSHOTS 1
+#ifndef LIZHI_BLOCK_SCREENSHOTS
+#define LIZHI_BLOCK_SCREENSHOTS 1
 #endif
 
-namespace chimera {
+namespace lizhi {
 namespace security {
 
 void applyScreenshotProtection(
         JNIEnv* env, jobject activity, std::vector<std::string>* findings) {
-#if CHIMERA_BLOCK_SCREENSHOTS
+#if LIZHI_BLOCK_SCREENSHOTS
     if (env == nullptr || activity == nullptr) {
         addFinding(findings, "screenshot_protection_unavailable");
         return;
     }
     jclass actions = env->FindClass(
-            "io/github/HanJason233/chimera/security/handling/NativeSecurityActions");
+            "io/github/HanJason233/lizhi/security/handling/NativeSecurityActions");
     jmethodID block = actions == nullptr ? nullptr : env->GetStaticMethodID(
             actions, "blockScreenshots", "(Landroid/app/Activity;)V");
     if (block == nullptr) {
@@ -39,4 +39,4 @@ void applyScreenshotProtection(
 }
 
 }  // security 命名空间结束
-}  // chimera 命名空间结束
+}  // lizhi 命名空间结束

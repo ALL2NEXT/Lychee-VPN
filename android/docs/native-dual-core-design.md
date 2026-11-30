@@ -8,14 +8,14 @@
 
 | 部件 | 职责 | 入口 |
 | --- | --- | --- |
-| Android 服务 | 前台通知、设置、节点选择、流量持久化 | [BoxVpnService](../app/src/main/java/io/github/HanJason233/chimera/feature/connection/session/BoxVpnService.kt) |
-| 会话控制器 | 串行替换、取消请求、回收迟到的启动结果、停止失败时保留所有权 | [CoreSessionController](../app/src/main/java/io/github/HanJason233/chimera/core/engine/CoreSessionController.kt) |
-| 后端契约与注册表 | `prepare/start/CoreSession`、协议与 TUN 能力、已安装后端发现 | [CoreBackend](../app/src/main/java/io/github/HanJason233/chimera/core/engine/CoreBackend.kt)、[CoreBackends](../app/src/main/java/io/github/HanJason233/chimera/core/engine/CoreBackends.kt) |
-| Android 平台层 | VpnService.Builder、TUN FD、protect、本应用回环排除、物理网络监测 | [AndroidVpnHost](../app/src/main/java/io/github/HanJason233/chimera/core/platform/vpn/AndroidVpnHost.kt) |
-| sing-box 适配器 | SOCKS5 与 TUN 配置、预检、独立子进程生命周期 | [SingBoxBackend](../app/src/main/java/io/github/HanJason233/chimera/core/engine/singbox/SingBoxBackend.kt)、[运行器](../native/singbox-runner/main.go) |
-| Xray 适配器 | SOCKS5 与 TUN 配置、预检、独立子进程生命周期 | [XrayBackend](../app/src/main/java/io/github/HanJason233/chimera/core/engine/xray/XrayBackend.kt)、[运行器](../native/xray-runner/main.go) |
-| 规则缓存 | 管理 sing-box SRS 缓存和 Xray Geo 文件 | [RuleManager](../app/src/main/java/io/github/HanJason233/chimera/core/engine/assets/RuleManager.kt)、[RoutingAssetsRepository](../app/src/main/java/io/github/HanJason233/chimera/core/engine/assets/RoutingAssetsRepository.kt) |
-| 测速 | 同一后端契约上的无 TUN 会话 | [NodeTestProxyManager](../app/src/main/java/io/github/HanJason233/chimera/feature/node/testing/common/NodeTestProxyManager.kt)、[UrlTestManager](../app/src/main/java/io/github/HanJason233/chimera/feature/node/testing/latency/UrlTestManager.kt) |
+| Android 服务 | 前台通知、设置、节点选择、流量持久化 | [BoxVpnService](../app/src/main/java/io/github/HanJason233/lizhi/feature/connection/session/BoxVpnService.kt) |
+| 会话控制器 | 串行替换、取消请求、回收迟到的启动结果、停止失败时保留所有权 | [CoreSessionController](../app/src/main/java/io/github/HanJason233/lizhi/core/engine/CoreSessionController.kt) |
+| 后端契约与注册表 | `prepare/start/CoreSession`、协议与 TUN 能力、已安装后端发现 | [CoreBackend](../app/src/main/java/io/github/HanJason233/lizhi/core/engine/CoreBackend.kt)、[CoreBackends](../app/src/main/java/io/github/HanJason233/lizhi/core/engine/CoreBackends.kt) |
+| Android 平台层 | VpnService.Builder、TUN FD、protect、本应用回环排除、物理网络监测 | [AndroidVpnHost](../app/src/main/java/io/github/HanJason233/lizhi/core/platform/vpn/AndroidVpnHost.kt) |
+| sing-box 适配器 | SOCKS5 与 TUN 配置、预检、独立子进程生命周期 | [SingBoxBackend](../app/src/main/java/io/github/HanJason233/lizhi/core/engine/singbox/SingBoxBackend.kt)、[运行器](../native/singbox-runner/main.go) |
+| Xray 适配器 | SOCKS5 与 TUN 配置、预检、独立子进程生命周期 | [XrayBackend](../app/src/main/java/io/github/HanJason233/lizhi/core/engine/xray/XrayBackend.kt)、[运行器](../native/xray-runner/main.go) |
+| 规则缓存 | 管理 sing-box SRS 缓存和 Xray Geo 文件 | [RuleManager](../app/src/main/java/io/github/HanJason233/lizhi/core/engine/assets/RuleManager.kt)、[RoutingAssetsRepository](../app/src/main/java/io/github/HanJason233/lizhi/core/engine/assets/RoutingAssetsRepository.kt) |
+| 测速 | 同一后端契约上的无 TUN 会话 | [NodeTestProxyManager](../app/src/main/java/io/github/HanJason233/lizhi/feature/node/testing/common/NodeTestProxyManager.kt)、[UrlTestManager](../app/src/main/java/io/github/HanJason233/lizhi/feature/node/testing/latency/UrlTestManager.kt) |
 
 实际数据路径：
 
@@ -42,9 +42,9 @@ HEV（默认）：Android TUN → HEV tun2socks → 核心 loopback SOCKS5 → �
 `libsingbox.so` 和 `libxray.so` 都是打包到 `nativeLibraryDir` 的 Android PIE 可执行文件，通过
 `ProcessBuilder` 在独立进程中运行。回环 SOCKS5 入口供应用内探测使用，也承接 HEV 模式的流量。
 
-公共进程生命周期位于 [NativeCoreSession](../app/src/main/java/io/github/HanJason233/chimera/core/engine/NativeCoreSession.kt)，
-官方 sing-box 和 Xray 分别由 [SingBoxNativeSession](../app/src/main/java/io/github/HanJason233/chimera/core/engine/singbox/SingBoxNativeSession.kt)
-与 [XrayNativeSession](../app/src/main/java/io/github/HanJason233/chimera/core/engine/xray/XrayNativeSession.kt) 接入。
+公共进程生命周期位于 [NativeCoreSession](../app/src/main/java/io/github/HanJason233/lizhi/core/engine/NativeCoreSession.kt)，
+官方 sing-box 和 Xray 分别由 [SingBoxNativeSession](../app/src/main/java/io/github/HanJason233/lizhi/core/engine/singbox/SingBoxNativeSession.kt)
+与 [XrayNativeSession](../app/src/main/java/io/github/HanJason233/lizhi/core/engine/xray/XrayNativeSession.kt) 接入。
 
 控制协议由两个运行器各自实现，当前统一使用 `WATCH` 存活通道：
 
@@ -57,7 +57,7 @@ HEV（默认）：Android TUN → HEV tun2socks → 核心 loopback SOCKS5 → �
 
 ## DNS、IPv6、规则与统计
 
-[XrayVpnConfig](../app/src/main/java/io/github/HanJason233/chimera/core/engine/xray/XrayVpnConfig.kt) 将 VPN 入站加入 DNS、分流和故障转移规则。DNS 53 端口拦截排在私网直连前。节点域名使用独立直连 DNS bootstrap，远程 DoH 经代理出站。两种入站模式共用 Android VpnService 的地址、路由和分应用设置。
+[XrayVpnConfig](../app/src/main/java/io/github/HanJason233/lizhi/core/engine/xray/XrayVpnConfig.kt) 将 VPN 入站加入 DNS、分流和故障转移规则。DNS 53 端口拦截排在私网直连前。节点域名使用独立直连 DNS bootstrap，远程 DoH 经代理出站。两种入站模式共用 Android VpnService 的地址、路由和分应用设置。
 
 智能分流使用当前下载的 `geoip-cn.srs` 和 `geosite-cn.srs`，与 sing-box 共用数据源。规则转换仅在源内容 SHA-256 改变时运行，快照写入应用私有目录。下载替换使用同目录原子 rename，避免旧文件删除与新文件落地之间的空窗。
 
@@ -87,7 +87,7 @@ URL 测速不再依赖正在运行的 VPN 或 Clash API，每个节点通过自�
 
 Android 构建需要 JDK 17、Go 1.26、Android SDK 35 和 NDK `28.0.13004108`。sing-box 官方构建器检查 JDK 主版本，JDK 21 不能代替此处的 JDK 17。构建前初始化固定子模块。
 
-进程管理经 [NativeProcess](../app/src/main/java/io/github/HanJason233/chimera/core/platform/process/NativeProcess.kt) 兼容 Android 7；`Process.isAlive`、超时 `waitFor` 和 `destroyForcibly` 从 API 26 才提供，不能无条件调用。参见 [Android Process API](https://developer.android.com/reference/java/lang/Process)。
+进程管理经 [NativeProcess](../app/src/main/java/io/github/HanJason233/lizhi/core/platform/process/NativeProcess.kt) 兼容 Android 7；`Process.isAlive`、超时 `waitFor` 和 `destroyForcibly` 从 API 26 才提供，不能无条件调用。参见 [Android Process API](https://developer.android.com/reference/java/lang/Process)。
 
 ```powershell
 # 在 android/ 下，JAVA_HOME 指向 JDK 17

@@ -1,6 +1,6 @@
 # 网络与订阅代码组织
 
-应用源码根包为 `io.github.HanJason233.chimera`。公共 HTTP 与传输层在 `core/network`，各功能维护自己的 Retrofit 接口和数据类型。
+应用源码命名空间为 `io.github.HanJason233.lizhi`。公共 HTTP 与传输层在 `core/network`，各功能维护自己的 Retrofit 接口和数据类型。
 
 ```text
 core/network/

@@ -1,10 +1,10 @@
-# Chimera 工程架构
+# lizhi 工程架构
 
-`android/` 是独立 Android Gradle 工程。`backend/` 同时包含服务端和 Web 管理后台，两个部署入口共用业务模块。`core/` 和 `hev-socks5-tunnel/` 提供构建锁定的内核依赖。`apis/` 记录接口契约。
+`android/` 是独立 Android Gradle 工程。`backend/` 同时包含服务端和 Web 管理后台，两个部署入口共用业务模块。`core/` 和 `hev-socks5-tunnel/` 提供构建锁定的内核依赖。`apis/` 存放 APK 与订阅文件的对象存储部署说明。
 
 ## Android
 
-Kotlin 源码位于 `android/app/src/main/java/io/github/HanJason233/chimera/`。测试在 `app/src/test/java/` 按对应职责组织。
+Kotlin 源码位于 `android/app/src/main/java/io/github/HanJason233/lizhi/`。测试在 `android/app/src/test/java/` 按对应职责组织。
 
 | 目录 | 查找内容 |
 | --- | --- |
@@ -28,7 +28,7 @@ Kotlin 源码位于 `android/app/src/main/java/io/github/HanJason233/chimera/`�
 
 `BoxVpnService` 持有服务作用域、会话控制器、故障转移和流量任务句柄。故障转移监控使用该作用域，由服务停止和等待任务。内核进程与 TUN 通道仍由原适配器管理。
 
-六个由系统和 JNI 引用的类沿用注册全名，源码按各自职责归档。Manifest 继续注册 `MainActivity`、`VpnApplication` 和 `service.BoxVpnService`，VPN 通知也使用同一 Activity 组件。JNI 继续解析 `security.detection.NativeSecurityDetector`、`security.handling.NativeSecurityActions` 和 `network.transport.NativeTransportCrypto`。修改这些类时同时核对 Manifest、JNI 注册、`@Keep` 和 R8 规则。JNI 上报及 VPN 状态读取在 Application 启动时连接到既有实现。
+Android 升级沿用已发布的应用 ID 和 Manifest 组件名，包括 `MainActivity`、`VpnApplication`、`service.BoxVpnService` 和桌面启动器别名。VPN 通知引用同一 Activity。JNI 在新源码命名空间下解析 `security.detection.NativeSecurityDetector`、`security.handling.NativeSecurityActions` 和 `network.transport.NativeTransportCrypto`。修改这些桥接类时同时核对 JNI 注册、`@Keep` 和 R8 规则。
 
 ## 后端
 
@@ -79,7 +79,7 @@ Kotlin 源码位于 `android/app/src/main/java/io/github/HanJason233/chimera/`�
 
 | 原路径 | 当前入口或主要拆分 |
 | --- | --- |
-| Android `MainActivity.kt`、`VpnApplication.kt` | `app/MainActivity.kt`、`app/navigation/ChimeraNavigation.kt`、`app/initialization/VpnApplication.kt` |
+| Android `MainActivity.kt`、`VpnApplication.kt` | `app/MainActivity.kt`、`app/navigation/LizhiNavigation.kt`、`app/initialization/VpnApplication.kt` |
 | Android `viewmodel/MainViewModel.kt`、`ui/screens/MainScreen.kt` | `feature/home/`，配置、地区归属、应用更新和订阅刷新交由对应业务 |
 | Android `data/repository/SettingsRepository.kt` | `feature/settings/data/` 的设置入口和偏好读写，`core/datastore/SettingsDataStore.kt` 提供唯一委托 |
 | Android `network/account/AccountManager.kt`、`feature/account/AccountSessionCoordinator.kt` | `feature/account/`，偏好和持久化代码位于 `data/AccountPreferences.kt` |

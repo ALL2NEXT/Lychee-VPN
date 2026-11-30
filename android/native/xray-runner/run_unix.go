@@ -22,8 +22,8 @@ import (
 )
 
 const (
-	failoverBalancerTag    = "chimera-failover"
-	failoverOutboundPrefix = "chimera-failover-node-"
+	failoverBalancerTag    = "lizhi-failover"
+	failoverOutboundPrefix = "lizhi-failover-node-"
 )
 
 func controlConnection(path, token, command string) (*net.UnixConn, error) {

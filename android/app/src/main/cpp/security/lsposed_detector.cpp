@@ -2,11 +2,11 @@
 
 #include "detection_utils.h"
 
-#ifndef CHIMERA_DETECT_LSPOSED
-#define CHIMERA_DETECT_LSPOSED 1
+#ifndef LIZHI_DETECT_LSPOSED
+#define LIZHI_DETECT_LSPOSED 1
 #endif
 
-namespace chimera {
+namespace lizhi {
 namespace security {
 namespace {
 
@@ -41,7 +41,7 @@ bool hasUnexpectedNativeMethod(JNIEnv* env) {
 }  // namespace
 
 void detectLsposed(JNIEnv* env, jobject context, std::vector<std::string>* findings) {
-#if CHIMERA_DETECT_LSPOSED
+#if LIZHI_DETECT_LSPOSED
     detection_utils::LocalFrame frame(env);
     if (!frame) { addFinding(findings, "lsposed_classloader_unavailable"); return; }
     const auto loaders = detection_utils::collectClassLoaders(env, context);
@@ -90,4 +90,4 @@ void detectLsposed(JNIEnv* env, jobject context, std::vector<std::string>* findi
 }
 
 }  // security 命名空间结束
-}  // chimera 命名空间结束
+}  // lizhi 命名空间结束

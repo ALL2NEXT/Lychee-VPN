@@ -2,15 +2,15 @@
 
 #include "detection_utils.h"
 
-#ifndef CHIMERA_DETECT_BLACKLIST
-#define CHIMERA_DETECT_BLACKLIST 1
+#ifndef LIZHI_DETECT_BLACKLIST
+#define LIZHI_DETECT_BLACKLIST 1
 #endif
 
-namespace chimera {
+namespace lizhi {
 namespace security {
 
 void detectBlacklist(JNIEnv* env, jobject context, std::vector<std::string>* findings) {
-#if CHIMERA_DETECT_BLACKLIST
+#if LIZHI_DETECT_BLACKLIST
     // 仅报告命中的软件包名，不采取限制措施。
     static const char* kBlacklistedPackages[] = {
             "com.guoshi.httpcanary",
@@ -48,4 +48,4 @@ void detectBlacklist(JNIEnv* env, jobject context, std::vector<std::string>* fin
 }
 
 }  // security 命名空间结束
-}  // chimera 命名空间结束
+}  // lizhi 命名空间结束

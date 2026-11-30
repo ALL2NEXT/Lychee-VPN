@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Chimera"
+rootProject.name = "lizhi"
 include(":app")

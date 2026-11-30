@@ -21,26 +21,26 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
-        android:name=".VpnApplication"
+        android:name="io.github.HanJason233.chimera.VpnApplication"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Chimera"
+        android:theme="@style/Theme.Lizhi"
         android:networkSecurityConfig="@xml/network_security_config"
         tools:targetApi="34">
 
         <activity
-            android:name=".MainActivity"
+            android:name="io.github.HanJason233.chimera.MainActivity"
             android:exported="false"
             android:configChanges="keyboardHidden|orientation|screenSize"
             android:screenOrientation="portrait"
-            android:theme="@style/Theme.Chimera" />
+            android:theme="@style/Theme.Lizhi" />
 
         <activity-alias
-            android:name=".LauncherAliasAndroid"
-            android:targetActivity=".MainActivity"
+            android:name="${applicationId}.LauncherAliasAndroid"
+            android:targetActivity="io.github.HanJason233.chimera.MainActivity"
             android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
@@ -53,8 +53,8 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".LauncherAliasShield"
-            android:targetActivity=".MainActivity"
+            android:name="${applicationId}.LauncherAliasShield"
+            android:targetActivity="io.github.HanJason233.chimera.MainActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_shield"
@@ -67,8 +67,8 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".LauncherAliasBolt"
-            android:targetActivity=".MainActivity"
+            android:name="${applicationId}.LauncherAliasBolt"
+            android:targetActivity="io.github.HanJason233.chimera.MainActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_bolt"
@@ -82,7 +82,7 @@
 
         <!-- VPN Service -->
         <service
-            android:name=".service.BoxVpnService"
+            android:name="io.github.HanJason233.chimera.service.BoxVpnService"
             android:exported="false"
             android:foregroundServiceType="specialUse"
             android:permission="android.permission.BIND_VPN_SERVICE">

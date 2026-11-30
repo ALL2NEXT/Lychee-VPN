@@ -20,7 +20,7 @@ Cloudflare Workers：将文件内 `CLIENT_TRANSPORT_PRIVATE_KEY` 等号后的值
 npx.cmd wrangler secret put CLIENT_TRANSPORT_PRIVATE_KEY
 ```
 
-本地 Wrangler：把生成文件中的整行配置加入 `backend/.dev.vars`。Linux：把同一行加入服务的环境文件，例如 `/etc/chimera/backend.env`，重启服务。
+本地 Wrangler：把生成文件中的整行配置加入 `backend/.dev.vars`。Linux：把同一行加入服务的环境文件，例如 `/etc/lizhi/backend.env`，重启服务。
 
 需要部署包含 `src/infrastructure/transport/client-transport.ts` 的新版后端，并绑定 `USERS_DB`。Android 不需要内置服务端私钥或配置共享 AES 密钥。新版应用要求加密通信；后端未配置密钥时公钥接口返回 503，应用不会回退到明文。已配置私钥的后端拒绝客户端业务接口的直接明文访问，返回 426；管理后台和健康检查保留现有协议。没有配置密钥的后端保留旧客户端接口，供后端先行升级，不能用于新版应用的正式通信。
 
@@ -37,7 +37,7 @@ npx.cmd wrangler secret put CLIENT_TRANSPORT_PRIVATE_KEY
 
 ## native 实现与验证
 
-`app/src/main/cpp/transport` 使用静态链接的 [Mbed TLS 3.6.7](https://github.com/Mbed-TLS/mbedtls/releases/tag/v3.6.7)。CMake 固定源码提交和 SHA-256，只编译所需密码模块。首次构建需要下载源码，之后复用 CMake 缓存；可用 `FETCHCONTENT_SOURCE_DIR_CHIMERA_MBEDTLS` 指向同版本的本地源码。相关 API 见 [GCM 文档](https://mbed-tls.readthedocs.io/projects/api/en/v3.6.4/api/file/gcm_8h/)。许可证副本位于 APK 的 `assets/licenses`。
+`app/src/main/cpp/transport` 使用静态链接的 [Mbed TLS 3.6.7](https://github.com/Mbed-TLS/mbedtls/releases/tag/v3.6.7)。CMake 固定源码提交和 SHA-256，只编译所需密码模块。首次构建需要下载源码，之后复用 CMake 缓存；可用 `FETCHCONTENT_SOURCE_DIR_LIZHI_MBEDTLS` 指向同版本的本地源码。相关 API 见 [GCM 文档](https://mbed-tls.readthedocs.io/projects/api/en/v3.6.4/api/file/gcm_8h/)。许可证副本位于 APK 的 `assets/licenses`。
 
 Kotlin 负责 HTTP 拦截和报文编码，AES、随机数、RSA 和认证校验都在 C++ 中完成。服务端用 WebCrypto，实现由 Worker 和 Linux 共用。
 
@@ -52,9 +52,9 @@ node --test tests/client-transport.test.mjs
 额外验证实际 C++ 和 WebCrypto 的互通，在仓库根目录构建宿主测试程序（Windows 需要 C++ 编译器；其他系统去掉 `Release/` 和 `.exe`）：
 
 ```powershell
-cmake -S android/app/src/main/cpp/transport -B android/.cxx/transport-host -DCHIMERA_TRANSPORT_TESTS=ON
+cmake -S android/app/src/main/cpp/transport -B android/.cxx/transport-host -DLIZHI_TRANSPORT_TESTS=ON
 cmake --build android/.cxx/transport-host --config Release
-$env:CHIMERA_NATIVE_TRANSPORT_TEST_EXE = (Resolve-Path android/.cxx/transport-host/Release/transport-interop.exe).Path
+$env:LIZHI_NATIVE_TRANSPORT_TEST_EXE = (Resolve-Path android/.cxx/transport-host/Release/transport-interop.exe).Path
 cd backend
 node --test tests/client-transport.test.mjs
 ```

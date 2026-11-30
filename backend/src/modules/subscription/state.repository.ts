@@ -108,16 +108,16 @@ export async function readState(env: Env, options: ReadStateOptions = {}): Promi
   if (!env.CONFIG) {
     throw new Error("Missing KV binding CONFIG");
   }
-  const [chimeraState, legacyState] = await Promise.all([
+  const [primaryState, legacyState] = await Promise.all([
     env.CONFIG.get<JsonObject>(STATE_KEY, "json"),
     env.CONFIG.get<JsonObject>(LEGACY_STATE_KEY, "json"),
   ]);
-  const chimeraUpdatedAt = Date.parse(String(chimeraState?.updatedAt || "")) || 0;
+  const primaryUpdatedAt = Date.parse(String(primaryState?.updatedAt || "")) || 0;
   const legacyUpdatedAt = Date.parse(String(legacyState?.updatedAt || "")) || 0;
-  const stored = legacyUpdatedAt > chimeraUpdatedAt ? legacyState : chimeraState || legacyState;
+  const stored = legacyUpdatedAt > primaryUpdatedAt ? legacyState : primaryState || legacyState;
   const normalized = normalizeState(stored || DEFAULT_STATE);
   if (!env.SUBSCRIPTIONS_DB) {
-    if (stored && !chimeraState) {
+    if (stored && !primaryState) {
       await env.CONFIG.put(STATE_KEY, JSON.stringify(normalized));
     }
     return normalized;
@@ -127,15 +127,15 @@ export async function readState(env: Env, options: ReadStateOptions = {}): Promi
   if (!groups) {
     await saveSubscriptionGroups(env, normalized.subscriptionGroups, { importLegacyOnly: true });
     groups = await loadSubscriptionGroups(env, options.includeSubscriptionContent === true);
-    const [latestChimeraState, latestLegacyState] = await Promise.all([
+    const [latestPrimaryState, latestLegacyState] = await Promise.all([
       env.CONFIG.get<JsonObject>(STATE_KEY, "json"),
       env.CONFIG.get<JsonObject>(LEGACY_STATE_KEY, "json"),
     ]);
-    const latestChimeraUpdatedAt = Date.parse(String(latestChimeraState?.updatedAt || "")) || 0;
+    const latestPrimaryUpdatedAt = Date.parse(String(latestPrimaryState?.updatedAt || "")) || 0;
     const latestLegacyUpdatedAt = Date.parse(String(latestLegacyState?.updatedAt || "")) || 0;
-    const latestStored = latestLegacyUpdatedAt > latestChimeraUpdatedAt
+    const latestStored = latestLegacyUpdatedAt > latestPrimaryUpdatedAt
       ? latestLegacyState
-      : latestChimeraState || latestLegacyState;
+      : latestPrimaryState || latestLegacyState;
     const latestState = normalizeState(latestStored || stored || DEFAULT_STATE);
     const compactState = JSON.stringify({ ...latestState, subscriptionGroups: [] });
     // 把已有订阅正文从 KV 主状态剥离；如果并发管理请求已保存更新，保留较新的应用设置。
