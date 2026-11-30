@@ -35,7 +35,7 @@ export async function dispatchBackendRequest(request: Request, env: Env) {
           : null;
         return json({
           ok: true,
-          service: env.SERVICE_NAME || "chimera-worker",
+          service: env.SERVICE_NAME || "lizhi-worker",
           bindings: {
             config: Boolean(env.CONFIG),
             usersDb: Boolean(env.USERS_DB),

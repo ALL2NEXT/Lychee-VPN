@@ -7,7 +7,7 @@
 #include <mbedtls/entropy.h>
 #include <mbedtls/pk.h>
 
-namespace chimera::transport {
+namespace lizhi::transport {
 
 using Bytes = std::vector<unsigned char>;
 constexpr size_t kMaxRequestSize = 1024 * 1024;
@@ -33,4 +33,4 @@ private:
     void clear();
 };
 
-}  // namespace chimera::transport
+}  // namespace lizhi::transport

@@ -1,11 +1,11 @@
 #include "security.h"
 #include "detection_utils.h"
 
-namespace chimera {
+namespace lizhi {
 namespace security {
 
 void detectLspatch(JNIEnv* env, jobject context, std::vector<std::string>* findings) {
-#if CHIMERA_DETECT_LSPATCH
+#if LIZHI_DETECT_LSPATCH
     detection_utils::LocalFrame frame(env);
     if (!frame) { addFinding(findings, "lspatch_detection_unavailable"); return; }
     const auto info = detection_utils::getAppInfo(env, context);
@@ -58,4 +58,4 @@ void detectLspatch(JNIEnv* env, jobject context, std::vector<std::string>* findi
 }
 
 }  // namespace security
-}  // namespace chimera
+}  // namespace lizhi

@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace chimera {
+namespace lizhi {
 namespace security {
 
 std::vector<std::string> scan(JNIEnv* env, jobject context);
@@ -24,4 +24,4 @@ void detectAdb(JNIEnv* env, jobject context, std::vector<std::string>* findings)
 void detectDeveloperMode(JNIEnv* env, jobject context, std::vector<std::string>* findings);
 
 }  // namespace security
-}  // namespace chimera
+}  // namespace lizhi

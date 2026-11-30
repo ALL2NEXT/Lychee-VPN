@@ -1,6 +1,6 @@
 #pragma once
 #include <jni.h>
 
-namespace chimera::transport {
+namespace lizhi::transport {
 bool registerNatives(JNIEnv* env);
 }

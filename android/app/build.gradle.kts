@@ -62,27 +62,30 @@ val hevRunnerDir = rootProject.file("native/hev-runner")
 val generatedHevJniDir = layout.buildDirectory.dir("generated/hev/jniLibs")
 val hevTunnelVersion = "2.16.0"
 
-fun readSecurityFlag(propertyName: String, defaultValue: Boolean): Boolean {
-    val rawValue = providers.gradleProperty(propertyName).orElse(defaultValue.toString()).get()
+fun securityProperty(name: String) = providers.gradleProperty("lizhi.security.$name")
+    .orElse(providers.gradleProperty("chimera.security.$name"))
+
+fun readSecurityFlag(name: String, defaultValue: Boolean): Boolean {
+    val rawValue = securityProperty(name).orElse(defaultValue.toString()).get()
     return rawValue.toBooleanStrictOrNull()
-        ?: error("$propertyName must be either true or false")
+        ?: error("lizhi.security.$name must be either true or false")
 }
 
 val securityFlagProperties = linkedMapOf(
-    "SECURITY_DETECT_CAPTURE" to "chimera.security.detectCapture",
-    "SECURITY_DETECT_XPOSED" to "chimera.security.detectXposed",
-    "SECURITY_DETECT_LSPOSED" to "chimera.security.detectLsposed",
-    "SECURITY_DETECT_FRIDA" to "chimera.security.detectFrida",
-    "SECURITY_DETECT_ROOT" to "chimera.security.detectRoot",
-    "SECURITY_DETECT_LSPATCH" to "chimera.security.detectLspatch",
-    "SECURITY_DETECT_NPATCH" to "chimera.security.detectNpatch",
-    "SECURITY_VERIFY_SIGNATURE" to "chimera.security.verifySignature",
-    "SECURITY_DETECT_BLACKLIST" to "chimera.security.detectBlacklist",
-    "SECURITY_DETECT_ADB" to "chimera.security.detectAdb",
-    "SECURITY_DETECT_DEVELOPER_MODE" to "chimera.security.detectDeveloperMode",
-    "SECURITY_BLOCK_SCREENSHOTS" to "chimera.security.blockScreenshots",
-    "SECURITY_BLOCK_HTTP_PROXY" to "chimera.security.blockHttpProxy",
-    "SECURITY_REPORT_FINDINGS" to "chimera.security.reportFindings"
+    "SECURITY_DETECT_CAPTURE" to "detectCapture",
+    "SECURITY_DETECT_XPOSED" to "detectXposed",
+    "SECURITY_DETECT_LSPOSED" to "detectLsposed",
+    "SECURITY_DETECT_FRIDA" to "detectFrida",
+    "SECURITY_DETECT_ROOT" to "detectRoot",
+    "SECURITY_DETECT_LSPATCH" to "detectLspatch",
+    "SECURITY_DETECT_NPATCH" to "detectNpatch",
+    "SECURITY_VERIFY_SIGNATURE" to "verifySignature",
+    "SECURITY_DETECT_BLACKLIST" to "detectBlacklist",
+    "SECURITY_DETECT_ADB" to "detectAdb",
+    "SECURITY_DETECT_DEVELOPER_MODE" to "detectDeveloperMode",
+    "SECURITY_BLOCK_SCREENSHOTS" to "blockScreenshots",
+    "SECURITY_BLOCK_HTTP_PROXY" to "blockHttpProxy",
+    "SECURITY_REPORT_FINDINGS" to "reportFindings"
 )
 
 fun readSecurityFlags(defaultEnabled: Boolean): LinkedHashMap<String, Boolean> =
@@ -91,21 +94,21 @@ fun readSecurityFlags(defaultEnabled: Boolean): LinkedHashMap<String, Boolean> =
     }
 
 val debugSecurityBuildFlags = readSecurityFlags(defaultEnabled = false).apply {
-    put("SECURITY_REPORT_FINDINGS", readSecurityFlag("chimera.security.reportFindings", true))
+    put("SECURITY_REPORT_FINDINGS", readSecurityFlag("reportFindings", true))
 }
 val releaseSecurityBuildFlags = readSecurityFlags(defaultEnabled = true)
-val expectedSecurityCertSha256 = providers.gradleProperty("chimera.security.expectedCertSha256")
+val expectedSecurityCertSha256 = securityProperty("expectedCertSha256")
     .orElse("0C2E2593E6D882994D2E8F19F60B5CE84FEA2BE609E07803978752A423EBD39F")
     .get()
     .uppercase()
 check(expectedSecurityCertSha256.matches(Regex("[0-9A-F]{64}"))) {
-    "chimera.security.expectedCertSha256 must contain 64 hexadecimal characters"
+    "lizhi.security.expectedCertSha256 must contain 64 hexadecimal characters"
 }
 fun securityCmakeOptions(flags: Map<String, Boolean>): List<String> = flags
     .filterKeys { it != "SECURITY_REPORT_FINDINGS" }
     .map { (name, enabled) ->
-        "-DCHIMERA_${name.removePrefix("SECURITY_")}=${if (enabled) "ON" else "OFF"}"
-    } + "-DCHIMERA_EXPECTED_CERT_SHA256=$expectedSecurityCertSha256"
+        "-DLIZHI_${name.removePrefix("SECURITY_")}=${if (enabled) "ON" else "OFF"}"
+    } + "-DLIZHI_EXPECTED_CERT_SHA256=$expectedSecurityCertSha256"
 
 // sing-box is compiled as a standalone Android PIE process and packaged into
 // nativeLibraryDir. HEV owns TUN; LAN sharing can add a separate SOCKS inbound.
@@ -379,10 +382,11 @@ val buildHevTunnel = tasks.register<NativeBinaryBuildTask>("buildHevTunnel") {
 }
 
 android {
-    namespace = "io.github.HanJason233.chimera"
+    namespace = "io.github.HanJason233.lizhi"
     compileSdk = 37
 
     defaultConfig {
+        // Keep the installed app identity so existing APKs can be upgraded in place.
         applicationId = "io.github.HanJason233.chimera"
         minSdk = 24
         targetSdk = 35
@@ -427,8 +431,9 @@ android {
             storeFile = if (keystoreProperties["storeFile"] != null) {
                 rootProject.file(keystoreProperties["storeFile"] as String)
             } else {
-                rootProject.file("chimera-release.jks").takeIf { it.exists() }
-                    ?: rootProject.file("firefly-release.jks")
+                listOf("lizhi-release.jks", "chimera-release.jks", "firefly-release.jks")
+                    .map { rootProject.file(it) }
+                    .firstOrNull { it.isFile } ?: rootProject.file("lizhi-release.jks")
             }
             storePassword = keystoreProperties["storePassword"] as String? ?: ""
             keyAlias = keystoreProperties["keyAlias"] as String? ?: ""

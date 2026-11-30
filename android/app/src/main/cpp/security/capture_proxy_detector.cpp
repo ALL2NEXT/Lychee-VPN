@@ -2,24 +2,24 @@
 
 #include "detection_utils.h"
 
-#ifndef CHIMERA_DETECT_CAPTURE
-#define CHIMERA_DETECT_CAPTURE 1
+#ifndef LIZHI_DETECT_CAPTURE
+#define LIZHI_DETECT_CAPTURE 1
 #endif
-#ifndef CHIMERA_BLOCK_HTTP_PROXY
-#define CHIMERA_BLOCK_HTTP_PROXY 1
+#ifndef LIZHI_BLOCK_HTTP_PROXY
+#define LIZHI_BLOCK_HTTP_PROXY 1
 #endif
 
-namespace chimera {
+namespace lizhi {
 namespace security {
 
 void applyCaptureProtection(JNIEnv* env, std::vector<std::string>* findings) {
-#if CHIMERA_BLOCK_HTTP_PROXY
+#if LIZHI_BLOCK_HTTP_PROXY
     if (env == nullptr) {
         addFinding(findings, "capture_detection_unavailable");
         return;
     }
     jclass actions = env->FindClass(
-            "io/github/HanJason233/chimera/security/handling/NativeSecurityActions");
+            "io/github/HanJason233/lizhi/security/handling/NativeSecurityActions");
     jmethodID block = actions == nullptr ? nullptr : env->GetStaticMethodID(
             actions, "setHttpProxyBlocking", "(Z)V");
     if (block == nullptr) {
@@ -40,7 +40,7 @@ void applyCaptureProtection(JNIEnv* env, std::vector<std::string>* findings) {
 }
 
 void detectCapture(JNIEnv* env, jobject context, std::vector<std::string>* findings) {
-#if CHIMERA_DETECT_CAPTURE || CHIMERA_BLOCK_HTTP_PROXY
+#if LIZHI_DETECT_CAPTURE || LIZHI_BLOCK_HTTP_PROXY
     applyCaptureProtection(env, findings);
     // 保持代理防护，记录 HTTP/PAC 代理与检测错误，不把 VPN/TUN 接口当作抓包证据。
     using namespace detection_utils;
@@ -158,4 +158,4 @@ void detectCapture(JNIEnv* env, jobject context, std::vector<std::string>* findi
 }
 
 }  // security 命名空间结束
-}  // chimera 命名空间结束
+}  // lizhi 命名空间结束

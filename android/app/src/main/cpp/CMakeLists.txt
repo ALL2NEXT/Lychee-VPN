@@ -5,24 +5,24 @@
 cmake_minimum_required(VERSION 3.10.2)
 
 # Declares and names the project.
-project("chimera-vpn")
+project("lizhi-vpn")
 
 add_subdirectory(transport)
 
-option(CHIMERA_BLOCK_SCREENSHOTS "阻止应用窗口截图" ON)
-option(CHIMERA_BLOCK_HTTP_PROXY "强制安全网络传输并绕过系统 HTTP/PAC 代理" ON)
-option(CHIMERA_DETECT_CAPTURE "检测系统 HTTP 代理配置" ON)
-option(CHIMERA_DETECT_XPOSED "检测 Xposed 痕迹" ON)
-option(CHIMERA_DETECT_LSPOSED "检测 LSPosed 痕迹" ON)
-option(CHIMERA_DETECT_FRIDA "检测 Frida 和进程跟踪信号" ON)
-option(CHIMERA_DETECT_ROOT "检测 su、Root 框架和特征挂载" ON)
-option(CHIMERA_DETECT_LSPATCH "检测 LSPatch 重打包和组件注入" ON)
-option(CHIMERA_DETECT_NPATCH "检测 NPatch 文件、组件和原生库" ON)
-option(CHIMERA_VERIFY_SIGNATURE "校验当前 APK 签名 SHA-256" ON)
-option(CHIMERA_DETECT_BLACKLIST "检测黑名单软件包" ON)
-option(CHIMERA_DETECT_ADB "检测 ADB 调试开关" ON)
-option(CHIMERA_DETECT_DEVELOPER_MODE "检测开发者选项开关" ON)
-set(CHIMERA_EXPECTED_CERT_SHA256 "0C2E2593E6D882994D2E8F19F60B5CE84FEA2BE609E07803978752A423EBD39F"
+option(LIZHI_BLOCK_SCREENSHOTS "阻止应用窗口截图" ON)
+option(LIZHI_BLOCK_HTTP_PROXY "强制安全网络传输并绕过系统 HTTP/PAC 代理" ON)
+option(LIZHI_DETECT_CAPTURE "检测系统 HTTP 代理配置" ON)
+option(LIZHI_DETECT_XPOSED "检测 Xposed 痕迹" ON)
+option(LIZHI_DETECT_LSPOSED "检测 LSPosed 痕迹" ON)
+option(LIZHI_DETECT_FRIDA "检测 Frida 和进程跟踪信号" ON)
+option(LIZHI_DETECT_ROOT "检测 su、Root 框架和特征挂载" ON)
+option(LIZHI_DETECT_LSPATCH "检测 LSPatch 重打包和组件注入" ON)
+option(LIZHI_DETECT_NPATCH "检测 NPatch 文件、组件和原生库" ON)
+option(LIZHI_VERIFY_SIGNATURE "校验当前 APK 签名 SHA-256" ON)
+option(LIZHI_DETECT_BLACKLIST "检测黑名单软件包" ON)
+option(LIZHI_DETECT_ADB "检测 ADB 调试开关" ON)
+option(LIZHI_DETECT_DEVELOPER_MODE "检测开发者选项开关" ON)
+set(LIZHI_EXPECTED_CERT_SHA256 "0C2E2593E6D882994D2E8F19F60B5CE84FEA2BE609E07803978752A423EBD39F"
         CACHE STRING "预期的应用签名证书 SHA-256")
 
 set(CMAKE_C_VISIBILITY_PRESET hidden)
@@ -58,20 +58,20 @@ add_library( # Sets the name of the library.
              security/screenshot_capture_detector.cpp )
 
 target_compile_definitions(native-lib PRIVATE
-        CHIMERA_DETECT_CAPTURE=$<BOOL:${CHIMERA_DETECT_CAPTURE}>
-        CHIMERA_DETECT_XPOSED=$<BOOL:${CHIMERA_DETECT_XPOSED}>
-        CHIMERA_DETECT_LSPOSED=$<BOOL:${CHIMERA_DETECT_LSPOSED}>
-        CHIMERA_DETECT_FRIDA=$<BOOL:${CHIMERA_DETECT_FRIDA}>
-        CHIMERA_DETECT_ROOT=$<BOOL:${CHIMERA_DETECT_ROOT}>
-        CHIMERA_DETECT_LSPATCH=$<BOOL:${CHIMERA_DETECT_LSPATCH}>
-        CHIMERA_DETECT_NPATCH=$<BOOL:${CHIMERA_DETECT_NPATCH}>
-        CHIMERA_VERIFY_SIGNATURE=$<BOOL:${CHIMERA_VERIFY_SIGNATURE}>
-        CHIMERA_DETECT_BLACKLIST=$<BOOL:${CHIMERA_DETECT_BLACKLIST}>
-        CHIMERA_DETECT_ADB=$<BOOL:${CHIMERA_DETECT_ADB}>
-        CHIMERA_DETECT_DEVELOPER_MODE=$<BOOL:${CHIMERA_DETECT_DEVELOPER_MODE}>
-        CHIMERA_BLOCK_SCREENSHOTS=$<BOOL:${CHIMERA_BLOCK_SCREENSHOTS}>
-        CHIMERA_BLOCK_HTTP_PROXY=$<BOOL:${CHIMERA_BLOCK_HTTP_PROXY}>
-        CHIMERA_EXPECTED_CERT_SHA256=\"${CHIMERA_EXPECTED_CERT_SHA256}\")
+        LIZHI_DETECT_CAPTURE=$<BOOL:${LIZHI_DETECT_CAPTURE}>
+        LIZHI_DETECT_XPOSED=$<BOOL:${LIZHI_DETECT_XPOSED}>
+        LIZHI_DETECT_LSPOSED=$<BOOL:${LIZHI_DETECT_LSPOSED}>
+        LIZHI_DETECT_FRIDA=$<BOOL:${LIZHI_DETECT_FRIDA}>
+        LIZHI_DETECT_ROOT=$<BOOL:${LIZHI_DETECT_ROOT}>
+        LIZHI_DETECT_LSPATCH=$<BOOL:${LIZHI_DETECT_LSPATCH}>
+        LIZHI_DETECT_NPATCH=$<BOOL:${LIZHI_DETECT_NPATCH}>
+        LIZHI_VERIFY_SIGNATURE=$<BOOL:${LIZHI_VERIFY_SIGNATURE}>
+        LIZHI_DETECT_BLACKLIST=$<BOOL:${LIZHI_DETECT_BLACKLIST}>
+        LIZHI_DETECT_ADB=$<BOOL:${LIZHI_DETECT_ADB}>
+        LIZHI_DETECT_DEVELOPER_MODE=$<BOOL:${LIZHI_DETECT_DEVELOPER_MODE}>
+        LIZHI_BLOCK_SCREENSHOTS=$<BOOL:${LIZHI_BLOCK_SCREENSHOTS}>
+        LIZHI_BLOCK_HTTP_PROXY=$<BOOL:${LIZHI_BLOCK_HTTP_PROXY}>
+        LIZHI_EXPECTED_CERT_SHA256=\"${LIZHI_EXPECTED_CERT_SHA256}\")
 
 target_compile_options(native-lib PRIVATE
         -fvisibility=hidden
@@ -102,4 +102,4 @@ target_link_libraries( # Specifies the target library.
                        native-lib
 
                        # Links the target library to the log library included in the NDK.
-                       ${log-lib} ${dl-lib} chimera-transport )
+                       ${log-lib} ${dl-lib} lizhi-transport )

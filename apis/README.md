@@ -1,7 +1,7 @@
-# 接口部署对象存储教程示例
+# lizhi 对象存储部署
 
-这里采用了Cloudalfe R2对象存储和七牛云对象存储两种方法进行部署示例！
+此目录提供 APK 分发和订阅文件上传的部署示例。TypeScript 后端与管理接口见[后端说明](../backend/README.md)。
 
-七牛云方法简单省事（缺点就是容易产生额外流量费），把各种接口文件包括APK安装包扔给对象存储，再结合upload_qiniu.sh脚本上传爬取的节点信息！
+GitHub Actions 将 Release 中的 `lizhi.apk` 和 SHA-256 校验文件同步到 Cloudflare R2。管理后台可以在「客户端配置」的「更新管理」中填写 R2 下载地址。参见 [Cloudflare R2 部署说明](Cloudflare%20R2部署/README.md)。
 
-Cloudalfe R2对象存储则比较费事，建议详细查看Cloudflare R2部署教程.md！（注：最好在缓存里添加缓存规则，增加命中率减少CDN回源R2，这样就能减少B类请求次数能用很久，很难产生流量费）
+订阅节点文件可以使用 R2 或七牛云上传。填写脚本顶部的存储桶、凭证、来源与加密配置后运行对应脚本。 [R2 上传脚本](Cloudflare%20R2部署/upload_r2.sh) · [七牛云上传脚本](七牛云部署/upload_qiniu.sh)

@@ -2,11 +2,11 @@
 
 #include "detection_utils.h"
 
-#ifndef CHIMERA_DETECT_XPOSED
-#define CHIMERA_DETECT_XPOSED 1
+#ifndef LIZHI_DETECT_XPOSED
+#define LIZHI_DETECT_XPOSED 1
 #endif
 
-namespace chimera {
+namespace lizhi {
 namespace security {
 namespace {
 
@@ -43,7 +43,7 @@ bool hasPopulatedCache(JNIEnv* env, jclass owner, const char* fieldName) {
 }  // namespace
 
 void detectXposed(JNIEnv* env, jobject context, std::vector<std::string>* findings) {
-#if CHIMERA_DETECT_XPOSED
+#if LIZHI_DETECT_XPOSED
     detection_utils::LocalFrame frame(env);
     if (!frame) { addFinding(findings, "xposed_classloader_unavailable"); return; }
     const auto loaders = detection_utils::collectClassLoaders(env, context);
@@ -88,4 +88,4 @@ void detectXposed(JNIEnv* env, jobject context, std::vector<std::string>* findin
 }
 
 }  // security 命名空间结束
-}  // chimera 命名空间结束
+}  // lizhi 命名空间结束

@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace chimera {
+namespace lizhi {
 namespace security {
 namespace detection_utils {
 
@@ -55,4 +55,4 @@ bool getGlobalSettingInt(JNIEnv* env, jobject context, const char* settingName, 
 
 }  // detection_utils 命名空间结束
 }  // security 命名空间结束
-}  // chimera 命名空间结束
+}  // lizhi 命名空间结束

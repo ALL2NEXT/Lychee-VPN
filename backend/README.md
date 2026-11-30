@@ -1,6 +1,6 @@
-# Chimera 后端
+# lizhi 后端
 
-这是 Chimera 的后端，服务端业务实现使用 TypeScript 严格模式，可部署到 Cloudflare Workers 或独立 Linux/Node.js。Worker 部署入口为 `serverless.js`。平台适配器、业务模块和 Web 管理页的代码位置见[工程架构](../docs/architecture.md#后端)。
+lizhi 的 TypeScript 后端可部署到 Cloudflare Workers 或独立的 Linux/Node.js 环境。Worker 部署入口为 `serverless.js`。平台适配器、业务模块和 Web 管理页的代码位置见[工程架构](../docs/architecture.md#后端)。
 
 Android 的业务接口使用 native AES-256-GCM 双向加密。部署新版应用前，需要运行 `node scripts/generate-transport-key.mjs` 并配置 `CLIENT_TRANSPORT_PRIVATE_KEY` Secret / 环境变量；具体步骤和协议见 [加密通信说明](../android/docs/encrypted-transport.md)。
 
@@ -34,7 +34,7 @@ Worker 固定从上游获取 Android 代理应用包名列表，业务正文为 
 管理后台地址：
 
 ```text
-https://chimera.dwads.workers.dev/<ADMIN_PATH>
+https://<WORKER_HOST>/<ADMIN_PATH>
 ```
 
 管理 API 需要携带：
@@ -105,26 +105,26 @@ npm.cmd run dev
 
 `wrangler.jsonc` 使用 Text 模块规则导入管理页的 HTML、CSS 和 `*.client.js`，新增管理页资源时应沿用对应扩展名。
 
-## Chimera Worker 部署
+## Worker 部署
 
-`wrangler.jsonc` 中的 Worker 名称为 `chimera`，部署会创建独立的 `chimera` Worker，并继续绑定现有的 `CONFIG` KV 与 `USERS_DB` D1 数据库，以沿用后台配置和用户数据。首次部署前需为新 Worker 单独设置 `ADMIN_PATH` 和 `ADMIN_TOKEN`：
+用 `wrangler.jsonc` 部署主 Worker。配置中的 Worker 名称与绑定对应现有 Cloudflare 资源，升级时沿用这些资源可继续使用现有的后台配置和用户数据。首次部署时设置管理入口、令牌及[客户端传输密钥](../android/docs/encrypted-transport.md)。
 
 ```powershell
-npx.cmd wrangler secret put ADMIN_PATH --name chimera
-npx.cmd wrangler secret put ADMIN_TOKEN --name chimera
-npx.cmd wrangler deploy
+npx.cmd wrangler secret put ADMIN_PATH --config wrangler.jsonc
+npx.cmd wrangler secret put ADMIN_TOKEN --config wrangler.jsonc
+npx.cmd wrangler deploy --config wrangler.jsonc
 ```
 
-新版本以 Chimera 的 KV 键保存后台数据，并兼容读取、同步旧 Firefly 键。客户端接口的双向加密由统一传输入口处理。
+后台状态沿用现有 KV 键，并兼容读取和同步更早版本的键。客户端接口的双向加密由统一传输入口处理。
 
 ## 独立配置 Worker
 
-隔离部署配置位于 `wrangler.tiered.jsonc`，Worker 名称为 `chimera-tiered`，绑定独立的 `chimera-tiered-config` KV 与 `chimera-tiered-users` D1，不读取或覆盖现有 `chimera` Worker 的数据。后台按分组配置权限；客户端接口按设备 ID 返回已筛选的平铺订阅列表，订阅下载接口会再次校验完整权限。账号身份及分组权限规则只在服务端使用，不会下发到客户端。
+隔离部署配置位于 `wrangler.tiered.jsonc`，绑定独立的 `CONFIG` KV、`USERS_DB` 用户库和 `SUBSCRIPTIONS_DB` 订阅库。后台按分组配置权限。客户端接口按设备 ID 返回已筛选的订阅列表，下载时再次校验权限。账号身份及分组权限规则仅供服务端使用。
 
 部署此项目：
 
 ```powershell
-npx.cmd wrangler d1 migrations apply chimera-tiered-subscriptions --remote --config wrangler.tiered.jsonc
+npx.cmd wrangler d1 migrations apply SUBSCRIPTIONS_DB --remote --config wrangler.tiered.jsonc
 npx.cmd wrangler deploy --config wrangler.tiered.jsonc
 npx.cmd wrangler secret put ADMIN_PATH --config wrangler.tiered.jsonc
 npx.cmd wrangler secret put ADMIN_TOKEN --config wrangler.tiered.jsonc
@@ -142,7 +142,7 @@ npm ci
 npm run linux:build
 ```
 
-部署时把完整的 `dist/linux/` 目录复制到服务器的 `/opt/chimera/backend/dist/linux/`；该目录同时包含运行入口和订阅迁移 SQL。
+新装时把完整的 `dist/linux/` 目录复制到服务器的 `/opt/lizhi/backend/dist/linux/`。该目录包含运行入口和订阅迁移 SQL。
 
 准备环境变量后可直接启动：
 
@@ -151,14 +151,14 @@ export ADMIN_PATH='替换成随机后台路径'
 export ADMIN_TOKEN='替换成高强度管理令牌'
 export HOST='127.0.0.1'
 export PORT='8788'
-export LINUX_DATA_DIR='/var/lib/chimera'
+export LINUX_DATA_DIR='/var/lib/lizhi'
 npm run linux:start
 ```
 
 `ADMIN_PATH` 只允许 1 到 128 位字母、数字、下划线或连字符；未设置有效后台路径或 `ADMIN_TOKEN` 时服务会拒绝启动。SQLite 数据目录中会生成 `users.sqlite`、`subscriptions.sqlite` 和 `config.sqlite`。默认开发数据目录为 `backend/data/linux`，正式部署建议设置为专用持久化目录并纳入备份。
 
-项目提供了 systemd 单元模板 `deploy/linux/chimera-backend.service`。把它安装为 `/etc/systemd/system/chimera-backend.service`，创建运行用户 `chimera`，将后端部署到 `/opt/chimera/backend`，并创建权限为 `600` 的 `/etc/chimera/backend.env`。环境文件至少包含 `ADMIN_PATH`、`ADMIN_TOKEN`、`HOST=127.0.0.1`、`PORT=8788` 和 `LINUX_DATA_DIR=/var/lib/chimera`；确认目录归运行用户所有后，运行 `systemctl enable --now chimera-backend`。
+新装时将 [systemd 单元模板](deploy/linux/lizhi-backend.service) 安装为 `/etc/systemd/system/lizhi-backend.service`，创建运行用户和组 `lizhi`，并创建权限为 `600` 的 `/etc/lizhi/backend.env`。环境文件至少包含 `ADMIN_PATH`、`ADMIN_TOKEN`、`HOST=127.0.0.1`、`PORT=8788` 和 `LINUX_DATA_DIR=/var/lib/lizhi`。确认数据目录归运行用户所有后，运行 `systemctl enable --now lizhi-backend`。升级现有 Linux 实例时，可沿用原服务单元和 `LINUX_DATA_DIR`，继续读取现有 SQLite 文件。
 
-默认监听地址是 `127.0.0.1:8788`，适合由 Nginx 反向代理。若需要在管理后台保留客户端真实 IP，代理需设置可信的 `CF-Connecting-IP` 请求头。Linux 版会按 Worker 的每日 `19:00 UTC` 定时规则清理系统日志。
+默认监听地址是 `127.0.0.1:8788`，可配合 [Nginx 模板](deploy/linux/lizhi-admin.nginx.conf) 使用。若需要在管理后台保留客户端真实 IP，代理需设置可信的 `CF-Connecting-IP` 请求头。Linux 版会按 Worker 的每日 `19:00 UTC` 定时规则清理系统日志。
 
 Linux 版使用 Node.js 内置的 `node:sqlite`，该 API 在 Node.js 文档中仍标记为实验性；升级 Node.js 前应先在备份数据上验证兼容性，参见 [Node.js SQLite 文档](https://nodejs.org/api/sqlite.html)。Cloudflare Worker 的 `serverless.js`、Wrangler 配置和部署方式继续用于原有 Worker 环境。

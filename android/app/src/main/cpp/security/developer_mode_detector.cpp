@@ -2,15 +2,15 @@
 
 #include "detection_utils.h"
 
-#ifndef CHIMERA_DETECT_DEVELOPER_MODE
-#define CHIMERA_DETECT_DEVELOPER_MODE 1
+#ifndef LIZHI_DETECT_DEVELOPER_MODE
+#define LIZHI_DETECT_DEVELOPER_MODE 1
 #endif
 
-namespace chimera {
+namespace lizhi {
 namespace security {
 
 void detectDeveloperMode(JNIEnv* env, jobject context, std::vector<std::string>* findings) {
-#if CHIMERA_DETECT_DEVELOPER_MODE
+#if LIZHI_DETECT_DEVELOPER_MODE
     // 读取系统开发者选项开关；检测到开启时仅上报，不限制使用。
     jint developerModeEnabled = 0;
     if (detection_utils::getGlobalSettingInt(
@@ -26,4 +26,4 @@ void detectDeveloperMode(JNIEnv* env, jobject context, std::vector<std::string>*
 }
 
 }  // security 命名空间结束
-}  // chimera 命名空间结束
+}  // lizhi 命名空间结束
