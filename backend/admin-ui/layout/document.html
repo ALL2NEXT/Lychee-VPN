@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>管理后台</title>
+  <style>
+/* __ADMIN_STYLES__ */
+  </style>
+</head>
+<body>
+ <svg class="subscription-icon-sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+   <symbol id="subscription-icon-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path></symbol>
+   <symbol id="subscription-icon-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5"></path><path d="M20 12a8 8 0 1 0 1.2 4.2"></path></symbol>
+   <symbol id="subscription-icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"></path></symbol>
+   <symbol id="subscription-icon-more" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1"></circle><circle cx="12" cy="12" r="1"></circle><circle cx="12" cy="19" r="1"></circle></symbol>
+   <symbol id="subscription-icon-folder" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M3 5.5A1.5 1.5 0 0 1 4.5 4H10l2 2h7.5A1.5 1.5 0 0 1 21 7.5v11a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"></path></symbol>
+   <symbol id="subscription-icon-all" viewBox="0 0 24 24"><rect x="4" y="3.5" width="16" height="17" rx="2"></rect><path d="M8 8h8M8 12h8M8 16h5"></path></symbol>
+   <symbol id="subscription-icon-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2"></path></symbol>
+   <symbol id="subscription-icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"></path></symbol>
+   <symbol id="subscription-icon-settings" viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"></path><path d="m19.4 13.5 1.2.9-1.8 3.1-1.4-.6a7.8 7.8 0 0 1-1.6.9l-.2 1.5h-3.6l-.2-1.5a7.8 7.8 0 0 1-1.6-.9l-1.4.6L7 14.4l1.2-.9a7.7 7.7 0 0 1 0-1.8L7 10.8l1.8-3.1 1.4.6a7.8 7.8 0 0 1 1.6-.9L12 5.9h3.6l.2 1.5a7.8 7.8 0 0 1 1.6.9l1.4-.6 1.8 3.1-1.2.9a7.7 7.7 0 0 1 0 1.8Z"></path></symbol>
+   <symbol id="subscription-icon-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94L14.7 6.3z"></path></symbol>
+   <symbol id="subscription-icon-prev" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"></path></symbol>
+   <symbol id="subscription-icon-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"></path></symbol>
+ </svg>
+ <main>
+   <section id="loginGate" class="login-gate">
+     <div class="card">
+       <form id="loginForm">
+         <div class="field"><input id="adminPassword" type="password" autocomplete="current-password" placeholder="输入管理员密码" aria-label="管理员密码"></div>
+         <button type="submit">进入后台</button>
+         <div id="loginStatus"></div>
+       </form>
+     </div>
+   </section>
+   <div id="dashboard" hidden>
+     <aside class="dashboard-sidebar">
+       <!-- 左侧菜单图标使用内联 SVG，不依赖外部字体资源。 -->
+       <nav class="tab-nav" role="tablist" aria-label="后台模块" aria-orientation="vertical">
+          <div class="nav-group" data-nav-group="dashboard">
+            <button class="tab-button nav-parent" type="button" aria-expanded="true" aria-controls="dashboard-subnav">
+              <span class="nav-label"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 3h8v8H3V3zm10 0h8v5h-8V3zM3 13h8v8H3v-8zm10-3h8v11h-8V10z"/></svg>数据看板</span><span class="nav-chevron" aria-hidden="true">⌄</span>
+            </button>
+            <div id="dashboard-subnav" class="nav-submenu" role="group" aria-label="数据看板子菜单">
+              <button class="tab-button" role="tab" type="button" data-tab="user-trends"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 17.5 8.5 12l4 4L21 7.5 19.5 6l-7 7-4-4L1.5 16 3 17.5zM16 6h6v6h-2V9.4l-7.5 7.5-4-4L3 18.4 1.6 17l7-7 4 4L18.6 8H16V6z"/></svg><span>用户趋势</span></button>
+              <button class="tab-button" role="tab" type="button" data-tab="traffic-trends"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 9h3v10H5V9zm5-4h3v14h-3V5zm5 7h3v7h-3v-7zm5-5h3v12h-3V7z"/></svg><span>流量趋势</span></button>
+              <button class="tab-button" role="tab" type="button" data-tab="profile-ratio"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M11 2a10 10 0 1 0 11 11H11V2zm2 0v9h9A10 10 0 0 0 13 2z"/></svg><span>占比画像</span></button>
+            </div>
+          </div>
+           <div class="nav-group" data-nav-group="form-query">
+            <button class="tab-button nav-parent" type="button" aria-expanded="true" aria-controls="form-query-subnav">
+              <span class="nav-label"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm0 2c-2.7 0-7 1.35-7 4v2h14v-2c0-2.65-4.3-4-7-4zm8 0c-.38 0-.8.03-1.25.08 1.38.88 2.25 2.2 2.25 3.92v2h6v-2c0-2.65-4.3-4-7-4z"/></svg>用户管理</span><span class="nav-chevron" aria-hidden="true">⌄</span>
+            </button>
+            <div id="form-query-subnav" class="nav-submenu" role="group" aria-label="用户管理子菜单">
+              <button class="tab-button" role="tab" type="button" data-tab="users"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-4 0-8 2-8 5v1h16v-1c0-3-4-5-8-5z"/></svg><span>用户总表</span></button>
+              <button class="tab-button" role="tab" type="button" data-tab="device-management"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="2.5" width="12" height="19" rx="2"/><path d="M10 5h4M10 18.5h4"/></svg><span>设备管理</span></button>
+              <button class="tab-button" role="tab" type="button" data-tab="registration-control"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2 4 5v6c0 5.1 3.4 9.7 8 11 4.6-1.3 8-5.9 8-11V5l-8-3zm-1 14-3.5-3.5L9 11l2 2 4-4 1.5 1.5L11 16z"/></svg><span>注册控制</span></button>
+            </div>
+          </div>
+          <div class="nav-group" data-nav-group="app-settings">
+            <button class="tab-button nav-parent" type="button" aria-expanded="true" aria-controls="app-settings-subnav">
+              <span class="nav-label"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M17.6,11.48 L19.44,8.3a0.63,0.63 0,0 0,-1.09 -0.63l-1.88,3.24a11.43,11.43 0,0 0,-8.94 0L5.65,7.67a0.63,0.63 0,0 0,-1.09 0.63L6.4,11.48A10.81,10.81 0,0 0,1 20L23,20A10.81,10.81 0,0 0,17.6 11.48ZM7,17.25A1.25,1.25 0,1 1,8.25 16,1.25 1.25,0 0,1 7,17.25ZM17,17.25A1.25,1.25 0,1 1,18.25 16,1.25 1.25,0 0,1 17,17.25Z"/></svg>客户端配置</span><span class="nav-chevron" aria-hidden="true">⌄</span>
+            </button>
+             <div id="app-settings-subnav" class="nav-submenu" role="group" aria-label="客户端配置子菜单">
+               <button class="tab-button" role="tab" type="button" data-tab="subscriptions"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16v2L4 8V6zm2-4h12v2H6V2zm14 8H4c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2v-8c0-1.1-.9-2-2-2zm0 10H4v-8h16v8zm-10-7.27v6.53L16 16l-6-3.27z"/></svg><span>订阅分组</span></button>
+               <button class="tab-button" role="tab" type="button" data-tab="about-page"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg><span>关于页</span></button>
+               <button class="tab-button" role="tab" type="button" data-tab="update-management"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 .99-.24 1.92-.67 2.74l1.46 1.46A7.94 7.94 0 0 0 20 12c0-4.42-3.58-8-8-8zM6 12c0-.99.24-1.92.67-2.74L5.21 7.8A7.94 7.94 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3c-3.31 0-6-2.69-6-6z"/></svg><span>更新管理</span></button>
+               <button class="tab-button" role="tab" type="button" data-tab="notifications"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5.5A2.5 2.5 0 0 1 5.5 3h13A2.5 2.5 0 0 1 21 5.5v13a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 18.5zm2.3-.5 6.7 5.2L18.7 5zm13.7 2.3-7 5.4-7-5.4v11.2h14z"/></svg><span>通知管理</span></button>
+            </div>
+          </div>
+          <div class="nav-group" data-nav-group="backend-settings">
+            <button class="tab-button nav-parent" type="button" aria-expanded="true" aria-controls="backend-settings-subnav">
+              <span class="nav-label"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19.4 13a7.8 7.8 0 0 0 0-2l2-1.6-2-3.4-2.4 1a8 8 0 0 0-1.7-1L15 3h-4l-.4 3a8 8 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.8 7.8 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a8 8 0 0 0 1.7 1l.4 3h4l.4-3a8 8 0 0 0 1.7-1l2.4 1 2-3.4-2.1-1.6zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>安全中心</span><span class="nav-chevron" aria-hidden="true">⌄</span>
+            </button>
+            <div id="backend-settings-subnav" class="nav-submenu" role="group" aria-label="安全中心子菜单">
+              <button class="tab-button" role="tab" type="button" data-tab="environment-anomalies"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2 4 5v6c0 5.2 3.4 9.8 8 11 4.6-1.2 8-5.8 8-11V5l-8-3zm0 3.2 5 1.9V11c0 3.7-2.1 7.1-5 8.3-2.9-1.2-5-4.6-5-8.3V7.1l5-1.9z"/></svg><span>环境异常</span></button>
+              <button class="tab-button" role="tab" type="button" data-tab="system-logs"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13 3a9 9 0 1 0 8.9 10h-2a7 7 0 1 1-2-6L15 10h7V3l-2.7 2.7A8.9 8.9 0 0 0 13 3zm-1 5v5l4 2.4 1-1.6-3-1.8V8h-2z"/></svg><span>网络日志</span></button>
+              <button class="tab-button" role="tab" type="button" data-tab="system-log-settings"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h5m6 0h5M4 12h9m6 0h1M4 18h2m6 0h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="11" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="9" cy="18" r="2" fill="currentColor"/></svg><span>记录控制</span></button>
+            </div>
+          </div>
+       </nav>
+       <button class="secondary sidebar-logout" type="button" data-session-action="logout">退出登录</button>
+     </aside>
+
+     <div class="dashboard-workspace">
+       <div class="dashboard-title-row">
+         <h2 id="dashboardTitle">用户趋势</h2>
+         <div id="settingsSaveToolbar" class="settings-save-toolbar" role="region" aria-label="页面操作与配置保存">
+           <span id="settingsSaveStatus" class="settings-save-status" role="status" aria-live="polite">所有修改已保存</span>
+           <button id="dashboardRefreshButton" class="secondary dashboard-refresh-button" type="button" title="刷新当前页面数据" aria-label="刷新当前页面数据">
+             <svg class="subscription-icon subscription-icon-small" aria-hidden="true"><use href="#subscription-icon-refresh"></use></svg><span data-dashboard-refresh-label>刷新</span>
+           </button>
+           <label class="settings-autosave-toggle dashboard-auto-refresh-toggle">
+             <span>自动刷新</span><span class="dashboard-auto-refresh-interval">30s</span>
+             <input id="dashboardAutoRefreshToggle" type="checkbox" role="switch" aria-label="每 30 秒自动刷新当前页面数据">
+             <span class="settings-autosave-track" aria-hidden="true"></span>
+           </label>
+           <label class="settings-autosave-toggle">
+             <span>自动保存</span>
+             <input id="settingsAutoSaveToggle" type="checkbox" role="switch" checked>
+             <span class="settings-autosave-track" aria-hidden="true"></span>
+           </label>
+           <button id="settingsManualSave" type="button" disabled>保存配置</button>
+         </div>
+       </div>
+       <div id="status" role="status" aria-live="polite"></div>
+
+<!-- __ADMIN_PANELS__ -->   </div>
+   </div>
+ </main>
+<script type="module">
+/* __ADMIN_SCRIPT__ */
+</script>
+</body>
+</html>

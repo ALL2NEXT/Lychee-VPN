@@ -1,10 +1,12 @@
 import { cpSync, mkdirSync } from "node:fs";
 import { build } from "esbuild";
+import { buildAdminUi } from "./build-admin-ui.mjs";
 
 const outputDirectory = "dist/linux";
 
+await buildAdminUi();
 await build({
-  entryPoints: ["src/entry/linux/server.ts"],
+  entryPoints: ["server/entry/linux/server.ts"],
   bundle: true,
   platform: "node",
   format: "esm",

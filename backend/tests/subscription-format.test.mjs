@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-import { isUsableNode, toStandardUris } from "../src/modules/subscription/format/index.ts";
-import { decodeBase64, encodeBase64 } from "../src/modules/subscription/format/text.ts";
-import { decodeExternalSubscriptionContent } from "../src/modules/subscription/format/content.ts";
-import { fetchExternalSubscription, readExternalSubscription, subscriptionCacheKey } from "../src/modules/subscription/subscription.service.ts";
-import { MAX_MANAGED_SUBSCRIPTION_BYTES } from "../src/modules/subscription/subscription.constants.ts";
+import { isUsableNode, toStandardUris } from "../server/modules/subscription/format/index.ts";
+import { decodeBase64, encodeBase64 } from "../server/modules/subscription/format/text.ts";
+import { decodeExternalSubscriptionContent } from "../server/modules/subscription/format/content.ts";
+import { readExternalSubscription } from "../server/modules/subscription/application/subscription.service.ts";
+import { fetchExternalSubscription } from "../server/modules/subscription/upstream/subscription-fetch.ts";
+import { subscriptionCacheKey } from "../server/modules/subscription/repository/subscription-content-cache.repository.ts";
+import { MAX_MANAGED_SUBSCRIPTION_BYTES } from "../server/modules/subscription/domain/subscription.constants.ts";
 
 const uuid = "11111111-1111-1111-1111-111111111111";
 const localUri = `vless://${uuid}@local.example:443`;

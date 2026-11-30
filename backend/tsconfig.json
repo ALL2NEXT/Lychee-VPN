@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "types": ["./.wrangler/worker-configuration.d.ts", "node"]
   },
-  "include": ["src/**/*.ts"]
+  "include": ["server/**/*.ts", "admin-ui/**/*.ts", "contracts/**/*.ts"]
 }

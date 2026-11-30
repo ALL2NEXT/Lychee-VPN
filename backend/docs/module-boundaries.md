@@ -1,0 +1,110 @@
+# 模块边界
+
+## 服务端所有权与公开接口
+
+其他模块经 `index.ts` 调用业务能力，经 `policy.ts` 调用纯规则。`server/app/` 从各模块的 `routes.ts` 组装 HTTP 路由。以下路径以 `server/modules/` 为根。
+
+| 模块 | 所有权 | 公开入口 |
+| --- | --- | --- |
+| `account` | 账号身份、凭据、资料、生命周期、管理读模型 | `routes.ts` 提供登录、删除、资料和用户管理。`index.ts` 提供 `readUser`、`readUserWithTraffic`、`readAccountAccess`、`publicAccount`、身份投影和注册所用的默认值及密码能力。`policy.ts` 提供 `normalizeAccountType` |
+| `device` | 设备身份和资料、当前绑定、历史关联、设备读模型 | `routes.ts` 提供设备及关联列表。`index.ts` 提供 `readDeviceContext`、`resolveDeviceIdentity`、`attachDeviceToUser`、`syncUserDevice` 以及设备字段归一化 |
+| `security` | 风控上报、审核、封禁、客户端授权、用户 IP 关联 | `routes.ts` 提供环境上报、复核、设备封禁、安全账号和历史 IP 关联。`index.ts` 提供 `authorizeClient` 和 `writeUserIpLink` |
+| `registration` | 注册、已绑定设备同步、注册码发放及核销 | `routes.ts` 提供 `handleRegistration` 和 `handleAdminRegistrationCodes` |
+| `membership` | VIP 兑换、权益有效期、卡密管理 | `routes.ts` 提供 `handleMembershipActivation` 和 `handleAdminVipCodes` |
+| `subscription` | 分组、资源、访问权限、格式转换、上游缓存、版本和历史快照 | `routes.ts` 提供下载、流量查询和刷新。`index.ts` 提供 `readClientSubscriptionCatalog`、`readAppSettings`、`readAdminState`、`saveAdminState` |
+| `traffic` | 流量上报、会话用量更新、输入单位兼容 | `routes.ts` 提供 `handleTrafficReport` |
+| `configuration` | 应用设置、客户端公开配置和代理应用包名单 | `routes.ts` 提供 `handleProxyAppList`。`policy.ts` 提供 `normalizeSettings`、`publicClientSettings`、`publicAppUpdate`、`Settings` |
+| `notification` | 公告创建、更新、可见性和已读 | `routes.ts` 提供 `handleAdminNotifications` 和 `handleClientNotifications` |
+| `analytics` | 用户增长、活跃、流量与设备画像聚合 | `routes.ts` 提供 `handleAdminAnalytics` |
+| `system-log` | 日志存储查询、记录策略、详情和清理 | `routes.ts` 提供日志管理。`index.ts` 提供 `readSystemLogRecordingSettings`、`isSystemLogEntryRecordingEnabled`、`writeSystemLogs`、`pruneSystemLogs` 与记录设置类型 |
+
+设备关联读取包含账号和封禁事实。授权结论由安全模块提供。注册、卡密和安全复核等操作在发起业务流程的模块仓储中执行跨表批处理。跨表统计使用所属模块内的查询和投影类型。
+
+## 源码依赖图
+
+箭头指向被导入方。应用可以直接使用下层公开能力。前端经 HTTP 调用管理 API，静态资源经服务端应用的页面集成点进入构建。
+
+```mermaid
+flowchart LR
+  subgraph server["server"]
+    entry["entry"] --> app["app"]
+    app --> middleware["middleware"]
+    app --> modules["modules"]
+    middleware --> modules
+    modules --> infra["infrastructure"]
+    infra --> shared["shared"]
+  end
+  subgraph admin["admin-ui"]
+    render["app/render.ts"] --> layout["layout"]
+    render --> assets["模块 HTML / CSS"]
+    browser["app/main.client.js"] --> views["modules"]
+    views --> core["core"]
+    core --> uiShared["shared"]
+  end
+  app -- "管理页渲染集成" --> render
+  browser -. "HTTP 管理 API" .-> app
+  app --> contracts["contracts"]
+  core --> contracts
+```
+
+```mermaid
+flowchart LR
+  registration --> account
+  registration --> device
+  registration --> subscription
+  membership --> account
+  membership --> device
+  traffic --> account
+  traffic --> device
+  notification --> security
+  notification --> device
+  subscription --> configuration
+  subscription --> security
+  subscription --> account
+  subscription --> device
+  security --> account
+  security --> device
+  account --> device
+  analytics["analytics"]
+  systemLog["system-log"]
+```
+
+图中 `analytics` 与 `system-log` 由应用装配，使用同层公共基础设施。Web 的 `analytics` 使用 `system-log/index.client.js` 读取和更新端点记录状态。应用初始化时把统计面板的展示回调交给日志页面。
+
+## Web 管理模块
+
+| 模块 | 页面职责 |
+| --- | --- |
+| `dashboard` | 用户趋势、流量趋势与设备画像 |
+| `account`、`device` | 用户表与设备表，选择、筛选和管理操作 |
+| `security` | 环境异常和复核 |
+| `registration`、`membership` | 注册模式、注册码、VIP 卡密。应用把片段组装到同一面板 |
+| `subscription`、`configuration` | 分组与订阅编辑、应用信息和更新设置 |
+| `notification` | 公告管理 |
+| `analytics`、`system-log` | API 统计、网络日志和记录控制 |
+
+业务模块对应用层暴露命名的 `index.client.js` 动作。`app/` 持有导航、自动刷新、跨模块草稿和初始化。`layout/` 持有文档外壳。`core/network/` 统一管理 API 路径、鉴权请求头和响应解析。`core/session/` 持有管理员令牌。`shared/` 放置共用 DOM 工具、状态提示和样式。
+
+## 依赖检查
+
+`npm run architecture` 使用现有 TypeScript 解析器提取导入、类型引用、重导出和字面量动态依赖。解析使用项目的 TypeScript 模块配置。脚本检查源码目录和 `serverless.js`。
+
+| 检查 | 触发条件 |
+| --- | --- |
+| 应用与分层边界 | 浏览器访问服务端源码，契约引用应用实现，或服务端基础设施及公共层反向引用业务层 |
+| 公开接口 | 跨模块引用私有文件，公开入口通配重导出或直接重导出仓储类型 |
+| 文件与模块环 | 文件依赖或聚合后的业务模块图形成环，含类型依赖 |
+| 领域纯度 | Domain 引用存储、HTTP、平台、仓储、服务或路由。跨模块运行时调用限于公开纯策略 |
+| 路由存储 | 路由引用存储层、仓储或数据库绑定，或出现 SQL 执行方法调用 |
+| 内部分层 | Repository 引用 Application 或 Routes，或 Application 引用 HTTP 类型、HTTP 工具和 Routes |
+| 浏览器模块 | `*.client.js` 缺少 ES Module 声明 |
+| 可追踪导入 | 依赖无法解析或需要在运行时计算路径 |
+
+页面集成允许 `server/app/admin-ui.ts` 导入 `admin-ui/app/render.ts`。后者可读取构建脚本生成的模块包。`contracts/` 维护两端共同使用的 API 路径及线协议值。`npm test` 先执行依赖检查，再做类型检查、主 Worker dry-run 和测试。GitHub Actions 继续验证分级 Worker 和 Linux 构建。[后台工作流](../../.github/workflows/backend.yml) · [GitHub 官方 Node.js 设置说明](https://github.com/actions/setup-node)
+
+## 新功能归属
+
+1. 以业务状态和持久化所有权选择服务端模块。HTTP 解析留在 Routes，流程与事务协调在 Application，规则在 Domain，SQL 和缓存 I/O 在 Repository。
+2. 让应用层组装多模块接口。跨模块复用优先使用现有公开能力，确有新调用方时按功能命名导出。
+3. 以用户操作归属选择前端模块。模板、表单字段、状态和 API 调用随业务模块维护。需要共享资源时由应用入口导入和初始化。
+4. 修改数据写入时先核对批处理、条件更新和受影响的旧数据。用 `npm test` 和两种部署构建检查实际入口。

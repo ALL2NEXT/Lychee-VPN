@@ -1,5 +1,7 @@
 # 后台 TypeScript 迁移分析
 
+本文为阶段实施记录。当前模块、文件路径和构建方式见[后台源码架构](architecture.md)。
+
 下文保留当时的目录和验证记录。当前源码位置见[工程架构](../../docs/architecture.md)。
 
 后台由 Cloudflare Workers 入口、业务规则、D1/KV 服务、路由工厂以及管理页面资源组成。原有 23 个服务端 JavaScript 模块约 4,100 行，模块职责已经分离，适合直接引入 TypeScript。迁移重点是约束跨模块数据和依赖关系。
