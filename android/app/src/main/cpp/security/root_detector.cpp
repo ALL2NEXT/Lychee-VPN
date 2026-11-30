@@ -7,11 +7,11 @@
 #include <cstdlib>
 #include <sstream>
 
-namespace lizhi {
+namespace vpn {
 namespace security {
 
 void detectRoot(std::vector<std::string>* findings) {
-#if LIZHI_DETECT_ROOT
+#if SECURITY_DETECT_ROOT
     if (geteuid() == 0) addFinding(findings, "root_uid");
     // Inspect artifacts only; never execute su or request superuser authorization.
     static const char* kSuPaths[] = {
@@ -96,4 +96,4 @@ void detectRoot(std::vector<std::string>* findings) {
 }
 
 }  // namespace security
-}  // namespace lizhi
+}  // namespace vpn

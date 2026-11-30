@@ -16,7 +16,7 @@
 #include <limits>
 #include <sstream>
 
-namespace lizhi {
+namespace vpn {
 namespace security {
 namespace {
 
@@ -276,7 +276,7 @@ void inspectNativeIntegrity(const std::string& mapsText, std::vector<std::string
 }  // namespace
 
 void detectFrida(std::vector<std::string>* findings) {
-#if LIZHI_DETECT_FRIDA
+#if SECURITY_DETECT_FRIDA
     std::string maps;
     static const char* kMaps[] = {"frida", "linjector", "libgadget"};
     if (!detection_utils::readFile("/proc/self/maps", &maps) || maps.empty()) {
@@ -322,4 +322,4 @@ void detectFrida(std::vector<std::string>* findings) {
 }
 
 }  // namespace security
-}  // namespace lizhi
+}  // namespace vpn

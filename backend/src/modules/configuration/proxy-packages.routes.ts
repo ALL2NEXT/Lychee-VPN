@@ -14,7 +14,7 @@ export async function handleProxyAppList(env: Env) {
     upstream = await observedFetch(env, PROXY_APP_LIST_URL, {
       headers: {
         accept: "text/plain",
-        "user-agent": "lizhi-worker",
+        "user-agent": "vpn-backend",
       },
       cf: { cacheTtl: 900, cacheEverything: true },
     });

@@ -31,7 +31,7 @@ const env: Env = {
   ...storage,
   ADMIN_PATH: adminPath,
   ADMIN_TOKEN: adminToken,
-  SERVICE_NAME: "lizhi-linux",
+  SERVICE_NAME: "vpn-backend-linux",
   CLIENT_TRANSPORT_PRIVATE_KEY: process.env.CLIENT_TRANSPORT_PRIVATE_KEY,
 };
 

@@ -82,13 +82,13 @@ Release 默认开启检测、报告和相关防护。Debug 默认关闭检测、
 
 | Gradle 属性 | 默认值 | 行为 |
 | --- | --- | --- |
-| `lizhi.security.blockScreenshots` | true | 预先禁止窗口截图，不依赖截图回调开关 |
-| `lizhi.security.blockHttpProxy` | true | 保持代理绕过及网络发送路径防护 |
-| `lizhi.security.reportFindings` | true | 将检测结果写入本地队列并上报，后台把关联账号身份标记为机器人 |
+| `security.blockScreenshots` | true | 预先禁止窗口截图，不依赖截图回调开关 |
+| `security.blockHttpProxy` | true | 保持代理绕过及网络发送路径防护 |
+| `security.reportFindings` | true | 将检测结果写入本地队列并上报，后台把关联账号身份标记为机器人 |
 
-检测开关为 `detectCapture`、`detectXposed`、`detectLsposed`、`detectFrida`、`detectRoot`、`detectLspatch`、`detectNpatch`、`verifySignature`、`detectBlacklist`、`detectAdb`、`detectDeveloperMode`，均使用 `lizhi.security.` 前缀。代理防护开启时，即使关闭 `detectCapture`，仍会检查系统代理。
+检测开关为 `detectCapture`、`detectXposed`、`detectLsposed`、`detectFrida`、`detectRoot`、`detectLspatch`、`detectNpatch`、`verifySignature`、`detectBlacklist`、`detectAdb`、`detectDeveloperMode`，均使用 `security.` 前缀。代理防护开启时，即使关闭 `detectCapture`，仍会检查系统代理。
 
-`expectedCertSha256` 使用预期签名证书的 64 位十六进制 SHA-256；更换签名密钥时需通过 `-Plizhi.security.expectedCertSha256=<值>` 同步配置。
+`expectedCertSha256` 使用预期签名证书的 64 位十六进制 SHA-256；更换签名密钥时需通过 `-Psecurity.expectedCertSha256=<值>` 同步配置。
 
 默认构建：
 

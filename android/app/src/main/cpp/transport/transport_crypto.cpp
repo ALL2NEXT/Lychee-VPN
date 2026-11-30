@@ -7,7 +7,7 @@
 #include <mbedtls/platform_util.h>
 #include <mbedtls/rsa.h>
 
-namespace lizhi::transport {
+namespace vpn::transport {
 namespace {
 constexpr unsigned char kRequestMagic[] = {'C', 'H', 'M', '1'};
 constexpr unsigned char kResponseMagic[] = {'C', 'H', 'R', '1'};
@@ -110,4 +110,4 @@ Bytes Session::open(const Bytes& packet) {
     }
 }
 
-}  // namespace lizhi::transport
+}  // namespace vpn::transport

@@ -142,7 +142,7 @@ npm ci
 npm run linux:build
 ```
 
-新装时把完整的 `dist/linux/` 目录复制到服务器的 `/opt/lizhi/backend/dist/linux/`。该目录包含运行入口和订阅迁移 SQL。
+新装时把完整的 `dist/linux/` 目录复制到服务器的 `/opt/vpn-backend/dist/linux/`。该目录包含运行入口和订阅迁移 SQL。
 
 准备环境变量后可直接启动：
 
@@ -151,14 +151,14 @@ export ADMIN_PATH='替换成随机后台路径'
 export ADMIN_TOKEN='替换成高强度管理令牌'
 export HOST='127.0.0.1'
 export PORT='8788'
-export LINUX_DATA_DIR='/var/lib/lizhi'
+export LINUX_DATA_DIR='/var/lib/vpn-backend'
 npm run linux:start
 ```
 
 `ADMIN_PATH` 只允许 1 到 128 位字母、数字、下划线或连字符；未设置有效后台路径或 `ADMIN_TOKEN` 时服务会拒绝启动。SQLite 数据目录中会生成 `users.sqlite`、`subscriptions.sqlite` 和 `config.sqlite`。默认开发数据目录为 `backend/data/linux`，正式部署建议设置为专用持久化目录并纳入备份。
 
-新装时将 [systemd 单元模板](deploy/linux/lizhi-backend.service) 安装为 `/etc/systemd/system/lizhi-backend.service`，创建运行用户和组 `lizhi`，并创建权限为 `600` 的 `/etc/lizhi/backend.env`。环境文件至少包含 `ADMIN_PATH`、`ADMIN_TOKEN`、`HOST=127.0.0.1`、`PORT=8788` 和 `LINUX_DATA_DIR=/var/lib/lizhi`。确认数据目录归运行用户所有后，运行 `systemctl enable --now lizhi-backend`。升级现有 Linux 实例时，可沿用原服务单元和 `LINUX_DATA_DIR`，继续读取现有 SQLite 文件。
+新装时将 [systemd 单元模板](deploy/linux/vpn-backend.service) 安装到 `/etc/systemd/system/`，创建运行用户和组 `vpn-backend`，并创建权限为 `600` 的 `/etc/vpn-backend/backend.env`。环境文件至少包含 `ADMIN_PATH`、`ADMIN_TOKEN`、`HOST=127.0.0.1`、`PORT=8788` 和 `LINUX_DATA_DIR=/var/lib/vpn-backend`。确认数据目录归运行用户所有后，运行 `systemctl enable --now vpn-backend`。升级现有 Linux 实例时，可沿用原服务单元和 `LINUX_DATA_DIR`，继续读取现有 SQLite 文件。
 
-默认监听地址是 `127.0.0.1:8788`，可配合 [Nginx 模板](deploy/linux/lizhi-admin.nginx.conf) 使用。若需要在管理后台保留客户端真实 IP，代理需设置可信的 `CF-Connecting-IP` 请求头。Linux 版会按 Worker 的每日 `19:00 UTC` 定时规则清理系统日志。
+默认监听地址是 `127.0.0.1:8788`，可配合 [Nginx 模板](deploy/linux/vpn-admin.nginx.conf) 使用。若需要在管理后台保留客户端真实 IP，代理需设置可信的 `CF-Connecting-IP` 请求头。Linux 版会按 Worker 的每日 `19:00 UTC` 定时规则清理系统日志。
 
 Linux 版使用 Node.js 内置的 `node:sqlite`，该 API 在 Node.js 文档中仍标记为实验性；升级 Node.js 前应先在备份数据上验证兼容性，参见 [Node.js SQLite 文档](https://nodejs.org/api/sqlite.html)。Cloudflare Worker 的 `serverless.js`、Wrangler 配置和部署方式继续用于原有 Worker 环境。

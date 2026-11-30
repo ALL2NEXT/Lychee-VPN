@@ -2,15 +2,15 @@
 
 #include "detection_utils.h"
 
-#ifndef LIZHI_DETECT_BLACKLIST
-#define LIZHI_DETECT_BLACKLIST 1
+#ifndef SECURITY_DETECT_BLACKLIST
+#define SECURITY_DETECT_BLACKLIST 1
 #endif
 
-namespace lizhi {
+namespace vpn {
 namespace security {
 
 void detectBlacklist(JNIEnv* env, jobject context, std::vector<std::string>* findings) {
-#if LIZHI_DETECT_BLACKLIST
+#if SECURITY_DETECT_BLACKLIST
     // 仅报告命中的软件包名，不采取限制措施。
     static const char* kBlacklistedPackages[] = {
             "com.guoshi.httpcanary",
@@ -48,4 +48,4 @@ void detectBlacklist(JNIEnv* env, jobject context, std::vector<std::string>* fin
 }
 
 }  // security 命名空间结束
-}  // lizhi 命名空间结束
+}  // vpn 命名空间结束

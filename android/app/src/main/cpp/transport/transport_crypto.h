@@ -7,7 +7,7 @@
 #include <mbedtls/entropy.h>
 #include <mbedtls/pk.h>
 
-namespace lizhi::transport {
+namespace vpn::transport {
 
 using Bytes = std::vector<unsigned char>;
 constexpr size_t kMaxRequestSize = 1024 * 1024;
@@ -33,4 +33,4 @@ private:
     void clear();
 };
 
-}  // namespace lizhi::transport
+}  // namespace vpn::transport

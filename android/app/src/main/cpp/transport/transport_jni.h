@@ -1,6 +1,6 @@
 #pragma once
 #include <jni.h>
 
-namespace lizhi::transport {
+namespace vpn::transport {
 bool registerNatives(JNIEnv* env);
 }
