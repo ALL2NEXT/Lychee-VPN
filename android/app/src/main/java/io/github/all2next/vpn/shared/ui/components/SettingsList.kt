@@ -52,12 +52,13 @@ internal fun SettingsListSectionHeader(title: String) {
 
 @Composable
 internal fun SettingsListRow(
-    icon: ImageVector,
+    icon: ImageVector? = null,
     title: String,
     subtitle: String,
     modifier: Modifier = Modifier,
     subtitleMaxLines: Int = 2,
     onClick: (() -> Unit)? = null,
+    leadingContent: (@Composable () -> Unit)? = null,
     trailingContent: (@Composable RowScope.() -> Unit)? = null
 ) {
     Row(
@@ -74,12 +75,18 @@ internal fun SettingsListRow(
             .padding(horizontal = 24.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(24.dp)
-        )
+        if (leadingContent != null) {
+            Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                leadingContent()
+            }
+        } else if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp)
+            )
+        }
         Column(
             modifier = Modifier
                 .weight(1f)

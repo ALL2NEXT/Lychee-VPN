@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
@@ -28,9 +27,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.outlined.Email
-import androidx.compose.material3.CircularProgressIndicator
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,7 +57,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
-import io.github.all2next.vpn.modules.settings.ui.AboutDialog
+import io.github.all2next.vpn.modules.settings.ui.AboutSettingsContent
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.core.platform.launcher.LauncherIdentityPresets
 import io.github.all2next.vpn.modules.notification.api.ClientNotification
@@ -71,7 +68,8 @@ enum class AccountSettingsPage(val routeKey: String, val title: String) {
     VIP("vip", "VIP 会员"),
     TRAFFIC("traffic", "流量信息"),
     CLIENT_INFO("client", "客户端信息"),
-    NOTIFICATIONS("notifications", "通知")
+    NOTIFICATIONS("notifications", "通知"),
+    ABOUT("about", "关于")
 }
 
 @Composable
@@ -103,7 +101,6 @@ internal fun AccountSettingsScreen(
     val isLoadingNotifications by notificationCenter.isLoadingNotifications.collectAsStateWithLifecycle()
     val notificationError by notificationCenter.notificationError.collectAsStateWithLifecycle()
     val skinSettings by skinSettingsFlow.collectAsStateWithLifecycle()
-    var showAboutDialog by remember { mutableStateOf(false) }
     var showBackendDialog by remember { mutableStateOf(false) }
     var isCheckingUpdate by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
@@ -250,17 +247,14 @@ internal fun AccountSettingsScreen(
         account.accountType != "banned" &&
         !isDeletingAccount &&
         !isSwitchingAccount
-    val isOverviewPage = offlineModeEnabled || page == AccountSettingsPage.OVERVIEW
+    val isAboutPage = page == AccountSettingsPage.ABOUT
+    val isOverviewPage = page == AccountSettingsPage.OVERVIEW || (offlineModeEnabled && !isAboutPage)
     AppScreenScaffold(
-        title = if (offlineModeEnabled) "我的" else page.title,
-        titleFontSize = if (offlineModeEnabled || page == AccountSettingsPage.OVERVIEW) 30.sp else 20.sp,
+        title = if (isOverviewPage) "我的" else page.title,
+        titleFontSize = if (isOverviewPage) 30.sp else 20.sp,
         onBack = onBack,
-        showBackNavigation = !offlineModeEnabled && page != AccountSettingsPage.OVERVIEW,
-        containerColor = MaterialTheme.colorScheme.background,
-        contentPadding = PaddingValues(
-            horizontal = if (isOverviewPage) 0.dp else 18.dp,
-            vertical = 14.dp
-        ),
+        showBackNavigation = !isOverviewPage,
+        contentPadding = PaddingValues(vertical = if (isOverviewPage) 14.dp else 0.dp),
         actions = {
             if (!offlineModeEnabled && account != null && page == AccountSettingsPage.OVERVIEW) {
                 Box {
@@ -289,12 +283,16 @@ internal fun AccountSettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(if (isOverviewPage) 14.dp else 0.dp)
         ) {
             accountMessage?.let { message ->
                 Text(
                     text = message,
-                    modifier = Modifier.padding(horizontal = if (isOverviewPage) 24.dp else 0.dp),
+                    modifier = Modifier.padding(
+                        start = 24.dp,
+                        end = 24.dp,
+                        top = if (isOverviewPage) 0.dp else 18.dp
+                    ),
                     color = if (
                         message.contains("成功") ||
                             message.contains("已更新") ||
@@ -307,29 +305,29 @@ internal fun AccountSettingsScreen(
                     fontSize = 13.sp
                 )
             }
-            if (offlineModeEnabled) {
+            if (isAboutPage) {
+                val appIdentity = LauncherIdentityPresets.find(skinSettings.appIconPresetId)
+                AboutSettingsContent(
+                    githubUrl = backendSettings.githubUrl,
+                    websiteUrl = backendSettings.websiteUrl,
+                    feedbackEmail = backendSettings.feedbackEmail,
+                    feedbackUrl = backendSettings.feedbackUrl,
+                    telegramUrl = backendSettings.telegramUrl,
+                    appIconResourceId = appIdentity.previewIconResource,
+                    onOpenBackendDialog = {
+                        backendUrlDraft = AppConfig.BACKEND_URL
+                        showBackendDialog = true
+                    }
+                )
+            } else if (offlineModeEnabled) {
                 OfflineAccountSettingsOverviewContent(
                     onSwitchToOnline = session::exitOfflineMode,
-                    onAbout = { showAboutDialog = true },
+                    onAbout = { onOpenPage(AccountSettingsPage.ABOUT) },
                     isCheckingUpdate = isCheckingUpdate,
                     onCheckUpdate = onCheckUpdate
                 )
             } else if (account == null) {
-                if (page == AccountSettingsPage.OVERVIEW) {
-                    AccountSettingsLoadingOverviewContent()
-                } else {
-                    AccountSettingsCard {
-                        Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "账户信息同步中…",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
+                AccountSettingsLoadingContent()
             } else {
                 when (page) {
                     AccountSettingsPage.OVERVIEW -> AccountSettingsOverviewContent(
@@ -341,7 +339,7 @@ internal fun AccountSettingsScreen(
                         onOpenVip = { onOpenPage(AccountSettingsPage.VIP) },
                         onOpenTraffic = { onOpenPage(AccountSettingsPage.TRAFFIC) },
                         onOpenClientInfo = { onOpenPage(AccountSettingsPage.CLIENT_INFO) },
-                        onAbout = { showAboutDialog = true },
+                        onAbout = { onOpenPage(AccountSettingsPage.ABOUT) },
                         isCheckingUpdate = isCheckingUpdate,
                         onCheckUpdate = onCheckUpdate,
                         onSwitchAccount = {
@@ -383,6 +381,7 @@ internal fun AccountSettingsScreen(
                             selectedNotification = notification
                         }
                     )
+                    AccountSettingsPage.ABOUT -> Unit
                 }
             }
         }
@@ -412,22 +411,6 @@ internal fun AccountSettingsScreen(
             confirmButton = {
                 TextButton(onClick = { selectedNotification = null }) { Text("知道了") }
             }
-        )
-    }
-    if (showAboutDialog) {
-        val appIdentity = LauncherIdentityPresets.find(skinSettings.appIconPresetId)
-        AboutDialog(
-            githubUrl = backendSettings.githubUrl,
-            websiteUrl = backendSettings.websiteUrl,
-            feedbackEmail = backendSettings.feedbackEmail,
-            feedbackUrl = backendSettings.feedbackUrl,
-            telegramUrl = backendSettings.telegramUrl,
-            appIconResourceId = appIdentity.previewIconResource,
-            onOpenBackendDialog = {
-                backendUrlDraft = AppConfig.BACKEND_URL
-                showBackendDialog = true
-            },
-            onDismiss = { showAboutDialog = false }
         )
     }
     if (showBackendDialog) {

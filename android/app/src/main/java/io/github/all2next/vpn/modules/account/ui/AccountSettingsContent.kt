@@ -1,60 +1,56 @@
 package io.github.all2next.vpn.modules.account.ui
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.Update
+import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material.icons.outlined.WorkspacePremium
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.all2next.vpn.modules.account.api.AccountInfo
 import io.github.all2next.vpn.modules.account.api.AccountTrafficInfo
 import io.github.all2next.vpn.modules.account.api.AccountTrafficPeriod
+import io.github.all2next.vpn.shared.ui.AppAlertDialog
+import io.github.all2next.vpn.shared.ui.components.SettingsListRow
+import io.github.all2next.vpn.shared.ui.components.SettingsListSectionHeader
 import io.github.all2next.vpn.shared.util.TrafficUsageFormatter
 
 @Composable
@@ -190,7 +186,7 @@ internal fun OfflineAccountSettingsOverviewContent(
 }
 
 @Composable
-internal fun AccountSettingsLoadingOverviewContent() {
+internal fun AccountSettingsLoadingContent() {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -227,29 +223,31 @@ internal fun AccountInfoDetailContent(
     isUpdatingNickname: Boolean,
     onEditNickname: () -> Unit
 ) {
-    AccountSettingsCard {
-        AccountDetailRow(
-            label = "昵称",
-            value = account.nickname.displayOrUnknown(),
-            trailing = {
-                IconButton(
-                    onClick = onEditNickname,
-                    enabled = account.accountType != "banned" && !isUpdatingNickname
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Edit,
-                        contentDescription = "修改昵称",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+    Column {
+        SettingsListSectionHeader("基本资料")
+        SettingsListRow(
+            icon = Icons.Outlined.Person,
+            title = "昵称",
+            subtitle = account.nickname.displayOrUnknown(),
+            onClick = onEditNickname.takeIf { account.accountType != "banned" && !isUpdatingNickname }
         )
-        SettingsDivider()
-        AccountDetailRow(label = "账户状态", value = accountStatusText(account))
-        SettingsDivider()
-        AccountDetailRow(label = "UID", value = account.uid)
-        SettingsDivider()
-        AccountDetailRow(label = "邮箱", value = account.email.displayOrUnknown())
+        SettingsListRow(
+            icon = Icons.Outlined.VerifiedUser,
+            title = "账户状态",
+            subtitle = accountStatusText(account)
+        )
+        SettingsListRow(
+            icon = Icons.Outlined.Badge,
+            title = "UID",
+            subtitle = account.uid,
+            subtitleMaxLines = 3
+        )
+        SettingsListRow(
+            icon = Icons.Outlined.Email,
+            title = "邮箱",
+            subtitle = account.email.displayOrUnknown(),
+            subtitleMaxLines = 3
+        )
     }
 }
 
@@ -262,87 +260,66 @@ internal fun VipDetailContent(
     onVipCodeChange: (String) -> Unit,
     onActivate: () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        AccountSettingsCard {
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
-                        modifier = Modifier.size(46.dp),
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.tertiaryContainer
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Outlined.WorkspacePremium,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.tertiary,
-                                modifier = Modifier.size(27.dp)
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(13.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("会员状态", color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            text = if (account.vipActive) "VIP 已开通" else "VIP 未开通",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 14.sp
-                        )
-                    }
+    var showEditor by rememberSaveable(account.uid) { mutableStateOf(false) }
+    val canEditCode = account.accountType != "banned" && !isActivatingVip
+    Column {
+        SettingsListSectionHeader("会员信息")
+        SettingsListRow(
+            icon = Icons.Outlined.WorkspacePremium,
+            title = "会员状态",
+            subtitle = if (account.vipActive) "VIP 已开通" else "VIP 未开通"
+        )
+        SettingsListRow(
+            icon = Icons.Outlined.DateRange,
+            title = "有效期至",
+            subtitle = formattedAccountTimestamp(account.vipExpiresAt) ?: "暂无有效期"
+        )
+        SettingsListSectionHeader("激活与续期")
+        SettingsListRow(
+            icon = Icons.Outlined.VpnKey,
+            title = "VIP 卡密",
+            subtitle = if (isActivatingVip) "激活中…" else "激活或续期 VIP 会员",
+            onClick = if (canEditCode) ({ showEditor = true }) else null,
+            trailingContent = if (isActivatingVip) {
+                {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 }
-                SettingsDivider(startInset = 0.dp, endInset = 0.dp)
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("有效期至", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            } else null
+        )
+    }
+    if (showEditor) {
+        AppAlertDialog(
+            onDismissRequest = { showEditor = false },
+            title = { Text("兑换 VIP 卡密") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = formattedAccountTimestamp(account.vipExpiresAt) ?: "暂无有效期",
+                        text = "兑换卡密会在当前有效期后继续增加 VIP 时长。",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 14.sp
+                        fontSize = 13.sp
+                    )
+                    OutlinedTextField(
+                        value = vipCode,
+                        onValueChange = onVipCodeChange,
+                        label = { Text("VIP 卡密") },
+                        singleLine = true,
+                        enabled = canEditCode,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
-                SettingsDivider(startInset = 0.dp, endInset = 0.dp)
-                Text("VIP 卡密", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                OutlinedTextField(
-                    value = vipCode,
-                    onValueChange = onVipCodeChange,
-                    placeholder = { Text("输入 VIP 卡密") },
-                    singleLine = true,
-                    enabled = account.accountType != "banned" && !isActivatingVip,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(8.dp)
-                )
-                Button(
-                    onClick = onActivate,
+            },
+            confirmButton = {
+                TextButton(
                     enabled = canActivateVip,
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                ) {
-                    if (isActivatingVip) {
-                        CircularProgressIndicator(
-                            modifier = Modifier
-                                .padding(end = 8.dp)
-                                .size(18.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            strokeWidth = 2.dp
-                        )
+                    onClick = {
+                        showEditor = false
+                        onActivate()
                     }
-                    Text(if (isActivatingVip) "激活中…" else "激活", fontWeight = FontWeight.SemiBold)
-                }
+                ) { Text("激活") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditor = false }) { Text("取消") }
             }
-        }
-        Text(
-            text = "兑换卡密会在当前有效期后继续增加 VIP 时长。",
-            modifier = Modifier.padding(horizontal = 6.dp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 12.sp
         )
     }
 }
@@ -351,48 +328,49 @@ internal fun VipDetailContent(
 internal fun TrafficDetailContent(account: AccountInfo) {
     val traffic = account.traffic ?: AccountTrafficInfo()
     val hasReported = hasReportedTraffic(traffic)
-    AccountSettingsCard {
+    Column {
+        SettingsListSectionHeader("流量统计")
         TrafficDetailRow("今日流量", traffic.today, hasReported)
-        SettingsDivider()
         TrafficDetailRow("本月流量", traffic.month, hasReported)
-        SettingsDivider()
         TrafficDetailRow("累计流量", traffic.total, hasReported)
-        SettingsDivider()
-        AccountDetailRow(
-            label = "更新时间",
-            value = TrafficUsageFormatter.formatTimestamp(traffic.lastReportAt)
+        SettingsListRow(
+            icon = Icons.Outlined.Update,
+            title = "更新时间",
+            subtitle = TrafficUsageFormatter.formatTimestamp(traffic.lastReportAt)
         )
     }
 }
 
 @Composable
 internal fun ClientInfoDetailContent(account: AccountInfo) {
-    AccountSettingsCard {
-        AccountDetailRow(label = "设备厂商", value = account.brand.displayOrUnknown())
-        SettingsDivider()
-        AccountDetailRow(label = "设备型号", value = account.model.displayOrUnknown())
-        SettingsDivider()
-        AccountDetailRow(label = "Android 版本", value = account.androidVersion.displayOrUnknown())
-        SettingsDivider()
-        AccountDetailRow(
-            label = "Android SDK",
-            value = account.androidSdk.takeIf { it > 0 }?.toString() ?: "未登记"
+    Column {
+        SettingsListSectionHeader("设备")
+        SettingsListRow(
+            icon = Icons.Outlined.PhoneAndroid,
+            title = "设备厂商",
+            subtitle = account.brand.displayOrUnknown()
         )
-        SettingsDivider()
-        AccountDetailRow(label = "App 版本", value = account.appVersion.displayOrUnknown())
-    }
-}
-
-@Composable
-internal fun AccountSettingsCard(content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
-        Column(content = content)
+        SettingsListRow(
+            icon = Icons.Outlined.PhoneAndroid,
+            title = "设备型号",
+            subtitle = account.model.displayOrUnknown()
+        )
+        SettingsListSectionHeader("版本")
+        SettingsListRow(
+            icon = Icons.Outlined.Memory,
+            title = "Android 版本",
+            subtitle = account.androidVersion.displayOrUnknown()
+        )
+        SettingsListRow(
+            icon = Icons.Outlined.Memory,
+            title = "Android SDK",
+            subtitle = account.androidSdk.takeIf { it > 0 }?.toString() ?: "未登记"
+        )
+        SettingsListRow(
+            icon = Icons.Outlined.Info,
+            title = "App 版本",
+            subtitle = account.appVersion.displayOrUnknown()
+        )
     }
 }
 
@@ -562,73 +540,24 @@ private fun SettingsOperationRow(
 }
 
 @Composable
-private fun AccountDetailRow(
-    label: String,
-    value: String,
-    trailing: (@Composable () -> Unit)? = null
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Text(
-                value,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 14.sp,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        trailing?.invoke()
-    }
-}
-
-@Composable
 private fun TrafficDetailRow(
     label: String,
     period: AccountTrafficPeriod,
     hasReported: Boolean
 ) {
-    val upload = period.uploadBytes.coerceAtLeast(0L)
-    val download = period.downloadBytes.coerceAtLeast(0L)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        Text(
-            text = if (hasReported) TrafficUsageFormatter.formatBytes(period.displayTotalBytes()) else "暂无统计",
-            color = MaterialTheme.colorScheme.onSurface,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold
-        )
-        if (hasReported) {
-            Text(
-                text = "上行 ${TrafficUsageFormatter.formatBytes(upload)} · 下行 ${TrafficUsageFormatter.formatBytes(download)}",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 13.sp
-            )
-        }
+    val summary = if (hasReported) {
+        val total = TrafficUsageFormatter.formatBytes(period.displayTotalBytes())
+        val upload = TrafficUsageFormatter.formatBytes(period.uploadBytes.coerceAtLeast(0L))
+        val download = TrafficUsageFormatter.formatBytes(period.downloadBytes.coerceAtLeast(0L))
+        "$total\n上行 $upload · 下行 $download"
+    } else {
+        "暂无统计"
     }
-}
-
-@Composable
-private fun SettingsDivider(startInset: Dp = 18.dp, endInset: Dp = 18.dp) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = startInset, end = endInset)
-            .height(1.dp)
-            .background(MaterialTheme.colorScheme.outlineVariant)
+    SettingsListRow(
+        icon = Icons.Outlined.BarChart,
+        title = label,
+        subtitle = summary,
+        subtitleMaxLines = 3
     )
 }
 
