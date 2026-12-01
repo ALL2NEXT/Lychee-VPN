@@ -1,6 +1,5 @@
 package io.github.all2next.vpn.core.database
 
-import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeGroupStorageType
 import io.github.all2next.vpn.shared.model.PersonalSourceIconMode
 import io.github.all2next.vpn.shared.model.PersonalSourceUserAgentMode
@@ -48,7 +47,7 @@ data class NodeGroupEntity(
             onDelete = ForeignKey.CASCADE
         ),
         ForeignKey(
-            entity = Node::class,
+            entity = NodeEntity::class,
             parentColumns = ["id"],
             childColumns = ["nodeId"],
             onDelete = ForeignKey.CASCADE

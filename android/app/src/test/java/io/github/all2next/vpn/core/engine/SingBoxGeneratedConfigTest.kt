@@ -12,7 +12,7 @@ import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.SmartRoutingRuleAction
 import io.github.all2next.vpn.shared.model.SmartRoutingRuleType
 import io.github.all2next.vpn.shared.model.SmartRoutingSettings
-import io.github.all2next.vpn.feature.subscription.SubscriptionParser
+import io.github.all2next.vpn.modules.subscription.SubscriptionParser
 import io.github.all2next.vpn.core.engine.normalizeEchConfig
 import io.github.all2next.vpn.core.engine.singbox.parseShadowsocksMethodPassword
 import io.github.all2next.vpn.core.engine.parseSubscriptionEch
@@ -177,7 +177,7 @@ class SingBoxGeneratedConfigTest {
 
     @Test
     fun certificateFingerprintsAreNotConfusedWithBrowserFingerprints() {
-        val link = io.github.all2next.vpn.feature.subscription.importer.SubscriptionConverter.toStandardUris("""
+        val link = io.github.all2next.vpn.modules.subscription.importer.SubscriptionConverter.toStandardUris("""
             proxies:
               - { name: Certificate, type: trojan, server: edge.example.com, port: 443,
                   password: secret, fingerprint: "${"ab".repeat(32)}", client-fingerprint: chrome }

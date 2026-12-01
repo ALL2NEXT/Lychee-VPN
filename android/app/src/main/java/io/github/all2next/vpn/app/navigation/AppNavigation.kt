@@ -27,31 +27,33 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import io.github.all2next.vpn.app.navigation.AppRoute
 import io.github.all2next.vpn.core.platform.launcher.LauncherIdentityManager
-import io.github.all2next.vpn.feature.account.ui.AccountSettingsPage
-import io.github.all2next.vpn.feature.account.ui.AccountSettingsScreen
-import io.github.all2next.vpn.feature.account.ui.StartupAccountScreen
-import io.github.all2next.vpn.feature.home.MainViewModel
-import io.github.all2next.vpn.feature.home.ui.HomeDestination
-import io.github.all2next.vpn.feature.home.ui.HomeNavigationLayout
-import io.github.all2next.vpn.feature.home.ui.MainScreen
-import io.github.all2next.vpn.feature.node.grouping.data.SubscriptionGroupCreateResult
-import io.github.all2next.vpn.feature.node.grouping.data.SubscriptionGroupEditResult
-import io.github.all2next.vpn.feature.node.grouping.ui.NodeGroupingDestination
-import io.github.all2next.vpn.feature.node.grouping.ui.NodeGroupingDetailRequest
-import io.github.all2next.vpn.feature.node.location.ui.RegionLookupSettingsScreen
-import io.github.all2next.vpn.feature.node.testing.ui.SpeedTestSettingsScreen
-import io.github.all2next.vpn.feature.routing.assets.RoutingAssetsScreen
-import io.github.all2next.vpn.feature.routing.assets.RoutingAssetsViewModel
-import io.github.all2next.vpn.feature.routing.inbound.ui.PerAppInboundScreen
-import io.github.all2next.vpn.feature.routing.inbound.ui.PerAppInboundViewModel
-import io.github.all2next.vpn.feature.routing.ui.CoreRoutingScreen
-import io.github.all2next.vpn.feature.routing.ui.DnsSettingsScreen
-import io.github.all2next.vpn.feature.routing.ui.InboundOutboundScreen
-import io.github.all2next.vpn.feature.routing.ui.SplitRoutingSettingsScreen
-import io.github.all2next.vpn.feature.settings.ui.OtherConfigScreen
-import io.github.all2next.vpn.feature.settings.ui.ProtocolCoreSettingsScreen
-import io.github.all2next.vpn.feature.settings.ui.SkinSettingsScreen
-import io.github.all2next.vpn.feature.subscription.importer.ui.QrScannerScreen
+import io.github.all2next.vpn.app.navigation.settings.AccountSettingsPage
+import io.github.all2next.vpn.app.navigation.settings.AccountSettingsScreen
+import io.github.all2next.vpn.modules.account.ui.StartupAccountScreen
+import io.github.all2next.vpn.app.composition.ClientViewModel
+import io.github.all2next.vpn.modules.home.ui.HomeViewModel
+import io.github.all2next.vpn.modules.subscription.ui.grouping.NodeGroupingScreenState
+import io.github.all2next.vpn.modules.home.ui.HomeDestination
+import io.github.all2next.vpn.modules.home.ui.HomeNavigationLayout
+import io.github.all2next.vpn.modules.home.ui.MainScreen
+import io.github.all2next.vpn.modules.subscription.api.SubscriptionGroupCreateResult
+import io.github.all2next.vpn.modules.subscription.api.SubscriptionGroupEditResult
+import io.github.all2next.vpn.modules.subscription.ui.grouping.NodeGroupingDestination
+import io.github.all2next.vpn.modules.subscription.ui.grouping.NodeGroupingDetailRequest
+import io.github.all2next.vpn.modules.node.location.ui.RegionLookupSettingsScreen
+import io.github.all2next.vpn.modules.node.testing.ui.SpeedTestSettingsScreen
+import io.github.all2next.vpn.modules.routing.assets.ui.RoutingAssetsScreen
+import io.github.all2next.vpn.modules.routing.assets.ui.RoutingAssetsViewModel
+import io.github.all2next.vpn.modules.routing.inbound.ui.PerAppInboundScreen
+import io.github.all2next.vpn.modules.routing.inbound.ui.PerAppInboundViewModel
+import io.github.all2next.vpn.modules.routing.ui.CoreRoutingScreen
+import io.github.all2next.vpn.modules.routing.ui.DnsSettingsScreen
+import io.github.all2next.vpn.modules.connection.ui.InboundOutboundScreen
+import io.github.all2next.vpn.modules.routing.ui.SplitRoutingSettingsScreen
+import io.github.all2next.vpn.modules.settings.ui.OtherConfigScreen
+import io.github.all2next.vpn.modules.settings.ui.ProtocolCoreSettingsScreen
+import io.github.all2next.vpn.modules.settings.ui.SkinSettingsScreen
+import io.github.all2next.vpn.modules.subscription.importer.ui.QrScannerScreen
 import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.NodeGroupingMode
 import io.github.all2next.vpn.shared.model.PersonalSourceUserAgentMode
@@ -64,14 +66,21 @@ internal fun AppNavigation(
     activity: ComponentActivity,
     requestVpnPermission: (() -> Unit) -> Unit
 ) {
-    val viewModel: MainViewModel = viewModel()
-    val skinSettings by viewModel.skinSettings.collectAsStateWithLifecycle()
-    val backendSettings by viewModel.backendSettings.collectAsStateWithLifecycle()
+    val client: ClientViewModel = viewModel()
+    val home: HomeViewModel = viewModel { client.createHomeViewModel() }
+    val grouping = remember(client) {
+        NodeGroupingScreenState(
+            client.nodes, client.nodeTests, client.subscriptions, client.settings.skinSettings,
+            client.connection.protocolCoreSettings
+        )
+    }
+    val skinSettings by client.settings.skinSettings.collectAsStateWithLifecycle()
+    val backendSettings by client.subscriptions.backendSettings.collectAsStateWithLifecycle()
     val startupAccountAuthenticated by
-        viewModel.accountSession.startupAccountAuthenticated.collectAsStateWithLifecycle()
+        client.account.startupAccountAuthenticated.collectAsStateWithLifecycle()
     val isStartupAccountActionInProgress by
-        viewModel.accountSession.isStartupAccountActionInProgress.collectAsStateWithLifecycle()
-    val accountMessage by viewModel.accountSession.accountMessage.collectAsStateWithLifecycle()
+        client.account.isStartupAccountActionInProgress.collectAsStateWithLifecycle()
+    val accountMessage by client.account.accountMessage.collectAsStateWithLifecycle()
     LaunchedEffect(skinSettings.appIconPresetId) {
         LauncherIdentityManager.apply(
             activity,
@@ -94,7 +103,7 @@ internal fun AppNavigation(
                 }
                 val createSubscriptionGroup: (String?, (Boolean) -> Unit) -> Unit =
                     { input, onComplete ->
-                        viewModel.createSubscriptionGroup(input) { result, importedCount, createdGroupCount, failedGroupCount ->
+                        client.subscriptions.createSubscriptionGroup(input) { result, importedCount, createdGroupCount, failedGroupCount ->
                             val message = when (result) {
                                 SubscriptionGroupCreateResult.CREATED ->
                                     if (importedCount > 0) {
@@ -128,7 +137,7 @@ internal fun AppNavigation(
                     (Boolean) -> Unit
                 ) -> Unit =
                     { groupId, name, input, userAgentMode, customUserAgent, onComplete ->
-                        viewModel.updateSubscriptionGroup(
+                        client.subscriptions.updateSubscriptionGroup(
                             groupId,
                             name,
                             input,
@@ -157,7 +166,7 @@ internal fun AppNavigation(
                     }
                 val deleteSubscriptionGroup: (String, (Boolean) -> Unit) -> Unit =
                     { groupId, onComplete ->
-                        viewModel.deleteSubscriptionGroup(groupId) { success ->
+                        client.subscriptions.deleteSubscriptionGroup(groupId) { success ->
                             if (!success) {
                                 Toast.makeText(
                                     activity,
@@ -242,7 +251,7 @@ internal fun AppNavigation(
                         ) {
                         when (selectedDestination) {
                             HomeDestination.HOME -> MainScreen(
-                                viewModel = viewModel,
+                                viewModel = home,
                                 onStartVpn = { action ->
                                     requestVpnPermission(action)
                                 },
@@ -310,14 +319,14 @@ internal fun AppNavigation(
                                 ) {
                                     NodeGroupingDestination(
                                         groupingMode = groupingMode,
-                                        screenState = viewModel,
+                                        screenState = grouping,
                                         onCountrySelected = { countryCode ->
-                                            viewModel.selectCountry(countryCode)
+                                            client.nodes.selectNodeGroup(NodeGroupKey.Country(countryCode))
                                         },
                                         onNodeSelected = { node, group ->
                                             selectedDestination = HomeDestination.HOME
                                             requestVpnPermission {
-                                                viewModel.selectAndConnectNode(node, group)
+                                                client.connection.selectAndConnectNode(node, group)
                                             }
                                         },
                                         onCreateSubscriptionGroup = { input, onComplete ->
@@ -377,10 +386,12 @@ internal fun AppNavigation(
                                 ) {
                                     // “我的”总览直接作为底部标签页内容展示。
                                     AccountSettingsScreen(
-                                        session = viewModel.accountSession,
-                                        backendSettingsFlow = viewModel.backendSettings,
-                                        skinSettingsFlow = viewModel.skinSettings,
-                                        refreshNodes = { viewModel.refreshNodes() },
+                                        session = client.account,
+                                        notificationCenter = client.notifications,
+                                        updateBackendUrl = client.settings::updateBackendUrl,
+                                        backendSettingsFlow = client.subscriptions.backendSettings,
+                                        skinSettingsFlow = client.settings.skinSettings,
+                                        refreshNodes = { client.subscriptions.refreshNodes() },
                                         onBack = {
                                             selectedDestination = HomeDestination.HOME
                                         },
@@ -416,34 +427,34 @@ internal fun AppNavigation(
 
                     composable(AppRoute.OTHER_CONFIG) {
                         OtherConfigScreen(
-                            serviceRequestTimeoutFlow = viewModel.serviceRequestTimeoutMs,
-                            onServiceRequestTimeoutChanged = viewModel::setServiceRequestTimeoutMs,
-                            ipFamilySettingsFlow = viewModel.ipFamilySettings,
-                            onIpFamilyEnabled = viewModel::setIpFamilyEnabled,
-                            onPreferredIpFamilyChanged = viewModel::setPreferredIpFamily,
+                            serviceRequestTimeoutFlow = client.settings.serviceRequestTimeoutMs,
+                            onServiceRequestTimeoutChanged = client.settings::setServiceRequestTimeoutMs,
+                            ipFamilySettingsFlow = client.routing.ipFamilySettings,
+                            onIpFamilyEnabled = client.routing::setIpFamilyEnabled,
+                            onPreferredIpFamilyChanged = client.routing::setPreferredIpFamily,
                             onBack = { navController.popBackStack() }
                         )
                     }
 
                     composable(AppRoute.DNS_SETTINGS) {
                         DnsSettingsScreen(
-                            routing = viewModel.routing,
+                            routing = client.routing,
                             onBack = { navController.popBackStack() }
                         )
                     }
 
                     composable(AppRoute.PROTOCOL_CORE_SETTINGS) {
                         ProtocolCoreSettingsScreen(
-                            coreSettingsFlow = viewModel.protocolCoreSettings,
-                            onCoreChanged = viewModel::setProtocolCore,
+                            coreSettingsFlow = client.connection.protocolCoreSettings,
+                            onCoreChanged = client.connection::setProtocolCore,
                             onBack = { navController.popBackStack() }
                         )
                     }
 
                     composable(AppRoute.REGION_LOOKUP_SETTINGS) {
                         RegionLookupSettingsScreen(
-                            lookupMethodsFlow = viewModel.regionLookupMethods,
-                            onLookupMethodsChanged = viewModel::setRegionLookupMethods,
+                            lookupMethodsFlow = client.locations.regionLookupMethods,
+                            onLookupMethodsChanged = client.locations::setRegionLookupMethods,
                             onBack = { navController.popBackStack() }
                         )
                     }
@@ -462,7 +473,9 @@ internal fun AppNavigation(
 
                     composable(AppRoute.INBOUND_OUTBOUND) {
                         InboundOutboundScreen(
-                            screenState = viewModel,
+                            connection = client.connection,
+                            nodes = client.nodes,
+                            userSubscriptionGroups = client.subscriptions.userSubscriptionGroups,
                             onBack = { navController.popBackStack() }
                         )
                     }
@@ -472,7 +485,7 @@ internal fun AppNavigation(
                             ?.let { runCatching { ProxyMode.valueOf(it) }.getOrNull() }
                             ?: ProxyMode.SMART
                         CoreRoutingScreen(
-                            routing = viewModel.routing,
+                            routing = client.routing,
                             mode = mode,
                             onBack = { navController.popBackStack() }
                         )
@@ -480,7 +493,7 @@ internal fun AppNavigation(
 
                     composable(AppRoute.ROUTING_ASSETS) {
                         RoutingAssetsScreen(
-                            viewModel = viewModel<RoutingAssetsViewModel>(),
+                            viewModel = viewModel<RoutingAssetsViewModel>().controller,
                             onBack = { navController.popBackStack() },
                             onScanQrCode = {
                                 routingAssetQrScanTarget = true
@@ -498,7 +511,7 @@ internal fun AppNavigation(
                             ?.let { runCatching { ProxyMode.valueOf(it) }.getOrNull() }
                             ?: ProxyMode.SMART
                         PerAppInboundScreen(
-                            viewModel = viewModel<PerAppInboundViewModel>(),
+                            viewModel = viewModel<PerAppInboundViewModel> { client.createPerAppInboundViewModel() }.controller,
                             mode = mode,
                             onBack = { navController.popBackStack() }
                         )
@@ -506,12 +519,12 @@ internal fun AppNavigation(
 
                     composable(AppRoute.SPEED_TEST_SETTINGS) {
                         SpeedTestSettingsScreen(
-                            homeSettingsFlow = viewModel.homeSpeedTestSettings,
-                            manualSettingsFlow = viewModel.groupManualSpeedTestSettings,
-                            ipAddressSettingsFlow = viewModel.ipAddressTestSettings,
-                            onHomeSettingsChanged = viewModel::setHomeSpeedTestSettings,
-                            onManualSettingsChanged = viewModel::setGroupManualSpeedTestSettings,
-                            onIpAddressSettingsChanged = viewModel::setIpAddressTestSettings,
+                            homeSettingsFlow = client.nodeTests.homeSpeedTestSettings,
+                            manualSettingsFlow = client.nodeTests.groupManualSpeedTestSettings,
+                            ipAddressSettingsFlow = client.homeSettings.ipAddressTestSettings,
+                            onHomeSettingsChanged = client.nodeTests::setHomeSpeedTestSettings,
+                            onManualSettingsChanged = client.nodeTests::setGroupManualSpeedTestSettings,
+                            onIpAddressSettingsChanged = client.homeSettings::setIpAddressTestSettings,
                             onBack = { navController.popBackStack() }
                         )
                     }
@@ -522,10 +535,12 @@ internal fun AppNavigation(
                             .firstOrNull { it.routeKey == pageKey }
                             ?: AccountSettingsPage.ACCOUNT_INFO
                         AccountSettingsScreen(
-                            session = viewModel.accountSession,
-                            backendSettingsFlow = viewModel.backendSettings,
-                            skinSettingsFlow = viewModel.skinSettings,
-                            refreshNodes = { viewModel.refreshNodes() },
+                            session = client.account,
+                            notificationCenter = client.notifications,
+                            updateBackendUrl = client.settings::updateBackendUrl,
+                            backendSettingsFlow = client.subscriptions.backendSettings,
+                            skinSettingsFlow = client.settings.skinSettings,
+                            refreshNodes = { client.subscriptions.refreshNodes() },
                             onBack = { navController.popBackStack() },
                             onAccountDeleted = { activity.finishAndRemoveTask() },
                             page = page
@@ -534,10 +549,10 @@ internal fun AppNavigation(
 
                     composable(AppRoute.SKIN) {
                         SkinSettingsScreen(
-                            skinSettingsFlow = viewModel.skinSettings,
-                            homeModuleSettingsFlow = viewModel.homeModuleSettings,
-                            onUpdateSkinSettings = viewModel::updateSkinSettings,
-                            onHomeModuleSettingsChanged = viewModel::setHomeModuleSettings,
+                            skinSettingsFlow = client.settings.skinSettings,
+                            homeModuleSettingsFlow = client.homeSettings.homeModuleSettings,
+                            onUpdateSkinSettings = client.settings::updateSkinSettings,
+                            onHomeModuleSettingsChanged = client.homeSettings::setHomeModuleSettings,
                             onBack = { navController.popBackStack() }
                         )
                     }
@@ -547,9 +562,9 @@ internal fun AppNavigation(
                         backendSettings = backendSettings,
                         isBusy = isStartupAccountActionInProgress,
                         message = accountMessage,
-                        onLogin = viewModel.accountSession::loginAtStartup,
-                        onRegister = viewModel.accountSession::registerAtStartup,
-                        onOfflineUse = viewModel.accountSession::continueOfflineAtStartup
+                        onLogin = client.account::loginAtStartup,
+                        onRegister = client.account::registerAtStartup,
+                        onOfflineUse = client.account::continueOfflineAtStartup
                     )
                 }
         }

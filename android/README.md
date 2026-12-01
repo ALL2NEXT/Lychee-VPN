@@ -2,7 +2,7 @@
 
 本目录是「荔枝」的独立 Gradle 工程。构建前请在仓库根目录执行 `git submodule update --init --recursive`。
 
-应用 ID 和源码命名空间为 `io.github.all2next.vpn`。Android 会将新包名作为独立应用安装，并为它建立单独的应用数据目录。
+应用 ID 和源码命名空间为 `io.github.all2next.vpn`。同应用 ID 和签名的 APK 可覆盖安装并继续使用原有应用数据。
 
 ## 应用名称与品牌
 
@@ -46,16 +46,17 @@ Xray JSON 中的代理节点聚合为一个本地私人源。配置字段内的 
 丢弃入站、路由、日志和策略组等其他配置；连接或测速时再生成对应内核的配置。
 JSON 可使用完整配置、单独的出站对象或对象数组，Xray 同时支持传统列表和简化出站写法。
 
-Kotlin 源码以 `app`、`feature`、`core`、`shared` 组织。公共 HTTP、加密传输和 SOCKS 位于 `core/network`。智能导入集中于 `feature/subscription/importer`，私人源图标位于 `feature/node/grouping/data/icon`。
+Kotlin 源码以 `app`、`modules`、`core`、`shared` 组织。公共 HTTP、加密传输和 SOCKS 位于 `core/network`。智能导入集中于 `modules/subscription/importer`，私人源图标位于 `modules/subscription/data/icon`。
 
-代码定位见[工程架构](../docs/architecture.md)与[网络架构](docs/network-architecture.md)。
+代码定位见[客户端架构](docs/architecture.md)、[模块边界](docs/module-boundaries.md)及[网络架构](docs/network-architecture.md)。基线对比和实际验证见[客户端重构报告](docs/refactor-report.md)。
 
 ## 常用命令
 
 在本目录执行 Windows 构建任务。
 
 ```powershell
-.\gradlew.bat :app:testDebugUnitTest
+.\gradlew.bat :architectureCheck :architectureCheckTest
+.\gradlew.bat :app:check
 .\gradlew.bat :app:assembleDebug
 .\gradlew.bat :app:assembleRelease
 ```
@@ -63,7 +64,8 @@ Kotlin 源码以 `app`、`feature`、`core`、`shared` 组织。公共 HTTP、�
 Linux 或 macOS 使用 Gradle Wrapper。
 
 ```bash
-./gradlew :app:testDebugUnitTest
+./gradlew :architectureCheck :architectureCheckTest
+./gradlew :app:check
 ./gradlew :app:assembleDebug
 ./gradlew :app:assembleRelease
 ```

@@ -2,6 +2,8 @@ package io.github.all2next.vpn.core.engine.xray
 
 import com.google.gson.JsonParser
 import io.github.all2next.vpn.core.platform.process.isRunningCompat
+import io.github.all2next.vpn.core.platform.process.CapturedProcess
+import io.github.all2next.vpn.core.platform.process.startWithCapturedOutput
 import io.github.all2next.vpn.core.platform.process.awaitExit
 import io.github.all2next.vpn.core.platform.process.terminateCompat
 
@@ -46,7 +48,7 @@ internal class XrayBackend : CoreBackend {
         }
         val temporary = File(context.cacheDir, "xray-check-${UUID.randomUUID()}.json")
         val outputFile = File(context.cacheDir, "xray-check-${UUID.randomUUID()}.log")
-        var process: Process? = null
+        var captured: CapturedProcess? = null
         try {
             temporary.writeText(config, Charsets.UTF_8)
             val executable = File(context.applicationInfo.nativeLibraryDir, "libxray.so")
@@ -56,11 +58,14 @@ internal class XrayBackend : CoreBackend {
                 "--check",
                 "--config",
                 temporary.absolutePath
-            ).redirectErrorStream(true)
+            )
             processBuilder.environment()["XRAY_LOCATION_ASSET"] =
                 assetDirectory.absolutePath
-            process = processBuilder.redirectOutput(outputFile).start()
+            val checking = processBuilder.startWithCapturedOutput(outputFile)
+            captured = checking
+            val process = checking.process
             val finished = process.awaitExit(15, TimeUnit.SECONDS)
+            if (finished) checking.awaitOutput()
             val exitCode = if (finished) process.exitValue() else null
             if (!finished || exitCode != 0) {
                 // 保留 Xray 核心原始校验信息，直接指出不兼容的字段或缺失的 Geo 数据库。
@@ -79,9 +84,19 @@ internal class XrayBackend : CoreBackend {
                 error("Xray 配置校验失败：${detail.takeLast(1200)}")
             }
         } finally {
-            process?.let { if (it.isRunningCompat) { it.terminateCompat(force = true); it.awaitExit(3, TimeUnit.SECONDS) } }
-            temporary.delete()
-            outputFile.delete()
+            try {
+                captured?.let { checking ->
+                    val process = checking.process
+                    if (process.isRunningCompat) {
+                        process.terminateCompat(force = true)
+                        process.awaitExit(3, TimeUnit.SECONDS)
+                    }
+                    checking.awaitOutput()
+                }
+            } finally {
+                temporary.delete()
+                outputFile.delete()
+            }
         }
         PreparedCore(id, request, config)
     }

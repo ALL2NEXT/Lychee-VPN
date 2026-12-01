@@ -1,18 +1,9 @@
 package io.github.all2next.vpn.shared.model
 
-import androidx.room.Entity
-import androidx.room.PrimaryKey
-import androidx.room.TypeConverter
-import androidx.room.TypeConverters
 import io.github.all2next.vpn.shared.util.CountryCodeResolver
 
-/**
- * 代理节点数据模型
- */
-@Entity(tableName = "nodes")
-@TypeConverters(NodeTypeConverter::class)
+/** Shared node configuration and observed statistics used by the client and proxy engines. */
 data class Node(
-    @PrimaryKey
     val id: String,                       // 唯一标识 (MD5 of rawLink)
     val name: String,                     // 节点名称
     val type: NodeType,                   // 协议类型
@@ -130,22 +121,3 @@ data class SubscriptionGroup(
     val name: String,
     val updatedAt: Long = 0L
 )
-
-/**
- * 节点类型转换器
- */
-class NodeTypeConverter {
-    @TypeConverter
-    fun fromNodeType(type: NodeType): String = type.protocol
-    
-    @TypeConverter
-    fun toNodeType(protocol: String): NodeType = 
-        NodeType.entries.find { it.protocol == protocol } ?: NodeType.UNKNOWN
-
-    @TypeConverter
-    fun fromNodeSource(source: NodeSource): String = source.name
-
-    @TypeConverter
-    fun toNodeSource(source: String): NodeSource =
-        runCatching { NodeSource.valueOf(source) }.getOrDefault(NodeSource.SUBSCRIPTION)
-}

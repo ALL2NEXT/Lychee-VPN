@@ -2,9 +2,13 @@ package io.github.all2next.vpn.app.initialization
 
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import android.app.Application
-import io.github.all2next.vpn.feature.security.sendSecurityFindings
-import io.github.all2next.vpn.core.platform.security.NativeSecurityActions
-import io.github.all2next.vpn.feature.connection.session.BoxVpnService
+import io.github.all2next.vpn.modules.security.api.createSecurityFindingSink
+import io.github.all2next.vpn.core.platform.security.SecurityFindingSink
+import android.content.Context
+import android.content.Intent
+import io.github.all2next.vpn.app.MainActivity
+import io.github.all2next.vpn.modules.connection.api.VpnNotificationDestination
+import io.github.all2next.vpn.modules.connection.api.isVpnRunning
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,7 +19,18 @@ import io.github.all2next.vpn.core.engine.assets.RoutingAssetsRepository
 import io.github.all2next.vpn.core.engine.assets.RuleManager
 import io.github.all2next.vpn.core.platform.security.NativeSecurityDetector
 
-class VpnApplication : Application() {
+class VpnApplication : Application(), VpnNotificationDestination, SecurityFindingSink {
+    private val findings = createSecurityFindingSink()
+
+    override fun reportFindings(context: Context, codes: Array<String>): Boolean =
+        findings.reportFindings(context, codes)
+
+    override fun flushPendingFindings(context: Context) {
+        findings.flushPendingFindings(context)
+    }
+
+    override fun vpnNotificationIntent(): Intent = Intent(this, MainActivity::class.java)
+
     
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     
@@ -25,8 +40,7 @@ class VpnApplication : Application() {
         AppConfig.initialize(this)
         
         // 后台扫描，并在前台或 VPN 运行期间定期复检。
-        NativeSecurityActions.useReportSender(::sendSecurityFindings)
-        NativeSecurityDetector.start(this) { BoxVpnService.isRunning }
+        NativeSecurityDetector.start(this, ::isVpnRunning)
 
         // 首次启动从 APK assets 初始化 Xray Geo 数据库，已存在的文件保留原样。
         applicationScope.launch(Dispatchers.IO) {

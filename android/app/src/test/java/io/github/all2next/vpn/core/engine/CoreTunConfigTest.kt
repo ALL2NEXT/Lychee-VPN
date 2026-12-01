@@ -17,7 +17,7 @@ import io.github.all2next.vpn.shared.model.SmartRoutingSettings
 import io.github.all2next.vpn.shared.model.VpnInboundMode
 import io.github.all2next.vpn.shared.model.VpnInboundSettings
 import io.github.all2next.vpn.core.engine.VpnRuntimeSettings
-import io.github.all2next.vpn.feature.subscription.SubscriptionParser
+import io.github.all2next.vpn.modules.subscription.SubscriptionParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

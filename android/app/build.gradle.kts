@@ -523,6 +523,10 @@ androidComponents.onVariants { variant ->
     )
 }
 
+tasks.named("check") {
+    dependsOn(rootProject.tasks.named("architectureCheck"), rootProject.tasks.named("architectureCheckTest"))
+}
+
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
 

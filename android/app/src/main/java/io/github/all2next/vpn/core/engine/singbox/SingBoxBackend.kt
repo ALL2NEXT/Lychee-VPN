@@ -15,6 +15,8 @@ import io.github.all2next.vpn.core.engine.PreparedCore
 import io.github.all2next.vpn.shared.model.NodeType
 import io.github.all2next.vpn.shared.model.ProxyCore
 import io.github.all2next.vpn.core.platform.vpn.TunProvider
+import io.github.all2next.vpn.core.platform.process.CapturedProcess
+import io.github.all2next.vpn.core.platform.process.startWithCapturedOutput
 import io.github.all2next.vpn.core.platform.process.awaitExit
 import io.github.all2next.vpn.core.platform.process.isRunningCompat
 import io.github.all2next.vpn.core.platform.process.terminateCompat
@@ -82,22 +84,22 @@ internal class SingBoxBackend : CoreBackend {
     private fun validate(context: Context, config: String) {
         val file = File(context.cacheDir, "sing-box-check-${UUID.randomUUID()}.json")
         val outputFile = File(context.cacheDir, "sing-box-check-${UUID.randomUUID()}.log")
-        var process: Process? = null
+        var captured: CapturedProcess? = null
         try {
             file.writeText(config, Charsets.UTF_8)
             val executable = File(context.applicationInfo.nativeLibraryDir, "libsingbox.so")
             check(executable.isFile) { "未找到 sing-box 原生运行器" }
-            process = ProcessBuilder(
+            val checking = ProcessBuilder(
                 executable.absolutePath,
                 "--check",
                 "--config", file.absolutePath,
                 "--directory", context.filesDir.absolutePath
             ).directory(context.filesDir)
-                .redirectErrorStream(true)
-                // 校验失败时保留核心输出，便于定位具体配置字段。
-                .redirectOutput(outputFile)
-                .start()
+                .startWithCapturedOutput(outputFile)
+            captured = checking
+            val process = checking.process
             val finished = process.awaitExit(15, TimeUnit.SECONDS)
+            if (finished) checking.awaitOutput()
             val exitCode = if (finished) process.exitValue() else null
             val output = outputFile.takeIf(File::isFile)
                 ?.readText(Charsets.UTF_8)
@@ -114,14 +116,19 @@ internal class SingBoxBackend : CoreBackend {
                 error("sing-box 配置校验失败：${detail.take(240)}")
             }
         } finally {
-            process?.let {
-                if (it.isRunningCompat) {
-                    it.terminateCompat(force = true)
-                    it.awaitExit(3, TimeUnit.SECONDS)
+            try {
+                captured?.let { checking ->
+                    val process = checking.process
+                    if (process.isRunningCompat) {
+                        process.terminateCompat(force = true)
+                        process.awaitExit(3, TimeUnit.SECONDS)
+                    }
+                    checking.awaitOutput()
                 }
+            } finally {
+                file.delete()
+                outputFile.delete()
             }
-            file.delete()
-            outputFile.delete()
         }
     }
 
