@@ -51,7 +51,7 @@ final class BoundaryRules {
         ),
         "app/navigation/settings/AccountSettingsScreen.kt", Set.of(
             "account/ui/AccountSettingsContent.kt", "notification/ui/NotificationCenterContent.kt",
-            "settings/ui/AboutDialog.kt", "settings/update/AppUpdateChecker.kt", "settings/update/AppUpdateModels.kt"
+            "settings/ui/AboutSettingsContent.kt", "settings/update/AppUpdateChecker.kt", "settings/update/AppUpdateModels.kt"
         ),
         "modules/connection/data/ConnectionPreferences.kt", Set.of("routing/assembly/RoutingSnapshotReader.kt")
     );

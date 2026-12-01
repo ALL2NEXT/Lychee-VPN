@@ -1,34 +1,24 @@
 package io.github.all2next.vpn.modules.notification.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.all2next.vpn.modules.notification.api.ClientNotification
+import io.github.all2next.vpn.shared.ui.components.SettingsListRow
+import io.github.all2next.vpn.shared.ui.components.SettingsListSectionHeader
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -43,156 +33,78 @@ internal fun NotificationCenterContent(
     onMarkAllRead: () -> Unit,
     onOpenNotification: (ClientNotification) -> Unit
 ) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = if (unreadCount > 0) "$unreadCount 条未读通知" else "全部通知已读",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+    Column {
+        if (unreadCount > 0 || notifications.isNotEmpty()) {
+            SettingsListSectionHeader("通知状态")
+            SettingsListRow(
+                icon = Icons.Outlined.DoneAll,
+                title = if (unreadCount > 0) "全部标为已读" else "全部通知已读",
+                subtitle = if (unreadCount > 0) "$unreadCount 条未读通知" else "",
+                onClick = onMarkAllRead.takeIf { unreadCount > 0 && !isLoading }
             )
-            if (unreadCount > 0) {
-                TextButton(onClick = onMarkAllRead, enabled = !isLoading) {
-                    Text("全部已读")
-                }
-            }
         }
 
+        SettingsListSectionHeader("通知列表")
         if (error != null && notifications.isEmpty()) {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer
-                )
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(error, color = MaterialTheme.colorScheme.onErrorContainer)
-                    Button(onClick = onRetry) { Text("重试") }
-                }
-            }
+            SettingsListRow(
+                icon = Icons.Outlined.Refresh,
+                title = "加载失败，点击重试",
+                subtitle = error,
+                onClick = onRetry
+            )
         } else if (isLoading && notifications.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator()
-            }
-        } else if (notifications.isEmpty()) {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
-                )
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text("暂无通知", fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "后台发布的通知会显示在这里。",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 13.sp
-                    )
+            SettingsListRow(
+                icon = Icons.Outlined.Notifications,
+                title = "正在加载通知…",
+                subtitle = "",
+                trailingContent = {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 }
-            }
+            )
+        } else if (notifications.isEmpty()) {
+            SettingsListRow(
+                icon = Icons.Outlined.Notifications,
+                title = "暂无通知",
+                subtitle = "后台发布的通知会显示在这里。"
+            )
         } else {
             if (error != null) {
                 Text(
                     text = error,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                     color = MaterialTheme.colorScheme.error,
                     fontSize = 12.sp
                 )
             }
             notifications.forEach { notification ->
-                NotificationCard(notification, onClick = { onOpenNotification(notification) })
+                NotificationListRow(notification, onClick = { onOpenNotification(notification) })
             }
         }
     }
 }
 
 @Composable
-private fun NotificationCard(
+private fun NotificationListRow(
     notification: ClientNotification,
     onClick: () -> Unit
 ) {
-    val dateLabel = remember(notification.publishedAt) {
-        notification.publishedAt?.let(::formatNotificationDate).orEmpty()
+    val subtitle = remember(notification) {
+        val details = buildList {
+            if (!notification.isRead) add("未读")
+            if (notification.level == "important") add("重要")
+            notification.publishedAt?.takeIf(String::isNotBlank)?.let {
+                add(formatNotificationDate(it))
+            }
+        }.joinToString(" · ")
+        listOf(details, notification.body).filter(String::isNotBlank).joinToString("\n")
     }
-    Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(
-            containerColor = if (notification.isRead) {
-                MaterialTheme.colorScheme.surfaceVariant
-            } else {
-                MaterialTheme.colorScheme.primaryContainer
-            }
-        )
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (!notification.isRead) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .background(MaterialTheme.colorScheme.error, CircleShape)
-                    )
-                } else {
-                    Spacer(Modifier.size(8.dp))
-                }
-                Text(
-                    text = notification.title,
-                    modifier = Modifier.weight(1f),
-                    fontWeight = if (notification.isRead) FontWeight.Medium else FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (notification.level == "important") {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.errorContainer
-                    ) {
-                        Text(
-                            text = "重要",
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            fontSize = 11.sp
-                        )
-                    }
-                }
-            }
-            Text(
-                text = notification.body,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 13.sp,
-                lineHeight = 19.sp,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (dateLabel.isNotBlank()) {
-                Text(
-                    text = dateLabel,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp
-                )
-            }
-        }
-    }
+    SettingsListRow(
+        icon = if (notification.isRead) Icons.Outlined.Notifications else Icons.Outlined.NotificationsActive,
+        title = notification.title,
+        subtitle = subtitle,
+        subtitleMaxLines = 4,
+        onClick = onClick
+    )
 }
 
 private fun formatNotificationDate(value: String): String = runCatching {
