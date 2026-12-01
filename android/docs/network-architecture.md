@@ -9,7 +9,7 @@ core/network/
 ├── security/                   业务 HTTP 请求的网络策略
 └── transport/                  加密通信拦截和密钥引导
 
-feature/
+modules/
 ├── account/data/               账号 API、账号偏好、设备身份和上报请求
 ├── subscription/
 │   ├── official/               后端订阅列表加载与刷新
@@ -32,7 +32,7 @@ Android 与自有后端的接口经统一拦截器封装为 native AES-256-GCM �
 3. 本地配置保存为 `LocalSubscriptionContent`，直接携带片段列表进入转换器。多份 YAML/JSON 的边界保留在列表中，不拼接后再次解码。
 4. 远程响应使用 `SubscriptionConverter` 的字符串入口，先归一化，再复用同一套片段转换流程。
 5. YAML/JSON 解析器读取节点字段，`NodeUriEncoder` 统一编码节点 URI，并补充连接参数。
-6. `SubscriptionParser` 将 URI 解析成应用节点；`SubscriptionGroupCoordinator` 负责私人源分组、导入结果与入库。
+6. `SubscriptionParser` 将 URI 解析成应用节点；`PersonalSources` 负责私人源导入和更新，`PersonalSourceStore` 保存组及成员。
 
 ## 依赖边界
 
@@ -40,7 +40,7 @@ Android 与自有后端的接口经统一拦截器封装为 native AES-256-GCM �
 - `SubscriptionConverter` 调度格式解析器；`NodeUriEncoder` 不反向依赖转换器或解析器。
 - `JsonSubscriptionParser` 将 JSON 字段映射到编码器使用的连接参数。`ClashYamlParser` 的原生出站 YAML 分支可以复用 JSON 适配器。
 - `SubscriptionParser` 提供本地内容与远程抓取入口，格式适配器不发起网络请求。
-- 节点测试共用 `feature/node/testing/common` 的测试会话和 `core/network/socks` 的探测能力，各测试类型在自己的子包内维护。
+- 节点测试共用 `modules/node/testing/common` 的测试会话和 `core/network/socks` 的探测能力，各测试类型在自己的子包内维护。
 - 私人源图标属于节点分组的数据能力。远程图标加载使用公共客户端，本地图标存储管理应用私有文件。
 
 相关单元测试按生产代码的包结构组织于 `app/src/test/java`。

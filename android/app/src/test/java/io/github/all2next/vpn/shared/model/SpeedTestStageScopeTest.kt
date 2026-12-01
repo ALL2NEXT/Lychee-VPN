@@ -7,28 +7,38 @@ class SpeedTestStageScopeTest {
     @Test
     fun `all quality toggle combinations use the nearest enabled predecessor`() {
         for (mask in 0..7) {
-            val scheme = SpeedTestScheme.default().copy(
+            val settings = SpeedTestSettings.default().copy(
                 tcpingEnabled = mask and 1 != 0,
                 urlTestEnabled = mask and 2 != 0,
                 bandwidthEnabled = mask and 4 != 0
             )
             assertEquals(SpeedTestStageScope.CurrentGroup,
-                scheme.inputScopeFor(SpeedTestStage.TCPING))
+                settings.inputScopeFor(SpeedTestStage.TCPING))
             assertEquals(
-                if (scheme.tcpingEnabled) SpeedTestStageScope.PreviousResult(SpeedTestStage.TCPING)
+                if (settings.tcpingEnabled) SpeedTestStageScope.PreviousResult(SpeedTestStage.TCPING)
                 else SpeedTestStageScope.CurrentGroup,
-                scheme.inputScopeFor(SpeedTestStage.URL_TEST)
+                settings.inputScopeFor(SpeedTestStage.URL_TEST)
             )
             assertEquals(
                 when {
-                    scheme.urlTestEnabled -> SpeedTestStageScope.PreviousResult(SpeedTestStage.URL_TEST)
-                    scheme.tcpingEnabled -> SpeedTestStageScope.PreviousResult(SpeedTestStage.TCPING)
+                    settings.urlTestEnabled -> SpeedTestStageScope.PreviousResult(SpeedTestStage.URL_TEST)
+                    settings.tcpingEnabled -> SpeedTestStageScope.PreviousResult(SpeedTestStage.TCPING)
                     else -> SpeedTestStageScope.CurrentGroup
                 },
-                scheme.inputScopeFor(SpeedTestStage.BANDWIDTH)
+                settings.inputScopeFor(SpeedTestStage.BANDWIDTH)
             )
-            assertEquals(SpeedTestStageScope.ConnectedNode, scheme.inputScopeFor(SpeedTestStage.LINK_TYPE))
-            assertEquals(SpeedTestStageScope.ConnectedNode, scheme.inputScopeFor(SpeedTestStage.IP_QUALITY))
+            val finalQualityInput = when {
+                settings.bandwidthEnabled -> SpeedTestStageScope.PreviousResult(SpeedTestStage.BANDWIDTH)
+                settings.urlTestEnabled -> SpeedTestStageScope.PreviousResult(SpeedTestStage.URL_TEST)
+                settings.tcpingEnabled -> SpeedTestStageScope.PreviousResult(SpeedTestStage.TCPING)
+                else -> SpeedTestStageScope.CurrentGroup
+            }
+            assertEquals(finalQualityInput, settings.inputScopeFor(SpeedTestStage.LINK_TYPE))
+            assertEquals(finalQualityInput, settings.inputScopeFor(SpeedTestStage.IP_QUALITY))
+            assertEquals(
+                SpeedTestStageScope.PreviousResult(SpeedTestStage.LINK_TYPE),
+                settings.copy(linkTypeTestEnabled = true).inputScopeFor(SpeedTestStage.IP_QUALITY)
+            )
         }
     }
 

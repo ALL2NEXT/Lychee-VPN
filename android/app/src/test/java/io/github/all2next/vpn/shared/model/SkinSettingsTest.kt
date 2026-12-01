@@ -7,33 +7,32 @@ import org.junit.Test
 
 class SkinSettingsTest {
     @Test
-    fun defaultSchemeEnablesMonetWithBlueGreyFallback() {
-        val scheme = SkinScheme.default()
-
-        assertTrue(scheme.monetEnabled)
-        assertFalse(scheme.homeIconEffectEnabled)
-        assertEquals(SkinThemeMode.LIGHT, scheme.themeMode)
-        assertEquals(0xFF37474FL, scheme.baseColorArgb)
-        assertEquals(SkinSettings.DEFAULT_BASE_COLOR_ARGB, scheme.baseColorArgb)
-    }
-
-    @Test
-    fun customSchemeKeepsBaseColorEnabledByDefault() {
-        val scheme = SkinScheme.create("自定义")
-
-        assertFalse(scheme.monetEnabled)
-        assertEquals(SkinThemeMode.LIGHT, scheme.themeMode)
-        assertEquals(SkinSettings.DEFAULT_BASE_COLOR_ARGB, scheme.baseColorArgb)
-    }
-
-    @Test
-    fun initialSettingsMatchTheDefaultScheme() {
+    fun defaultAppearanceEnablesMonetWithBlueGreyFallback() {
         val settings = SkinSettings()
 
         assertTrue(settings.monetEnabled)
+        assertFalse(settings.homeIconEffectEnabled)
         assertEquals(SkinThemeMode.LIGHT, settings.themeMode)
-        assertEquals(SkinScheme.DEFAULT_SCHEME_ID, settings.activeSchemeId)
-        assertEquals(settings.activeScheme.monetEnabled, settings.monetEnabled)
-        assertEquals(settings.activeScheme.baseColorArgb, settings.baseColorArgb)
+        assertEquals(0xFF37474FL, settings.baseColorArgb)
+        assertEquals(SkinSettings.DEFAULT_BASE_COLOR_ARGB, settings.baseColorArgb)
+    }
+
+    @Test
+    fun appearanceCanUseTheCustomBaseColorWithMonetDisabled() {
+        val settings = SkinSettings(monetEnabled = false, baseColorArgb = 0xFF123456L)
+
+        assertFalse(settings.monetEnabled)
+        assertEquals(SkinThemeMode.LIGHT, settings.themeMode)
+        assertEquals(0xFF123456L, settings.baseColorArgb)
+    }
+
+    @Test
+    fun installedDefaultsSelectTheAndroidLauncherAndQualityTestCards() {
+        val settings = SkinSettings()
+
+        assertEquals("android", settings.appIconPresetId)
+        assertEquals(HomeNavigationStyle.CLASSIC, settings.navigationStyle)
+        assertEquals(listOf(SpeedTestStage.TCPING, SpeedTestStage.URL_TEST, SpeedTestStage.BANDWIDTH),
+            settings.homeTestDisplayStages)
     }
 }

@@ -10,6 +10,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import io.github.all2next.vpn.shared.model.SkinSettings
@@ -141,11 +142,11 @@ fun AppTheme(
     // platform color resource directly instead of substituting background.
     val colorScheme = if (useMonetColors) {
         val surfaceContainer = if (isDarkTheme) {
-            context.getColor(R.color.monet_surface_container_dark)
+            colorResource(R.color.monet_surface_container_dark)
         } else {
-            context.getColor(R.color.monet_surface_container)
+            colorResource(R.color.monet_surface_container)
         }
-        baseColorScheme.copy(background = Color(surfaceContainer))
+        baseColorScheme.copy(background = surfaceContainer)
     } else {
         baseColorScheme
     }

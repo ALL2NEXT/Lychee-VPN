@@ -8,6 +8,14 @@ import io.github.all2next.vpn.shared.model.IPv6RoutingMode
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
 import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
+import io.github.all2next.vpn.shared.model.SmartRoutingRuleType
+import io.github.all2next.vpn.shared.model.SmartRoutingRuleAction
+import io.github.all2next.vpn.shared.model.SmartRoutingSettings
+import android.app.Application
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import io.github.all2next.vpn.shared.model.SmartRoutingDomainStrategy
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import org.junit.Assert.*
@@ -17,6 +25,8 @@ import io.github.all2next.vpn.core.engine.xray.XrayVpnConfig
 import io.github.all2next.vpn.core.engine.VpnRuntimeSettings
 import java.io.File
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], manifest = Config.NONE, application = Application::class)
 class XrayVpnConfigTest {
     private val node = Node("sample", "sample", NodeType.SOCKS, "127.0.0.1", 34567, "")
     private fun base(): JsonObject = JsonParser.parseString("""
@@ -72,11 +82,13 @@ class XrayVpnConfigTest {
         assertFalse(result.toString().contains("tun-in"))
     }
 
-    @Test fun exitIpChecksPrecedeSmartDirectRules() {
-        val result = JsonParser.parseString(
-            XrayVpnConfig.compose(base(), request(ProxyMode.SMART, IPv6RoutingMode.DISABLED),
-                JsonParser.parseString(File("src/test/resources/routes-cn.json").readText()).asJsonObject)
-        ).asJsonObject
+    @Test fun exitIpChecksPrecedeCustomDirectRules() {
+        val sample = request(ProxyMode.SMART, IPv6RoutingMode.DISABLED)
+        val routing = SmartRoutingSettings(listOf(SmartRoutingSettings.custom(
+            "Direct test", SmartRoutingRuleType.CUSTOM_DOMAIN, SmartRoutingRuleAction.DIRECT, listOf("baidu.com")
+        )))
+        val configured = sample.copy(settings = requireNotNull(sample.settings).copy(smartRoutingSettings = routing))
+        val result = JsonParser.parseString(XrayVpnConfig.compose(base(), configured)).asJsonObject
         val rules = result.getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }
         val index = rules.indexOfFirst { candidate ->
             candidate.getAsJsonArray("domain")?.any { it.asString == "full:api.ipify.org" } == true
@@ -116,19 +128,31 @@ class XrayVpnConfigTest {
         assertEquals("urltest-out-1", rules[1].get("outboundTag").asString)
     }
 
-    @Test fun smartModeRequiresExplicitRuleResources() {
-        try {
+    @Test fun smartModeBuildsWithAnEmptyRuleProfile() {
+        val result = JsonParser.parseString(
             XrayVpnConfig.compose(base(), request(ProxyMode.SMART, IPv6RoutingMode.DISABLED))
-            fail("Missing rules must not silently become global proxy")
-        } catch (_: IllegalArgumentException) { }
+        ).asJsonObject
+        assertFalse(result.toString().contains("geosite:"))
+        assertTrue(result.has("dns"))
     }
 
     @Test fun exportsEveryModeForPinnedXrayValidation() {
-        val rules = JsonParser.parseString(File("src/test/resources/routes-cn.json").readText()).asJsonObject
+        val snapshot = JsonParser.parseString(File("src/test/resources/routes-cn.json").readText()).asJsonObject
+        val directProfile = SmartRoutingSettings(
+            rules = listOf(SmartRoutingSettings.custom(
+                "Direct CIDR fixture", SmartRoutingRuleType.CUSTOM_IP, SmartRoutingRuleAction.DIRECT,
+                listOf(snapshot.getAsJsonArray("ips")[0].asString)
+            )),
+            domainStrategy = SmartRoutingDomainStrategy.IP_IF_NON_MATCH
+        )
         val destination = File("build/native-config-fixtures").apply { mkdirs() }
         ProxyMode.entries.forEach { mode ->
             IPv6RoutingMode.entries.forEach { ipv6 ->
-                val json = XrayVpnConfig.compose(base(), request(mode, ipv6), rules)
+                val sample = request(mode, ipv6)
+                val configured = if (mode == ProxyMode.SMART) {
+                    sample.copy(settings = requireNotNull(sample.settings).copy(smartRoutingSettings = directProfile))
+                } else sample
+                val json = XrayVpnConfig.compose(base(), configured)
                 File(destination, "${mode.name}-${ipv6.name}.json").writeText(json)
             }
         }

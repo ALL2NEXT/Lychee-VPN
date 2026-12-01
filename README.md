@@ -9,4 +9,4 @@ lizhi 包含 Android VPN 客户端、TypeScript 后端和随服务部署的 Web 
 | [apis/](apis/README.md) | APK 发布及订阅文件的对象存储部署 |
 | [core/](core/README.md)、`hev-socks5-tunnel/` | Android 构建使用的内核和 TUN 子模块 |
 
-开发入口、模块职责、源码路径和构建命令见[工程架构](docs/architecture.md)。基线对比和验证结果见[重构报告](docs/refactor-report.md)。GitHub Release 与 Cloudflare R2 使用 `lizhi.apk` 作为发布文件名，流程见 [R2 部署说明](apis/Cloudflare%20R2部署/README.md)。
+开发入口、模块职责、源码路径和构建命令见[工程架构](docs/architecture.md)。Android 的模块边界、迁移清单和验证结果见[客户端重构报告](android/docs/refactor-report.md)。前次全仓重构见[工程重构报告](docs/refactor-report.md)。GitHub Release 与 Cloudflare R2 使用 `lizhi.apk` 作为发布文件名，流程见 [R2 部署说明](apis/Cloudflare%20R2部署/README.md)。

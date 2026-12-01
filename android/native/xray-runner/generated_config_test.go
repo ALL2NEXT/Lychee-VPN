@@ -77,6 +77,7 @@ func TestSmartUsesGeoIPAfterDomainLookup(t *testing.T) {
 	ctx := session.ContextWithOutbounds(context.Background(), []*session.Outbound{{
 		Target: net.TCPDestination(net.DomainAddress(domain), 443),
 	}})
+	ctx = session.ContextWithInbound(ctx, &session.Inbound{Tag: "internal-socks-in"})
 	router := server.GetFeature(routing.RouterType()).(routing.Router)
 	route, err := router.PickRoute(routingSession.AsRoutingContext(ctx))
 	if err != nil {

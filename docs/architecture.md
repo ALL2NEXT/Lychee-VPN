@@ -4,31 +4,16 @@
 
 ## Android
 
-Kotlin 源码位于 `android/app/src/main/java/io/github/all2next/vpn/`。测试在 `android/app/src/test/java/` 按对应职责组织。
+客户端在一个 Gradle `:app` 中组织为四个源码区域，根路径为 `android/app/src/main/java/io/github/all2next/vpn/`。
 
 | 目录 | 查找内容 |
 | --- | --- |
-| `app/` | Activity 权限和生命周期，Application 启动，Compose 导航和依赖组装 |
-| `feature/home/` | 首页 Compose、当前节点和连接状态聚合、交互协调 |
-| `feature/account/` | 账号会话、注册和登录、资料与会员、设备身份和账号偏好 |
-| `feature/subscription/` | 官方源加载与刷新、订阅下载和解析、混合文本、二维码及文件导入 |
-| `feature/node/` | 节点分组与私人源管理、位置查询、节点测试及测试结果 |
-| `feature/connection/` | VPN 前台服务和会话编排、故障转移、流量和通知 |
-| `feature/routing/` | DNS、入站、分流规则、资源管理页面和配置更新 |
-| `feature/settings/` | 设置页面、应用检查更新和偏好读写 |
-| `feature/notification/`、`feature/security/` | 应用内公告和风险上报业务接入 |
-| `core/engine/` | sing-box、Xray、HEV/TUN 适配，会话控制、配置及内核资源 |
-| `core/network/`、`core/platform/` | OkHttp/Retrofit、加密传输、SOCKS、Android 系统与 JNI 桥接 |
-| `core/database/`、`core/datastore/` | Room/SQLCipher、迁移和 DAO，以及唯一的设置 DataStore 委托 |
-| `shared/` | 多个业务共用的 UI、节点和配置契约、格式化及节点任务协调 |
+| `app/` | Activity 权限、应用初始化、依赖组装与 Compose 导航 |
+| `modules/` | 账户、首页、连接、节点、订阅、路由、安全、设置和公告的业务实现 |
+| `core/` | 引擎和 Android 平台适配、网络、Room、DataStore、JNI |
+| `shared/` | 跨模块节点及引擎契约、主题、Compose 组件和工具 |
 
-应用层组装业务功能，业务层调用底层能力。首页按业务控制器和页面契约传递状态与动作。账号会话、订阅刷新和测速继续使用所属生命周期中的同一套状态。普通页面可以接收具体的 Flow 和操作回调，节点分组和入站页通过面向页面的明确契约获取所需状态。
-
-`SettingsRepository` 将同一个设置 DataStore 交给路由、故障转移和订阅偏好实现。创建 VPN 会话时，`getVpnRuntimeSettings()` 仍从一个 `Preferences` 快照解码所有启动参数。偏好写入保留原来的事务范围。官方源刷新与私人源、仓库分组分别由现有加载器和分组协调器管理。后者同时操作私人源与节点组的 Room 关系，因此保留在节点分组模块。
-
-`BoxVpnService` 持有服务作用域、会话控制器、故障转移和流量任务句柄。故障转移监控使用该作用域，由服务停止和等待任务。内核进程与 TUN 通道仍由原适配器管理。
-
-Manifest 在应用命名空间下注册 `app.MainActivity`、`app.initialization.VpnApplication`、`feature.connection.session.BoxVpnService` 和桌面启动器别名。VPN 通知引用同一 Activity。JNI 使用 `core.platform.security` 中的检测和处理类，以及 `core.network.transport.NativeTransportCrypto`。修改这些桥接类时同时核对 JNI 注册、`@Keep` 和 R8 规则。
+业务模块经 `api/` 协作。首页读取模块状态并转发事件。Room 与 DataStore 由各业务的数据层使用，VPN 从一个偏好快照读取启动配置。[客户端架构](../android/docs/architecture.md) · [模块边界和依赖图](../android/docs/module-boundaries.md) · [迁移与验证](../android/docs/refactor-report.md)
 
 ## 后端
 
@@ -61,14 +46,10 @@ Worker 和 Linux 构建共用 esbuild 浏览器模块入口。管理地址返回
 
 | 原路径 | 当前入口或主要拆分 |
 | --- | --- |
-| Android `MainActivity.kt`、`VpnApplication.kt` | `app/MainActivity.kt`、`app/navigation/AppNavigation.kt`、`app/initialization/VpnApplication.kt` |
-| Android `viewmodel/MainViewModel.kt`、`ui/screens/MainScreen.kt` | `feature/home/`，配置、地区归属、应用更新和订阅刷新交由对应业务 |
-| Android `data/repository/SettingsRepository.kt` | `feature/settings/data/` 的设置入口和偏好读写，`core/datastore/SettingsDataStore.kt` 提供唯一委托 |
-| Android `network/account/AccountManager.kt`、`feature/account/AccountSessionCoordinator.kt` | `feature/account/`，偏好和持久化代码位于 `data/AccountPreferences.kt` |
-| Android `service/BoxVpnService.kt` | `feature/connection/session/`，监控与备用节点查找位于 `feature/connection/failover/` |
-| Android `network/ApiService.kt`、`data/model/ApiModels.kt` | 账号、公告、订阅、更新的 Retrofit 接口及数据类型，连接通用状态放入 `shared/model/` |
-| Android `viewmodel/SubscriptionDataLoader.kt`、`network/subscription/` | `feature/subscription/official/`、`feature/subscription/` 和 `feature/subscription/importer/` |
-| Android `feature/nodegrouping/`、`network/nodetest/` | `feature/node/grouping/`、`feature/node/testing/` |
+| Android 入口与导航 | `app/MainActivity.kt`、`app/initialization/`、`app/navigation/`、`app/composition/` |
+| Android 首页原控制器 | `modules/home/ui/HomeViewModel.kt` 读取各业务公开能力。具体职责按所有权迁入相应模块。 |
+| Android 原集中式设置 | 业务 DataStore 读写由各模块持有，引擎设置在 `core/engine/`。存储委托位于 `core/datastore/`。 |
+| Android 节点与来源 | 节点选择、测试及地区划分位于 `modules/node/`。订阅和私人源位于 `modules/subscription/`。 |
 | 后端 `src/` 内的服务端和管理页 | `backend/server/` 与 `backend/admin-ui/`，详细路径见[后台源码迁移](../backend/docs/architecture.md#文件迁移与拆分) |
 
 ## 构建和部署
@@ -76,7 +57,8 @@ Worker 和 Linux 构建共用 esbuild 浏览器模块入口。管理地址返回
 首次构建 Android 前在仓库根目录执行 `git submodule update --init --recursive`。Gradle 使用 JDK 17、Android SDK 37、NDK `28.0.13004108`、CMake `3.22.1` 和 Go 1.26。Windows 使用 `gradlew.bat`，其他系统使用 `./gradlew`。在 `android/` 下运行以下任务。
 
 ```powershell
-.\gradlew.bat :app:testDebugUnitTest
+.\gradlew.bat :architectureCheck :architectureCheckTest
+.\gradlew.bat :app:check
 .\gradlew.bat :app:assembleDebug
 .\gradlew.bat :app:assembleRelease
 ```

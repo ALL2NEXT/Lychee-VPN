@@ -1,0 +1,71 @@
+# Android 模块边界
+
+其他业务通过 `modules/<owner>/api/` 调用。表中也列出应用组装时实际使用的入口。业务实现保留在所属模块中。
+
+| 模块 | 所有权 | API 与组装入口 |
+| --- | --- | --- |
+| `account` | 本地账号和设备身份、登录注册、离线模式、账户和会员操作、启动认证状态 | `AccountAccess` 提供经认证请求所需的身份和同步。`AccountSession` 提供账户状态和操作，`AccountSessionCoordinator` 由应用组装。 |
+| `connection` | 前台 VPN 会话、连接与重连动作、故障转移、流量、当前出口探测 | `ConnectionActions` 提供状态和连接操作。`isVpnRunning()` 供进程启动使用。`VpnNotificationDestination` 由应用提供。 |
+| `home` | 首页展示聚合、交互转发、面板和 IP 检测显示偏好 | `HomeViewModel` 和 `MainScreen` 是应用组装的首页入口。`HomeModuleSettings` 供外观页面编辑面板。 |
+| `node` | 节点索引和选择、地区分组、测试与结果、地区查询 | `NodeGroups` 提供分组和节点选择，`NodeSourceSelection` 接收订阅变更，`OfficialNodeInventory` 管理官方节点集合，`ConnectionNodeInventory` 提供启动与备用节点查询，`NodeTests` 提供测试操作和结果。 |
+| `notification` | 公告列表、刷新、未读及已读状态 | `Notifications` 提供只读状态和已读动作。`NotificationCenter` 由应用组装，数据请求使用账户身份。 |
+| `routing` | DNS、IP 地址族、智能与全局规则、分应用范围、规则资源 | `RoutingSettingsController` 供路由页面执行读写。`RoutingSnapshotReader` 仅在 VPN 启动组合时读取已捕获的快照。分应用入站与规则资源各有页面控制器。 |
+| `security` | 风险报告过滤、去重、持久化队列及发送重试 | `createSecurityFindingSink()` 供进程入口创建报告器。JNI 通过 `core/platform/security` 路由到应用提供的回调。 |
+| `settings` | 全局外观、后台地址与请求超时、应用更新 | `AppSettings` 由应用组装。更新检查和外观页面作为设置入口。节点、连接、路由和首页的设置页面使用对应模块提供的参数与动作。 |
+| `subscription` | 官方和私人源的下载、缓存、解析、导入、更新及自动刷新 | `SubscriptionSources` 提供刷新及来源管理。`SubscriptionRefresh` 与 `PersonalSources` 分别管理官方来源和私人源。仓库和地区入口组合订阅与节点的只读投影。 |
+
+## 业务模块依赖
+
+箭头指向源码引用的业务子系统。应用回调把账户切换接到订阅刷新，把路由写入接到正在运行的 VPN，把选优结果接到连接动作。它们在具体操作完成时触发。节点目录持有的活动连接只读流来自服务状态发布者。
+
+```mermaid
+flowchart LR
+    home --> connection
+    home --> node
+    home --> subscription
+    connection --> node
+    connection --> routing
+    connection --> account
+    notification --> account
+    security --> account
+    settings --> home
+    subscription --> account
+    subscription --> node
+```
+
+## 允许的组合依赖
+
+- `app/composition/ClientViewModel.kt` 可引用明确列出的业务控制器和数据层构造入口。业务对象获得显式参数，与 Activity 作用域一致。
+- `app/navigation/AppNavigation.kt` 可引用已列出的页面、页面 ViewModel 和组合状态。`app/navigation/settings/AccountSettingsScreen.kt` 组合账户、公告、应用更新和关于页面的指定组件。
+- `modules/connection/data/ConnectionPreferences.kt` 可引用 `modules/routing/assembly/RoutingSnapshotReader.kt`。此入口只解码同一次启动读取的快照，避免连接读取分流、DNS 和应用范围时混用两个版本。
+
+每项例外按发起文件和目标文件列在[检查规则](../scripts/architecture/BoundaryRules.java)。文件依赖与模块依赖均参与循环检查。
+
+## 自动化依赖检查
+
+从 `android/` 运行以下命令。Windows 使用 `gradlew.bat`。
+
+```sh
+./gradlew :architectureCheck :architectureCheckTest
+./gradlew :architectureCheck -Parchitecture.graph
+./gradlew :app:check
+```
+
+检查器使用 Gradle 工程所用 Kotlin 版本的编译器 PSI 解析 Kotlin 和 Java，索引源码声明，以文件和业务模块构建依赖图。检查普通导入、别名、通配导入实际引用、完整限定名、同包符号、静态引用、类型声明及继承。Java 静态调用可以匹配 Kotlin 文件 facade。断言式 fixtures 验证允许的引用和不同类型的违规。[检查器](../scripts/architecture/ArchitectureCheck.java) · [测试](../scripts/architecture/ArchitectureCheckTest.java)
+
+| 规则 | 检查内容 |
+| --- | --- |
+| 分层与私有实现 | 禁止反向依赖、越界访问私有文件，以及 Application 和 Data 反向引用 UI。 |
+| 文件和模块环 | 检查直接与间接的源码依赖，包括类型依赖。 |
+| UI 和存储 | UI 与 ViewModel 禁止引用 Room、DataStore 和底层 HTTP。业务模块仅在数据层引用 Room 和存储基础设施。 |
+| Domain | 领域层禁止引用 Android、Compose、数据库、HTTP 及上层实现。 |
+| API | 检查参数、返回值、泛型、父类型、类型别名、可写属性、直接构造及简单属性转发中的实现或可变流泄漏。 |
+| 布局 | 检查 Kotlin/Java 的 package 和实际路径，旧 `feature` 目录和包，以及未知源码所有者。 |
+
+生产源集按源码路径和语法检查。测试源集允许访问内部实现，仍检查路径和旧包。检查器不构建完整的编译器类型系统。复杂表达式的推断类型、接收者成员分派、生成源码、反射、字符串路径、运行时选取的实现和 JNI 回调由编译、专门测试和代码审查验证。使用不同变体中的同名声明时，检查器可能保守记录多个候选依赖。[GitHub Actions](../../.github/workflows/android.yml)
+
+## 新功能归属
+
+1. 找到拥有状态与持久化操作的业务模块，在该模块放置流程、数据和界面代码。
+2. 只为现有调用增加必要的读写契约。状态通过只读流公开，写操作明确命名业务意图。
+3. 复用单一存储和现有事务，核对旧数据的读取与回填。更新 Manifest、R8 或 JNI 相关路径时同时验证打包与运行入口。

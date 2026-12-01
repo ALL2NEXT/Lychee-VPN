@@ -9,16 +9,14 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
-import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.core.database.NodeGroupEntity
 import io.github.all2next.vpn.core.database.NodeGroupMemberEntity
-import io.github.all2next.vpn.shared.model.NodeTypeConverter
 import io.github.all2next.vpn.core.database.DatabasePassphraseManager
 import java.io.File
 
 @Database(
     entities = [
-        Node::class,
+        NodeEntity::class,
         NodeGroupEntity::class,
         NodeGroupMemberEntity::class,
         HomeNodeTestResultsEntity::class
@@ -27,7 +25,7 @@ import java.io.File
     exportSchema = false
 )
 @TypeConverters(NodeTypeConverter::class)
-abstract class AppDatabase : RoomDatabase() {
+internal abstract class AppDatabase : RoomDatabase() {
     abstract fun nodeDao(): NodeDao
     
     companion object {

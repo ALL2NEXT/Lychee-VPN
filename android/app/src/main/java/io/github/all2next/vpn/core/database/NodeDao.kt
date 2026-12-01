@@ -26,7 +26,7 @@ data class NodeGroupWithNodeCount(
 )
 
 @Dao
-interface NodeDao {
+internal interface NodeDao {
     @Query("SELECT * FROM nodes ORDER BY sortOrder ASC, id ASC")
     fun getAllNodes(): Flow<List<Node>>
 
@@ -71,10 +71,14 @@ interface NodeDao {
     fun observeNodeById(id: String): Flow<Node?>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertNode(node: Node)
+    suspend fun insertNodeEntity(node: NodeEntity)
     
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertNodes(nodes: List<Node>)
+    suspend fun insertNodeEntities(nodes: List<NodeEntity>)
+
+    suspend fun insertNode(node: Node) = insertNodeEntity(node.toEntity())
+
+    suspend fun insertNodes(nodes: List<Node>) = insertNodeEntities(nodes.map(Node::toEntity))
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertNodeGroup(group: NodeGroupEntity)

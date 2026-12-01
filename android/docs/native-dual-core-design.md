@@ -8,14 +8,14 @@
 
 | 部件 | 职责 | 入口 |
 | --- | --- | --- |
-| Android 服务 | 前台通知、设置、节点选择、流量持久化 | [BoxVpnService](../app/src/main/java/io/github/all2next/vpn/feature/connection/session/BoxVpnService.kt) |
+| Android 服务 | 前台通知、设置、节点选择、流量持久化 | [BoxVpnService](../app/src/main/java/io/github/all2next/vpn/modules/connection/session/BoxVpnService.kt) |
 | 会话控制器 | 串行替换、取消请求、回收迟到的启动结果、停止失败时保留所有权 | [CoreSessionController](../app/src/main/java/io/github/all2next/vpn/core/engine/CoreSessionController.kt) |
 | 后端契约与注册表 | `prepare/start/CoreSession`、协议与 TUN 能力、已安装后端发现 | [CoreBackend](../app/src/main/java/io/github/all2next/vpn/core/engine/CoreBackend.kt)、[CoreBackends](../app/src/main/java/io/github/all2next/vpn/core/engine/CoreBackends.kt) |
 | Android 平台层 | VpnService.Builder、TUN FD、protect、本应用回环排除、物理网络监测 | [AndroidVpnHost](../app/src/main/java/io/github/all2next/vpn/core/platform/vpn/AndroidVpnHost.kt) |
 | sing-box 适配器 | SOCKS5 与 TUN 配置、预检、独立子进程生命周期 | [SingBoxBackend](../app/src/main/java/io/github/all2next/vpn/core/engine/singbox/SingBoxBackend.kt)、[运行器](../native/singbox-runner/main.go) |
 | Xray 适配器 | SOCKS5 与 TUN 配置、预检、独立子进程生命周期 | [XrayBackend](../app/src/main/java/io/github/all2next/vpn/core/engine/xray/XrayBackend.kt)、[运行器](../native/xray-runner/main.go) |
 | 规则缓存 | 管理 sing-box SRS 缓存和 Xray Geo 文件 | [RuleManager](../app/src/main/java/io/github/all2next/vpn/core/engine/assets/RuleManager.kt)、[RoutingAssetsRepository](../app/src/main/java/io/github/all2next/vpn/core/engine/assets/RoutingAssetsRepository.kt) |
-| 测速 | 同一后端契约上的无 TUN 会话 | [NodeTestProxyManager](../app/src/main/java/io/github/all2next/vpn/feature/node/testing/common/NodeTestProxyManager.kt)、[UrlTestManager](../app/src/main/java/io/github/all2next/vpn/feature/node/testing/latency/UrlTestManager.kt) |
+| 测速 | 同一后端契约上的无 TUN 会话 | [NodeTestProxyManager](../app/src/main/java/io/github/all2next/vpn/modules/node/testing/common/NodeTestProxyManager.kt)、[UrlTestManager](../app/src/main/java/io/github/all2next/vpn/modules/node/testing/latency/UrlTestManager.kt) |
 
 实际数据路径：
 
