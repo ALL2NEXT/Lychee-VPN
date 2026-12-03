@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	box "github.com/sagernet/sing-box"
@@ -15,7 +17,7 @@ func TestKotlinConfigurationFixtures(t *testing.T) {
 	// An "unknown" version only warns about removed configuration fields;
 	// match the actual Android build so these regressions fail here too.
 	originalVersion := C.Version
-	C.Version = "1.14.6"
+	C.Version = "1.14.7"
 	defer func() { C.Version = originalVersion }()
 	files, err := filepath.Glob("../../app/build/singbox-config-fixtures/*.json")
 	if err != nil {
@@ -23,6 +25,10 @@ func TestKotlinConfigurationFixtures(t *testing.T) {
 	}
 	if len(files) == 0 {
 		t.Skip("run :app:testDebugUnitTest to export Kotlin configuration fixtures")
+	}
+	ruleSetDirectory, err := filepath.Abs("../../app/src/main/assets/rule-sets")
+	if err != nil {
+		t.Fatal(err)
 	}
 	for _, path := range files {
 		path, err := filepath.Abs(path)
@@ -35,6 +41,19 @@ func TestKotlinConfigurationFixtures(t *testing.T) {
 			options, err := loadConfig(ctx, path)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if options.Route != nil {
+				for index := range options.Route.RuleSet {
+					ruleSet := &options.Route.RuleSet[index]
+					if ruleSet.Type != C.RuleSetTypeLocal || ruleSet.LocalOptions.Path == "" {
+						continue
+					}
+					localPath := strings.ReplaceAll(ruleSet.LocalOptions.Path, "\\", "/")
+					bundledPath := filepath.Join(ruleSetDirectory, filepath.Base(localPath))
+					if _, err := os.Stat(bundledPath); err == nil {
+						ruleSet.LocalOptions.Path = bundledPath
+					}
+				}
 			}
 			// Keep the controller enabled without relying on the app's fixed port.
 			if experimental := options.Experimental; experimental != nil && experimental.ClashAPI != nil &&
