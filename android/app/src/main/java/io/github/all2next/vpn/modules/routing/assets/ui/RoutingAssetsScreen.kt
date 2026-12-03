@@ -132,7 +132,7 @@ internal fun RoutingAssetsScreen(
     }
 
     AppScreenScaffold(
-        title = "路由资源",
+        title = "资源文件",
         onBack = onBack,
         contentPadding = PaddingValues(0.dp),
         actions = {
