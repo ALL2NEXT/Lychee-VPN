@@ -9,6 +9,8 @@ object AppRoute {
     const val SPLIT_ROUTING_SETTINGS = "split_routing_settings"
     const val PER_APP_INBOUND = "per_app_inbound/{mode}"
     const val INBOUND_OUTBOUND = "inbound_outbound"
+    const val LAN_SHARING = "lan_sharing"
+    const val FAILOVER_SETTINGS = "failover_settings"
     const val CORE_ROUTING = "core_routing/{mode}"
     const val ROUTING_ASSETS = "routing_assets"
     const val SPEED_TEST_SETTINGS = "speed_test_settings"

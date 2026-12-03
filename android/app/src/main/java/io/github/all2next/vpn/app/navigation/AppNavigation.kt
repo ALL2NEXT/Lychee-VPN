@@ -49,6 +49,7 @@ import io.github.all2next.vpn.modules.routing.inbound.ui.PerAppInboundViewModel
 import io.github.all2next.vpn.modules.routing.ui.CoreRoutingScreen
 import io.github.all2next.vpn.modules.routing.ui.DnsSettingsScreen
 import io.github.all2next.vpn.modules.connection.ui.InboundOutboundScreen
+import io.github.all2next.vpn.modules.connection.ui.ConnectionSettingsPage
 import io.github.all2next.vpn.modules.routing.ui.SplitRoutingSettingsScreen
 import io.github.all2next.vpn.modules.settings.ui.OtherConfigScreen
 import io.github.all2next.vpn.modules.settings.ui.ProtocolCoreSettingsScreen
@@ -276,6 +277,12 @@ internal fun AppNavigation(
                                 onOpenInboundOutbound = {
                                     navigateTo(AppRoute.INBOUND_OUTBOUND)
                                 },
+                                onOpenLanSharing = {
+                                    navigateTo(AppRoute.LAN_SHARING)
+                                },
+                                onOpenFailoverSettings = {
+                                    navigateTo(AppRoute.FAILOVER_SETTINGS)
+                                },
                                 onOpenSpeedTestSettings = {
                                     navigateTo(AppRoute.SPEED_TEST_SETTINGS)
                                 },
@@ -477,6 +484,26 @@ internal fun AppNavigation(
                             nodes = client.nodes,
                             userSubscriptionGroups = client.subscriptions.userSubscriptionGroups,
                             onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(AppRoute.LAN_SHARING) {
+                        InboundOutboundScreen(
+                            connection = client.connection,
+                            nodes = client.nodes,
+                            userSubscriptionGroups = client.subscriptions.userSubscriptionGroups,
+                            onBack = { navController.popBackStack() },
+                            page = ConnectionSettingsPage.LAN_SHARING
+                        )
+                    }
+
+                    composable(AppRoute.FAILOVER_SETTINGS) {
+                        InboundOutboundScreen(
+                            connection = client.connection,
+                            nodes = client.nodes,
+                            userSubscriptionGroups = client.subscriptions.userSubscriptionGroups,
+                            onBack = { navController.popBackStack() },
+                            page = ConnectionSettingsPage.FAILOVER
                         )
                     }
 
