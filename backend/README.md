@@ -20,6 +20,10 @@ Android 的业务接口使用 native AES-256-GCM 双向加密。部署新版应�
 
 [后台架构](docs/architecture.md) · [模块边界](docs/module-boundaries.md)
 
+## 客户端版本兼容
+
+客户端通过 `BuildConfig.VERSION_NAME` 上报应用版本。后端以点分数字段逐段比较更新版本和订阅最低/最高版本，兼容旧版 `1.0.0` 与新 CalVer `YY.M.PATCH`；`latestAppVersion` 是独立的线上管理配置，不由客户端构建自动修改。版本命名、发布对齐和 R2 固定下载地址规则见[版本管理文档](../docs/version-management.md)。
+
 ## 客户端应用名单端点
 
 ```http

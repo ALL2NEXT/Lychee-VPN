@@ -14,6 +14,10 @@
 .\gradlew.bat :app:assembleDebug '-Pbranding.appName=示例应用' '-Pbranding.brandName=example'
 ```
 
+## 客户端版本管理
+
+客户端 `versionName` 与 `versionCode` 统一读取本目录的 [`version.properties`](version.properties)。正式版本使用 CalVer `YY.M.PATCH`，Tag 使用 `vYY.M.PATCH`；常规开发和普通提交不得改动版本文件。格式、递增规则、后端兼容及发布流程见[版本管理文档](../docs/version-management.md)。
+
 ## 安全防护构建配置
 
 `Debug` 构建默认关闭安全检测、截图拦截和代理拦截，风控上报通道保持开启。`Release` 构建默认开启检测、上报及相关防护。检测命中后，后台会将关联账号身份标记为机器人，客户端继续运行。使用 `security.*` Gradle 属性覆盖单项开关，详见[安全检测文档](docs/native-security.md)。

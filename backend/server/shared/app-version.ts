@@ -12,7 +12,7 @@ export function normalizeMinimumAppVersion(value: unknown) {
 export function appVersionParts(value: unknown) {
   const version = cleanText(value).replace(/^v/i, "");
   if (!/^\d+(?:\.\d+)*$/.test(version)) return null;
-  return version.split(".").map((part) => Number(part));
+  return version.split(".").map((part) => BigInt(part));
 }
 
 export function isAppVersionAtLeast(currentVersion: unknown, minimumVersion: unknown) {
@@ -21,8 +21,8 @@ export function isAppVersionAtLeast(currentVersion: unknown, minimumVersion: unk
   if (!current || !minimum) return false;
   const length = Math.max(current.length, minimum.length);
   for (let index = 0; index < length; index += 1) {
-    const currentPart = current[index] || 0;
-    const minimumPart = minimum[index] || 0;
+    const currentPart = current[index] ?? 0n;
+    const minimumPart = minimum[index] ?? 0n;
     if (currentPart !== minimumPart) return currentPart > minimumPart;
   }
   return true;

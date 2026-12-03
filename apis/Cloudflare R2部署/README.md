@@ -1,5 +1,7 @@
 # lizhi Cloudflare R2 部署
 
+客户端正式发布使用 CalVer `YY.M.PATCH` 和 `vYY.M.PATCH` Tag。版本与下载同步规则见[版本管理文档](../../docs/version-management.md)。
+
 无论是API文件还是APP文件下载都可以使用Cloudflare R2对象存储！这里用 **自定义域名 `download.example.com`** 做演示，给出**Cloudflare 配置步骤 + 可直接用的 GitHub Actions** （并把下载链接设计成 **稳定的 latest 永久链接**）。
 
 ------
@@ -59,7 +61,7 @@ Cloudflare 会在你的 DNS 里自动生成一个 **R2 只读记录**（通常�
 完成后，你的文件就可以用这种形式访问：
 
 - `https://download.example.com/latest/lizhi.apk`
-- `https://download.example.com/v1.10.0/lizhi.apk`
+- `https://download.example.com/v26.12.0/lizhi.apk`
 
 ------
 
@@ -124,9 +126,9 @@ GitHub → Settings → Secrets and variables → Actions → New repository sec
 工作流上传以下对象及各自的 `.sha256` 校验文件。
 
 - `/<tag>/lizhi.apk` 是指定版本的下载地址。
-- `/latest/lizhi.apk` 是应用更新和下载安装使用的固定地址。
+- `/latest/lizhi.apk` 是应用更新和下载安装使用的固定地址，只由 Tag 与当前 `android/version.properties` 版本完全一致的 Release 更新。
 
-工作流按对象路径比较 SHA-256，重跑时可跳过已同步的文件，也能为旧 Release 补齐新路径。旧版 Release 的附件仍可作为同步来源，原有的 latest 下载地址也会同步同一版本。
+工作流按对象路径比较 SHA-256，重跑时可跳过已同步的文件，也能为旧 Release 补齐版本路径。旧版 Release 的附件仍可作为同步来源，但只写入其版本目录，不会覆盖 `latest/` 地址。
 
 ## 五、配置下载地址
 
