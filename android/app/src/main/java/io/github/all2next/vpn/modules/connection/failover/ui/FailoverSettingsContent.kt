@@ -14,14 +14,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Divider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,6 +43,8 @@ import io.github.all2next.vpn.shared.model.FailoverProbeStepSettings
 import io.github.all2next.vpn.shared.model.FailoverRuntimeStatus
 import io.github.all2next.vpn.shared.model.FailoverTransferSettings
 import io.github.all2next.vpn.shared.model.FailoverTransferStrategy
+import io.github.all2next.vpn.shared.ui.AppAlertDialog
+import io.github.all2next.vpn.shared.ui.components.SettingsListRow
 
 private data class FailoverProbeDraft(
     val probeUrl: String,
@@ -75,105 +77,131 @@ internal fun FailoverDetectionCard(
     runtimeStatus: FailoverRuntimeStatus,
     onSave: (FailoverDetectionSettings) -> Unit
 ) {
+    var showEditor by remember { mutableStateOf(false) }
+    val probeSummary = "正常 ${settings.firstProbe.intervalSeconds} 秒；失败等待 " +
+        "${settings.secondProbe.intervalSeconds}/${settings.thirdProbe.intervalSeconds} 秒"
+    val statusColor = if (runtimeStatus.state.name in setOf("ERROR", "NO_BACKUP")) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
+
+    SettingsListRow(
+        icon = Icons.Outlined.Refresh,
+        title = "运行状态",
+        subtitle = runtimeStatus.message,
+        subtitleMaxLines = 2
+    )
+    SettingsListRow(
+        icon = Icons.Outlined.Settings,
+        title = "探测参数",
+        subtitle = probeSummary,
+        onClick = { showEditor = true }
+    )
+
+    if (showEditor) {
+        FailoverDetectionEditorDialog(
+            settings = settings,
+            statusMessage = runtimeStatus.message,
+            statusColor = statusColor,
+            onDismiss = { showEditor = false },
+            onSave = {
+                onSave(it)
+                showEditor = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun FailoverDetectionEditorDialog(
+    settings: FailoverDetectionSettings,
+    statusMessage: String,
+    statusColor: androidx.compose.ui.graphics.Color,
+    onDismiss: () -> Unit,
+    onSave: (FailoverDetectionSettings) -> Unit
+) {
     var firstProbe by remember(settings.firstProbe) { mutableStateOf(settings.firstProbe.toDraft()) }
     var secondProbe by remember(settings.secondProbe) { mutableStateOf(settings.secondProbe.toDraft()) }
     var thirdProbe by remember(settings.thirdProbe) { mutableStateOf(settings.thirdProbe.toDraft()) }
     var validationMessage by remember { mutableStateOf<String?>(null) }
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "故障检测",
-                modifier = Modifier.weight(1f),
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
-        Text(
-            text = runtimeStatus.message,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (runtimeStatus.state.name in setOf("ERROR", "NO_BACKUP")) {
-                MaterialTheme.colorScheme.error
-            } else {
-                MaterialTheme.colorScheme.primary
-            }
-        )
-        Text(
-            text = "正常时按第一次的间隔检测；失败后按第二、第三次各自设置的等待时间继续探测。连续三次未收到 204 时切换。",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        FailoverProbeEditor(
-            title = "第一次 204 探测",
-            intervalLabel = "正常探测间隔（秒）",
-            draft = firstProbe,
-            onDraftChange = { firstProbe = it; validationMessage = null }
-        )
-        FailoverProbeEditor(
-            title = "第二次 204 探测",
-            intervalLabel = "首次失败后等待（秒）",
-            draft = secondProbe,
-            onDraftChange = { secondProbe = it; validationMessage = null }
-        )
-        FailoverProbeEditor(
-            title = "第三次 204 探测",
-            intervalLabel = "二次失败后等待（秒）",
-            draft = thirdProbe,
-            onDraftChange = { thirdProbe = it; validationMessage = null }
-        )
-        validationMessage?.let { message ->
-            Text(
-                text = message,
-                modifier = Modifier.padding(horizontal = 16.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error
-            )
-        }
-        Text(
-            text = "首次失败即预检备用线路；切换时保持 VPN 隧道",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Button(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            onClick = {
-                val first = firstProbe.toSettings()
-                val second = secondProbe.toSettings()
-                val third = thirdProbe.toSettings()
-                if (first == null || second == null || third == null) {
-                    validationMessage = "请检查三项 HTTPS 地址、间隔和超时；间隔需为 1–3600 秒，超时需为 250–30000 毫秒"
-                } else {
-                    onSave(
-                        settings.copy(
-                            firstProbe = first,
-                            secondProbe = second,
-                            thirdProbe = third
-                        )
+    AppAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("故障探测参数") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = statusMessage,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = statusColor
+                )
+                Text(
+                    text = "正常时按第一次的间隔检测；失败后按第二、第三次各自设置的等待时间继续探测。连续三次未收到 204 时切换。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FailoverProbeEditor(
+                    title = "第一次 204 探测",
+                    intervalLabel = "正常探测间隔（秒）",
+                    draft = firstProbe,
+                    onDraftChange = { firstProbe = it; validationMessage = null }
+                )
+                FailoverProbeEditor(
+                    title = "第二次 204 探测",
+                    intervalLabel = "首次失败后等待（秒）",
+                    draft = secondProbe,
+                    onDraftChange = { secondProbe = it; validationMessage = null }
+                )
+                FailoverProbeEditor(
+                    title = "第三次 204 探测",
+                    intervalLabel = "二次失败后等待（秒）",
+                    draft = thirdProbe,
+                    onDraftChange = { thirdProbe = it; validationMessage = null }
+                )
+                validationMessage?.let { message ->
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
                     )
-                    firstProbe = first.toDraft()
-                    secondProbe = second.toDraft()
-                    thirdProbe = third.toDraft()
-                    validationMessage = null
                 }
+                Text(
+                    text = "首次失败即预检备用线路；切换时保持 VPN 隧道",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-        ) {
-            Text("保存三次探测设置")
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val first = firstProbe.toSettings()
+                    val second = secondProbe.toSettings()
+                    val third = thirdProbe.toSettings()
+                    if (first == null || second == null || third == null) {
+                        validationMessage = "请检查三项 HTTPS 地址、间隔和超时；间隔需为 1–3600 秒，超时需为 250–30000 毫秒"
+                    } else {
+                        onSave(
+                            settings.copy(
+                                firstProbe = first,
+                                secondProbe = second,
+                                thirdProbe = third
+                            )
+                        )
+                    }
+                }
+            ) { Text("保存") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
         }
-    }
+    )
 }
 
 @Composable
@@ -243,6 +271,7 @@ internal data class FailoverGroupOption(
 )
 
 private enum class FailoverTransferPickerMode {
+    STRATEGY,
     NODE,
     GROUP
 }
@@ -257,7 +286,7 @@ internal fun FailoverTransferCard(
     onChange: (FailoverTransferStrategy?) -> Unit
 ) {
     var showPicker by remember { mutableStateOf(false) }
-    var pickerMode by remember { mutableStateOf(FailoverTransferPickerMode.NODE) }
+    var pickerMode by remember { mutableStateOf(FailoverTransferPickerMode.STRATEGY) }
     var nodePickerGroupId by remember { mutableStateOf<String?>(null) }
     val strategyLabel = when (val strategy = settings.strategy) {
         is FailoverTransferStrategy.SpecifiedNode -> {
@@ -272,68 +301,16 @@ internal fun FailoverTransferCard(
         null -> "尚未选择转移策略"
     }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = "转移策略",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = strategyLabel,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            FailoverTransferStrategyOption(
-                title = "指定线路",
-                selected = settings.strategy is FailoverTransferStrategy.SpecifiedNode,
-                onClick = {
-                    pickerMode = FailoverTransferPickerMode.NODE
-                    nodePickerGroupId = null
-                    showPicker = true
-                }
-            )
-            FailoverTransferStrategyOption(
-                title = "指定组",
-                selected = settings.strategy is FailoverTransferStrategy.SpecifiedGroup,
-                onClick = {
-                    pickerMode = FailoverTransferPickerMode.GROUP
-                    nodePickerGroupId = null
-                    showPicker = true
-                }
-            )
-            FailoverTransferStrategyOption(
-                title = "测试结果第二名",
-                selected = settings.strategy == FailoverTransferStrategy.SecondBestTestResult,
-                onClick = { onChange(FailoverTransferStrategy.SecondBestTestResult) }
-            )
-            if (settings.strategy == FailoverTransferStrategy.SecondBestTestResult) {
-                Text(
-                    text = "按最近一次 URL 测速结果选择排名第二的可用线路；若当前线路排第二，则顺延一名。",
-                    modifier = Modifier.padding(start = 48.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            if (settings.strategy != null) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { onChange(null) }) { Text("清除") }
-                }
-            }
+    SettingsListRow(
+        icon = Icons.Outlined.Settings,
+        title = "转移策略",
+        subtitle = strategyLabel,
+        onClick = {
+            pickerMode = FailoverTransferPickerMode.STRATEGY
+            nodePickerGroupId = null
+            showPicker = true
         }
-        Divider(
-            modifier = Modifier.padding(horizontal = 12.dp),
-            color = MaterialTheme.colorScheme.outlineVariant
-        )
-    }
+    )
 
     if (showPicker) {
         val nodePickerGroup = groups.firstOrNull { it.id == nodePickerGroupId }
@@ -344,8 +321,12 @@ internal fun FailoverTransferCard(
             },
             title = {
                 Text(
-                    nodePickerGroup?.let { "选择${it.name}中的线路" }
-                        ?: if (pickerMode == FailoverTransferPickerMode.GROUP) "选择转移组" else "选择线路所在分组"
+                    when {
+                        pickerMode == FailoverTransferPickerMode.STRATEGY -> "转移策略"
+                        nodePickerGroup != null -> "选择${nodePickerGroup.name}中的线路"
+                        pickerMode == FailoverTransferPickerMode.GROUP -> "选择转移组"
+                        else -> "选择线路所在分组"
+                    }
                 )
             },
             text = {
@@ -354,73 +335,124 @@ internal fun FailoverTransferCard(
                         .heightIn(max = 420.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
-                    if (nodePickerGroup == null) {
-                        if (groups.isEmpty()) {
-                            Text(
-                                text = "当前没有可用节点组",
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(vertical = 12.dp)
+                    when {
+                        pickerMode == FailoverTransferPickerMode.STRATEGY -> {
+                            FailoverTransferStrategyOption(
+                                title = "指定线路",
+                                selected = settings.strategy is FailoverTransferStrategy.SpecifiedNode,
+                                onClick = {
+                                    pickerMode = FailoverTransferPickerMode.NODE
+                                    nodePickerGroupId = null
+                                }
                             )
-                        } else {
-                            groups.forEach { group ->
+                            FailoverTransferStrategyOption(
+                                title = "指定组",
+                                selected = settings.strategy is FailoverTransferStrategy.SpecifiedGroup,
+                                onClick = {
+                                    pickerMode = FailoverTransferPickerMode.GROUP
+                                    nodePickerGroupId = null
+                                }
+                            )
+                            FailoverTransferStrategyOption(
+                                title = "测试结果第二名",
+                                selected = settings.strategy == FailoverTransferStrategy.SecondBestTestResult,
+                                onClick = {
+                                    onChange(FailoverTransferStrategy.SecondBestTestResult)
+                                    showPicker = false
+                                }
+                            )
+                            if (settings.strategy == FailoverTransferStrategy.SecondBestTestResult) {
+                                Text(
+                                    text = "按最近一次 URL 测速结果选择排名第二的可用线路；若当前线路排第二，则顺延一名。",
+                                    modifier = Modifier.padding(start = 48.dp),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (settings.strategy != null) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    horizontalArrangement = Arrangement.End
                                 ) {
-                                    TextButton(
-                                        modifier = Modifier.weight(1f),
-                                        onClick = {
-                                            if (pickerMode == FailoverTransferPickerMode.GROUP) {
-                                                onChange(FailoverTransferStrategy.SpecifiedGroup(group.id))
-                                                showPicker = false
-                                            } else {
-                                                nodePickerGroupId = group.id
-                                            }
-                                        }
+                                    TextButton(onClick = {
+                                        onChange(null)
+                                        showPicker = false
+                                    }) { Text("清除") }
+                                }
+                            }
+                        }
+                        nodePickerGroup == null -> {
+                            TextButton(onClick = {
+                                pickerMode = FailoverTransferPickerMode.STRATEGY
+                            }) { Text("返回策略") }
+                            if (groups.isEmpty()) {
+                                Text(
+                                    text = "当前没有可用节点组",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.padding(vertical = 12.dp)
+                                )
+                            } else {
+                                groups.forEach { group ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically
+                                        TextButton(
+                                            modifier = Modifier.weight(1f),
+                                            onClick = {
+                                                if (pickerMode == FailoverTransferPickerMode.GROUP) {
+                                                    onChange(FailoverTransferStrategy.SpecifiedGroup(group.id))
+                                                    showPicker = false
+                                                } else {
+                                                    nodePickerGroupId = group.id
+                                                }
+                                            }
                                         ) {
-                                            Text(
-                                                text = group.name,
-                                                modifier = Modifier.weight(1f),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = "${group.nodeCount} 个",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            if (pickerMode == FailoverTransferPickerMode.NODE) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.ChevronRight,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(18.dp)
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = group.name,
+                                                    modifier = Modifier.weight(1f),
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
+                                                Text(
+                                                    text = "${group.nodeCount} 个",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                if (pickerMode == FailoverTransferPickerMode.NODE) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.ChevronRight,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
                         }
-                    } else {
-                        TextButton(onClick = { nodePickerGroupId = null }) {
-                            Text("返回分组")
-                        }
-                        Divider(color = MaterialTheme.colorScheme.outlineVariant)
-                        FailoverGroupNodeOptions(
-                            group = nodePickerGroup,
-                            currentNodeId = currentNodeId,
-                            observeGroupNodes = observeGroupNodes,
-                            onSelect = { node ->
-                                onChange(FailoverTransferStrategy.SpecifiedNode(node.id))
-                                showPicker = false
-                                nodePickerGroupId = null
+                        else -> {
+                            TextButton(onClick = { nodePickerGroupId = null }) {
+                                Text("返回分组")
                             }
-                        )
+                            Divider(color = MaterialTheme.colorScheme.outlineVariant)
+                            FailoverGroupNodeOptions(
+                                group = requireNotNull(nodePickerGroup),
+                                currentNodeId = currentNodeId,
+                                observeGroupNodes = observeGroupNodes,
+                                onSelect = { node ->
+                                    onChange(FailoverTransferStrategy.SpecifiedNode(node.id))
+                                    showPicker = false
+                                    nodePickerGroupId = null
+                                }
+                            )
+                        }
                     }
                 }
             },
@@ -496,79 +528,5 @@ private fun FailoverGroupNodeOptions(
                 )
             }
         }
-    }
-}
-
-/** Hy2 bandwidth controls only affect the matching protocol outbound. */
-@Composable
-internal fun OutboundHysteriaCard(
-    enabled: Boolean,
-    upMbpsInput: String,
-    downMbpsInput: String,
-    isAdapting: Boolean,
-    onEnabledChange: (Boolean) -> Unit,
-    onUpMbpsChange: (String) -> Unit,
-    onDownMbpsChange: (String) -> Unit,
-    onAdapt: () -> Unit
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Hysteria2 出站加速",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                Switch(
-                    checked = enabled,
-                    onCheckedChange = onEnabledChange
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = upMbpsInput,
-                    onValueChange = onUpMbpsChange,
-                    modifier = Modifier.weight(1f),
-                    label = { Text("上行 Mbps") },
-                    enabled = enabled,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                )
-                OutlinedTextField(
-                    value = downMbpsInput,
-                    onValueChange = onDownMbpsChange,
-                    modifier = Modifier.weight(1f),
-                    label = { Text("下行 Mbps") },
-                    enabled = enabled,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                )
-                TextButton(
-                    onClick = onAdapt,
-                    enabled = enabled && !isAdapting
-                ) {
-                    Text(if (isAdapting) "测试中..." else "自适应")
-                }
-            }
-        }
-        Divider(
-            modifier = Modifier.padding(horizontal = 12.dp),
-            color = MaterialTheme.colorScheme.outlineVariant
-        )
     }
 }

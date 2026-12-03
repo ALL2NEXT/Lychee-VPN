@@ -89,7 +89,7 @@ fun SpeedTestSettingsScreen(
     val coroutineScope = rememberCoroutineScope()
 
     AppScreenScaffold(
-        title = "测试",
+        title = "节点测试",
         onBack = onBack,
         contentPadding = PaddingValues(0.dp)
     ) {

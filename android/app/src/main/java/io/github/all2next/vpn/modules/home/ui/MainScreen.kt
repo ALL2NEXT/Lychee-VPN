@@ -37,17 +37,16 @@ import io.github.all2next.vpn.shared.ui.theme.*
 internal fun MainScreen(
     viewModel: HomeViewModel,
     onStartVpn: (action: () -> Unit) -> Unit,
-    onOpenOtherConfig: () -> Unit = {},
+    onOpenNetworkSettings: () -> Unit = {},
     onOpenDnsSettings: () -> Unit = {},
-    onOpenProtocolCoreSettings: () -> Unit = {},
+    onOpenCoreSettings: () -> Unit = {},
     onOpenRoutingAssets: () -> Unit = {},
     onOpenRegionLookupSettings: () -> Unit = {},
     onOpenSplitRoutingSettings: () -> Unit = {},
-    onOpenInboundOutbound: () -> Unit = {},
     onOpenLanSharing: () -> Unit = {},
     onOpenFailoverSettings: () -> Unit = {},
-    onOpenSpeedTestSettings: () -> Unit = {},
-    onOpenSkin: () -> Unit = {},
+    onOpenNodeTests: () -> Unit = {},
+    onOpenAppearanceSettings: () -> Unit = {},
     onOpenCurrentGroupDetails: (NodeGroupKey?, String) -> Unit = { _, _ -> },
     navigationStyle: HomeNavigationStyle = HomeNavigationStyle.CLASSIC,
     bottomNavigationDestination: HomeDestination,
@@ -123,19 +122,18 @@ internal fun MainScreen(
                 windowInsets = WindowInsets(0, 0, 0, 0)
             ) {
                 DrawerContent(
-                    onOpenOtherConfig = { closeDrawerThen(onOpenOtherConfig) },
+                    onOpenNetworkSettings = { closeDrawerThen(onOpenNetworkSettings) },
                     onOpenDnsSettings = { closeDrawerThen(onOpenDnsSettings) },
-                    onOpenProtocolCoreSettings = { closeDrawerThen(onOpenProtocolCoreSettings) },
+                    onOpenCoreSettings = { closeDrawerThen(onOpenCoreSettings) },
                     onOpenRoutingAssets = { closeDrawerThen(onOpenRoutingAssets) },
                     onOpenRegionLookupSettings = {
                         closeDrawerThen(onOpenRegionLookupSettings)
                     },
                     onOpenSplitRoutingSettings = { closeDrawerThen(onOpenSplitRoutingSettings) },
-                    onOpenInboundOutbound = { closeDrawerThen(onOpenInboundOutbound) },
                     onOpenLanSharing = { closeDrawerThen(onOpenLanSharing) },
                     onOpenFailoverSettings = { closeDrawerThen(onOpenFailoverSettings) },
-                    onOpenSpeedTestSettings = { closeDrawerThen(onOpenSpeedTestSettings) },
-                    onOpenSkin = { closeDrawerThen(onOpenSkin) }
+                    onOpenNodeTests = { closeDrawerThen(onOpenNodeTests) },
+                    onOpenAppearanceSettings = { closeDrawerThen(onOpenAppearanceSettings) }
                 )
             }
         },

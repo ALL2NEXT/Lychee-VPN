@@ -39,13 +39,16 @@ final class BoundaryRules {
             "subscription/importer/SubscriptionImportService.kt"
         ),
         "app/navigation/AppNavigation.kt", Set.of(
-            "account/ui/StartupAccountScreen.kt", "connection/ui/InboundOutboundScreen.kt",
+            "account/ui/StartupAccountScreen.kt", "connection/ui/FailoverSettingsScreen.kt",
+            "connection/ui/HysteriaBandwidthSettingsContent.kt", "connection/ui/LanSharingScreen.kt",
+            "connection/ui/VpnInboundSettingsContent.kt",
             "home/ui/HomeViewModel.kt", "home/ui/HomeNavigation.kt", "home/ui/MainScreen.kt",
             "node/location/ui/RegionLookupSettingsScreen.kt", "node/testing/ui/SpeedTestSettingsScreen.kt",
             "routing/assets/ui/RoutingAssetsScreen.kt", "routing/assets/ui/RoutingAssetsViewModel.kt",
             "routing/inbound/ui/PerAppInboundScreen.kt", "routing/inbound/ui/PerAppInboundViewModel.kt",
             "routing/ui/CoreRoutingScreen.kt", "routing/ui/RoutingConnectionSettings.kt", "routing/ui/SplitRoutingSettingsScreen.kt",
-            "settings/ui/OtherConfigScreen.kt", "settings/ui/RoutingConnectionSettings.kt", "settings/ui/SkinSettingsScreen.kt",
+            "settings/ui/CoreSettingsScreen.kt", "settings/ui/NetworkSettingsScreen.kt",
+            "settings/ui/RoutingConnectionSettings.kt", "settings/ui/SkinSettingsScreen.kt",
             "subscription/importer/ui/QrScannerScreen.kt", "subscription/ui/grouping/NodeGroupingDestination.kt",
             "subscription/ui/grouping/NodeGroupingScreenState.kt"
         ),
