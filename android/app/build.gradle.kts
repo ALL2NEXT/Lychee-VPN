@@ -27,6 +27,19 @@ val brandingProperties = Properties().apply {
     load(providers.fileContents(rootProject.layout.projectDirectory.file("branding.properties"))
         .asText.get().reader())
 }
+val clientVersionProperties = Properties().apply {
+    load(providers.fileContents(rootProject.layout.projectDirectory.file("version.properties"))
+        .asText.get().reader())
+}
+val clientVersionName = clientVersionProperties.getProperty("VERSION_NAME").orEmpty()
+check(clientVersionName.matches(Regex("""\d{2}\.(?:[1-9]|1[0-2])\.(?:0|[1-9]\d*)"""))) {
+    "android/version.properties VERSION_NAME must use CalVer YY.M.PATCH"
+}
+val clientVersionCode = clientVersionProperties.getProperty("VERSION_CODE")?.toIntOrNull()
+    ?: error("android/version.properties VERSION_CODE must be a positive integer")
+check(clientVersionCode > 0) {
+    "android/version.properties VERSION_CODE must be a positive integer"
+}
 val appDisplayName = providers.gradleProperty("branding.appName")
     .getOrElse(brandingProperties.getProperty("appName", "")).trim()
 val brandName = providers.gradleProperty("branding.brandName")
@@ -389,8 +402,8 @@ android {
         applicationId = "io.github.all2next.vpn"
         minSdk = 24
         targetSdk = 35
-        versionCode = 23
-        versionName = "1.0.0"
+        versionCode = clientVersionCode
+        versionName = clientVersionName
         resValue("string", "app_name", quotedBrandingValue(appDisplayName))
         buildConfigField("String", "BRAND_NAME", quotedBrandingValue(brandName))
         buildConfigField("String", "SING_BOX_CORE_VERSION", "\"$singBoxCoreVersion\"")
