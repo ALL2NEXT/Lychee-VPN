@@ -169,7 +169,6 @@ private fun InboundContent(screenState: ConnectionActions) {
 
         Column(modifier = Modifier.fillMaxWidth()) {
             InboundCard(
-                title = "本地 SOCKS5 入站",
                 description = "监听回环地址，供应用内探测和 HEV 模式使用。",
                 status = if (vpnState == VpnState.CONNECTED) "运行中" else "VPN 启动后运行"
             )
@@ -619,7 +618,6 @@ private fun CoreSection(
 
 @Composable
 private fun InboundCard(
-    title: String,
     description: String,
     status: String
 ) {
@@ -635,23 +633,18 @@ private fun InboundCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = title,
+                    text = description,
                     modifier = Modifier.weight(1f),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
                     text = status,
+                    modifier = Modifier.padding(start = 8.dp),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.primary
                 )
             }
-            Text(
-                text = description,
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
         Divider(
             modifier = Modifier.padding(horizontal = 12.dp),
