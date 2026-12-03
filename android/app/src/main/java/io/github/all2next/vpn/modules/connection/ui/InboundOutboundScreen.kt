@@ -31,7 +31,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Lan
 import androidx.compose.material.icons.outlined.QrCode2
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Divider
 import androidx.compose.material3.Icon
@@ -143,6 +142,7 @@ private fun InboundContent(screenState: ConnectionActions) {
     var usernameInput by remember(lanInbound.username) { mutableStateOf(lanInbound.username) }
     var passwordInput by remember(lanInbound.password) { mutableStateOf(lanInbound.password) }
     var validationMessage by remember { mutableStateOf<String?>(null) }
+    var showLanInboundDialog by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -209,63 +209,34 @@ private fun InboundContent(screenState: ConnectionActions) {
                         }
 
                         Text(
-                            text = "VPN 运行后监听 0.0.0.0:$portInput，局域网设备通过 SOCKS5 使用核心出站。",
+                            text = "VPN 运行后监听 0.0.0.0:${lanInbound.port}，局域网设备通过 SOCKS5 使用核心出站。",
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
-                        OutlinedTextField(
-                            value = portInput,
-                            onValueChange = { portInput = it.filter(Char::isDigit) },
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            label = { Text("端口") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                        )
-                        OutlinedTextField(
-                            value = usernameInput,
-                            onValueChange = { usernameInput = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("用户名") },
-                            singleLine = true
-                        )
-                        OutlinedTextField(
-                            value = passwordInput,
-                            onValueChange = { passwordInput = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("密码") },
-                            singleLine = true
-                        )
-
-                        validationMessage?.let { message ->
-                            Text(
-                                text = message,
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-
-                        Button(
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = {
-                                val port = portInput.toIntOrNull()
-                                val validPort = port?.takeIf { it in 1..65_535 }
-                                validationMessage = when {
-                                    validPort == null -> "请输入 1-65535 之间的端口"
-                                    usernameInput.isBlank() -> "请输入用户名"
-                                    passwordInput.isBlank() -> "请输入密码"
-                                    else -> null
-                                }
-                                if (validationMessage == null && validPort != null) {
-                                    screenState.setLanInboundDetails(
-                                        port = validPort,
-                                        username = usernameInput,
-                                        password = passwordInput
-                                    )
-                                }
-                            }
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("保存并应用")
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "接入参数",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "端口 ${lanInbound.port} · 认证${if (lanInbound.username.isNotBlank() && lanInbound.password.isNotBlank()) "已设置" else "未设置"}",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            TextButton(onClick = { showLanInboundDialog = true }) {
+                                Text("配置")
+                            }
                         }
 
                         LanShareUriPanel(
@@ -286,6 +257,78 @@ private fun InboundContent(screenState: ConnectionActions) {
                     )
                 }
         }
+    }
+
+    if (showLanInboundDialog) {
+        AppAlertDialog(
+            onDismissRequest = { showLanInboundDialog = false },
+            title = { Text("局域网 SOCKS5 入站") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = portInput,
+                        onValueChange = { portInput = it.filter(Char::isDigit) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("端口") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                    OutlinedTextField(
+                        value = usernameInput,
+                        onValueChange = { usernameInput = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("用户名") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = passwordInput,
+                        onValueChange = { passwordInput = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("密码") },
+                        singleLine = true
+                    )
+                    validationMessage?.let { message ->
+                        Text(
+                            text = message,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val validPort = portInput.toIntOrNull()?.takeIf { it in 1..65_535 }
+                        val message = when {
+                            validPort == null -> "请输入 1-65535 之间的端口"
+                            usernameInput.isBlank() -> "请输入用户名"
+                            passwordInput.isBlank() -> "请输入密码"
+                            else -> null
+                        }
+                        validationMessage = message
+                        if (message == null && validPort != null) {
+                            screenState.setLanInboundDetails(
+                                port = validPort,
+                                username = usernameInput,
+                                password = passwordInput
+                            )
+                            showLanInboundDialog = false
+                        }
+                    }
+                ) {
+                    Text("保存并应用")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLanInboundDialog = false }) {
+                    Text("取消")
+                }
+            }
+        )
     }
 }
 /** 只展示核心实际的出站对象；节点选择仍由主页节点列表负责。 */
