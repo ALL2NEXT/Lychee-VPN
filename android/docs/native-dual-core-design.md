@@ -35,9 +35,9 @@ HEV（默认）：Android TUN → HEV tun2socks → 核心 loopback SOCKS5 → �
 
 ## 固定版本与双核心原生接入
 
-- sing-box：`a713aee3058f97f3facc98e85244a3e73c82dca1`，`v1.14.6`。
+- sing-box：`36c518d82febfc36a2ce65ab5557ab14948e9afa`，`v1.14.7`。
 - Xray：`1b1647cd9ddf0abc34b981d4611fc03bcac1ca74`，官方最新发布 `v26.10.21`（紧急安全更新）。
-- sing-box runner 依赖 `github.com/sagernet/sing` `v0.9.7-0.20261127131305-db09250ecaed` 与 `github.com/sagernet/sing-tun` `v0.9.7-0.20261126024553-adc31e26d330`；Xray runner 继续依赖 `github.com/sagernet/sing` `v0.5.1`，使用 Go 1.27.3 工具链，维持独立 Go 构建。
+- sing-box runner 依赖 `github.com/sagernet/sing` `v0.9.7-0.20261130041537-fdbcdfd4788f` 与 `github.com/sagernet/sing-tun` `v0.9.7-0.20261130044644-dcdf1d3ba7de`；Xray runner 继续依赖 `github.com/sagernet/sing` `v0.5.1`，使用 Go 1.27.3 工具链，维持独立 Go 构建。
 
 `libsingbox.so` 和 `libxray.so` 都是打包到 `nativeLibraryDir` 的 Android PIE 可执行文件，通过
 `ProcessBuilder` 在独立进程中运行。回环 SOCKS5 入口供应用内探测使用，也承接 HEV 模式的流量。
