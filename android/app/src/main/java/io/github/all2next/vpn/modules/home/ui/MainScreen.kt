@@ -44,6 +44,8 @@ internal fun MainScreen(
     onOpenRegionLookupSettings: () -> Unit = {},
     onOpenSplitRoutingSettings: () -> Unit = {},
     onOpenInboundOutbound: () -> Unit = {},
+    onOpenLanSharing: () -> Unit = {},
+    onOpenFailoverSettings: () -> Unit = {},
     onOpenSpeedTestSettings: () -> Unit = {},
     onOpenSkin: () -> Unit = {},
     onOpenCurrentGroupDetails: (NodeGroupKey?, String) -> Unit = { _, _ -> },
@@ -130,6 +132,8 @@ internal fun MainScreen(
                     },
                     onOpenSplitRoutingSettings = { closeDrawerThen(onOpenSplitRoutingSettings) },
                     onOpenInboundOutbound = { closeDrawerThen(onOpenInboundOutbound) },
+                    onOpenLanSharing = { closeDrawerThen(onOpenLanSharing) },
+                    onOpenFailoverSettings = { closeDrawerThen(onOpenFailoverSettings) },
                     onOpenSpeedTestSettings = { closeDrawerThen(onOpenSpeedTestSettings) },
                     onOpenSkin = { closeDrawerThen(onOpenSkin) }
                 )

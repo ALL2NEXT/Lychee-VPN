@@ -29,6 +29,8 @@ fun DrawerContent(
     onOpenRegionLookupSettings: () -> Unit = {},
     onOpenSplitRoutingSettings: () -> Unit = {},
     onOpenInboundOutbound: () -> Unit = {},
+    onOpenLanSharing: () -> Unit = {},
+    onOpenFailoverSettings: () -> Unit = {},
     onOpenSpeedTestSettings: () -> Unit = {},
     onOpenSkin: () -> Unit = {}
 ) {
@@ -103,6 +105,18 @@ fun DrawerContent(
                 icon = Icons.Outlined.SwapHoriz,
                 title = "出入站",
                 onClick = onOpenInboundOutbound
+            )
+
+            DrawerMenuItem(
+                icon = Icons.Outlined.Lan,
+                title = "局域网共享",
+                onClick = onOpenLanSharing
+            )
+
+            DrawerMenuItem(
+                icon = Icons.Outlined.Refresh,
+                title = "故障转移",
+                onClick = onOpenFailoverSettings
             )
 
             DrawerMenuItem(

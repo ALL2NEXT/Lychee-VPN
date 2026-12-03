@@ -80,69 +80,69 @@ import io.github.all2next.vpn.shared.ui.AppScreenScaffold
 import io.github.all2next.vpn.shared.ui.components.SettingsListChoiceRow
 import io.github.all2next.vpn.core.platform.network.NetworkUtils
 
-/** 入站与出站共用一个设置入口，通过顶部标签切换配置内容。 */
+internal enum class ConnectionSettingsPage(val title: String) {
+    INBOUND_OUTBOUND("出入站"),
+    LAN_SHARING("局域网共享"),
+    FAILOVER("故障转移")
+}
+
 @Composable
 internal fun InboundOutboundScreen(
     connection: ConnectionActions,
     nodes: NodeGroups,
     userSubscriptionGroups: StateFlow<List<NodeGroupSummary>>,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    page: ConnectionSettingsPage = ConnectionSettingsPage.INBOUND_OUTBOUND
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     AppScreenScaffold(
-        title = "出入站",
+        title = page.title,
         onBack = onBack,
         contentPadding = PaddingValues(0.dp)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            TabRow(selectedTabIndex = selectedTab) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    text = { Text("入站") }
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    text = { Text("出站") }
-                )
-            }
+        when (page) {
+            ConnectionSettingsPage.INBOUND_OUTBOUND -> {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    TabRow(selectedTabIndex = selectedTab) {
+                        Tab(
+                            selected = selectedTab == 0,
+                            onClick = { selectedTab = 0 },
+                            text = { Text("入站") }
+                        )
+                        Tab(
+                            selected = selectedTab == 1,
+                            onClick = { selectedTab = 1 },
+                            text = { Text("出站") }
+                        )
+                    }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            ) {
-                if (selectedTab == 0) {
-                    InboundContent(connection)
-                } else {
-                    OutboundContent(connection, nodes, userSubscriptionGroups)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) {
+                        if (selectedTab == 0) {
+                            InboundContent(connection)
+                        } else {
+                            OutboundContent(connection)
+                        }
+                    }
                 }
             }
+
+            ConnectionSettingsPage.LAN_SHARING -> LanSharingContent(connection)
+
+            ConnectionSettingsPage.FAILOVER ->
+                FailoverContent(connection, nodes, userSubscriptionGroups)
         }
     }
 }
 
 @Composable
 private fun InboundContent(screenState: ConnectionActions) {
-    val context = LocalContext.current
     val vpnInboundSettings by screenState.vpnInboundSettings.collectAsStateWithLifecycle()
-    val lanInbound by screenState.lanInboundSettings.collectAsStateWithLifecycle()
     val vpnState by screenState.vpnState.collectAsStateWithLifecycle()
-    val lanIpv4Addresses by produceState(initialValue = emptyList<String>(), key1 = context) {
-        while (true) {
-            value = NetworkUtils.lanIpv4Addresses(context)
-            // 热点可能在进入面板后才开启，定时刷新以便及时生成导入 URI。
-            delay(2_000)
-        }
-    }
-
-    var portInput by remember(lanInbound.port) { mutableStateOf(lanInbound.port.toString()) }
-    var usernameInput by remember(lanInbound.username) { mutableStateOf(lanInbound.username) }
-    var passwordInput by remember(lanInbound.password) { mutableStateOf(lanInbound.password) }
-    var validationMessage by remember { mutableStateOf<String?>(null) }
-    var showLanInboundDialog by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -167,94 +167,113 @@ private fun InboundContent(screenState: ConnectionActions) {
             }
         }
 
+        InboundCard(
+            description = "监听回环地址，供应用内探测和 HEV 模式使用。",
+            status = if (vpnState == VpnState.CONNECTED) "运行中" else "VPN 启动后运行"
+        )
+    }
+}
+
+@Composable
+private fun LanSharingContent(screenState: ConnectionActions) {
+    val context = LocalContext.current
+    val lanInbound by screenState.lanInboundSettings.collectAsStateWithLifecycle()
+    val vpnState by screenState.vpnState.collectAsStateWithLifecycle()
+    val lanIpv4Addresses by produceState(initialValue = emptyList<String>(), key1 = context) {
+        while (true) {
+            value = NetworkUtils.lanIpv4Addresses(context)
+            // 热点可能在进入面板后才开启，定时刷新以便及时生成导入 URI。
+            delay(2_000)
+        }
+    }
+
+    var portInput by remember(lanInbound.port) { mutableStateOf(lanInbound.port.toString()) }
+    var usernameInput by remember(lanInbound.username) { mutableStateOf(lanInbound.username) }
+    var passwordInput by remember(lanInbound.password) { mutableStateOf(lanInbound.password) }
+    var validationMessage by remember { mutableStateOf<String?>(null) }
+    var showLanInboundDialog by rememberSaveable { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            InboundCard(
-                description = "监听回环地址，供应用内探测和 HEV 模式使用。",
-                status = if (vpnState == VpnState.CONNECTED) "运行中" else "VPN 启动后运行"
-            )
-
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "局域网共享",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = if (lanInbound.enabled) {
-                                    if (vpnState == VpnState.CONNECTED) "正在监听" else "等待 VPN 启动"
-                                } else {
-                                    "已关闭"
-                                },
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Switch(
-                            checked = lanInbound.enabled,
-                            onCheckedChange = screenState::setLanInboundEnabled
-                        )
-                    }
-
                     Text(
-                        text = "VPN 运行后监听 0.0.0.0:${lanInbound.port}，局域网设备通过 SOCKS5 使用核心出站。",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = when {
+                            !lanInbound.enabled -> "已关闭"
+                            vpnState == VpnState.CONNECTED -> "正在监听"
+                            else -> "等待 VPN 启动"
+                        },
+                        modifier = Modifier.weight(1f),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
                     )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = "接入参数",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "端口 ${lanInbound.port} · 认证${if (lanInbound.username.isNotBlank() && lanInbound.password.isNotBlank()) "已设置" else "未设置"}",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        TextButton(onClick = { showLanInboundDialog = true }) {
-                            Text("配置")
-                        }
-                    }
-
-                    LanShareUriPanel(
-                        settings = lanInbound,
-                        addresses = lanIpv4Addresses,
-                        onCopy = { uri ->
-                            val clipboard = context.getSystemService(ClipboardManager::class.java)
-                            clipboard?.setPrimaryClip(
-                                ClipData.newPlainText("局域网共享", uri)
-                            )
-                            Toast.makeText(context, "URI 已复制", Toast.LENGTH_SHORT).show()
-                        }
+                    Switch(
+                        checked = lanInbound.enabled,
+                        onCheckedChange = screenState::setLanInboundEnabled
                     )
                 }
-                Divider(
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant
+
+                Text(
+                    text = "VPN 运行后监听 0.0.0.0:${lanInbound.port}，局域网设备通过 SOCKS5 使用核心出站。",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "接入参数",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "端口 ${lanInbound.port} · 认证${if (lanInbound.username.isNotBlank() && lanInbound.password.isNotBlank()) "已设置" else "未设置"}",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    TextButton(onClick = { showLanInboundDialog = true }) {
+                        Text("配置")
+                    }
+                }
+
+                LanShareUriPanel(
+                    settings = lanInbound,
+                    addresses = lanIpv4Addresses,
+                    onCopy = { uri ->
+                        val clipboard = context.getSystemService(ClipboardManager::class.java)
+                        clipboard?.setPrimaryClip(
+                            ClipData.newPlainText("局域网共享", uri)
+                        )
+                        Toast.makeText(context, "URI 已复制", Toast.LENGTH_SHORT).show()
+                    }
                 )
             }
+            Divider(
+                modifier = Modifier.padding(horizontal = 12.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
         }
     }
 
@@ -330,9 +349,54 @@ private fun InboundContent(screenState: ConnectionActions) {
         )
     }
 }
-/** 只展示核心实际的出站对象；节点选择仍由主页节点列表负责。 */
+
 @Composable
-private fun OutboundContent(
+private fun OutboundContent(screenState: ConnectionActions) {
+    val hysteriaBandwidthEnabled by screenState.hysteriaBandwidthEnabled.collectAsStateWithLifecycle()
+    val hysteriaUpMbps by screenState.hysteriaUpMbps.collectAsStateWithLifecycle()
+    val hysteriaDownMbps by screenState.hysteriaDownMbps.collectAsStateWithLifecycle()
+    val isHysteriaBandwidthAdapting by screenState.isHysteriaBandwidthAdapting.collectAsStateWithLifecycle()
+
+    var hysteriaUpMbpsInput by remember(hysteriaUpMbps) {
+        mutableStateOf(hysteriaUpMbps.toString())
+    }
+    var hysteriaDownMbpsInput by remember(hysteriaDownMbps) {
+        mutableStateOf(hysteriaDownMbps.toString())
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        CoreSection(title = "核心出站") {
+            OutboundHysteriaCard(
+                enabled = hysteriaBandwidthEnabled,
+                upMbpsInput = hysteriaUpMbpsInput,
+                downMbpsInput = hysteriaDownMbpsInput,
+                isAdapting = isHysteriaBandwidthAdapting,
+                onEnabledChange = screenState::setHysteriaBandwidthEnabled,
+                onUpMbpsChange = { value ->
+                    hysteriaUpMbpsInput = value.filter(Char::isDigit)
+                    value.toIntOrNull()?.let { upMbpsValue ->
+                        screenState.setHysteriaUpMbps(upMbpsValue.coerceIn(0, 100_000))
+                    }
+                },
+                onDownMbpsChange = { value ->
+                    hysteriaDownMbpsInput = value.filter(Char::isDigit)
+                    value.toIntOrNull()?.let { downMbpsValue ->
+                        screenState.setHysteriaDownMbps(downMbpsValue.coerceIn(0, 100_000))
+                    }
+                },
+                onAdapt = screenState::adaptHysteriaBandwidth
+            )
+        }
+    }
+}
+
+@Composable
+private fun FailoverContent(
     screenState: ConnectionActions,
     nodes: NodeGroups,
     userSubscriptionGroups: StateFlow<List<NodeGroupSummary>>
@@ -344,10 +408,6 @@ private fun OutboundContent(
     val subscriptionGroups by nodes.subscriptionGroups.collectAsStateWithLifecycle()
     val personalGroups by userSubscriptionGroups.collectAsStateWithLifecycle()
     val countryOptions by nodes.countryOptions.collectAsStateWithLifecycle()
-    val hysteriaBandwidthEnabled by screenState.hysteriaBandwidthEnabled.collectAsStateWithLifecycle()
-    val hysteriaUpMbps by screenState.hysteriaUpMbps.collectAsStateWithLifecycle()
-    val hysteriaDownMbps by screenState.hysteriaDownMbps.collectAsStateWithLifecycle()
-    val isHysteriaBandwidthAdapting by screenState.isHysteriaBandwidthAdapting.collectAsStateWithLifecycle()
     val failoverGroups = remember(availableNodes, subscriptionGroups, personalGroups, countryOptions) {
         buildList {
             subscriptionGroups.forEach { group ->
@@ -380,43 +440,14 @@ private fun OutboundContent(
         }.filter { it.nodeCount > 0 }.distinctBy(FailoverGroupOption::id)
     }
 
-    var hysteriaUpMbpsInput by remember(hysteriaUpMbps) {
-        mutableStateOf(hysteriaUpMbps.toString())
-    }
-    var hysteriaDownMbpsInput by remember(hysteriaDownMbps) {
-        mutableStateOf(hysteriaDownMbps.toString())
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        CoreSection(title = "核心出站") {
-                OutboundHysteriaCard(
-                    enabled = hysteriaBandwidthEnabled,
-                    upMbpsInput = hysteriaUpMbpsInput,
-                    downMbpsInput = hysteriaDownMbpsInput,
-                    isAdapting = isHysteriaBandwidthAdapting,
-                    onEnabledChange = screenState::setHysteriaBandwidthEnabled,
-                    onUpMbpsChange = { value ->
-                        hysteriaUpMbpsInput = value.filter(Char::isDigit)
-                        value.toIntOrNull()?.let { upMbpsValue ->
-                            screenState.setHysteriaUpMbps(upMbpsValue.coerceIn(0, 100_000))
-                        }
-                    },
-                    onDownMbpsChange = { value ->
-                        hysteriaDownMbpsInput = value.filter(Char::isDigit)
-                        value.toIntOrNull()?.let { downMbpsValue ->
-                            screenState.setHysteriaDownMbps(downMbpsValue.coerceIn(0, 100_000))
-                        }
-                    },
-                    onAdapt = screenState::adaptHysteriaBandwidth
-                )
-        }
         CoreSection(
-            title = "故障转移",
+            title = "自动故障转移",
             trailingContent = {
                 Switch(
                     checked = failoverSettings.detection.enabled,
@@ -440,7 +471,6 @@ private fun OutboundContent(
         }
     }
 }
-
 @Composable
 private fun LanShareUriPanel(
     settings: LanInboundSettings,
