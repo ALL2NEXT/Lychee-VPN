@@ -1,16 +1,43 @@
 package io.github.all2next.vpn.shared.model
 import io.github.all2next.vpn.shared.model.ProxyMode
 
+data class VpnInboundModePresentation(
+    val name: String,
+    val source: String,
+    val language: String,
+    val feature: String
+) {
+    val description: String get() = "$source · $language · $feature"
+    val summary: String get() = "$name · $description"
+}
+
 enum class VpnInboundMode(
-    val displayName: String,
+    val presentation: VpnInboundModePresentation,
     private val core: ProxyCore? = null,
     val singBoxStack: String? = null
 ) {
-    HEV("HEV（TUN2SOCKS）"),
-    SING_BOX_GVISOR("TUN（gVisor）", ProxyCore.SING_BOX, "gvisor"),
-    SING_BOX_SYSTEM("TUN（system）", ProxyCore.SING_BOX, "system"),
-    SING_BOX_MIXED("TUN（mixed）", ProxyCore.SING_BOX, "mixed"),
-    XRAY_TUN("TUN（Xray 内置）", ProxyCore.XRAY);
+    HEV(VpnInboundModePresentation("HEV", "Heiher", "C", "高性能")),
+    SING_BOX_GVISOR(
+        VpnInboundModePresentation("gVisor", "sing-box", "Go", "兼容性"),
+        ProxyCore.SING_BOX,
+        "gvisor"
+    ),
+    SING_BOX_SYSTEM(
+        VpnInboundModePresentation("System", "sing-box", "Go/C", "系统栈"),
+        ProxyCore.SING_BOX,
+        "system"
+    ),
+    SING_BOX_MIXED(
+        VpnInboundModePresentation("Mixed", "sing-box", "Go/C", "混合栈"),
+        ProxyCore.SING_BOX,
+        "mixed"
+    ),
+    XRAY_TUN(
+        VpnInboundModePresentation("TUN", "Xray", "Go", "原生集成"),
+        ProxyCore.XRAY
+    );
+
+    val displayName: String get() = presentation.name
 
     val usesCoreTun: Boolean get() = this != HEV
 

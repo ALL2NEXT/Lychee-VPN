@@ -195,6 +195,7 @@ internal fun <T> SettingsListChoiceRow(
     options: List<T>,
     selected: T,
     optionLabel: (T) -> String,
+    optionSubtitle: ((T) -> String)? = null,
     enabled: Boolean = true,
     onSelected: (T) -> Unit
 ) {
@@ -220,12 +221,38 @@ internal fun <T> SettingsListChoiceRow(
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            modifier = Modifier.widthIn(min = 200.dp),
+            modifier = if (optionSubtitle == null) {
+                Modifier.widthIn(min = 200.dp)
+            } else {
+                Modifier.widthIn(min = 260.dp, max = 340.dp)
+            },
             offset = DpOffset(x = 64.dp, y = 0.dp)
         ) {
             options.forEach { option ->
                 DropdownMenuItem(
-                    text = { Text(optionLabel(option)) },
+                    text = {
+                        val detail = optionSubtitle?.invoke(option)
+                        if (detail.isNullOrBlank()) {
+                            Text(optionLabel(option))
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = optionLabel(option),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 15.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = detail,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    },
                     onClick = {
                         expanded = false
                         onSelected(option)

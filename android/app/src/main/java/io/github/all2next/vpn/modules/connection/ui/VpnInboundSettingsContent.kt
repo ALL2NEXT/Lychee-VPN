@@ -27,10 +27,11 @@ internal fun VpnInboundSettingsContent(
         SettingsListChoiceRow(
             icon = Icons.Outlined.Lan,
             title = core.displayName,
-            subtitle = selected.displayName,
+            subtitle = selected.presentation.summary,
             options = VpnInboundMode.entries.filter { it.supports(core) },
             selected = selected,
             optionLabel = VpnInboundMode::displayName,
+            optionSubtitle = { it.presentation.description },
             enabled = enabled,
             onSelected = { onModeSelected(core, it) }
         )
