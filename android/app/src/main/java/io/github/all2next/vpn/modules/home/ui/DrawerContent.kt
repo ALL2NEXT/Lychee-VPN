@@ -18,7 +18,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.all2next.vpn.shared.ui.theme.MonetThemeOverlay
-import io.github.all2next.vpn.shared.ui.components.SettingsListSectionHeader
 import io.github.all2next.vpn.R
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -61,32 +60,13 @@ fun DrawerContent(
                 fontWeight = FontWeight.Medium
             )
 
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-            DrawerGroupHeader("网络连接")
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             DrawerMenuItem(
                 icon = Icons.Outlined.Settings,
                 iconResource = R.drawable.gmail_drawer_settings,
                 title = "网络设置",
                 onClick = onOpenNetworkSettings
             )
-            DrawerMenuItem(
-                icon = Icons.Outlined.Memory,
-                title = "核心设置",
-                onClick = onOpenCoreSettings
-            )
-            DrawerMenuItem(
-                icon = Icons.Outlined.Lan,
-                title = "局域网共享",
-                onClick = onOpenLanSharing
-            )
-            DrawerMenuItem(
-                icon = Icons.Outlined.Refresh,
-                title = "故障转移",
-                onClick = onOpenFailoverSettings
-            )
-
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-            DrawerGroupHeader("流量路由")
             DrawerMenuItem(
                 icon = Icons.Outlined.Route,
                 title = "分流设置",
@@ -98,17 +78,38 @@ fun DrawerContent(
                 onClick = onOpenDnsSettings
             )
             DrawerMenuItem(
-                icon = Icons.Outlined.FolderOpen,
-                title = "路由资源",
-                onClick = onOpenRoutingAssets
-            )
-
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-            DrawerGroupHeader("节点管理")
-            DrawerMenuItem(
                 icon = Icons.Outlined.FlashOn,
                 title = "节点测试",
                 onClick = onOpenNodeTests
+            )
+            DrawerMenuItem(
+                icon = Icons.Outlined.Palette,
+                title = "外观设置",
+                onClick = onOpenAppearanceSettings
+            )
+
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            DrawerMenuItem(
+                icon = Icons.Outlined.Memory,
+                title = "核心设置",
+                onClick = onOpenCoreSettings
+            )
+            DrawerMenuItem(
+                icon = Icons.Outlined.Refresh,
+                title = "故障恢复",
+                onClick = onOpenFailoverSettings
+            )
+            DrawerMenuItem(
+                icon = Icons.Outlined.Lan,
+                title = "局域网共享",
+                onClick = onOpenLanSharing
+            )
+
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            DrawerMenuItem(
+                icon = Icons.Outlined.FolderOpen,
+                title = "资源文件",
+                onClick = onOpenRoutingAssets
             )
             DrawerMenuItem(
                 icon = Icons.Outlined.Search,
@@ -116,33 +117,10 @@ fun DrawerContent(
                 onClick = onOpenRegionLookupSettings
             )
 
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-            DrawerGroupHeader("个性化")
-            DrawerMenuItem(
-                icon = Icons.Outlined.Palette,
-                title = "外观设置",
-                onClick = onOpenAppearanceSettings
-            )
-
             Spacer(modifier = Modifier.height(12.dp))
         }
 
     }
-}
-
-@Composable
-private fun DrawerGroupHeader(title: String) {
-    SettingsListSectionHeader(
-        title = title,
-        fontSize = 13.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(
-            start = 24.dp,
-            top = 12.dp,
-            end = 24.dp,
-            bottom = 4.dp
-        )
-    )
 }
 
 @Composable

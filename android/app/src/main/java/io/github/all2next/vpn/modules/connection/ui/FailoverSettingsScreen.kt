@@ -72,7 +72,7 @@ internal fun FailoverSettingsScreen(
     }
 
     AppScreenScaffold(
-        title = "故障转移",
+        title = "故障恢复",
         onBack = onBack,
         contentPadding = PaddingValues(0.dp)
     ) {
@@ -81,10 +81,9 @@ internal fun FailoverSettingsScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
         ) {
-            SettingsListSectionHeader("故障转移")
             SettingsListSwitchRow(
                 icon = Icons.Outlined.Refresh,
-                title = "启用自动故障转移",
+                title = "自动故障恢复",
                 subtitle = "VPN 连续探测失败时切换到指定线路或节点组。",
                 checked = failoverSettings.detection.enabled,
                 onCheckedChange = connection::setFailoverDetectionEnabled
@@ -95,7 +94,7 @@ internal fun FailoverSettingsScreen(
                 runtimeStatus = failoverStatus,
                 onSave = connection::setFailoverDetection
             )
-            SettingsListSectionHeader("故障后切换")
+            SettingsListSectionHeader("故障转移")
             FailoverTransferCard(
                 settings = failoverSettings.transfer,
                 currentNodeId = currentNode?.id,
