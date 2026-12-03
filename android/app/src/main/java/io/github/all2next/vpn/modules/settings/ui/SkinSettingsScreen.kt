@@ -366,7 +366,7 @@ fun SkinSettingsScreen(
     }
 
     AppScreenScaffold(
-        title = "主题设置",
+        title = "外观设置",
         onBack = onBack,
         contentPadding = PaddingValues(0.dp)
     ) {

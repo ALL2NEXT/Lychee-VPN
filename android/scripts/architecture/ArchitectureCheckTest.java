@@ -18,10 +18,11 @@ public final class ArchitectureCheckTest {
         rejectsStorageAndNetworkInUi();
         rejectsImpureDomain();
         rejectsLeakedApiTypes();
+        enforcesNavigationAssemblyAllowlist();
         findsFileCycleWithoutImports();
         findsModuleCycleWithoutFileCycle();
         enforcesSourceLayout();
-        System.out.println("Passed 8 architecture checker fixtures.");
+        System.out.println("Passed 9 architecture checker fixtures.");
     }
 
     private static void acceptsPublicDependencies() throws IOException {
@@ -159,6 +160,30 @@ public final class ArchitectureCheckTest {
         require(diagnostics, "api-implementation", "NodeApi.kt", "androidx.room.Entity");
         require(diagnostics, "api-implementation", "JavaApi.java", "database.Row");
         require(diagnostics, "api-mutable", "NodeApi.kt", "read-only state");
+    }
+
+    private static void enforcesNavigationAssemblyAllowlist() throws IOException {
+        var allowed = fixture(Map.of(
+            "app/navigation/AppNavigation.kt", """
+                import io.github.all2next.vpn.modules.connection.ui.HysteriaBandwidthSettingsContent
+                import io.github.all2next.vpn.modules.connection.ui.VpnInboundSettingsContent
+                import io.github.all2next.vpn.modules.settings.ui.CoreSettingsScreen
+                import io.github.all2next.vpn.modules.settings.ui.NetworkSettingsScreen
+                """,
+            "modules/connection/ui/HysteriaBandwidthSettingsContent.kt", "class HysteriaBandwidthSettingsContent",
+            "modules/connection/ui/VpnInboundSettingsContent.kt", "class VpnInboundSettingsContent",
+            "modules/settings/ui/CoreSettingsScreen.kt", "class CoreSettingsScreen",
+            "modules/settings/ui/NetworkSettingsScreen.kt", "class NetworkSettingsScreen"
+        ));
+        if (!allowed.isEmpty()) throw new AssertionError(allowed);
+
+        var rejected = fixture(Map.of(
+            "app/navigation/AppNavigation.kt", """
+                import io.github.all2next.vpn.modules.connection.ui.UnlistedConnectionScreen
+                """,
+            "modules/connection/ui/UnlistedConnectionScreen.kt", "class UnlistedConnectionScreen"
+        ));
+        require(rejected, "private-module", "AppNavigation.kt", "UnlistedConnectionScreen.kt");
     }
 
     private static void findsFileCycleWithoutImports() throws IOException {

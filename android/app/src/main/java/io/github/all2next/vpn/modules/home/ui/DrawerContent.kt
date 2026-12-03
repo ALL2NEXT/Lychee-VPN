@@ -8,6 +8,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -17,22 +18,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.all2next.vpn.shared.ui.theme.MonetThemeOverlay
+import io.github.all2next.vpn.shared.ui.components.SettingsListSectionHeader
 import io.github.all2next.vpn.R
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DrawerContent(
-    onOpenOtherConfig: () -> Unit,
+    onOpenNetworkSettings: () -> Unit,
     onOpenDnsSettings: () -> Unit = {},
-    onOpenProtocolCoreSettings: () -> Unit = {},
+    onOpenCoreSettings: () -> Unit = {},
     onOpenRoutingAssets: () -> Unit = {},
     onOpenRegionLookupSettings: () -> Unit = {},
     onOpenSplitRoutingSettings: () -> Unit = {},
-    onOpenInboundOutbound: () -> Unit = {},
     onOpenLanSharing: () -> Unit = {},
     onOpenFailoverSettings: () -> Unit = {},
-    onOpenSpeedTestSettings: () -> Unit = {},
-    onOpenSkin: () -> Unit = {}
+    onOpenNodeTests: () -> Unit = {},
+    onOpenAppearanceSettings: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier
@@ -47,8 +48,6 @@ fun DrawerContent(
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 8.dp)
         ) {
-            // 菜单项
-
             Text(
                 text = stringResource(R.string.app_name),
                 modifier = Modifier.padding(
@@ -62,73 +61,67 @@ fun DrawerContent(
                 fontWeight = FontWeight.Medium
             )
 
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            DrawerGroupHeader("网络连接")
             DrawerMenuItem(
                 icon = Icons.Outlined.Settings,
                 iconResource = R.drawable.gmail_drawer_settings,
-                title = "设置",
-                onClick = {
-                    onOpenOtherConfig()
-                }
+                title = "网络设置",
+                onClick = onOpenNetworkSettings
             )
-
-            DrawerMenuItem(
-                icon = Icons.Outlined.Dns,
-                title = "DNS 设置",
-                onClick = onOpenDnsSettings
-            )
-
             DrawerMenuItem(
                 icon = Icons.Outlined.Memory,
-                title = "协议核心",
-                onClick = onOpenProtocolCoreSettings
+                title = "核心设置",
+                onClick = onOpenCoreSettings
             )
-
-            DrawerMenuItem(
-                icon = Icons.Outlined.FolderOpen,
-                title = "资源文件",
-                onClick = onOpenRoutingAssets
-            )
-
-            DrawerMenuItem(
-                icon = Icons.Outlined.Search,
-                title = "地区查询",
-                onClick = onOpenRegionLookupSettings
-            )
-
-            DrawerMenuItem(
-                icon = Icons.Outlined.Route,
-                title = "分流设置",
-                onClick = onOpenSplitRoutingSettings
-            )
-
-            DrawerMenuItem(
-                icon = Icons.Outlined.SwapHoriz,
-                title = "出入站",
-                onClick = onOpenInboundOutbound
-            )
-
             DrawerMenuItem(
                 icon = Icons.Outlined.Lan,
                 title = "局域网共享",
                 onClick = onOpenLanSharing
             )
-
             DrawerMenuItem(
                 icon = Icons.Outlined.Refresh,
                 title = "故障转移",
                 onClick = onOpenFailoverSettings
             )
 
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            DrawerGroupHeader("流量路由")
             DrawerMenuItem(
-                icon = Icons.Outlined.FlashOn,
-                title = "测试",
-                onClick = onOpenSpeedTestSettings
+                icon = Icons.Outlined.Route,
+                title = "分流设置",
+                onClick = onOpenSplitRoutingSettings
+            )
+            DrawerMenuItem(
+                icon = Icons.Outlined.Dns,
+                title = "DNS 设置",
+                onClick = onOpenDnsSettings
+            )
+            DrawerMenuItem(
+                icon = Icons.Outlined.FolderOpen,
+                title = "路由资源",
+                onClick = onOpenRoutingAssets
             )
 
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            DrawerGroupHeader("节点管理")
+            DrawerMenuItem(
+                icon = Icons.Outlined.FlashOn,
+                title = "节点测试",
+                onClick = onOpenNodeTests
+            )
+            DrawerMenuItem(
+                icon = Icons.Outlined.Search,
+                title = "地区查询",
+                onClick = onOpenRegionLookupSettings
+            )
+
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            DrawerGroupHeader("个性化")
             DrawerMenuItem(
                 icon = Icons.Outlined.Palette,
-                title = "主题",
-                onClick = onOpenSkin
+                title = "外观设置",
+                onClick = onOpenAppearanceSettings
             )
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -138,30 +131,34 @@ fun DrawerContent(
 }
 
 @Composable
+private fun DrawerGroupHeader(title: String) {
+    SettingsListSectionHeader(
+        title = title,
+        fontSize = 13.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            start = 24.dp,
+            top = 12.dp,
+            end = 24.dp,
+            bottom = 4.dp
+        )
+    )
+}
+
+@Composable
 private fun DrawerMenuItem(
     icon: ImageVector,
     iconResource: Int? = null,
     title: String,
-    subtitle: String? = null,
     onClick: () -> Unit
 ) {
     NavigationDrawerItem(
         label = {
-            Column {
-                Text(
-                    text = title,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium
-                )
-
-                if (subtitle != null) {
-                    Text(
-                        text = subtitle,
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            Text(
+                text = title,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium
+            )
         },
         // 抽屉菜单项用于页面导航，按压反馈由组件自带的涟漪效果提供。
         selected = false,

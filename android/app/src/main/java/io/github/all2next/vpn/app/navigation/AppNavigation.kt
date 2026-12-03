@@ -48,11 +48,13 @@ import io.github.all2next.vpn.modules.routing.inbound.ui.PerAppInboundScreen
 import io.github.all2next.vpn.modules.routing.inbound.ui.PerAppInboundViewModel
 import io.github.all2next.vpn.modules.routing.ui.CoreRoutingScreen
 import io.github.all2next.vpn.modules.routing.ui.DnsSettingsScreen
-import io.github.all2next.vpn.modules.connection.ui.InboundOutboundScreen
-import io.github.all2next.vpn.modules.connection.ui.ConnectionSettingsPage
+import io.github.all2next.vpn.modules.connection.ui.FailoverSettingsScreen
+import io.github.all2next.vpn.modules.connection.ui.HysteriaBandwidthSettingsContent
+import io.github.all2next.vpn.modules.connection.ui.LanSharingScreen
+import io.github.all2next.vpn.modules.connection.ui.VpnInboundSettingsContent
 import io.github.all2next.vpn.modules.routing.ui.SplitRoutingSettingsScreen
-import io.github.all2next.vpn.modules.settings.ui.OtherConfigScreen
-import io.github.all2next.vpn.modules.settings.ui.ProtocolCoreSettingsScreen
+import io.github.all2next.vpn.modules.settings.ui.CoreSettingsScreen
+import io.github.all2next.vpn.modules.settings.ui.NetworkSettingsScreen
 import io.github.all2next.vpn.modules.settings.ui.SkinSettingsScreen
 import io.github.all2next.vpn.modules.subscription.importer.ui.QrScannerScreen
 import io.github.all2next.vpn.shared.model.NodeGroupKey
@@ -256,14 +258,14 @@ internal fun AppNavigation(
                                 onStartVpn = { action ->
                                     requestVpnPermission(action)
                                 },
-                                onOpenOtherConfig = {
-                                    navigateTo(AppRoute.OTHER_CONFIG)
+                                onOpenNetworkSettings = {
+                                    navigateTo(AppRoute.NETWORK_SETTINGS)
                                 },
                                 onOpenDnsSettings = {
                                     navigateTo(AppRoute.DNS_SETTINGS)
                                 },
-                                onOpenProtocolCoreSettings = {
-                                    navigateTo(AppRoute.PROTOCOL_CORE_SETTINGS)
+                                onOpenCoreSettings = {
+                                    navigateTo(AppRoute.CORE_SETTINGS)
                                 },
                                 onOpenRoutingAssets = {
                                     navigateTo(AppRoute.ROUTING_ASSETS)
@@ -274,19 +276,16 @@ internal fun AppNavigation(
                                 onOpenSplitRoutingSettings = {
                                     navigateTo(AppRoute.SPLIT_ROUTING_SETTINGS)
                                 },
-                                onOpenInboundOutbound = {
-                                    navigateTo(AppRoute.INBOUND_OUTBOUND)
-                                },
                                 onOpenLanSharing = {
                                     navigateTo(AppRoute.LAN_SHARING)
                                 },
                                 onOpenFailoverSettings = {
                                     navigateTo(AppRoute.FAILOVER_SETTINGS)
                                 },
-                                onOpenSpeedTestSettings = {
+                                onOpenNodeTests = {
                                     navigateTo(AppRoute.SPEED_TEST_SETTINGS)
                                 },
-                                onOpenSkin = { navigateTo(AppRoute.SKIN) },
+                                onOpenAppearanceSettings = { navigateTo(AppRoute.SKIN) },
                                 onOpenCurrentGroupDetails = { groupKey, groupName ->
                                     if (groupKey == null) {
                                         selectedGroupDetailRequest = null
@@ -432,13 +431,25 @@ internal fun AppNavigation(
                         )
                     }
 
-                    composable(AppRoute.OTHER_CONFIG) {
-                        OtherConfigScreen(
+                    composable(AppRoute.NETWORK_SETTINGS) {
+                        NetworkSettingsScreen(
                             serviceRequestTimeoutFlow = client.settings.serviceRequestTimeoutMs,
                             onServiceRequestTimeoutChanged = client.settings::setServiceRequestTimeoutMs,
                             ipFamilySettingsFlow = client.routing.ipFamilySettings,
                             onIpFamilyEnabled = client.routing::setIpFamilyEnabled,
                             onPreferredIpFamilyChanged = client.routing::setPreferredIpFamily,
+                            hysteriaBandwidthContent = {
+                                HysteriaBandwidthSettingsContent(
+                                    enabledFlow = client.connection.hysteriaBandwidthEnabled,
+                                    uploadMbpsFlow = client.connection.hysteriaUpMbps,
+                                    downloadMbpsFlow = client.connection.hysteriaDownMbps,
+                                    isAdaptingFlow = client.connection.isHysteriaBandwidthAdapting,
+                                    onEnabledChange = client.connection::setHysteriaBandwidthEnabled,
+                                    onUploadMbpsChange = client.connection::setHysteriaUpMbps,
+                                    onDownloadMbpsChange = client.connection::setHysteriaDownMbps,
+                                    onAdapt = client.connection::adaptHysteriaBandwidth
+                                )
+                            },
                             onBack = { navController.popBackStack() }
                         )
                     }
@@ -450,10 +461,17 @@ internal fun AppNavigation(
                         )
                     }
 
-                    composable(AppRoute.PROTOCOL_CORE_SETTINGS) {
-                        ProtocolCoreSettingsScreen(
+                    composable(AppRoute.CORE_SETTINGS) {
+                        CoreSettingsScreen(
                             coreSettingsFlow = client.connection.protocolCoreSettings,
                             onCoreChanged = client.connection::setProtocolCore,
+                            vpnInboundContent = {
+                                VpnInboundSettingsContent(
+                                    settingsFlow = client.connection.vpnInboundSettings,
+                                    vpnStateFlow = client.connection.vpnState,
+                                    onModeSelected = client.connection::setVpnInboundMode
+                                )
+                            },
                             onBack = { navController.popBackStack() }
                         )
                     }
@@ -478,32 +496,19 @@ internal fun AppNavigation(
                         )
                     }
 
-                    composable(AppRoute.INBOUND_OUTBOUND) {
-                        InboundOutboundScreen(
+                    composable(AppRoute.LAN_SHARING) {
+                        LanSharingScreen(
                             connection = client.connection,
-                            nodes = client.nodes,
-                            userSubscriptionGroups = client.subscriptions.userSubscriptionGroups,
                             onBack = { navController.popBackStack() }
                         )
                     }
 
-                    composable(AppRoute.LAN_SHARING) {
-                        InboundOutboundScreen(
-                            connection = client.connection,
-                            nodes = client.nodes,
-                            userSubscriptionGroups = client.subscriptions.userSubscriptionGroups,
-                            onBack = { navController.popBackStack() },
-                            page = ConnectionSettingsPage.LAN_SHARING
-                        )
-                    }
-
                     composable(AppRoute.FAILOVER_SETTINGS) {
-                        InboundOutboundScreen(
+                        FailoverSettingsScreen(
                             connection = client.connection,
                             nodes = client.nodes,
                             userSubscriptionGroups = client.subscriptions.userSubscriptionGroups,
-                            onBack = { navController.popBackStack() },
-                            page = ConnectionSettingsPage.FAILOVER
+                            onBack = { navController.popBackStack() }
                         )
                     }
 
