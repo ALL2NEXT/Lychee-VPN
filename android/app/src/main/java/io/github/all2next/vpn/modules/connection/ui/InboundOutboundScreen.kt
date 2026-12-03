@@ -167,102 +167,102 @@ private fun InboundContent(screenState: ConnectionActions) {
             }
         }
 
-        CoreSection(title = "SOCKS5 入站") {
-                InboundCard(
-                    title = "本地 SOCKS5 入站",
-                    description = "监听回环地址，供应用内探测和 HEV 模式使用。",
-                    status = if (vpnState == VpnState.CONNECTED) "运行中" else "VPN 启动后运行"
-                )
+        Column(modifier = Modifier.fillMaxWidth()) {
+            InboundCard(
+                title = "本地 SOCKS5 入站",
+                description = "监听回环地址，供应用内探测和 HEV 模式使用。",
+                status = if (vpnState == VpnState.CONNECTED) "运行中" else "VPN 启动后运行"
+            )
 
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "局域网 SOCKS5 入站",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = if (lanInbound.enabled) {
-                                        if (vpnState == VpnState.CONNECTED) "正在监听" else "等待 VPN 启动"
-                                    } else {
-                                        "已关闭"
-                                    },
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            Switch(
-                                checked = lanInbound.enabled,
-                                onCheckedChange = screenState::setLanInboundEnabled
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "局域网共享",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (lanInbound.enabled) {
+                                    if (vpnState == VpnState.CONNECTED) "正在监听" else "等待 VPN 启动"
+                                } else {
+                                    "已关闭"
+                                },
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
-
-                        Text(
-                            text = "VPN 运行后监听 0.0.0.0:${lanInbound.port}，局域网设备通过 SOCKS5 使用核心出站。",
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = "接入参数",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "端口 ${lanInbound.port} · 认证${if (lanInbound.username.isNotBlank() && lanInbound.password.isNotBlank()) "已设置" else "未设置"}",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            TextButton(onClick = { showLanInboundDialog = true }) {
-                                Text("配置")
-                            }
-                        }
-
-                        LanShareUriPanel(
-                            settings = lanInbound,
-                            addresses = lanIpv4Addresses,
-                            onCopy = { uri ->
-                                val clipboard = context.getSystemService(ClipboardManager::class.java)
-                                clipboard?.setPrimaryClip(
-                                    ClipData.newPlainText("局域网 SOCKS5", uri)
-                                )
-                                Toast.makeText(context, "URI 已复制", Toast.LENGTH_SHORT).show()
-                            }
+                        Switch(
+                            checked = lanInbound.enabled,
+                            onCheckedChange = screenState::setLanInboundEnabled
                         )
                     }
-                    Divider(
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant
+
+                    Text(
+                        text = "VPN 运行后监听 0.0.0.0:${lanInbound.port}，局域网设备通过 SOCKS5 使用核心出站。",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "接入参数",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "端口 ${lanInbound.port} · 认证${if (lanInbound.username.isNotBlank() && lanInbound.password.isNotBlank()) "已设置" else "未设置"}",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(onClick = { showLanInboundDialog = true }) {
+                            Text("配置")
+                        }
+                    }
+
+                    LanShareUriPanel(
+                        settings = lanInbound,
+                        addresses = lanIpv4Addresses,
+                        onCopy = { uri ->
+                            val clipboard = context.getSystemService(ClipboardManager::class.java)
+                            clipboard?.setPrimaryClip(
+                                ClipData.newPlainText("局域网共享", uri)
+                            )
+                            Toast.makeText(context, "URI 已复制", Toast.LENGTH_SHORT).show()
+                        }
                     )
                 }
+                Divider(
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
+            }
         }
     }
 
     if (showLanInboundDialog) {
         AppAlertDialog(
             onDismissRequest = { showLanInboundDialog = false },
-            title = { Text("局域网 SOCKS5 入站") },
+            title = { Text("局域网共享") },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -459,12 +459,12 @@ private fun LanShareUriPanel(
         )
         when {
             !settings.enabled -> Text(
-                text = "开启局域网入站后生成可导入 URI。",
+                text = "开启局域网共享后生成可导入 URI。",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             settings.password.isBlank() -> Text(
-                text = "请先保存局域网入站密码。",
+                text = "请先保存局域网共享密码。",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.error
             )
