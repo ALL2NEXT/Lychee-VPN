@@ -32,7 +32,7 @@ internal class HysteriaBandwidthAdaptation(
     val hysteriaBandwidthAdaptiveStatus = _hysteriaBandwidthAdaptiveStatus.asStateFlow()
 
     /**
-     * 使用直连网络分别测试下行和上行带宽，并按 10 Mbps 档位向上取整后写入 Hy2 设置。
+     * 使用直连网络分别测试下行和上行带宽，按 10 Mbps 档位向上取整并限制在 1000 Mbps。
      */
     fun start() {
         if (_isHysteriaBandwidthAdapting.value) return
@@ -89,7 +89,8 @@ internal class HysteriaBandwidthAdaptation(
 
     private fun roundUpHysteriaBandwidth(speedMbps: Float): Int {
         if (!speedMbps.isFinite() || speedMbps <= 0f) return 0
-        return (ceil(speedMbps / 10f).toInt() * 10).coerceIn(10, 100_000)
+        val tenMbpsSteps = ceil(speedMbps / 10f).toInt().coerceIn(1, 100)
+        return tenMbpsSteps * 10
     }
 
     private fun formatMbps(speedMbps: Float): String {
