@@ -104,7 +104,6 @@ internal class NativeCoreSession(
             }
             val started = processBuilder.start()
             process = started
-            control.started()
             scope.launch {
                 val readError = output.read(started.inputStream) { line ->
                     val event = runCatching { JsonParser.parseString(line).asJsonObject }.getOrNull()
@@ -112,7 +111,6 @@ internal class NativeCoreSession(
                         "ready" -> ready.complete(Unit)
                         "lan-traffic" -> runtimeLan.record(event, lanCounter.record(event))
                         "tun-traffic" -> runtimeTun.record(event)
-                        "runtime-stats" -> control.record(event)
                         "outbound" -> selectedOutboundTag = event.get("tag")?.asString
                         "error" -> {
                             val message = event.get("message")?.asString.orEmpty()
@@ -124,7 +122,6 @@ internal class NativeCoreSession(
                     }
                 }
                 val exitCode = runCatching { started.exitValue() }.getOrDefault(-1)
-                if (!started.isRunningCompat) control.exited()
                 ready.completeExceptionally(
                     IllegalStateException("$processLabel 原生运行器启动失败 ($exitCode)")
                 )
@@ -208,7 +205,6 @@ internal class NativeCoreSession(
         configFile?.delete()
         configFile = null
         check(running?.isRunningCompat != true) { "$processLabel 进程无法停止" }
-        control.exited()
         process = null
     }
 

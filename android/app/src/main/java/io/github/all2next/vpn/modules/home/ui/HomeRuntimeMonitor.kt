@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.outlined.DeveloperBoard
-import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,7 +25,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,36 +43,21 @@ import kotlin.math.pow
 @Composable
 internal fun HomeRuntimeMonitor(flow: StateFlow<RuntimeMonitorState>) {
     val state by flow.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.RESUMED)
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            TrafficColumn(
-                upload = true,
-                speed = state.trafficRate?.uploadBytesPerSecond,
-                trend = state.trafficTrend,
-                color = MaterialTheme.colorScheme.tertiary,
-                modifier = Modifier.weight(1f)
-            )
-            TrafficColumn(
-                upload = false,
-                speed = state.trafficRate?.downloadBytesPerSecond,
-                trend = state.trafficTrend,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.weight(1f)
-            )
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            ResourceMetric(
-                Icons.Outlined.DeveloperBoard, "CPU",
-                state.cpuPercent?.let { String.format(locale, "%.1f%%", it) },
-                Modifier.weight(1f)
-            )
-            ResourceMetric(
-                Icons.Outlined.Memory, "内存",
-                state.memoryPssBytes?.let { String.format(locale, "%.1f MiB", it / 1_048_576.0) },
-                Modifier.weight(1f)
-            )
-        }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        TrafficColumn(
+            upload = true,
+            speed = state.trafficRate?.uploadBytesPerSecond,
+            trend = state.trafficTrend,
+            color = MaterialTheme.colorScheme.tertiary,
+            modifier = Modifier.weight(1f)
+        )
+        TrafficColumn(
+            upload = false,
+            speed = state.trafficRate?.downloadBytesPerSecond,
+            trend = state.trafficTrend,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 
@@ -106,18 +88,6 @@ private fun TrafficColumn(
             }
         }
         TrafficTrend(trend, upload, color)
-    }
-}
-
-@Composable
-private fun ResourceMetric(icon: ImageVector, label: String, value: String?, modifier: Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Icon(icon, contentDescription = label, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(
-            value ?: "不可用",
-            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "'tnum'"),
-            color = if (value == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
-        )
     }
 }
 

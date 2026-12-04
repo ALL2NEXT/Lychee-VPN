@@ -19,7 +19,6 @@ import (
 	"github.com/xtls/xray-core/features/routing"
 	"golang.org/x/sys/unix"
 	"xyz.a202132/mobile/tunfd"
-	"xyz.a202132/mobile/tunfd/telemetry"
 )
 
 const (
@@ -123,10 +122,6 @@ func watchControlCommands(
 		default:
 		}
 		fields := strings.Fields(scanner.Text())
-		if len(fields) > 0 && fields[0] == "RUNTIME" {
-			telemetry.Handle(fields, emit)
-			continue
-		}
 		if len(fields) != 2 || fields[0] != "SELECT" || balancer == nil ||
 			!strings.HasPrefix(fields[1], failoverOutboundPrefix) {
 			continue
