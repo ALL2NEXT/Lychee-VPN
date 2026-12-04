@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.StateFlow
 internal interface ConnectionActions {
     val cellularWarning: StateFlow<String?>
     val vpnState: StateFlow<VpnState>
-    val runtimeMonitorState: StateFlow<RuntimeMonitorState>
     val proxyMode: StateFlow<ProxyMode>
     val vpnInboundSettings: StateFlow<VpnInboundSettings>
     val lanInboundSettings: StateFlow<LanInboundSettings>

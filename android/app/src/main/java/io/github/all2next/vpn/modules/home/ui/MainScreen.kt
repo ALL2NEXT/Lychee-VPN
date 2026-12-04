@@ -214,7 +214,6 @@ internal fun MainScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
-                            HomeRuntimeMonitor(viewModel.runtimeMonitorState)
                         }
 
                         Column(
