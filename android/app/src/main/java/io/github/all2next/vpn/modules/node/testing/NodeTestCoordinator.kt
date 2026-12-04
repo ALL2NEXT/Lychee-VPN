@@ -242,7 +242,7 @@ internal class NodeTestCoordinator(
         }
     }
 
-    /** 按主页图标测速设置筛选节点并连接测速结果最好的节点。 */
+    /** 按主页按钮测速设置筛选节点并连接测速结果最好的节点。 */
     fun startHomeSpeedTest(onConnectDefault: () -> Unit, onConnectBest: (Node) -> Unit) {
         scope.launch {
             if (GlobalTestExecution.isFetching()) {
@@ -258,14 +258,14 @@ internal class NodeTestCoordinator(
                 onConnectDefault()
                 return@launch
             }
-            if (!GlobalTestExecution.tryStart("主页图标测速")) {
+            if (!GlobalTestExecution.tryStart("主页按钮测速")) {
                 return@launch
             }
 
             val testJob = currentCoroutineContext()[Job]
             activeTestJob = testJob
             _isTesting.value = true
-            val progressTitle = "主页图标测速"
+            val progressTitle = "主页按钮测速"
             updateSpeedTestProgress(progressTitle, "准备测试")
             try {
                 val allNodes = currentNodeListSnapshot()

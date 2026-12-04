@@ -304,10 +304,6 @@ internal fun MainScreen(
                             maxButtonSize = connectButtonSize,
                             enabled = !isTesting,
                             isTesting = isTesting,
-                            customDisconnectedImagePath = skinSettings.homeDisconnectedImagePath,
-                            customConnectingImagePath = skinSettings.homeConnectingImagePath,
-                            customDisconnectingImagePath = skinSettings.homeDisconnectingImagePath,
-                            customConnectedImagePath = skinSettings.homeConnectedImagePath,
                             onClick = {
                                 if (!isTesting) {
                                     onStartVpn { viewModel.toggleVpn() }
@@ -325,10 +321,10 @@ internal fun MainScreen(
                             } else {
                                 null
                             },
-                            // 主页连接区域只保留图标。
+                            // 主页连接状态显示在圆形按钮中。
                             showStatusLabel = false,
                             clickActionLabel = "连接当前节点",
-                            longClickActionLabel = "主页图标测速"
+                            longClickActionLabel = "主页按钮测速"
                         )
 
                         if (homeModuleSettings.showSelectedGroup || homeModuleSettings.showSelectedNode) {

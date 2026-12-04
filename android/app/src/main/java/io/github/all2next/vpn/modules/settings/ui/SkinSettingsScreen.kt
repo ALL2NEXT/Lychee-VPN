@@ -2,35 +2,21 @@ package io.github.all2next.vpn.modules.settings.ui
 
 import kotlinx.coroutines.flow.StateFlow
 import io.github.all2next.vpn.modules.home.api.HomeModuleSettings
-import android.net.Uri
 import android.os.Build
-import android.widget.ImageView
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -47,119 +33,20 @@ import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import io.github.all2next.vpn.shared.model.SkinSettings
 import io.github.all2next.vpn.shared.model.HomeNavigationStyle
 import io.github.all2next.vpn.shared.model.SpeedTestStage
-import io.github.all2next.vpn.shared.model.VpnState
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
 import io.github.all2next.vpn.shared.ui.components.SettingsListChoiceRow
 import io.github.all2next.vpn.shared.ui.components.SettingsListSectionHeader
 import io.github.all2next.vpn.shared.ui.components.SettingsListSwitchRow
-import java.io.File
-
-// 固定状态图标列宽，让各状态设置按表格纵向对齐。
-@Composable
-private fun HomeStateSettingsHeader() {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = "状态",
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = "图标",
-            modifier = Modifier.width(60.dp),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
-    }
-}
-@Composable
-private fun HomeStateSettingsRow(
-    title: String,
-    imagePath: String?,
-    state: VpnState,
-    onChoose: () -> Unit,
-    onReset: () -> Unit
-) {
-    var imageMenuExpanded by remember { mutableStateOf(false) }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Text(
-            text = title,
-            modifier = Modifier.weight(1f),
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            softWrap = false
-        )
-        Box(modifier = Modifier.width(60.dp)) {
-            OutlinedButton(
-                onClick = { imageMenuExpanded = true },
-                modifier = Modifier
-                    .width(60.dp)
-                    .height(52.dp),
-                contentPadding = PaddingValues(2.dp)
-            ) {
-                SkinImagePreview(
-                    imagePath = imagePath,
-                    state = state,
-                    contentDescription = "$title 图标，点击更换",
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(RoundedCornerShape(8.dp))
-                )
-            }
-            DropdownMenu(
-                expanded = imageMenuExpanded,
-                onDismissRequest = { imageMenuExpanded = false }
-            ) {
-                DropdownMenuItem(
-                    text = { Text("选择图片") },
-                    onClick = {
-                        imageMenuExpanded = false
-                        onChoose()
-                    }
-                )
-                if (imagePath != null) {
-                    DropdownMenuItem(
-                        text = { Text("恢复默认图标") },
-                        onClick = {
-                            imageMenuExpanded = false
-                            onReset()
-                        }
-                    )
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun SkinColorOption(
@@ -200,7 +87,6 @@ private fun SkinColorOption(
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 fun SkinSettingsScreen(
     skinSettingsFlow: StateFlow<SkinSettings>,
     homeModuleSettingsFlow: StateFlow<HomeModuleSettings>,
@@ -209,79 +95,12 @@ fun SkinSettingsScreen(
     onBack: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val scope = rememberCoroutineScope()
     val skinSettings by skinSettingsFlow.collectAsStateWithLifecycle()
     val homeModuleSettings by homeModuleSettingsFlow.collectAsStateWithLifecycle()
     val settings = skinSettings
 
     fun updateGlobalSettings(update: SkinSettings.() -> SkinSettings) {
         onUpdateSkinSettings { current -> current.update() }
-    }
-
-    // 主页四种连接状态图分别保存，未设置的状态回退到内置默认图片。
-    fun saveHomeStateImage(
-        uri: Uri?,
-        assetName: String,
-        previousPath: String?,
-        updateImageSettings: (SkinSettings, String) -> SkinSettings
-    ) {
-        uri ?: return
-        scope.launch {
-            val copiedPath = withContext(Dispatchers.IO) {
-                copySkinAsset(context, uri, assetName)
-            }
-            if (copiedPath == null) {
-                Toast.makeText(context, "图片读取失败，请重试", Toast.LENGTH_SHORT).show()
-            } else {
-                if (previousPath != null && previousPath != copiedPath) {
-                    withContext(Dispatchers.IO) { File(previousPath).delete() }
-                }
-                onUpdateSkinSettings { current ->
-                    updateImageSettings(current, copiedPath)
-                }
-            }
-        }
-    }
-
-    val disconnectedImagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        saveHomeStateImage(
-            uri = uri,
-            assetName = "home_disconnected",
-            previousPath = settings.homeDisconnectedImagePath,
-            updateImageSettings = { current, path -> current.copy(homeDisconnectedImagePath = path) }
-        )
-    }
-    val connectingImagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        saveHomeStateImage(
-            uri = uri,
-            assetName = "home_connecting",
-            previousPath = settings.homeConnectingImagePath,
-            updateImageSettings = { current, path -> current.copy(homeConnectingImagePath = path) }
-        )
-    }
-    val connectedImagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        saveHomeStateImage(
-            uri = uri,
-            assetName = "home_connected",
-            previousPath = settings.homeConnectedImagePath,
-            updateImageSettings = { current, path -> current.copy(homeConnectedImagePath = path) }
-        )
-    }
-    val disconnectingImagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        saveHomeStateImage(
-            uri = uri,
-            assetName = "home_disconnecting",
-            previousPath = settings.homeDisconnectingImagePath,
-            updateImageSettings = { current, path -> current.copy(homeDisconnectingImagePath = path) }
-        )
     }
 
     AppScreenScaffold(
@@ -454,58 +273,6 @@ fun SkinSettingsScreen(
                     updateGlobalSettings { copy(showNodeCore = enabled) }
                 }
             )
-
-            SettingsListSectionHeader("主页状态图标")
-            Column(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                HomeStateSettingsHeader()
-                HomeStateSettingsRow(
-                    title = "未连接",
-                    imagePath = settings.homeDisconnectedImagePath,
-                    state = VpnState.DISCONNECTED,
-                    onChoose = { disconnectedImagePicker.launch(arrayOf("image/*")) },
-                    onReset = {
-                        val oldPath = settings.homeDisconnectedImagePath
-                        updateGlobalSettings { copy(homeDisconnectedImagePath = null) }
-                        scope.launch(Dispatchers.IO) { oldPath?.let { File(it).delete() } }
-                    }
-                )
-                HomeStateSettingsRow(
-                    title = "连接中",
-                    imagePath = settings.homeConnectingImagePath,
-                    state = VpnState.CONNECTING,
-                    onChoose = { connectingImagePicker.launch(arrayOf("image/*")) },
-                    onReset = {
-                        val oldPath = settings.homeConnectingImagePath
-                        updateGlobalSettings { copy(homeConnectingImagePath = null) }
-                        scope.launch(Dispatchers.IO) { oldPath?.let { File(it).delete() } }
-                    }
-                )
-                HomeStateSettingsRow(
-                    title = "断开中",
-                    imagePath = settings.homeDisconnectingImagePath,
-                    state = VpnState.DISCONNECTING,
-                    onChoose = { disconnectingImagePicker.launch(arrayOf("image/*")) },
-                    onReset = {
-                        val oldPath = settings.homeDisconnectingImagePath
-                        updateGlobalSettings { copy(homeDisconnectingImagePath = null) }
-                        scope.launch(Dispatchers.IO) { oldPath?.let { File(it).delete() } }
-                    }
-                )
-                HomeStateSettingsRow(
-                    title = "已连接",
-                    imagePath = settings.homeConnectedImagePath,
-                    state = VpnState.CONNECTED,
-                    onChoose = { connectedImagePicker.launch(arrayOf("image/*")) },
-                    onReset = {
-                        val oldPath = settings.homeConnectedImagePath
-                        updateGlobalSettings { copy(homeConnectedImagePath = null) }
-                        scope.launch(Dispatchers.IO) { oldPath?.let { File(it).delete() } }
-                    }
-                )
-            }
 
             SettingsListSectionHeader("配色")
             val monetSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S

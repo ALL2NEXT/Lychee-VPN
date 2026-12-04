@@ -21,8 +21,6 @@ internal object SkinSettingsCodec {
             ?.let { runCatching { JSONObject(it) }.getOrNull() }
         if (storedSettings != null) {
             val defaults = SkinSettings()
-            fun optionalPath(key: String): String? = storedSettings.optString(key)
-                .takeIf { it.isNotBlank() && it != JSONObject.NULL.toString() }
 
             return SkinSettings(
                 baseColorArgb = normalizeSkinColor(
@@ -35,10 +33,6 @@ internal object SkinSettingsCodec {
                     storedSettings.optString("navigationStyle").takeIf(String::isNotBlank)
                 ),
                 monetEnabled = storedSettings.optBoolean("monetEnabled", defaults.monetEnabled),
-                homeDisconnectedImagePath = optionalPath("homeDisconnectedImagePath"),
-                homeConnectingImagePath = optionalPath("homeConnectingImagePath"),
-                homeDisconnectingImagePath = optionalPath("homeDisconnectingImagePath"),
-                homeConnectedImagePath = optionalPath("homeConnectedImagePath"),
                 showNodeProtocol = storedSettings.optBoolean(
                     "showNodeProtocol",
                     defaults.showNodeProtocol
@@ -72,10 +66,6 @@ internal object SkinSettingsCodec {
         put("themeMode", settings.themeMode.storageName)
         put("navigationStyle", settings.navigationStyle.storageName)
         put("monetEnabled", settings.monetEnabled)
-        settings.homeDisconnectedImagePath?.let { put("homeDisconnectedImagePath", it) }
-        settings.homeConnectingImagePath?.let { put("homeConnectingImagePath", it) }
-        settings.homeDisconnectingImagePath?.let { put("homeDisconnectingImagePath", it) }
-        settings.homeConnectedImagePath?.let { put("homeConnectedImagePath", it) }
         put("showNodeProtocol", settings.showNodeProtocol)
         put("showNodeSecurity", settings.showNodeSecurity)
         put("showNodeTransport", settings.showNodeTransport)
