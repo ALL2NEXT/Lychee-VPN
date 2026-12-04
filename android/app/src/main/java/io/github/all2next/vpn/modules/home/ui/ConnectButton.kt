@@ -1,11 +1,11 @@
 package io.github.all2next.vpn.modules.home.ui
 
-import io.github.all2next.vpn.shared.ui.HomeConnectStateIcon
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -45,11 +45,6 @@ fun ConnectButton(
     longClickActionLabel: String = "测速方案",
     enabled: Boolean = true,
     isTesting: Boolean = false,
-    /** 四种连接状态的图片均可按当前皮肤方案单独覆盖，未设置时使用内置图片。 */
-    customDisconnectedImagePath: String? = null,
-    customConnectingImagePath: String? = null,
-    customDisconnectingImagePath: String? = null,
-    customConnectedImagePath: String? = null,
     maxButtonSize: Dp = 250.dp
 ) {
     // 测速方案执行期间底层状态仍可能是 DISCONNECTED，主页视觉上应展示“连接中”。
@@ -84,27 +79,26 @@ fun ConnectButton(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
     ) {
-        val currentState = displayState
-        val currentImagePath = when (currentState) {
-            VpnState.DISCONNECTED -> customDisconnectedImagePath
-            VpnState.CONNECTING -> customConnectingImagePath
-            VpnState.DISCONNECTING -> customDisconnectingImagePath
-            VpnState.CONNECTED -> customConnectedImagePath
-        }
         Box(
-            modifier = Modifier.size(buttonSize.dp),
+            modifier = Modifier
+                .size(buttonSize.dp)
+                .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            HomeConnectStateIcon(
-                imagePath = currentImagePath,
-                state = currentState,
-                contentDescription = when (currentState) {
-                    VpnState.DISCONNECTED -> "点击连接 VPN"
-                    VpnState.CONNECTING -> "VPN 连接中"
-                    VpnState.DISCONNECTING -> "VPN 断开中"
-                    VpnState.CONNECTED -> "VPN 已连接"
-                },
-                modifier = Modifier.fillMaxSize()
+            val buttonText = when (displayState) {
+                VpnState.DISCONNECTED -> "未连接"
+                VpnState.CONNECTING -> "连接中"
+                VpnState.DISCONNECTING -> "断开中"
+                VpnState.CONNECTED -> "已连接"
+            }
+            Text(
+                text = buttonText,
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 40.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
+                textAlign = TextAlign.Center
             )
             // 手势层裁剪为圆形，图片本身保持完整显示，避免透明图片的角落可触发。
             Box(
