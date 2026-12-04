@@ -66,7 +66,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import io.github.all2next.vpn.shared.model.SkinSettings
 import io.github.all2next.vpn.shared.model.HomeNavigationStyle
-import io.github.all2next.vpn.shared.model.HomeIconMotionEffect
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 import io.github.all2next.vpn.shared.model.VpnState
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
@@ -75,7 +74,7 @@ import io.github.all2next.vpn.shared.ui.components.SettingsListSectionHeader
 import io.github.all2next.vpn.shared.ui.components.SettingsListSwitchRow
 import java.io.File
 
-// 固定图标和动画列宽，让各状态设置按表格纵向对齐。
+// 固定状态图标列宽，让各状态设置按表格纵向对齐。
 @Composable
 private fun HomeStateSettingsHeader() {
     Row(
@@ -96,13 +95,6 @@ private fun HomeStateSettingsHeader() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
-        Text(
-            text = "动画",
-            modifier = Modifier.width(68.dp),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
     }
 }
 @Composable
@@ -110,13 +102,10 @@ private fun HomeStateSettingsRow(
     title: String,
     imagePath: String?,
     state: VpnState,
-    selectedEffect: HomeIconMotionEffect,
     onChoose: () -> Unit,
-    onReset: () -> Unit,
-    onEffectSelected: (HomeIconMotionEffect) -> Unit
+    onReset: () -> Unit
 ) {
     var imageMenuExpanded by remember { mutableStateOf(false) }
-    var effectMenuExpanded by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -166,39 +155,6 @@ private fun HomeStateSettingsRow(
                             onReset()
                         }
                     )
-                }
-            }
-        }
-        Column(
-            modifier = Modifier.width(68.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Box {
-                OutlinedButton(
-                    onClick = { effectMenuExpanded = true },
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = "${selectedEffect.displayName} ▾",
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-                DropdownMenu(
-                    expanded = effectMenuExpanded,
-                    onDismissRequest = { effectMenuExpanded = false }
-                ) {
-                    HomeIconMotionEffect.entries.forEach { effect ->
-                        DropdownMenuItem(
-                            text = { Text(effect.displayName) },
-                            onClick = {
-                                effectMenuExpanded = false
-                                onEffectSelected(effect)
-                            }
-                        )
-                    }
                 }
             }
         }
@@ -509,61 +465,45 @@ fun SkinSettingsScreen(
                     title = "未连接",
                     imagePath = settings.homeDisconnectedImagePath,
                     state = VpnState.DISCONNECTED,
-                    selectedEffect = settings.homeDisconnectedIconEffect,
                     onChoose = { disconnectedImagePicker.launch(arrayOf("image/*")) },
                     onReset = {
                         val oldPath = settings.homeDisconnectedImagePath
                         updateGlobalSettings { copy(homeDisconnectedImagePath = null) }
                         scope.launch(Dispatchers.IO) { oldPath?.let { File(it).delete() } }
-                    },
-                    onEffectSelected = { effect -> updateGlobalSettings {
-                        copy(homeDisconnectedIconEffect = effect)
-                    } }
+                    }
                 )
                 HomeStateSettingsRow(
                     title = "连接中",
                     imagePath = settings.homeConnectingImagePath,
                     state = VpnState.CONNECTING,
-                    selectedEffect = settings.homeConnectingIconEffect,
                     onChoose = { connectingImagePicker.launch(arrayOf("image/*")) },
                     onReset = {
                         val oldPath = settings.homeConnectingImagePath
                         updateGlobalSettings { copy(homeConnectingImagePath = null) }
                         scope.launch(Dispatchers.IO) { oldPath?.let { File(it).delete() } }
-                    },
-                    onEffectSelected = { effect -> updateGlobalSettings {
-                        copy(homeConnectingIconEffect = effect)
-                    } }
+                    }
                 )
                 HomeStateSettingsRow(
                     title = "断开中",
                     imagePath = settings.homeDisconnectingImagePath,
                     state = VpnState.DISCONNECTING,
-                    selectedEffect = settings.homeDisconnectingIconEffect,
                     onChoose = { disconnectingImagePicker.launch(arrayOf("image/*")) },
                     onReset = {
                         val oldPath = settings.homeDisconnectingImagePath
                         updateGlobalSettings { copy(homeDisconnectingImagePath = null) }
                         scope.launch(Dispatchers.IO) { oldPath?.let { File(it).delete() } }
-                    },
-                    onEffectSelected = { effect -> updateGlobalSettings {
-                        copy(homeDisconnectingIconEffect = effect)
-                    } }
+                    }
                 )
                 HomeStateSettingsRow(
                     title = "已连接",
                     imagePath = settings.homeConnectedImagePath,
                     state = VpnState.CONNECTED,
-                    selectedEffect = settings.homeConnectedIconEffect,
                     onChoose = { connectedImagePicker.launch(arrayOf("image/*")) },
                     onReset = {
                         val oldPath = settings.homeConnectedImagePath
                         updateGlobalSettings { copy(homeConnectedImagePath = null) }
                         scope.launch(Dispatchers.IO) { oldPath?.let { File(it).delete() } }
-                    },
-                    onEffectSelected = { effect -> updateGlobalSettings {
-                        copy(homeConnectedIconEffect = effect)
-                    } }
+                    }
                 )
             }
 

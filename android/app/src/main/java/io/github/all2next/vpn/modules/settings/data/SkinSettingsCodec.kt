@@ -4,7 +4,6 @@ import androidx.datastore.preferences.core.*
 import org.json.JSONArray
 import org.json.JSONObject
 import io.github.all2next.vpn.shared.model.HomeNavigationStyle
-import io.github.all2next.vpn.shared.model.HomeIconMotionEffect
 import io.github.all2next.vpn.shared.model.SkinSettings
 import io.github.all2next.vpn.shared.model.SkinThemeMode
 import io.github.all2next.vpn.shared.model.SpeedTestStage
@@ -40,30 +39,6 @@ internal object SkinSettingsCodec {
                 homeConnectingImagePath = optionalPath("homeConnectingImagePath"),
                 homeDisconnectingImagePath = optionalPath("homeDisconnectingImagePath"),
                 homeConnectedImagePath = optionalPath("homeConnectedImagePath"),
-                homeDisconnectedIconEffect = HomeIconMotionEffect.fromStorage(
-                    storedSettings.optString(
-                        "homeDisconnectedIconEffect",
-                        defaults.homeDisconnectedIconEffect.storageName
-                    ).takeIf(String::isNotBlank)
-                ),
-                homeConnectingIconEffect = HomeIconMotionEffect.fromStorage(
-                    storedSettings.optString(
-                        "homeConnectingIconEffect",
-                        defaults.homeConnectingIconEffect.storageName
-                    ).takeIf(String::isNotBlank)
-                ),
-                homeDisconnectingIconEffect = HomeIconMotionEffect.fromStorage(
-                    storedSettings.optString(
-                        "homeDisconnectingIconEffect",
-                        defaults.homeDisconnectingIconEffect.storageName
-                    ).takeIf(String::isNotBlank)
-                ),
-                homeConnectedIconEffect = HomeIconMotionEffect.fromStorage(
-                    storedSettings.optString(
-                        "homeConnectedIconEffect",
-                        defaults.homeConnectedIconEffect.storageName
-                    ).takeIf(String::isNotBlank)
-                ),
                 showNodeProtocol = storedSettings.optBoolean(
                     "showNodeProtocol",
                     defaults.showNodeProtocol
@@ -101,10 +76,6 @@ internal object SkinSettingsCodec {
         settings.homeConnectingImagePath?.let { put("homeConnectingImagePath", it) }
         settings.homeDisconnectingImagePath?.let { put("homeDisconnectingImagePath", it) }
         settings.homeConnectedImagePath?.let { put("homeConnectedImagePath", it) }
-        put("homeDisconnectedIconEffect", settings.homeDisconnectedIconEffect.storageName)
-        put("homeConnectingIconEffect", settings.homeConnectingIconEffect.storageName)
-        put("homeDisconnectingIconEffect", settings.homeDisconnectingIconEffect.storageName)
-        put("homeConnectedIconEffect", settings.homeConnectedIconEffect.storageName)
         put("showNodeProtocol", settings.showNodeProtocol)
         put("showNodeSecurity", settings.showNodeSecurity)
         put("showNodeTransport", settings.showNodeTransport)
