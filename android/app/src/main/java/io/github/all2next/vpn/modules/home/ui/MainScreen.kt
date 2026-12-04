@@ -308,10 +308,6 @@ internal fun MainScreen(
                             customConnectingImagePath = skinSettings.homeConnectingImagePath,
                             customDisconnectingImagePath = skinSettings.homeDisconnectingImagePath,
                             customConnectedImagePath = skinSettings.homeConnectedImagePath,
-                            disconnectedIconEffect = skinSettings.homeDisconnectedIconEffect,
-                            connectingIconEffect = skinSettings.homeConnectingIconEffect,
-                            disconnectingIconEffect = skinSettings.homeDisconnectingIconEffect,
-                            connectedIconEffect = skinSettings.homeConnectedIconEffect,
                             onClick = {
                                 if (!isTesting) {
                                     onStartVpn { viewModel.toggleVpn() }

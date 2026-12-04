@@ -34,7 +34,7 @@ class AppPreferencesTest {
 
         store.updateData {
             it.toMutablePreferences().apply {
-                this[activeKey] = """{"monetEnabled":false,"baseColorArgb":4279383126,"appIconPresetId":"shield","homeIconEffect":"radial_particle","homeIconEffectEnabled":true,"homeConnectedParticleEffectEnabled":true}"""
+                this[activeKey] = """{"monetEnabled":false,"baseColorArgb":4279383126,"appIconPresetId":"shield","homeIconEffect":"radial_particle","homeIconEffectEnabled":true,"homeConnectedParticleEffectEnabled":true,"homeDisconnectedIconEffect":"rotate","homeConnectingIconEffect":"rotate","homeDisconnectingIconEffect":"breathe","homeConnectedIconEffect":"blink"}"""
             }
         }
         assertEquals(false, preferences.skinSettings.first().monetEnabled)
@@ -48,6 +48,10 @@ class AppPreferencesTest {
         assertFalse(savedSkinSettings.has("homeIconEffect"))
         assertFalse(savedSkinSettings.has("homeIconEffectEnabled"))
         assertFalse(savedSkinSettings.has("homeConnectedParticleEffectEnabled"))
+        assertFalse(savedSkinSettings.has("homeDisconnectedIconEffect"))
+        assertFalse(savedSkinSettings.has("homeConnectingIconEffect"))
+        assertFalse(savedSkinSettings.has("homeDisconnectingIconEffect"))
+        assertFalse(savedSkinSettings.has("homeConnectedIconEffect"))
         assertEquals("""[{"monetEnabled":false}]""", store.data.first()[obsoleteKey])
     }
 }
