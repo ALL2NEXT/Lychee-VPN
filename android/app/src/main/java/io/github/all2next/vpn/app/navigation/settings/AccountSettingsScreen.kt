@@ -5,7 +5,6 @@ import io.github.all2next.vpn.modules.account.ui.*
 import io.github.all2next.vpn.modules.notification.api.Notifications
 import io.github.all2next.vpn.modules.settings.update.checkForAppUpdate
 import kotlinx.coroutines.flow.StateFlow
-import io.github.all2next.vpn.shared.model.SkinSettings
 import io.github.all2next.vpn.shared.model.BackendAppSettings
 import io.github.all2next.vpn.modules.notification.ui.NotificationCenterContent
 import android.content.Intent
@@ -59,7 +58,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
 import io.github.all2next.vpn.modules.settings.ui.AboutSettingsContent
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
-import io.github.all2next.vpn.core.platform.launcher.LauncherIdentityPresets
 import io.github.all2next.vpn.modules.notification.api.ClientNotification
 
 enum class AccountSettingsPage(val routeKey: String, val title: String) {
@@ -78,7 +76,6 @@ internal fun AccountSettingsScreen(
     notificationCenter: Notifications,
     updateBackendUrl: (String) -> Boolean,
     backendSettingsFlow: StateFlow<BackendAppSettings>,
-    skinSettingsFlow: StateFlow<SkinSettings>,
     refreshNodes: () -> Unit,
     onBack: () -> Unit,
     onAccountDeleted: () -> Unit,
@@ -100,7 +97,6 @@ internal fun AccountSettingsScreen(
     val notificationUnreadCount by notificationCenter.notificationUnreadCount.collectAsStateWithLifecycle()
     val isLoadingNotifications by notificationCenter.isLoadingNotifications.collectAsStateWithLifecycle()
     val notificationError by notificationCenter.notificationError.collectAsStateWithLifecycle()
-    val skinSettings by skinSettingsFlow.collectAsStateWithLifecycle()
     var showBackendDialog by remember { mutableStateOf(false) }
     var isCheckingUpdate by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
@@ -306,14 +302,12 @@ internal fun AccountSettingsScreen(
                 )
             }
             if (isAboutPage) {
-                val appIdentity = LauncherIdentityPresets.find(skinSettings.appIconPresetId)
                 AboutSettingsContent(
                     githubUrl = backendSettings.githubUrl,
                     websiteUrl = backendSettings.websiteUrl,
                     feedbackEmail = backendSettings.feedbackEmail,
                     feedbackUrl = backendSettings.feedbackUrl,
                     telegramUrl = backendSettings.telegramUrl,
-                    appIconResourceId = appIdentity.previewIconResource,
                     onOpenBackendDialog = {
                         backendUrlDraft = AppConfig.BACKEND_URL
                         showBackendDialog = true

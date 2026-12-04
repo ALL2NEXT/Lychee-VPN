@@ -32,7 +32,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -42,7 +41,6 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Numbers
-import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material.icons.outlined.SwapHoriz
@@ -75,11 +73,9 @@ import io.github.all2next.vpn.shared.ui.AppScreenScaffold
 import io.github.all2next.vpn.shared.ui.components.SettingsListChoiceRow
 import io.github.all2next.vpn.shared.ui.components.SettingsListSectionHeader
 import io.github.all2next.vpn.shared.ui.components.SettingsListSwitchRow
-import io.github.all2next.vpn.core.platform.launcher.LauncherIdentityPreset
-import io.github.all2next.vpn.core.platform.launcher.LauncherIdentityPresets
 import java.io.File
 
-// 固定图标、动画和粒子列宽，让各状态设置按表格纵向对齐。
+// 固定图标和动画列宽，让各状态设置按表格纵向对齐。
 @Composable
 private fun HomeStateSettingsHeader() {
     Row(
@@ -107,15 +103,6 @@ private fun HomeStateSettingsHeader() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
-        Text(
-            text = "粒子特效",
-            modifier = Modifier.width(56.dp),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            softWrap = false
-        )
     }
 }
 @Composable
@@ -124,11 +111,9 @@ private fun HomeStateSettingsRow(
     imagePath: String?,
     state: VpnState,
     selectedEffect: HomeIconMotionEffect,
-    selectedParticleEnabled: Boolean,
     onChoose: () -> Unit,
     onReset: () -> Unit,
-    onEffectSelected: (HomeIconMotionEffect) -> Unit,
-    onParticleEffectChanged: (Boolean) -> Unit
+    onEffectSelected: (HomeIconMotionEffect) -> Unit
 ) {
     var imageMenuExpanded by remember { mutableStateOf(false) }
     var effectMenuExpanded by remember { mutableStateOf(false) }
@@ -217,15 +202,6 @@ private fun HomeStateSettingsRow(
                 }
             }
         }
-        Column(
-            modifier = Modifier.width(56.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Switch(
-                checked = selectedParticleEnabled,
-                onCheckedChange = onParticleEffectChanged
-            )
-        }
     }
 }
 
@@ -284,19 +260,6 @@ fun SkinSettingsScreen(
 
     fun updateGlobalSettings(update: SkinSettings.() -> SkinSettings) {
         onUpdateSkinSettings { current -> current.update() }
-    }
-
-    fun applyLauncherIdentity(preset: LauncherIdentityPreset) {
-        val oldCustomIconPath = settings.customImagePath
-        updateGlobalSettings {
-            copy(
-                appIconPresetId = preset.id,
-                customImagePath = null
-            )
-        }
-        if (oldCustomIconPath != null) {
-            scope.launch(Dispatchers.IO) { File(oldCustomIconPath).delete() }
-        }
     }
 
     // 主页四种连接状态图分别保存，未设置的状态回退到内置默认图片。
@@ -375,18 +338,6 @@ fun SkinSettingsScreen(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
         ) {
-            val selectedIdentity = LauncherIdentityPresets.find(settings.appIconPresetId)
-            SettingsListSectionHeader("应用图标")
-            SettingsListChoiceRow(
-                icon = Icons.Outlined.Palette,
-                title = "启动器图标",
-                subtitle = selectedIdentity.iconLabel,
-                options = LauncherIdentityPresets.all,
-                selected = selectedIdentity,
-                optionLabel = LauncherIdentityPreset::iconLabel,
-                onSelected = ::applyLauncherIdentity
-            )
-
             SettingsListSectionHeader("全局外观")
             SettingsListChoiceRow(
                 icon = Icons.Outlined.SwapHoriz,
@@ -559,7 +510,6 @@ fun SkinSettingsScreen(
                     imagePath = settings.homeDisconnectedImagePath,
                     state = VpnState.DISCONNECTED,
                     selectedEffect = settings.homeDisconnectedIconEffect,
-                    selectedParticleEnabled = settings.homeDisconnectedParticleEffectEnabled,
                     onChoose = { disconnectedImagePicker.launch(arrayOf("image/*")) },
                     onReset = {
                         val oldPath = settings.homeDisconnectedImagePath
@@ -568,15 +518,6 @@ fun SkinSettingsScreen(
                     },
                     onEffectSelected = { effect -> updateGlobalSettings {
                         copy(homeDisconnectedIconEffect = effect)
-                    } },
-                    onParticleEffectChanged = { enabled -> updateGlobalSettings {
-                        copy(
-                            homeDisconnectedParticleEffectEnabled = enabled,
-                            homeIconEffectEnabled = enabled ||
-                                homeConnectingParticleEffectEnabled ||
-                                homeDisconnectingParticleEffectEnabled ||
-                                homeConnectedParticleEffectEnabled
-                        )
                     } }
                 )
                 HomeStateSettingsRow(
@@ -584,7 +525,6 @@ fun SkinSettingsScreen(
                     imagePath = settings.homeConnectingImagePath,
                     state = VpnState.CONNECTING,
                     selectedEffect = settings.homeConnectingIconEffect,
-                    selectedParticleEnabled = settings.homeConnectingParticleEffectEnabled,
                     onChoose = { connectingImagePicker.launch(arrayOf("image/*")) },
                     onReset = {
                         val oldPath = settings.homeConnectingImagePath
@@ -593,15 +533,6 @@ fun SkinSettingsScreen(
                     },
                     onEffectSelected = { effect -> updateGlobalSettings {
                         copy(homeConnectingIconEffect = effect)
-                    } },
-                    onParticleEffectChanged = { enabled -> updateGlobalSettings {
-                        copy(
-                            homeConnectingParticleEffectEnabled = enabled,
-                            homeIconEffectEnabled = enabled ||
-                                homeDisconnectedParticleEffectEnabled ||
-                                homeDisconnectingParticleEffectEnabled ||
-                                homeConnectedParticleEffectEnabled
-                        )
                     } }
                 )
                 HomeStateSettingsRow(
@@ -609,7 +540,6 @@ fun SkinSettingsScreen(
                     imagePath = settings.homeDisconnectingImagePath,
                     state = VpnState.DISCONNECTING,
                     selectedEffect = settings.homeDisconnectingIconEffect,
-                    selectedParticleEnabled = settings.homeDisconnectingParticleEffectEnabled,
                     onChoose = { disconnectingImagePicker.launch(arrayOf("image/*")) },
                     onReset = {
                         val oldPath = settings.homeDisconnectingImagePath
@@ -618,15 +548,6 @@ fun SkinSettingsScreen(
                     },
                     onEffectSelected = { effect -> updateGlobalSettings {
                         copy(homeDisconnectingIconEffect = effect)
-                    } },
-                    onParticleEffectChanged = { enabled -> updateGlobalSettings {
-                        copy(
-                            homeDisconnectingParticleEffectEnabled = enabled,
-                            homeIconEffectEnabled = enabled ||
-                                homeDisconnectedParticleEffectEnabled ||
-                                homeConnectingParticleEffectEnabled ||
-                                homeConnectedParticleEffectEnabled
-                        )
                     } }
                 )
                 HomeStateSettingsRow(
@@ -634,7 +555,6 @@ fun SkinSettingsScreen(
                     imagePath = settings.homeConnectedImagePath,
                     state = VpnState.CONNECTED,
                     selectedEffect = settings.homeConnectedIconEffect,
-                    selectedParticleEnabled = settings.homeConnectedParticleEffectEnabled,
                     onChoose = { connectedImagePicker.launch(arrayOf("image/*")) },
                     onReset = {
                         val oldPath = settings.homeConnectedImagePath
@@ -643,15 +563,6 @@ fun SkinSettingsScreen(
                     },
                     onEffectSelected = { effect -> updateGlobalSettings {
                         copy(homeConnectedIconEffect = effect)
-                    } },
-                    onParticleEffectChanged = { enabled -> updateGlobalSettings {
-                        copy(
-                            homeConnectedParticleEffectEnabled = enabled,
-                            homeIconEffectEnabled = enabled ||
-                                homeDisconnectedParticleEffectEnabled ||
-                                homeConnectingParticleEffectEnabled ||
-                                homeDisconnectingParticleEffectEnabled
-                        )
                     } }
                 )
             }

@@ -4,9 +4,11 @@ import android.app.Application
 import androidx.datastore.preferences.core.stringPreferencesKey
 import io.github.all2next.vpn.core.datastore.MemoryPreferences
 import io.github.all2next.vpn.shared.model.SkinSettings
+import io.github.all2next.vpn.shared.model.SkinThemeMode
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -17,7 +19,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28], manifest = Config.NONE, application = Application::class)
 class AppPreferencesTest {
     @Test
-    fun appearanceReadsTheSameStoredFieldsAndKeepsLegacyData() = runBlocking {
+    fun appearanceIgnoresRemovedOptionsAndKeepsOtherStoredData() = runBlocking {
         val store = MemoryPreferences()
         val obsoleteKey = stringPreferencesKey("skin_schemes_json")
         val activeKey = stringPreferencesKey("skin_settings_json")
@@ -32,15 +34,20 @@ class AppPreferencesTest {
 
         store.updateData {
             it.toMutablePreferences().apply {
-                this[activeKey] = """{"monetEnabled":false,"appIconPresetId":"shield"}"""
+                this[activeKey] = """{"monetEnabled":false,"baseColorArgb":4279383126,"appIconPresetId":"shield","homeIconEffect":"radial_particle","homeIconEffectEnabled":true,"homeConnectedParticleEffectEnabled":true}"""
             }
         }
         assertEquals(false, preferences.skinSettings.first().monetEnabled)
-        preferences.updateSkinSettings { it.copy(homeIconEffectEnabled = true) }
+        preferences.updateSkinSettings { it.copy(themeMode = SkinThemeMode.DARK) }
         val reloaded = AppPreferences(context, store).skinSettings.first()
         assertEquals(false, reloaded.monetEnabled)
-        assertEquals("shield", reloaded.appIconPresetId)
-        assertEquals(true, reloaded.homeIconEffectEnabled)
+        assertEquals(0xFF123456L, reloaded.baseColorArgb)
+        assertEquals(SkinThemeMode.DARK, reloaded.themeMode)
+        val savedSkinSettings = org.json.JSONObject(checkNotNull(store.data.first()[activeKey]))
+        assertFalse(savedSkinSettings.has("appIconPresetId"))
+        assertFalse(savedSkinSettings.has("homeIconEffect"))
+        assertFalse(savedSkinSettings.has("homeIconEffectEnabled"))
+        assertFalse(savedSkinSettings.has("homeConnectedParticleEffectEnabled"))
         assertEquals("""[{"monetEnabled":false}]""", store.data.first()[obsoleteKey])
     }
 }
