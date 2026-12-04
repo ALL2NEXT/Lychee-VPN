@@ -1,14 +1,10 @@
 package io.github.all2next.vpn.modules.home.ui
 
 import io.github.all2next.vpn.modules.node.api.ui.unlockTestIconResource
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.StopCircle
@@ -27,8 +23,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -41,7 +35,6 @@ import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 import io.github.all2next.vpn.shared.model.VpnState
 import io.github.all2next.vpn.R
-import io.github.all2next.vpn.shared.ui.theme.MonetThemeOverlay
 import io.github.all2next.vpn.modules.node.api.UnlockTestResult
 import io.github.all2next.vpn.modules.node.api.UnlockTestState
 import io.github.all2next.vpn.modules.node.api.LinkTypeTestResult
@@ -64,112 +57,43 @@ internal fun HomeSelectionCard(
     onNodeClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    HomeInfoCard(compact = true, modifier = modifier) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            if (showSelectedGroup) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.FolderOpen,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = "选中组：",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = name,
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.09f)
-                    ) {
-                        Text(
-                            text = groupType,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .clickable(role = Role.Button, onClick = onGroupSwitchClick)
-                            .padding(start = 4.dp, top = 8.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            "切换",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Icon(
-                            Icons.Outlined.ChevronRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
+    Column(modifier = modifier.fillMaxWidth()) {
+        if (showSelectedGroup) {
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onGroupSwitchClick).padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("分组", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(groupType, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (showSelectedGroup && showSelectedNode) {
-                Divider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
-                    thickness = 0.5.dp
+        }
+        if (showSelectedGroup && showSelectedNode) {
+            Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), thickness = 0.5.dp)
+        }
+        if (showSelectedNode) {
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onNodeClick).padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(if (vpnState == VpnState.CONNECTED) "当前节点" else "节点", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = node?.let { "${it.getRegionMarker()} ${it.getDisplayName()}" } ?: "未选择节点",
+                    modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
-            }
-            if (showSelectedNode) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onNodeClick),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Dns,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = if (vpnState == VpnState.CONNECTED) "连接节点" else "选中节点",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = node?.let { "${it.getRegionMarker()} ${it.getDisplayName()}" } ?: "未选择节点",
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text("切换", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                    Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                }
+                Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
 }
 
-/**
- * 首页顶部圆形测试面板：仅展示配置中启用的测试项，并将圆形等分成对应扇形。
- */
+/** 扁平展示首页已配置的五项测速结果。 */
 @Composable
 internal fun HomeTestsCard(
     node: Node?,
@@ -216,137 +140,78 @@ internal fun HomeTestsCard(
         LinkTypeTestState.NOT_CONNECTED -> "未连接"
         LinkTypeTestState.ERROR -> "失败"
     }
-    val metrics = displayedStages.map { stage ->
-        when (stage) {
-            SpeedTestStage.TCPING -> HomeTestSectorItem(
-                label = "TCPing",
-                value = tcping.homeLatency(),
-                color = tcping.latencyColor(),
-                isTesting = isTesting && progressStage == "TCPing"
-            )
-            SpeedTestStage.URL_TEST -> HomeTestSectorItem(
-                label = "204Test",
-                value = urlTest.homeLatency(),
-                color = urlTest.latencyColor(),
-                isTesting = isTesting && progressStage == "URL Test"
-            )
-            SpeedTestStage.BANDWIDTH -> HomeTestSectorItem(
-                label = "带宽",
-                value = (node?.downloadMbps ?: 0f).homeSpeedCompact(),
-                color = MaterialTheme.colorScheme.onSurface,
-                isTesting = isHysteriaBandwidthAdapting ||
-                    (isTesting && progressStage == "带宽测速")
-            )
-            SpeedTestStage.LINK_TYPE -> HomeTestSectorItem(
-                label = "链路",
-                value = linkTypeSummary,
-                color = linkTypeColor,
-                isTesting = isLinkTypeTesting,
-                onClick = { detailsDialog = HomeTestDetails.LINK_TYPE }
-            )
-            SpeedTestStage.IP_QUALITY -> HomeTestSectorItem(
-                label = "解锁",
-                value = unlockSummary,
-                color = MaterialTheme.colorScheme.primary,
-                isTesting = isUnlockTesting,
-                onClick = { detailsDialog = HomeTestDetails.UNLOCK }
-            )
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val primaryStages = displayedStages.filter {
+            it == SpeedTestStage.TCPING || it == SpeedTestStage.URL_TEST || it == SpeedTestStage.BANDWIDTH
         }
-    }
-    val sectorColors = listOf(
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.09f),
-        MaterialTheme.colorScheme.secondary.copy(alpha = 0.09f),
-        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.09f)
-    )
-    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
-
-    Card(
-        modifier = modifier.widthIn(max = 240.dp).fillMaxWidth().aspectRatio(1f),
-        shape = CircleShape,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-        colors = CardDefaults.cardColors(containerColor = MonetThemeOverlay.homePanelSurface)
-    ) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            Canvas(Modifier.fillMaxSize().padding(1.dp)) {
-                val count = metrics.size
-                if (count > 0) {
-                    val diameter = minOf(size.width, size.height)
-                    val radius = diameter / 2f
-                    val center = Offset(size.width / 2f, size.height / 2f)
-                    val topLeft = Offset(center.x - radius, center.y - radius)
-                    val sectorSize = androidx.compose.ui.geometry.Size(diameter, diameter)
-                    val sweepAngle = 360f / count
-
-                    metrics.forEachIndexed { index, _ ->
-                        drawArc(
-                            color = sectorColors[index % sectorColors.size],
-                            startAngle = -90f + index * sweepAngle,
-                            sweepAngle = sweepAngle,
-                            useCenter = true,
-                            topLeft = topLeft,
-                            size = sectorSize
-                        )
-                    }
-
-                    if (count > 1) {
-                        metrics.indices.forEach { index ->
-                            val radians = Math.toRadians((-90f + index * sweepAngle).toDouble()).toFloat()
-                            drawLine(
-                                color = dividerColor,
-                                start = center,
-                                end = Offset(
-                                    x = center.x + radius * kotlin.math.cos(radians),
-                                    y = center.y + radius * kotlin.math.sin(radians)
-                                ),
-                                strokeWidth = 1.dp.toPx()
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (metrics.isNotEmpty()) {
-                val sweepAngle = 360f / metrics.size
-                metrics.forEachIndexed { index, item ->
-                    val angle = if (metrics.size == 1) {
-                        -90f
-                    } else {
-                        -90f + (index + 0.5f) * sweepAngle
-                    }
-                    val radians = Math.toRadians(angle.toDouble()).toFloat()
-                    val radius = maxWidth * 0.28f
-                    HomeTestSectorMetric(
-                        item = item,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .offset(
-                                x = radius * kotlin.math.cos(radians),
-                                y = radius * kotlin.math.sin(radians)
-                            )
-                            .width(maxWidth * 0.31f)
-                    )
-                }
-            }
-
-            Surface(
-                modifier = Modifier.align(Alignment.Center).size(50.dp),
-                shape = CircleShape,
-                color = MonetThemeOverlay.homePanelSurface,
-                border = BorderStroke(1.dp, dividerColor)
+        if (primaryStages.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
-                    onClick = if (hasActiveTest) onInterruptTests else onStartTests,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    Icon(
-                        imageVector = if (hasActiveTest) Icons.Outlined.StopCircle else Icons.Filled.PlayArrow,
-                        contentDescription = if (hasActiveTest) "强制中断测试" else "开始测速",
-                        tint = if (hasActiveTest) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        }
+                primaryStages.forEachIndexed { index, stage ->
+                    if (index > 0) {
+                        Box(Modifier.width(1.dp).height(42.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)))
+                    }
+                    when (stage) {
+                        SpeedTestStage.TCPING -> HomeFlatTestMetric(
+                            label = "TCPing", value = tcping.homeLatencyValue(), unit = tcping.homeLatencyUnit(), color = tcping.latencyColor(),
+                            isTesting = isTesting && progressStage == "TCPing", modifier = Modifier.weight(1f)
+                        )
+                        SpeedTestStage.URL_TEST -> HomeFlatTestMetric(
+                            label = "204Test", value = urlTest.homeLatencyValue(), unit = urlTest.homeLatencyUnit(), color = urlTest.latencyColor(),
+                            isTesting = isTesting && progressStage == "URL Test", modifier = Modifier.weight(1f)
+                        )
+                        SpeedTestStage.BANDWIDTH -> HomeFlatTestMetric(
+                            label = "带宽", value = (node?.downloadMbps ?: 0f).homeSpeedValue(), unit = "Mbps",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            isTesting = isHysteriaBandwidthAdapting || (isTesting && progressStage == "带宽测速"),
+                            modifier = Modifier.weight(1f)
+                        )
+                        else -> Unit
+                    }
+                }
+            }
+        }
+        val hasDetailStages = SpeedTestStage.LINK_TYPE in displayedStages || SpeedTestStage.IP_QUALITY in displayedStages
+        if (hasDetailStages || displayedStages.isNotEmpty()) {
+            if (primaryStages.isNotEmpty()) {
+                Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), thickness = 0.5.dp)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (SpeedTestStage.LINK_TYPE in displayedStages) {
+                    Text(
+                        text = "链路 · $linkTypeSummary",
+                        modifier = Modifier.weight(1f).clickable(role = Role.Button) { detailsDialog = HomeTestDetails.LINK_TYPE },
+                        style = MaterialTheme.typography.bodyMedium, color = linkTypeColor,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
+                }
+                if (SpeedTestStage.IP_QUALITY in displayedStages) {
+                    Text(
+                        text = "解锁 · $unlockSummary",
+                        modifier = Modifier.weight(1f).clickable(role = Role.Button) { detailsDialog = HomeTestDetails.UNLOCK },
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (displayedStages.isNotEmpty()) {
+                    TextButton(
+                        onClick = if (hasActiveTest) onInterruptTests else onStartTests,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (hasActiveTest) Icons.Outlined.StopCircle else Icons.Filled.PlayArrow,
+                            contentDescription = null, modifier = Modifier.size(18.dp),
+                            tint = if (hasActiveTest) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text(if (hasActiveTest) "停止" else "测速", maxLines = 1)
+                    }
                 }
             }
         }
@@ -394,72 +259,46 @@ internal fun HomeTestsCard(
     }
 }
 
-private data class HomeTestSectorItem(
-    val label: String,
-    val value: String,
-    val color: Color,
-    val isTesting: Boolean,
-    val onClick: (() -> Unit)? = null
-)
-
 @Composable
-private fun HomeTestSectorMetric(
-    item: HomeTestSectorItem,
-    modifier: Modifier
+private fun HomeFlatTestMetric(
+    label: String,
+    value: String,
+    unit: String,
+    color: Color,
+    isTesting: Boolean,
+    modifier: Modifier = Modifier
 ) {
-    val clickableModifier = if (item.onClick != null) {
-        Modifier.clickable(role = Role.Button, onClick = { item.onClick.invoke() })
-    } else {
-        Modifier
-    }
     Column(
-        modifier = modifier.then(clickableModifier).padding(horizontal = 2.dp, vertical = 3.dp),
+        modifier = modifier.padding(horizontal = 4.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Row(
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = item.label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (item.onClick != null) {
-                Icon(
-                    imageVector = Icons.Outlined.Info,
-                    contentDescription = "查看详情",
-                    modifier = Modifier.padding(start = 2.dp).size(10.dp),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-        Spacer(Modifier.height(3.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            if (item.isTesting) {
+            if (isTesting) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(9.dp),
+                    modifier = Modifier.size(12.dp),
                     strokeWidth = 1.5.dp,
                     color = MaterialTheme.colorScheme.primary
                 )
-                Spacer(Modifier.width(2.dp))
+                Spacer(Modifier.width(4.dp))
             }
             Text(
-                text = item.value,
-                style = MaterialTheme.typography.labelSmall,
+                text = value,
+                style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = item.color,
+                color = color,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
-                softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
         }
+        Text(
+            unit,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 @Composable
@@ -656,48 +495,13 @@ private fun HomeUnlockTestIcon(id: String) {
     )
 }
 
-@Composable
-private fun HomeInfoCard(
-    title: String? = null,
-    icon: ImageVector? = null,
-    modifier: Modifier = Modifier,
-    badge: String? = null,
-    compact: Boolean = false,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Card(
-        modifier = modifier.widthIn(max = 520.dp).fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-        colors = CardDefaults.cardColors(containerColor = MonetThemeOverlay.homePanelSurface)
-    ) {
-        Column(
-            Modifier.padding(if (compact) 12.dp else 14.dp),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp)
-        ) {
-            if (title != null && icon != null) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(icon, contentDescription = null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                    Text(title, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    badge?.let {
-                        Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.09f)) {
-                            Text(it, Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                }
-            }
-            content()
-        }
-    }
-}
-
-private fun Int.homeLatency(): String = when {
-    this >= 0 -> "${this} ms"
+private fun Int.homeLatencyValue(): String = when {
+    this >= 0 -> this.toString()
     this == -2 -> "超时"
     else -> "未测速"
 }
+
+private fun Int.homeLatencyUnit(): String = if (this >= 0) "ms" else ""
 
 @Composable
 private fun Int.latencyColor(): Color = when {
@@ -706,5 +510,5 @@ private fun Int.latencyColor(): Color = when {
     else -> MaterialTheme.colorScheme.onSurface
 }
 
-private fun Float.homeSpeedCompact(): String =
-    if (isFinite() && this > 0f) "${"%.1f".format(Locale.ROOT, this)}M" else "未测"
+private fun Float.homeSpeedValue(): String =
+    if (isFinite() && this > 0f) "%.1f".format(Locale.ROOT, this) else "未测"

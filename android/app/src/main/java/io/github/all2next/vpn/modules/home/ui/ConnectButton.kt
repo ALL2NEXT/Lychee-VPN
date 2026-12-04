@@ -1,33 +1,36 @@
 package io.github.all2next.vpn.modules.home.ui
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.ripple
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.isSystemInDarkTheme
 import io.github.all2next.vpn.shared.model.VpnState
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -38,117 +41,95 @@ fun ConnectButton(
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
     customLabel: String? = null,
-    /** 是否显示按钮下方的状态文字。 */
     showStatusLabel: Boolean = true,
-    /** 无障碍服务读取的单击和长按动作名称。 */
     clickActionLabel: String = "连接当前节点",
     longClickActionLabel: String = "测速方案",
     enabled: Boolean = true,
     isTesting: Boolean = false,
-    maxButtonSize: Dp = 250.dp
+    maxButtonSize: Dp = 200.dp
 ) {
-    // 测速方案执行期间底层状态仍可能是 DISCONNECTED，主页视觉上应展示“连接中”。
-    val displayState = if (isTesting && vpnState == VpnState.DISCONNECTED) {
-        VpnState.CONNECTING
-    } else {
-        vpnState
+    val isSpeedTesting = isTesting
+    val stateLabel = when {
+        isSpeedTesting -> "测速中"
+        else -> when (vpnState) {
+            VpnState.DISCONNECTED -> "未连接"
+            VpnState.CONNECTING -> "连接中"
+            VpnState.CONNECTED -> "已连接"
+            VpnState.DISCONNECTING -> "断开中"
+        }
     }
-    val isConnecting = displayState == VpnState.CONNECTING || displayState == VpnState.DISCONNECTING
-    val gestureEnabled = enabled && !isConnecting
-
-    // 自适应按钮大小：取屏幕宽度的 65%，但不超过 250dp
+    val dark = isSystemInDarkTheme()
+    val statusColor = when {
+        isSpeedTesting -> if (dark) Color(0xFFD7A6F4) else Color(0xFF7B1FA2)
+        vpnState == VpnState.CONNECTING -> if (dark) Color(0xFF90CAF9) else Color(0xFF1565C0)
+        vpnState == VpnState.CONNECTED -> if (dark) Color(0xFFA5D6A7) else Color(0xFF2E7D32)
+        vpnState == VpnState.DISCONNECTING -> if (dark) Color(0xFFFFCC80) else Color(0xFFEF6C00)
+        else -> MaterialTheme.colorScheme.outline
+    }
     val configuration = LocalConfiguration.current
-    val buttonSize = minOf(maxButtonSize.value.toInt(), (configuration.screenWidthDp * 0.65).toInt())
-
+    val buttonSize = minOf(maxButtonSize.value, configuration.screenWidthDp * 0.48f)
+        .coerceAtLeast(144f).dp
+    val isTransitioning = vpnState == VpnState.CONNECTING || vpnState == VpnState.DISCONNECTING
+    val gestureEnabled = enabled && !isTransitioning
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val longPressEnabled = onLongClick != null && gestureEnabled && !isConnecting
-    val longPressProgress by animateFloatAsState(
-        targetValue = if (isPressed && longPressEnabled) 1f else 0f,
-        animationSpec = tween(
-            durationMillis = if (isPressed) {
-                LocalViewConfiguration.current.longPressTimeoutMillis.toInt()
-            } else {
-                120
-            },
-            easing = if (isPressed) LinearEasing else FastOutSlowInEasing
-        ),
-        label = "speedTestSchemeLongPressProgress"
-    )
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier
-    ) {
+    val longPressEnabled = onLongClick != null && gestureEnabled
+    val effectiveLongClick = onLongClick.takeIf { longPressEnabled }
+    var labelFontSize by remember(stateLabel, buttonSize) {
+        mutableFloatStateOf((buttonSize.value * 0.22f).coerceIn(30f, 42f))
+    }
+
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier) {
         Box(
             modifier = Modifier
-                .size(buttonSize.dp)
-                .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape),
+                .size(buttonSize)
+                .clip(CircleShape)
+                .background(statusColor.copy(alpha = if (dark) 0.18f else 0.1f))
+                .border(2.dp, statusColor, CircleShape)
+                .combinedClickable(
+                    enabled = gestureEnabled,
+                    indication = ripple(bounded = true),
+                    interactionSource = interactionSource,
+                    onClickLabel = if (!isTesting && vpnState == VpnState.DISCONNECTED) clickActionLabel else null,
+                    onLongClickLabel = if (effectiveLongClick != null) longClickActionLabel else null,
+                    onLongClick = effectiveLongClick,
+                    onClick = onClick
+                )
+                .semantics {
+                    contentDescription = when {
+                        isSpeedTesting -> "测速中"
+                        vpnState == VpnState.CONNECTED -> "已连接"
+                        vpnState == VpnState.CONNECTING -> "连接中"
+                        vpnState == VpnState.DISCONNECTING -> "断开中"
+                        else -> "点击连接"
+                    }
+                },
             contentAlignment = Alignment.Center
         ) {
-            val buttonText = when (displayState) {
-                VpnState.DISCONNECTED -> "未连接"
-                VpnState.CONNECTING -> "连接中"
-                VpnState.DISCONNECTING -> "断开中"
-                VpnState.CONNECTED -> "已连接"
-            }
             Text(
-                text = buttonText,
-                color = MaterialTheme.colorScheme.primary,
-                fontSize = 40.sp,
-                fontWeight = FontWeight.Medium,
+                text = customLabel ?: stateLabel,
+                modifier = Modifier.align(Alignment.Center),
+                color = statusColor,
+                fontSize = labelFontSize.sp,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 softWrap = false,
-                textAlign = TextAlign.Center
-            )
-            // 手势层裁剪为圆形，图片本身保持完整显示，避免透明图片的角落可触发。
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape)
-                    .combinedClickable(
-                        enabled = gestureEnabled,
-                        indication = ripple(bounded = true),
-                        interactionSource = interactionSource,
-                        onClickLabel = if (!isTesting && vpnState == VpnState.DISCONNECTED) clickActionLabel else null,
-                        onLongClickLabel = if (onLongClick != null) longClickActionLabel else null,
-                        onLongClick = onLongClick,
-                        onClick = onClick
-                    )
-                    .semantics {
-                        this.contentDescription = when (displayState) {
-                            VpnState.CONNECTED -> "已连接"
-                            VpnState.CONNECTING -> "连接中"
-                            VpnState.DISCONNECTING -> "断开中"
-                            VpnState.DISCONNECTED -> "点击连接"
-                        }
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                onTextLayout = { layout ->
+                    if ((layout.didOverflowWidth || layout.didOverflowHeight) && labelFontSize > 20f) {
+                        labelFontSize = (labelFontSize - 2f).coerceAtLeast(20f)
                     }
+                }
             )
-            if (longPressEnabled && longPressProgress > 0f) {
-                CircularProgressIndicator(
-                    progress = longPressProgress,
-                    modifier = Modifier.fillMaxSize().padding(3.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    strokeWidth = 5.dp
-                )
-            }
         }
 
         if (showStatusLabel) {
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // 状态文本
             Text(
-                text = customLabel ?: when (vpnState) {
-                    VpnState.CONNECTED -> "已连接"
-                    VpnState.CONNECTING -> "连接中..."
-                    VpnState.DISCONNECTING -> "断开中..."
-                    VpnState.DISCONNECTED -> "点击连接"
-                },
+                text = customLabel ?: stateLabel,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = if (customLabel != null) 18.sp else 14.sp,
+                fontSize = MaterialTheme.typography.labelMedium.fontSize,
                 fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.Center,
-                lineHeight = if (customLabel != null) 26.sp else 20.sp
+                textAlign = TextAlign.Center
             )
         }
     }

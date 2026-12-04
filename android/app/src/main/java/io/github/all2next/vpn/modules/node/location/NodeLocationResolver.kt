@@ -47,6 +47,24 @@ object NodeLocationResolver {
         }
     }
 
+    /** 仅根据已检测到的公网 IP 查询地区，不读取节点名称或节点地区信息。 */
+    suspend fun resolveIpCountry(
+        ipAddress: String,
+        methods: List<RegionLookupMethod>,
+        geoIpDatabase: File
+    ): String? = withContext(Dispatchers.IO) {
+        val address = parseNumericAddress(ipAddress) ?: return@withContext null
+        for (method in methods) {
+            val country = when (method) {
+                RegionLookupMethod.NODE_NAME -> null
+                RegionLookupMethod.LOCAL_GEOIP -> XrayGeoIpDatabase.lookup(geoIpDatabase, address)
+                RegionLookupMethod.REMOTE_API -> resolveRemoteCountry(address)
+            }
+            if (country != null) return@withContext country
+        }
+        null
+    }
+
     private suspend fun enrichNode(
         node: Node,
         methods: List<RegionLookupMethod>,
@@ -130,6 +148,19 @@ object NodeLocationResolver {
                     .toList()
             }.getOrDefault(emptyList())
         }
+
+    private fun parseNumericAddress(value: String): InetAddress? {
+        val address = value.trim().removePrefix("[").removeSuffix("]")
+        if (address.isBlank() || '%' in address) return null
+        val looksLikeIpv4 = address.count { it == '.' } == 3 && ':' !in address
+        val looksLikeIpv6 = ':' in address && address.matches(Regex("[0-9a-fA-F:.]+"))
+        if (!looksLikeIpv4 && !looksLikeIpv6) return null
+        if (looksLikeIpv4 && address.split('.').any { part ->
+                part.isEmpty() || part.length > 3 || part.toIntOrNull()?.let { it in 0..255 } != true
+            }
+        ) return null
+        return runCatching { InetAddress.getByName(address) }.getOrNull()
+    }
 
     private fun isPublicAddress(address: InetAddress): Boolean {
         if (

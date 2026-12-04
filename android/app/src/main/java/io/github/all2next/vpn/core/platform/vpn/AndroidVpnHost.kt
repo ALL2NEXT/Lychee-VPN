@@ -69,6 +69,7 @@ internal fun TunProvider.sendTunDescriptor(socket: LocalSocket) {
 internal class AndroidVpnHost(
     private val service: VpnService,
     private val onCellular: () -> Unit = {},
+    private val onNetworkChanged: () -> Unit = {},
     private val perAppInboundSettings: PerAppInboundSettings = PerAppInboundSettings()
 ) : UnderlayController, TunProvider, AutoCloseable {
     override val vpnService: VpnService get() = service
@@ -123,7 +124,9 @@ internal class AndroidVpnHost(
 
     private fun setDefaultNetwork(network: Network?) {
         if (network == currentNetwork) return
+        val hadPreviousNetwork = currentNetwork != null
         currentNetwork = network
+        if (hadPreviousNetwork) onNetworkChanged()
         applyUnderlyingNetwork()
         publishInterface()
         if (network?.let { connectivity.getNetworkCapabilities(it) }

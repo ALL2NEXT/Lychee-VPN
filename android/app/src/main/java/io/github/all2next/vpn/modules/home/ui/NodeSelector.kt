@@ -37,15 +37,15 @@ fun ProxyModeToggle(
             verticalAlignment = Alignment.CenterVertically
         ) {
             ProxyModeToggleOption(
-                label = "全局",
-                selected = isGlobalMode,
-                onClick = { onModeChange(true) },
-                compact = compact
-            )
-            ProxyModeToggleOption(
                 label = "智能",
                 selected = !isGlobalMode,
                 onClick = { onModeChange(false) },
+                compact = compact
+            )
+            ProxyModeToggleOption(
+                label = "全局",
+                selected = isGlobalMode,
+                onClick = { onModeChange(true) },
                 compact = compact
             )
         }
