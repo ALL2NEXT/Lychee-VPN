@@ -39,7 +39,6 @@ internal class HomeViewModel(
     val lanInboundSettings = connection.lanInboundSettings
     val cellularWarning = connection.cellularWarning
     val vpnState = connection.vpnState
-    val runtimeMonitorState = connection.runtimeMonitorState
     val ipAddressDetectionState = connection.ipAddressDetectionState
     private val _ipCountryCodes = MutableStateFlow<Map<String, String>>(emptyMap())
     val ipCountryCodes = _ipCountryCodes.asStateFlow()

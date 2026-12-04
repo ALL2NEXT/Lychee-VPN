@@ -232,7 +232,15 @@ class BoxVpnService : VpnService() {
                                     nextReportAt = SystemClock.elapsedRealtime() + TRAFFIC_REPORT_INTERVAL_MS
                                 }
                                 if (controller.isCurrent(ticket)) {
-                                    ServiceManager.runtimeMonitor.sampleTraffic(runtimeOwner, ticket, session)
+                                    val trafficRate = ServiceManager.runtimeMonitor.sampleTraffic(runtimeOwner, ticket, session)
+                                    if (controller.isCurrent(ticket)) {
+                                        notificationFactory.update(
+                                            currentNodeName ?: name,
+                                            currentNodeGroupName,
+                                            settings.proxyMode,
+                                            trafficRate
+                                        )
+                                    }
                                 }
                             }
                         }
