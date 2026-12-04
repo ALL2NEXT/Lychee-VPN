@@ -100,6 +100,7 @@ internal fun HomeTestsCard(
     displayStages: List<SpeedTestStage>,
     isTesting: Boolean,
     isHysteriaBandwidthAdapting: Boolean,
+    hasActiveTest: Boolean,
     progressFlow: StateFlow<SpeedTestProgress?>,
     ipTestState: UnlockTestUiState,
     linkTypeResult: LinkTypeTestResult,
@@ -110,8 +111,6 @@ internal fun HomeTestsCard(
     val progress by progressFlow.collectAsStateWithLifecycle()
     var detailsDialog by remember { mutableStateOf<HomeTestDetails?>(null) }
     val displayedStages = SpeedTestStage.entries.filter { it in displayStages }
-    val hasActiveTest = isTesting || isHysteriaBandwidthAdapting || ipTestState.isRunning ||
-        linkTypeResult.state == LinkTypeTestState.TESTING
     val tcping = node?.tcpingLatency ?: -1
     val urlTest = node?.urlTestLatency ?: -1
     val progressStage = progress?.stage
@@ -163,7 +162,7 @@ internal fun HomeTestsCard(
                             isTesting = isTesting && progressStage == "URL Test", modifier = Modifier.weight(1f)
                         )
                         SpeedTestStage.BANDWIDTH -> HomeFlatTestMetric(
-                            label = "带宽", value = (node?.downloadMbps ?: 0f).homeSpeedValue(), unit = "Mbps",
+                            label = "带宽测速", value = (node?.downloadMbps ?: 0f).homeSpeedValue(), unit = "Mbps",
                             color = MaterialTheme.colorScheme.onSurface,
                             isTesting = isHysteriaBandwidthAdapting || (isTesting && progressStage == "带宽测速"),
                             modifier = Modifier.weight(1f)
@@ -173,46 +172,46 @@ internal fun HomeTestsCard(
                 }
             }
         }
-        val hasDetailStages = SpeedTestStage.LINK_TYPE in displayedStages || SpeedTestStage.IP_QUALITY in displayedStages
-        if (hasDetailStages || displayedStages.isNotEmpty()) {
-            if (primaryStages.isNotEmpty()) {
-                Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), thickness = 0.5.dp)
+        if (SpeedTestStage.LINK_TYPE in displayedStages) {
+            HomeTestDetailsRow("链路类型检测", linkTypeSummary, linkTypeColor) {
+                detailsDialog = HomeTestDetails.LINK_TYPE
             }
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+        }
+        if (SpeedTestStage.IP_QUALITY in displayedStages) {
+            HomeTestDetailsRow("流媒体与 AI 解锁检测", unlockSummary, MaterialTheme.colorScheme.primary) {
+                detailsDialog = HomeTestDetails.UNLOCK
+            }
+        }
+        if (displayedStages.isEmpty()) {
+            Text("当前未启用检测项", style = MaterialTheme.typography.bodyMedium)
+        }
+        if (hasActiveTest) {
+            val current = progress
+            val count = if (current != null && current.total > 0) " · ${current.completed}/${current.total}" else ""
+            Text((current?.stage ?: "检测中") + count, style = MaterialTheme.typography.bodySmall)
+            if (current != null && current.total > 0) {
+                LinearProgressIndicator(
+                    progress = { (current.completed.toFloat() / current.total).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+        }
+        if (hasActiveTest || displayedStages.isNotEmpty()) {
+            TextButton(
+                onClick = if (hasActiveTest) onInterruptTests else onStartTests,
+                modifier = Modifier.align(Alignment.End),
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = if (hasActiveTest) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                )
             ) {
-                if (SpeedTestStage.LINK_TYPE in displayedStages) {
-                    Text(
-                        text = "链路 · $linkTypeSummary",
-                        modifier = Modifier.weight(1f).clickable(role = Role.Button) { detailsDialog = HomeTestDetails.LINK_TYPE },
-                        style = MaterialTheme.typography.bodyMedium, color = linkTypeColor,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (SpeedTestStage.IP_QUALITY in displayedStages) {
-                    Text(
-                        text = "解锁 · $unlockSummary",
-                        modifier = Modifier.weight(1f).clickable(role = Role.Button) { detailsDialog = HomeTestDetails.UNLOCK },
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (displayedStages.isNotEmpty()) {
-                    TextButton(
-                        onClick = if (hasActiveTest) onInterruptTests else onStartTests,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (hasActiveTest) Icons.Outlined.StopCircle else Icons.Filled.PlayArrow,
-                            contentDescription = null, modifier = Modifier.size(18.dp),
-                            tint = if (hasActiveTest) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(Modifier.width(3.dp))
-                        Text(if (hasActiveTest) "停止" else "测速", maxLines = 1)
-                    }
-                }
+                Icon(
+                    imageVector = if (hasActiveTest) Icons.Outlined.StopCircle else Icons.Filled.PlayArrow,
+                    contentDescription = null, modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(if (hasActiveTest) "停止检测" else "开始检测")
             }
         }
     }
@@ -256,6 +255,19 @@ internal fun HomeTestsCard(
             }
         )
         null -> Unit
+    }
+}
+
+@Composable
+private fun HomeTestDetailsRow(label: String, summary: String, color: Color, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Text(summary, style = MaterialTheme.typography.bodyMedium, color = color)
+        Icon(Icons.Outlined.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp), tint = color)
     }
 }
 

@@ -59,6 +59,7 @@ class BoxVpnService : VpnService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val controller = CoreSessionController()
+    private val runtimeOwner = Any()
     private val failoverMonitor = VpnFailoverMonitor(this, controller, { activeNode }, ::updateActiveFailoverNode)
     private val sessionFactory = VpnSessionFactory()
     private val notificationFactory by lazy {
@@ -126,6 +127,7 @@ class BoxVpnService : VpnService() {
         preserveFailoverState: Boolean = false
     ) {
         val ticket = controller.invalidate()
+        ServiceManager.runtimeMonitor.stop(runtimeOwner)
         operation?.cancel()
         operation = serviceScope.launch {
             operations.withLock {
@@ -176,6 +178,7 @@ class BoxVpnService : VpnService() {
                         val session = controller.replace(ticket) {
                             sessionFactory.start(applicationContext, serviceScope, prepared, vpnHost) { message ->
                                 if (controller.isCurrent(ticket) && !destroyed) {
+                                    ServiceManager.runtimeMonitor.stop(runtimeOwner, ticket)
                                     ServiceManager.notifyError(message)
                                     serviceScope.launch(Dispatchers.Main) {
                                         if (controller.isCurrent(ticket)) stopVpn()
@@ -197,6 +200,8 @@ class BoxVpnService : VpnService() {
                         internalSocksEndpoint = session.endpoint
                         isRunning = true
                         withContext(Dispatchers.Main) {
+                            if (!controller.isCurrent(ticket) || destroyed) throw CancellationException()
+                            ServiceManager.runtimeMonitor.start(runtimeOwner, ticket)
                             foreground(node.name, currentNodeGroupName, settings.proxyMode)
                             ServiceManager.notifyConnected(node)
                         }
@@ -226,6 +231,9 @@ class BoxVpnService : VpnService() {
                                     }
                                     nextReportAt = SystemClock.elapsedRealtime() + TRAFFIC_REPORT_INTERVAL_MS
                                 }
+                                if (controller.isCurrent(ticket)) {
+                                    ServiceManager.runtimeMonitor.sampleTraffic(runtimeOwner, ticket, session)
+                                }
                             }
                         }
                         Log.i(TAG, "Native VPN started: core=${prepared.selectedCore}, inbound=${prepared.core.inboundMode}")
@@ -251,6 +259,7 @@ class BoxVpnService : VpnService() {
     }
 
     private suspend fun updateActiveFailoverNode(node: Node, proxyMode: ProxyMode, ticket: Long) {
+        if (activeNode?.id != node.id) ServiceManager.runtimeMonitor.outboundChanged(runtimeOwner, ticket)
         activeNode = node
         currentNodeName = node.name
         currentNodeGroupName = node.getConnectionGroupName()
@@ -264,6 +273,7 @@ class BoxVpnService : VpnService() {
 
     private fun stopVpn() {
         val ticket = controller.invalidate()
+        ServiceManager.runtimeMonitor.stop(runtimeOwner)
         isRunning = false
         operation?.cancel()
         operation = serviceScope.launch {
@@ -280,6 +290,7 @@ class BoxVpnService : VpnService() {
 
     private suspend fun cleanup() {
         if (owner !== this) return
+        ServiceManager.runtimeMonitor.stop(runtimeOwner)
         failoverJob?.cancelAndJoin()
         failoverJob = null
         trafficJob?.cancelAndJoin()
@@ -332,6 +343,7 @@ class BoxVpnService : VpnService() {
     override fun onDestroy() {
         destroyed = true
         controller.invalidate()
+        ServiceManager.runtimeMonitor.stop(runtimeOwner)
         serviceScope.cancel()
         if (owner === this) {
             isRunning = false

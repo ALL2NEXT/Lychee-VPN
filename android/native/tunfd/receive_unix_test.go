@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -18,7 +19,13 @@ import (
 func TestReceive(t *testing.T) {
 	for _, count := range []int{0, 1, 2} {
 		t.Run(fmt.Sprintf("%d-descriptors", count), func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "tun.sock")
+			var path string
+			if runtime.GOOS == "android" {
+				// Android's runners connect to abstract sockets; the shell cannot bind a pathname under /data/local/tmp.
+				path = fmt.Sprintf("@tunfd-test-%d-%d", os.Getpid(), count)
+			} else {
+				path = filepath.Join(t.TempDir(), "tun.sock")
+			}
 			listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 			if err != nil {
 				t.Fatal(err)

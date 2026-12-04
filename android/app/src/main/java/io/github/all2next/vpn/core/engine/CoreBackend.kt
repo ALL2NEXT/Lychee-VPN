@@ -75,6 +75,16 @@ internal data class PreparedCore(val core: ProxyCore, val request: CoreRequest, 
 
 internal data class CoreTraffic(val upload: Long, val download: Long)
 
+internal data class CoreTrafficSample(
+    val total: CoreTraffic,
+    val sampledAtMillis: Long?,
+    val receivedAtMillis: Long,
+    val counterGeneration: Long
+)
+
+/** TUN and LAN are disjoint. Their child processes can report at different times. */
+internal data class CoreTrafficSamples(val tun: CoreTrafficSample?, val lan: CoreTrafficSample?)
+
 internal fun sumTraffic(first: CoreTraffic?, second: CoreTraffic?): CoreTraffic? =
     if (first == null) second else if (second == null) first
     else CoreTraffic(first.upload + second.upload, first.download + second.download)
@@ -84,6 +94,7 @@ internal interface CoreSession : AutoCloseable {
     val endpoint: LocalSocksEndpoint
     val socksPort: Int get() = endpoint.port
     fun traffic(): CoreTraffic? = null
+    fun runtimeTraffic(): CoreTrafficSamples? = null
     fun selectedOutboundTag(): String? = null
     /** Select an already loaded outbound without restarting the core or VPN tunnel. */
     fun selectOutboundTag(tag: String): Boolean = false

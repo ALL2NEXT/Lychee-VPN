@@ -12,6 +12,7 @@ import io.github.all2next.vpn.shared.model.FailoverRuntimeStatus
  * VPN服务管理器 - 单例
  */
 internal object ServiceManager {
+    val runtimeMonitor = RuntimeMonitor()
     
     private val _vpnState = MutableStateFlow(VpnState.DISCONNECTED)
     val vpnState: StateFlow<VpnState> = _vpnState.asStateFlow()

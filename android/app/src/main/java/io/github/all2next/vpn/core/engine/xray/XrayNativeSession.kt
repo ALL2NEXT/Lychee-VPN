@@ -27,6 +27,7 @@ internal class XrayNativeSession(
 
     override fun lanTraffic() = delegate.lanTraffic()
     override fun traffic() = delegate.traffic()
+    override fun runtimeTraffic() = delegate.runtimeTraffic()
 
     override fun selectedOutboundTag() = delegate.selectedOutboundTag()
 
