@@ -4,7 +4,6 @@ import androidx.datastore.preferences.core.*
 import org.json.JSONArray
 import org.json.JSONObject
 import io.github.all2next.vpn.shared.model.HomeNavigationStyle
-import io.github.all2next.vpn.shared.model.HomeIconEffect
 import io.github.all2next.vpn.shared.model.HomeIconMotionEffect
 import io.github.all2next.vpn.shared.model.SkinSettings
 import io.github.all2next.vpn.shared.model.SkinThemeMode
@@ -27,10 +26,6 @@ internal object SkinSettingsCodec {
                 .takeIf { it.isNotBlank() && it != JSONObject.NULL.toString() }
 
             return SkinSettings(
-                appIconPresetId = storedSettings.optString(
-                    "appIconPresetId",
-                    SkinSettings.DEFAULT_APP_ICON_PRESET_ID
-                ).trim().ifBlank { SkinSettings.DEFAULT_APP_ICON_PRESET_ID },
                 baseColorArgb = normalizeSkinColor(
                     storedSettings.optLong("baseColorArgb", defaults.baseColorArgb)
                 ),
@@ -41,18 +36,10 @@ internal object SkinSettingsCodec {
                     storedSettings.optString("navigationStyle").takeIf(String::isNotBlank)
                 ),
                 monetEnabled = storedSettings.optBoolean("monetEnabled", defaults.monetEnabled),
-                customImagePath = optionalPath("customImagePath"),
                 homeDisconnectedImagePath = optionalPath("homeDisconnectedImagePath"),
                 homeConnectingImagePath = optionalPath("homeConnectingImagePath"),
                 homeDisconnectingImagePath = optionalPath("homeDisconnectingImagePath"),
                 homeConnectedImagePath = optionalPath("homeConnectedImagePath"),
-                homeIconEffect = HomeIconEffect.fromStorage(
-                    storedSettings.optString("homeIconEffect").takeIf(String::isNotBlank)
-                ),
-                homeIconEffectEnabled = storedSettings.optBoolean(
-                    "homeIconEffectEnabled",
-                    defaults.homeIconEffectEnabled
-                ),
                 homeDisconnectedIconEffect = HomeIconMotionEffect.fromStorage(
                     storedSettings.optString(
                         "homeDisconnectedIconEffect",
@@ -76,22 +63,6 @@ internal object SkinSettingsCodec {
                         "homeConnectedIconEffect",
                         defaults.homeConnectedIconEffect.storageName
                     ).takeIf(String::isNotBlank)
-                ),
-                homeDisconnectedParticleEffectEnabled = storedSettings.optBoolean(
-                    "homeDisconnectedParticleEffectEnabled",
-                    defaults.homeDisconnectedParticleEffectEnabled
-                ),
-                homeConnectingParticleEffectEnabled = storedSettings.optBoolean(
-                    "homeConnectingParticleEffectEnabled",
-                    defaults.homeConnectingParticleEffectEnabled
-                ),
-                homeDisconnectingParticleEffectEnabled = storedSettings.optBoolean(
-                    "homeDisconnectingParticleEffectEnabled",
-                    defaults.homeDisconnectingParticleEffectEnabled
-                ),
-                homeConnectedParticleEffectEnabled = storedSettings.optBoolean(
-                    "homeConnectedParticleEffectEnabled",
-                    defaults.homeConnectedParticleEffectEnabled
                 ),
                 showNodeProtocol = storedSettings.optBoolean(
                     "showNodeProtocol",
@@ -122,26 +93,18 @@ internal object SkinSettingsCodec {
     }
 
     internal fun encodeSkinSettings(settings: SkinSettings): String = JSONObject().apply {
-        put("appIconPresetId", settings.appIconPresetId)
         put("baseColorArgb", normalizeSkinColor(settings.baseColorArgb))
         put("themeMode", settings.themeMode.storageName)
         put("navigationStyle", settings.navigationStyle.storageName)
         put("monetEnabled", settings.monetEnabled)
-        settings.customImagePath?.let { put("customImagePath", it) }
         settings.homeDisconnectedImagePath?.let { put("homeDisconnectedImagePath", it) }
         settings.homeConnectingImagePath?.let { put("homeConnectingImagePath", it) }
         settings.homeDisconnectingImagePath?.let { put("homeDisconnectingImagePath", it) }
         settings.homeConnectedImagePath?.let { put("homeConnectedImagePath", it) }
-        put("homeIconEffect", settings.homeIconEffect.storageName)
-        put("homeIconEffectEnabled", settings.homeIconEffectEnabled)
         put("homeDisconnectedIconEffect", settings.homeDisconnectedIconEffect.storageName)
         put("homeConnectingIconEffect", settings.homeConnectingIconEffect.storageName)
         put("homeDisconnectingIconEffect", settings.homeDisconnectingIconEffect.storageName)
         put("homeConnectedIconEffect", settings.homeConnectedIconEffect.storageName)
-        put("homeDisconnectedParticleEffectEnabled", settings.homeDisconnectedParticleEffectEnabled)
-        put("homeConnectingParticleEffectEnabled", settings.homeConnectingParticleEffectEnabled)
-        put("homeDisconnectingParticleEffectEnabled", settings.homeDisconnectingParticleEffectEnabled)
-        put("homeConnectedParticleEffectEnabled", settings.homeConnectedParticleEffectEnabled)
         put("showNodeProtocol", settings.showNodeProtocol)
         put("showNodeSecurity", settings.showNodeSecurity)
         put("showNodeTransport", settings.showNodeTransport)

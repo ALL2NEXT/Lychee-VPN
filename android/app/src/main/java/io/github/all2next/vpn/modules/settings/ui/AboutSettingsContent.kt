@@ -24,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.core.graphics.drawable.toBitmap
@@ -40,15 +39,12 @@ internal fun AboutSettingsContent(
     feedbackEmail: String,
     feedbackUrl: String,
     telegramUrl: String,
-    appIconResourceId: Int,
     onOpenBackendDialog: () -> Unit
 ) {
     val context = LocalContext.current
-    val resources = LocalResources.current
     val configuration = LocalConfiguration.current
-    val appIcon = remember(appIconResourceId, configuration) {
-        val drawable = resources.getDrawable(appIconResourceId, context.theme)
-            ?: context.packageManager.getApplicationIcon(context.packageName)
+    val appIcon = remember(configuration) {
+        val drawable = context.packageManager.getApplicationIcon(context.packageName)
         drawable.toBitmap(
             width = drawable.intrinsicWidth.coerceAtLeast(1),
             height = drawable.intrinsicHeight.coerceAtLeast(1)

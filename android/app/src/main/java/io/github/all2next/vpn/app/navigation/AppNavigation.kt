@@ -13,7 +13,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -26,7 +25,6 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import io.github.all2next.vpn.app.navigation.AppRoute
-import io.github.all2next.vpn.core.platform.launcher.LauncherIdentityManager
 import io.github.all2next.vpn.app.navigation.settings.AccountSettingsPage
 import io.github.all2next.vpn.app.navigation.settings.AccountSettingsScreen
 import io.github.all2next.vpn.modules.account.ui.StartupAccountScreen
@@ -84,12 +82,6 @@ internal fun AppNavigation(
     val isStartupAccountActionInProgress by
         client.account.isStartupAccountActionInProgress.collectAsStateWithLifecycle()
     val accountMessage by client.account.accountMessage.collectAsStateWithLifecycle()
-    LaunchedEffect(skinSettings.appIconPresetId) {
-        LauncherIdentityManager.apply(
-            activity,
-            skinSettings.appIconPresetId
-        )
-    }
     AppTheme(skinSettings = skinSettings) {
         Surface(
             modifier = Modifier.fillMaxSize(),
@@ -396,7 +388,6 @@ internal fun AppNavigation(
                                         notificationCenter = client.notifications,
                                         updateBackendUrl = client.settings::updateBackendUrl,
                                         backendSettingsFlow = client.subscriptions.backendSettings,
-                                        skinSettingsFlow = client.settings.skinSettings,
                                         refreshNodes = { client.subscriptions.refreshNodes() },
                                         onBack = {
                                             selectedDestination = HomeDestination.HOME
@@ -571,7 +562,6 @@ internal fun AppNavigation(
                             notificationCenter = client.notifications,
                             updateBackendUrl = client.settings::updateBackendUrl,
                             backendSettingsFlow = client.subscriptions.backendSettings,
-                            skinSettingsFlow = client.settings.skinSettings,
                             refreshNodes = { client.subscriptions.refreshNodes() },
                             onBack = { navController.popBackStack() },
                             onAccountDeleted = { activity.finishAndRemoveTask() },
