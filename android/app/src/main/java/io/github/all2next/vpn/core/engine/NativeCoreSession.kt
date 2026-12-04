@@ -20,6 +20,7 @@ import io.github.all2next.vpn.shared.model.ProxyCore
 import io.github.all2next.vpn.core.engine.assets.RoutingAssetsRepository
 import io.github.all2next.vpn.core.platform.vpn.TunProvider
 import io.github.all2next.vpn.core.platform.vpn.TunnelSpec
+import io.github.all2next.vpn.core.platform.process.NativeRunnerControl
 import io.github.all2next.vpn.core.platform.process.awaitExit
 import io.github.all2next.vpn.core.platform.process.isRunningCompat
 import io.github.all2next.vpn.core.platform.vpn.sendTunDescriptor
@@ -47,11 +48,11 @@ internal class NativeCoreSession(
     private val ready = CompletableDeferred<Unit>()
     private val output = NativeProcessOutput()
     private val lanCounter = LanTrafficCounter()
-    private val tunCounter = LanTrafficCounter()
+    private val runtimeLan = RuntimeTrafficCounter()
+    private val runtimeTun = RuntimeTrafficCounter()
+    private val control = NativeRunnerControl()
     private val connections = Collections.synchronizedSet(mutableSetOf<LocalSocket>())
-    private val controlWriteLock = Any()
     private var server: LocalServerSocket? = null
-    @Volatile private var controlSocket: LocalSocket? = null
     private var process: Process? = null
     private var configFile: File? = null
     @Volatile private var tunProvider: TunProvider? = null
@@ -103,13 +104,15 @@ internal class NativeCoreSession(
             }
             val started = processBuilder.start()
             process = started
+            control.started()
             scope.launch {
                 val readError = output.read(started.inputStream) { line ->
                     val event = runCatching { JsonParser.parseString(line).asJsonObject }.getOrNull()
                     when (event?.get("event")?.asString) {
                         "ready" -> ready.complete(Unit)
-                        "lan-traffic" -> lanCounter.record(event)
-                        "tun-traffic" -> tunCounter.record(event)
+                        "lan-traffic" -> runtimeLan.record(event, lanCounter.record(event))
+                        "tun-traffic" -> runtimeTun.record(event)
+                        "runtime-stats" -> control.record(event)
                         "outbound" -> selectedOutboundTag = event.get("tag")?.asString
                         "error" -> {
                             val message = event.get("message")?.asString.orEmpty()
@@ -121,6 +124,7 @@ internal class NativeCoreSession(
                     }
                 }
                 val exitCode = runCatching { started.exitValue() }.getOrDefault(-1)
+                if (!started.isRunningCompat) control.exited()
                 ready.completeExceptionally(
                     IllegalStateException("$processLabel 原生运行器启动失败 ($exitCode)")
                 )
@@ -153,34 +157,18 @@ internal class NativeCoreSession(
                     header.append(value.toChar())
                 }
                 when (header.toString()) {
-                    "WATCH $token" -> {
-                        controlSocket = socket
-                        socket.soTimeout = 0
-                        input.read()
-                    }
+                    "WATCH $token" -> control.watch(socket)
                     "TUN $token" -> tunProvider?.sendTunDescriptor(socket)
                 }
             }
         } catch (_: Exception) {
             // Closing the session interrupts the pending liveness channel.
         } finally {
-            if (controlSocket === socket) controlSocket = null
             connections.remove(socket)
         }
     }
 
-    fun sendControlCommand(command: String): Boolean {
-        if (command.isBlank() || command.any { it == '\n' || it == '\r' }) return false
-        return synchronized(controlWriteLock) {
-            val socket = controlSocket ?: return@synchronized false
-            runCatching {
-                socket.outputStream.apply {
-                    write((command + "\n").toByteArray(Charsets.UTF_8))
-                    flush()
-                }
-            }.isSuccess
-        }
-    }
+    fun sendControlCommand(command: String): Boolean = control.send(command)
 
     private fun notifyFailure(message: String) {
         try { onFailure(message) } catch (error: Exception) {
@@ -189,7 +177,9 @@ internal class NativeCoreSession(
     }
 
     override fun lanTraffic(): CoreTraffic? = lanCounter.total
-    override fun traffic(): CoreTraffic? = sumTraffic(tunCounter.total, lanCounter.total)
+    // Keep the existing accounting feed. Raw TUN events feed the local monitor.
+    override fun traffic(): CoreTraffic? = lanTraffic()
+    override fun runtimeTraffic() = CoreTrafficSamples(runtimeTun.latest, runtimeLan.latest)
 
     override fun selectedOutboundTag(): String? = selectedOutboundTag
 
@@ -218,6 +208,7 @@ internal class NativeCoreSession(
         configFile?.delete()
         configFile = null
         check(running?.isRunningCompat != true) { "$processLabel 进程无法停止" }
+        control.exited()
         process = null
     }
 

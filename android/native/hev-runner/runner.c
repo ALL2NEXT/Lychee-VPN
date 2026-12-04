@@ -1,21 +1,24 @@
 /*
  * Android process wrapper for hev-socks5-tunnel.
  *
- * Packet data stays inside HEV. The private control socket transfers only the
- * Android TUN descriptor and parent liveness. stdout carries lifecycle events
- * and aggregate counters.
+ * Packet data stays inside HEV. The private control socket transfers the TUN
+ * descriptor, tracks parent liveness and accepts resource requests. stdout
+ * carries lifecycle events and aggregate counters.
  */
 
 #include <errno.h>
 #include <fcntl.h>
+#include <inttypes.h>
 #include <stddef.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <lwip/init.h>
@@ -66,11 +69,64 @@ emit_traffic (void)
 {
     char line[CONTROL_BUFFER];
     size_t tx_packets, tx_bytes, rx_packets, rx_bytes;
+    struct timespec now;
+    int64_t sample_ms = -1;
 
     hev_socks5_tunnel_stats (&tx_packets, &tx_bytes, &rx_packets, &rx_bytes);
+    if (clock_gettime (CLOCK_MONOTONIC, &now) == 0)
+        sample_ms = (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
     snprintf (line, sizeof (line),
-              "{\"event\":\"traffic\",\"upload\":%zu,\"download\":%zu}",
-              tx_bytes, rx_bytes);
+              "{\"event\":\"traffic\",\"upload\":%zu,\"download\":%zu,\"sampleMs\":%" PRId64 "}",
+              tx_bytes, rx_bytes, sample_ms);
+    emit_line (line);
+}
+
+static int64_t
+read_pss (const char *path)
+{
+    FILE *file = fopen (path, "r");
+    char line[CONTROL_BUFFER];
+    int64_t total = 0;
+    if (!file)
+        return 0;
+    while (fgets (line, sizeof (line), file)) {
+        int64_t value;
+        char unit[3];
+        if (strncmp (line, "Pss:", 4) != 0)
+            continue;
+        if (sscanf (line + 4, "%" SCNd64 " %2s", &value, unit) != 2 ||
+            value < 0 || strcmp (unit, "kB") != 0) {
+            total = 0;
+            break;
+        }
+        total += value;
+    }
+    if (ferror (file))
+        total = 0;
+    fclose (file);
+    return total;
+}
+
+static void
+emit_runtime_stats (uint64_t request, const char *metrics)
+{
+    struct rusage usage;
+    int64_t cpu_ms = -1;
+    int64_t pss_kib = 0;
+    char line[CONTROL_BUFFER];
+    if ((!strcmp (metrics, "CPU") || !strcmp (metrics, "BOTH")) &&
+        getrusage (RUSAGE_SELF, &usage) == 0) {
+        cpu_ms = ((int64_t)usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) * 1000 +
+                 (usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1000;
+    }
+    if (!strcmp (metrics, "PSS") || !strcmp (metrics, "BOTH")) {
+        pss_kib = read_pss ("/proc/self/smaps_rollup");
+        if (pss_kib == 0)
+            pss_kib = read_pss ("/proc/self/smaps");
+    }
+    snprintf (line, sizeof (line),
+              "{\"event\":\"runtime-stats\",\"request\":%" PRIu64 ",\"cpuMs\":%" PRId64 ",\"pssKiB\":%" PRId64 "}",
+              request, cpu_ms, pss_kib);
     emit_line (line);
 }
 
@@ -240,10 +296,22 @@ done:
 static void *
 watcher_entry (void *unused)
 {
-    char byte;
+    char line[CONTROL_BUFFER];
+    int fd = dup (watch_fd);
+    FILE *watch = fd < 0 ? NULL : fdopen (fd, "r");
     (void)unused;
 
-    (void)read (watch_fd, &byte, sizeof (byte));
+    if (watch) {
+        while (fgets (line, sizeof (line), watch)) {
+            uint64_t request;
+            char metrics[5], extra;
+            if (sscanf (line, "RUNTIME %" SCNu64 " %4s %c", &request, metrics, &extra) == 2)
+                emit_runtime_stats (request, metrics);
+        }
+        fclose (watch);
+    } else if (fd >= 0) {
+        close (fd);
+    }
     while (!atomic_load (&tunnel_ready) && !atomic_load (&tunnel_done))
         usleep (10 * 1000);
     if (atomic_load (&tunnel_ready) && !atomic_load (&tunnel_done))
@@ -316,9 +384,9 @@ main (int argc, char **argv)
         pthread_create (&tunnel_thread, NULL, tunnel_entry, NULL) != 0) {
         atomic_store (&tunnel_done, 1);
         shutdown (watch_fd, SHUT_RDWR);
-        close (watch_fd);
         if (watcher_created)
             pthread_join (watcher_thread, NULL);
+        close (watch_fd);
         if (stats_created)
             pthread_join (stats_thread, NULL);
         close (tun_fd);
@@ -328,9 +396,9 @@ main (int argc, char **argv)
 
     pthread_join (tunnel_thread, NULL);
     shutdown (watch_fd, SHUT_RDWR);
+    pthread_join (watcher_thread, NULL);
     close (watch_fd);
     watch_fd = -1;
-    pthread_join (watcher_thread, NULL);
     pthread_join (stats_thread, NULL);
     close (tun_fd);
     tun_fd = -1;

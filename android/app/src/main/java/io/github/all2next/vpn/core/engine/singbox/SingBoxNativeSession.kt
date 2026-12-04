@@ -34,6 +34,7 @@ internal class SingBoxNativeSession(
 
     override fun lanTraffic() = delegate.lanTraffic()
     override fun traffic() = delegate.traffic()
+    override fun runtimeTraffic() = delegate.runtimeTraffic()
 
     override fun selectedOutboundTag(): String? = runCatching {
         val connection = URL("http://127.0.0.1:9090/proxies/proxy")

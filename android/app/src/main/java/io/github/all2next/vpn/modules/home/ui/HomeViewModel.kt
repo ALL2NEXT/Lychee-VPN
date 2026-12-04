@@ -7,17 +7,21 @@ import io.github.all2next.vpn.modules.home.application.HomeDisplaySettings
 import io.github.all2next.vpn.modules.node.api.NodeGroups
 import io.github.all2next.vpn.modules.node.api.IpLocationLookup
 import io.github.all2next.vpn.modules.node.api.NodeTests
+import io.github.all2next.vpn.modules.node.api.LinkTypeTestState
 import io.github.all2next.vpn.modules.subscription.api.SubscriptionSources
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.SkinSettings
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -35,6 +39,7 @@ internal class HomeViewModel(
     val lanInboundSettings = connection.lanInboundSettings
     val cellularWarning = connection.cellularWarning
     val vpnState = connection.vpnState
+    val runtimeMonitorState = connection.runtimeMonitorState
     val ipAddressDetectionState = connection.ipAddressDetectionState
     private val _ipCountryCodes = MutableStateFlow<Map<String, String>>(emptyMap())
     val ipCountryCodes = _ipCountryCodes.asStateFlow()
@@ -50,6 +55,10 @@ internal class HomeViewModel(
     val unlockTestState = tests.unlockTestState
     val linkTypeTestResult = tests.linkTypeTestResult
     val speedTestProgress = tests.speedTestProgress
+    val isNetworkTesting = combine(isTesting, isHysteriaBandwidthAdapting, unlockTestState, linkTypeTestResult) {
+        testing, adapting, unlock, linkType ->
+        testing || adapting || unlock.isRunning || linkType.state == LinkTypeTestState.TESTING
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), false)
     val ipAddressTestSettings = homeSettings.ipAddressTestSettings
     val homeModuleSettings = homeSettings.homeModuleSettings
 

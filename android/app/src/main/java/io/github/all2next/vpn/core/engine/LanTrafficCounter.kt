@@ -7,16 +7,14 @@ internal class LanTrafficCounter {
     @Volatile var total: CoreTraffic? = null
         private set
 
-    fun record(event: JsonObject) {
-        if (event.get("event")?.asString != "lan-traffic") return
-        val snapshot = runCatching {
-            CoreTraffic(event.get("upload").asLong, event.get("download").asLong)
-        }.getOrNull() ?: return
-        if (snapshot.upload < 0 || snapshot.download < 0) return
+    fun record(event: JsonObject): CoreTraffic? {
+        if (event.get("event")?.asString != "lan-traffic") return null
+        val snapshot = event.readCoreTraffic() ?: return null
         val previous = total
         total = CoreTraffic(
             maxOf(previous?.upload ?: 0, snapshot.upload),
             maxOf(previous?.download ?: 0, snapshot.download)
         )
+        return snapshot
     }
 }

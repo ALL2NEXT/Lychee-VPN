@@ -11,6 +11,7 @@ import kotlinx.coroutines.*
 import io.github.all2next.vpn.core.engine.*
 import io.github.all2next.vpn.shared.model.IpFamilyRoutingSettings
 import io.github.all2next.vpn.core.platform.vpn.TunProvider
+import io.github.all2next.vpn.core.platform.process.NativeRunnerControl
 import io.github.all2next.vpn.core.platform.process.awaitExit
 import io.github.all2next.vpn.core.platform.process.isRunningCompat
 import io.github.all2next.vpn.core.platform.vpn.sendTunDescriptor
@@ -55,6 +56,8 @@ private class HevNativeSession(
     private val stopped = AtomicBoolean()
     private val ready = CompletableDeferred<Unit>()
     private val output = NativeProcessOutput()
+    private val control = NativeRunnerControl()
+    private val runtimeTraffic = RuntimeTrafficCounter()
     private val connections = Collections.synchronizedSet(mutableSetOf<LocalSocket>())
     private var server: LocalServerSocket? = null
     private var process: Process? = null
@@ -87,21 +90,27 @@ private class HevNativeSession(
                 .redirectErrorStream(true)
                 .start()
             process = started
+            control.started()
             scope.launch {
                 val readError = output.read(started.inputStream) { line ->
                     val event = runCatching { JsonParser.parseString(line).asJsonObject }.getOrNull()
                     when (event?.get("event")?.asString) {
                         "ready" -> ready.complete(Unit)
-                        "traffic" -> total = CoreTraffic(
-                            event.get("upload").asLong.coerceAtLeast(0),
-                            event.get("download").asLong.coerceAtLeast(0)
-                        )
+                        "traffic" -> {
+                            total = CoreTraffic(
+                                event.get("upload").asLong.coerceAtLeast(0),
+                                event.get("download").asLong.coerceAtLeast(0)
+                            )
+                            runtimeTraffic.record(event)
+                        }
+                        "runtime-stats" -> control.record(event)
                         "error" -> ready.completeExceptionally(
                             IllegalStateException("HEV 原生运行失败")
                         )
                     }
                 }
                 val exitCode = runCatching { started.exitValue() }.getOrDefault(-1)
+                if (!started.isRunningCompat) control.exited()
                 ready.completeExceptionally(IllegalStateException("HEV 启动失败 ($exitCode)"))
                 if (!stopped.get()) notifyFailure(
                     if (readError == null) "HEV 意外退出 ($exitCode)"
@@ -132,10 +141,7 @@ private class HevNativeSession(
                     header.append(value.toChar())
                 }
                 when (header.toString()) {
-                    "WATCH $token" -> {
-                        socket.soTimeout = 0
-                        input.read()
-                    }
+                    "WATCH $token" -> control.watch(socket)
                     "TUN $token" -> tunProvider.sendTunDescriptor(socket)
                     else -> Unit
                 }
@@ -148,6 +154,7 @@ private class HevNativeSession(
     }
 
     override fun traffic(): CoreTraffic? = total
+    override fun trafficSample(): CoreTrafficSample? = runtimeTraffic.latest
 
     private fun notifyFailure(message: String) {
         try { onFailure(message) } catch (error: Exception) {
@@ -181,6 +188,7 @@ private class HevNativeSession(
         configFile?.delete()
         configFile = null
         check(running?.isRunningCompat != true) { "HEV 未能停止" }
+        control.exited()
         process = null
     }
 }

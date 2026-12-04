@@ -30,9 +30,10 @@ func inboundTrafficReader(server *core.Instance, tag string) func() (int64, int6
 }
 
 func startInboundTrafficReporter(event string, read func() (int64, int64)) func() {
+	started := time.Now()
 	report := func() {
 		upload, download := read()
-		emit(map[string]any{"event": event, "upload": upload, "download": download})
+		emit(map[string]any{"event": event, "upload": upload, "download": download, "sampleMs": time.Since(started).Milliseconds()})
 	}
 	stop, done := make(chan struct{}), make(chan struct{})
 	go func() {

@@ -63,4 +63,21 @@ class VpnSessionTest {
         lan = CoreTraffic(50, 80)
         assertEquals(lan, session.traffic())
     }
+
+    @Test fun runtimeTrafficInHevModeUsesTheAdapterAndOnlyTheCoresLanSample() {
+        val tun = CoreTrafficSample(CoreTraffic(40, 50), 1_000, 2_000, 0)
+        val lan = CoreTrafficSample(CoreTraffic(10, 20), 1_200, 2_100, 0)
+        val core = object : CoreSession {
+            override val core = ProxyCore.XRAY
+            override val endpoint = LocalSocksEndpoint.unauthenticated(20_800)
+            override fun runtimeTraffic() = CoreTrafficSamples(CoreTrafficSample(CoreTraffic(900, 900), 0, 0, 0), lan)
+            override fun close() {}
+        }
+        val dataPlane = object : TunAdapterSession {
+            override fun traffic() = tun.total
+            override fun trafficSample() = tun
+            override fun close() {}
+        }
+        assertEquals(CoreTrafficSamples(tun, lan), combineCoreSession(core, dataPlane).runtimeTraffic())
+    }
 }

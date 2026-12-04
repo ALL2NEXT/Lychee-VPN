@@ -1,11 +1,9 @@
 package io.github.all2next.vpn.modules.home.ui
 
-import io.github.all2next.vpn.shared.ui.AppAlertDialog
 import android.widget.Toast
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.*
@@ -14,23 +12,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import io.github.all2next.vpn.R
+import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.HomeNavigationStyle
 import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.VpnState
 
-import io.github.all2next.vpn.shared.ui.theme.*
+import io.github.all2next.vpn.shared.ui.theme.MonetThemeOverlay
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -54,6 +54,7 @@ internal fun MainScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var networkTestsOpen by remember { mutableStateOf(false) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val drawerAnimationSpec = remember {
         tween<Float>(durationMillis = 250, easing = FastOutSlowInEasing)
@@ -65,25 +66,22 @@ internal fun MainScreen(
         }
     }
 
-    // Collect状态
     val proxyMode by viewModel.proxyMode.collectAsStateWithLifecycle()
     val lanInbound by viewModel.lanInboundSettings.collectAsStateWithLifecycle()
+    val density = LocalDensity.current
+    val windowWidth = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val stackLanControls = lanInbound.enabled && (windowWidth < 380.dp || density.fontScale > 1.2f)
     val vpnState by viewModel.vpnState.collectAsStateWithLifecycle()
-    val unlockTestState by viewModel.unlockTestState.collectAsStateWithLifecycle()
-    val linkTypeTestResult by viewModel.linkTypeTestResult.collectAsStateWithLifecycle()
     val ipAddressTestSettings by viewModel.ipAddressTestSettings.collectAsStateWithLifecycle()
     val homeModuleSettings by viewModel.homeModuleSettings.collectAsStateWithLifecycle()
     val ipAddressDetectionState by viewModel.ipAddressDetectionState.collectAsStateWithLifecycle()
     val ipCountryCodes by viewModel.ipCountryCodes.collectAsStateWithLifecycle()
     val currentNode by viewModel.currentNode.collectAsStateWithLifecycle()
-    val homeTestNode by viewModel.homeTestNode.collectAsStateWithLifecycle()
     val selectedNodeGroupId by viewModel.selectedNodeGroupId.collectAsStateWithLifecycle()
     val subscriptionGroups by viewModel.subscriptionGroups.collectAsStateWithLifecycle()
     val countryOptions by viewModel.countryOptions.collectAsStateWithLifecycle()
     val userSubscriptionGroups by viewModel.userSubscriptionGroups.collectAsStateWithLifecycle()
     val isTesting by viewModel.isTesting.collectAsStateWithLifecycle()
-    val isHysteriaBandwidthAdapting by viewModel.isHysteriaBandwidthAdapting.collectAsStateWithLifecycle()
-    val skinSettings by viewModel.skinSettings.collectAsStateWithLifecycle()
 
     val selectedGroup = NodeGroupKey.parse(selectedNodeGroupId)
     val selectedGroupName = when (selectedGroup) {
@@ -148,185 +146,127 @@ internal fun MainScreen(
             Scaffold(
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 topBar = {
-                TopAppBar(
-                    modifier = Modifier.windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility),
-                    windowInsets = WindowInsets(0, 0, 0, 0),
-                    navigationIcon = {
-                        IconButton(
-                            onClick = {
-                                scope.launch {
-                                    drawerState.animateTo(DrawerValue.Open, drawerAnimationSpec)
+                    TopAppBar(
+                        modifier = Modifier.windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility),
+                        windowInsets = WindowInsets(0, 0, 0, 0),
+                        expandedHeight = if (stackLanControls) 88.dp else TopAppBarDefaults.TopAppBarExpandedHeight,
+                        navigationIcon = {
+                            IconButton(
+                                onClick = {
+                                    scope.launch {
+                                        drawerState.animateTo(DrawerValue.Open, drawerAnimationSpec)
+                                    }
                                 }
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Menu,
-                                contentDescription = "打开设置菜单",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    },
-                    title = {
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    actions = {
-                        // 出口 IP 卡片与圆形测速面板并排，按较高卡片的高度预留空间。
-                        Row(
-                            modifier = Modifier.padding(end = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                if (lanInbound.enabled) {
-                                    Text(
-                                        text = "本机:",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
-                                    )
-                                }
-                                ProxyModeToggle(
-                                    isGlobalMode = proxyMode == ProxyMode.GLOBAL,
-                                    onModeChange = { isGlobal ->
-                                        val mode = if (isGlobal) ProxyMode.GLOBAL else ProxyMode.SMART
-                                        if (mode != proxyMode) viewModel.setProxyMode(mode)
-                                    },
-                                    compact = lanInbound.enabled
+                                Icon(
+                                    imageVector = Icons.Default.Menu,
+                                    contentDescription = "打开设置菜单",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            if (lanInbound.enabled) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "局域网:",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
-                                    )
-                                    ProxyModeToggle(
-                                        isGlobalMode = lanInbound.proxyMode == ProxyMode.GLOBAL,
-                                        onModeChange = { isGlobal ->
-                                            val mode = if (isGlobal) ProxyMode.GLOBAL else ProxyMode.SMART
-                                            if (mode != lanInbound.proxyMode) viewModel.setLanInboundProxyMode(mode)
-                                        },
-                                        compact = true
-                                    )
-                                }
-                            }
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MonetThemeOverlay.screenBackground
+                        },
+                        title = {
+                            Text(
+                                text = stringResource(R.string.app_name),
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        actions = {
+                            HomeProxyModeControls(
+                                proxyMode, lanInbound, stackLanControls,
+                                viewModel::setProxyMode, viewModel::setLanInboundProxyMode
+                            )
+                            HomeNetworkTestButton(viewModel) { networkTestsOpen = true }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MonetThemeOverlay.screenBackground
+                        )
                     )
-                )
                 },
                 containerColor = MonetThemeOverlay.screenBackground
             ) { paddingValues ->
                 BoxWithConstraints(
                     modifier = Modifier.fillMaxSize().padding(paddingValues)
                 ) {
-                    val needsScroll = maxHeight < 570.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f
                     val buttonSize = (maxWidth * 0.48f).coerceIn(160.dp, 200.dp)
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .fillMaxHeight()
-                            .then(if (needsScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                            .verticalScroll(rememberScrollState())
+                            .heightIn(min = maxHeight)
                             .padding(horizontal = 20.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        HomeTestsCard(
-                            node = homeTestNode,
-                            displayStages = skinSettings.homeTestDisplayStages,
-                            isTesting = isTesting,
-                            isHysteriaBandwidthAdapting = isHysteriaBandwidthAdapting,
-                            progressFlow = viewModel.speedTestProgress,
-                            ipTestState = unlockTestState,
-                            linkTypeResult = linkTypeTestResult,
-                            onStartTests = {
-                                viewModel.startCurrentNodeDataTest(skinSettings.homeTestDisplayStages)
-                            },
-                            onInterruptTests = viewModel::forceCancelAllTests,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        if (homeModuleSettings.showIpAddressTest) {
-                            HomeIpAddressTestCard(
-                                state = ipAddressDetectionState,
-                                settings = ipAddressTestSettings,
-                                countryCodes = ipCountryCodes,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (homeModuleSettings.showIpAddressTest) {
+                                HomeIpAddressTestCard(
+                                    state = ipAddressDetectionState,
+                                    settings = ipAddressTestSettings,
+                                    countryCodes = ipCountryCodes,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            HomeRuntimeMonitor(viewModel.runtimeMonitorState)
                         }
 
-                        if (needsScroll) Spacer(Modifier.height(8.dp))
-                        else Spacer(modifier = Modifier.weight(1f))
-
-                        ConnectButton(
-                            vpnState = vpnState,
-                            maxButtonSize = buttonSize,
-                            enabled = !isTesting,
-                            isTesting = isTesting,
-                            onClick = {
-                                if (!isTesting) {
-                                    onStartVpn { viewModel.toggleVpn() }
-                                }
-                            },
-                            onLongClick = if (
-                                vpnState == VpnState.DISCONNECTED &&
-                                    !isTesting
-                            ) {
-                                {
-                                    onStartVpn {
-                                        viewModel.startHomeSpeedTest()
-                                    }
-                                }
-                            } else {
-                                null
-                            },
-                            showStatusLabel = false,
-                            clickActionLabel = "连接当前节点",
-                            longClickActionLabel = "主页按钮测速"
-                        )
-
-                        if (homeModuleSettings.showSelectedGroup || homeModuleSettings.showSelectedNode) {
-                            HomeSelectionCard(
-                                name = selectedGroupName,
-                                groupType = selectedGroupType,
-                                node = currentNode,
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            ConnectButton(
                                 vpnState = vpnState,
-                                showSelectedGroup = homeModuleSettings.showSelectedGroup,
-                                showSelectedNode = homeModuleSettings.showSelectedNode,
-                                onGroupSwitchClick = {
-                                    onBottomNavigationDestinationSelected(
-                                        if (selectedGroup is NodeGroupKey.Country) {
-                                            HomeDestination.NODE_GROUPING
-                                        } else {
-                                            HomeDestination.SUBSCRIPTION_GROUPING
-                                        }
-                                    )
+                                maxButtonSize = buttonSize,
+                                enabled = !isTesting,
+                                isTesting = isTesting,
+                                onClick = {
+                                    if (!isTesting) {
+                                        onStartVpn { viewModel.toggleVpn() }
+                                    }
                                 },
-                                onNodeClick = {
-                                    onOpenCurrentGroupDetails(selectedGroup, selectedGroupName)
+                                onLongClick = if (vpnState == VpnState.DISCONNECTED && !isTesting) {
+                                    {
+                                        onStartVpn { viewModel.startHomeSpeedTest() }
+                                    }
+                                } else {
+                                    null
                                 },
-                                modifier = Modifier
-                                    .fillMaxWidth()
+                                showStatusLabel = false,
+                                clickActionLabel = "连接当前节点",
+                                longClickActionLabel = "主页按钮测速"
                             )
+
+                            if (homeModuleSettings.showSelectedGroup || homeModuleSettings.showSelectedNode) {
+                                HomeSelectionCard(
+                                    name = selectedGroupName,
+                                    groupType = selectedGroupType,
+                                    node = currentNode,
+                                    vpnState = vpnState,
+                                    showSelectedGroup = homeModuleSettings.showSelectedGroup,
+                                    showSelectedNode = homeModuleSettings.showSelectedNode,
+                                    onGroupSwitchClick = {
+                                        onBottomNavigationDestinationSelected(
+                                            if (selectedGroup is NodeGroupKey.Country) {
+                                                HomeDestination.NODE_GROUPING
+                                            } else {
+                                                HomeDestination.SUBSCRIPTION_GROUPING
+                                            }
+                                        )
+                                    },
+                                    onNodeClick = {
+                                        onOpenCurrentGroupDetails(selectedGroup, selectedGroupName)
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
                     }
                 }
@@ -334,5 +274,47 @@ internal fun MainScreen(
         }
     }
 
-    // 节点列表弹窗
+    if (networkTestsOpen) {
+        HomeNetworkTestSheet(viewModel) { networkTestsOpen = false }
+    }
+}
+
+@Composable
+private fun HomeProxyModeControls(
+    mode: ProxyMode,
+    lan: LanInboundSettings,
+    stacked: Boolean,
+    onModeChange: (ProxyMode) -> Unit,
+    onLanModeChange: (ProxyMode) -> Unit
+) {
+    if (!lan.enabled) {
+        HomeProxyModeToggle(mode, onModeChange)
+    } else if (stacked) {
+        Column(horizontalAlignment = Alignment.End) {
+            HomeProxyModeToggle(mode, onModeChange, "本机")
+            HomeProxyModeToggle(lan.proxyMode, onLanModeChange, "局域网")
+        }
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HomeProxyModeToggle(mode, onModeChange, "本机")
+            HomeProxyModeToggle(lan.proxyMode, onLanModeChange, "局域网")
+        }
+    }
+}
+
+@Composable
+private fun HomeProxyModeToggle(mode: ProxyMode, onModeChange: (ProxyMode) -> Unit, label: String? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (label != null) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        ProxyModeToggle(
+            isGlobalMode = mode == ProxyMode.GLOBAL,
+            compact = label != null,
+            onModeChange = { isGlobal ->
+                val next = if (isGlobal) ProxyMode.GLOBAL else ProxyMode.SMART
+                if (next != mode) onModeChange(next)
+            }
+        )
+    }
 }

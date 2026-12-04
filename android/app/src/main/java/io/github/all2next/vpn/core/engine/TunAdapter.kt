@@ -22,6 +22,7 @@ internal interface TunAdapter {
 
 internal interface TunAdapterSession : AutoCloseable {
     fun traffic(): CoreTraffic?
+    fun trafficSample(): CoreTrafficSample? = null
     override fun close()
 }
 
@@ -46,6 +47,7 @@ private class VpnSession(
     // These inputs are disjoint: HEV counts phone traffic, and the core counts
     // only LAN ingress. Whole-core counters would count the phone twice.
     override fun traffic(): CoreTraffic? = sumTraffic(adapter.traffic(), delegate.lanTraffic())
+    override fun runtimeTraffic() = CoreTrafficSamples(adapter.trafficSample(), delegate.runtimeTraffic()?.lan)
 
     override fun close() {
         var failure: Throwable? = null

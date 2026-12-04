@@ -56,6 +56,7 @@ internal class ConnectionController(
     private val engine = EnginePreferences(context)
     override val cellularWarning = ServiceManager.cellularWarning
     override val vpnState = ServiceManager.vpnState
+    override val runtimeMonitorState = ServiceManager.runtimeMonitor.state
     private val hysteriaBandwidthAdaptation = HysteriaBandwidthAdaptation(
         scope = scope,
         preferences = preferences,
