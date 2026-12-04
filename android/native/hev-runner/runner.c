@@ -2,7 +2,7 @@
  * Android process wrapper for hev-socks5-tunnel.
  *
  * Packet data stays inside HEV. The private control socket transfers the TUN
- * descriptor, tracks parent liveness and accepts resource requests. stdout
+ * descriptor and tracks parent liveness. stdout
  * carries lifecycle events and aggregate counters.
  */
 
@@ -15,7 +15,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <time.h>
@@ -78,55 +77,6 @@ emit_traffic (void)
     snprintf (line, sizeof (line),
               "{\"event\":\"traffic\",\"upload\":%zu,\"download\":%zu,\"sampleMs\":%" PRId64 "}",
               tx_bytes, rx_bytes, sample_ms);
-    emit_line (line);
-}
-
-static int64_t
-read_pss (const char *path)
-{
-    FILE *file = fopen (path, "r");
-    char line[CONTROL_BUFFER];
-    int64_t total = 0;
-    if (!file)
-        return 0;
-    while (fgets (line, sizeof (line), file)) {
-        int64_t value;
-        char unit[3];
-        if (strncmp (line, "Pss:", 4) != 0)
-            continue;
-        if (sscanf (line + 4, "%" SCNd64 " %2s", &value, unit) != 2 ||
-            value < 0 || strcmp (unit, "kB") != 0) {
-            total = 0;
-            break;
-        }
-        total += value;
-    }
-    if (ferror (file))
-        total = 0;
-    fclose (file);
-    return total;
-}
-
-static void
-emit_runtime_stats (uint64_t request, const char *metrics)
-{
-    struct rusage usage;
-    int64_t cpu_ms = -1;
-    int64_t pss_kib = 0;
-    char line[CONTROL_BUFFER];
-    if ((!strcmp (metrics, "CPU") || !strcmp (metrics, "BOTH")) &&
-        getrusage (RUSAGE_SELF, &usage) == 0) {
-        cpu_ms = ((int64_t)usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) * 1000 +
-                 (usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1000;
-    }
-    if (!strcmp (metrics, "PSS") || !strcmp (metrics, "BOTH")) {
-        pss_kib = read_pss ("/proc/self/smaps_rollup");
-        if (pss_kib == 0)
-            pss_kib = read_pss ("/proc/self/smaps");
-    }
-    snprintf (line, sizeof (line),
-              "{\"event\":\"runtime-stats\",\"request\":%" PRIu64 ",\"cpuMs\":%" PRId64 ",\"pssKiB\":%" PRId64 "}",
-              request, cpu_ms, pss_kib);
     emit_line (line);
 }
 
@@ -296,17 +246,13 @@ done:
 static void *
 watcher_entry (void *unused)
 {
-    char line[CONTROL_BUFFER];
     int fd = dup (watch_fd);
     FILE *watch = fd < 0 ? NULL : fdopen (fd, "r");
     (void)unused;
 
     if (watch) {
-        while (fgets (line, sizeof (line), watch)) {
-            uint64_t request;
-            char metrics[5], extra;
-            if (sscanf (line, "RUNTIME %" SCNu64 " %4s %c", &request, metrics, &extra) == 2)
-                emit_runtime_stats (request, metrics);
+        char discard[128];
+        while (fread (discard, 1, sizeof (discard), watch) > 0) {
         }
         fclose (watch);
     } else if (fd >= 0) {

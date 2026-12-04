@@ -21,8 +21,5 @@ internal data class RuntimeTrafficTrend(
 
 internal data class RuntimeMonitorState(
     val trafficRate: RuntimeTrafficRate? = RuntimeTrafficRate.ZERO,
-    val trafficTrend: RuntimeTrafficTrend = RuntimeTrafficTrend(),
-    /** 100% means one logical CPU core was fully occupied during the interval. */
-    val cpuPercent: Double? = null,
-    val memoryPssBytes: Long? = null
+    val trafficTrend: RuntimeTrafficTrend = RuntimeTrafficTrend()
 )

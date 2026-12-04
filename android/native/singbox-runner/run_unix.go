@@ -3,19 +3,17 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 
 	"github.com/sagernet/sing/service"
 	"golang.org/x/sys/unix"
 	"xyz.a202132/mobile/tunfd"
-	"xyz.a202132/mobile/tunfd/telemetry"
 )
 
 func controlConnection(path string, token string) (*net.UnixConn, error) {
@@ -44,11 +42,8 @@ func run(configPath string, controlPath string, token string, directory string, 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	go func() {
-		defer cancel()
-		scanner := bufio.NewScanner(watcher)
-		for scanner.Scan() && ctx.Err() == nil {
-			telemetry.Handle(strings.Fields(scanner.Text()), emit)
-		}
+		_, _ = io.Copy(io.Discard, watcher)
+		cancel()
 	}()
 
 	if useTun {

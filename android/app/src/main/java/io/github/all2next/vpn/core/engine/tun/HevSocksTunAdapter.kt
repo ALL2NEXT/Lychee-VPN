@@ -90,7 +90,6 @@ private class HevNativeSession(
                 .redirectErrorStream(true)
                 .start()
             process = started
-            control.started()
             scope.launch {
                 val readError = output.read(started.inputStream) { line ->
                     val event = runCatching { JsonParser.parseString(line).asJsonObject }.getOrNull()
@@ -103,14 +102,12 @@ private class HevNativeSession(
                             )
                             runtimeTraffic.record(event)
                         }
-                        "runtime-stats" -> control.record(event)
                         "error" -> ready.completeExceptionally(
                             IllegalStateException("HEV 原生运行失败")
                         )
                     }
                 }
                 val exitCode = runCatching { started.exitValue() }.getOrDefault(-1)
-                if (!started.isRunningCompat) control.exited()
                 ready.completeExceptionally(IllegalStateException("HEV 启动失败 ($exitCode)"))
                 if (!stopped.get()) notifyFailure(
                     if (readError == null) "HEV 意外退出 ($exitCode)"
@@ -188,7 +185,6 @@ private class HevNativeSession(
         configFile?.delete()
         configFile = null
         check(running?.isRunningCompat != true) { "HEV 未能停止" }
-        control.exited()
         process = null
     }
 }
