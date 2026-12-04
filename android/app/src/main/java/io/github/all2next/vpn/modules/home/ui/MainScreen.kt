@@ -14,14 +14,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import io.github.all2next.vpn.R
@@ -74,6 +74,7 @@ internal fun MainScreen(
     val ipAddressTestSettings by viewModel.ipAddressTestSettings.collectAsStateWithLifecycle()
     val homeModuleSettings by viewModel.homeModuleSettings.collectAsStateWithLifecycle()
     val ipAddressDetectionState by viewModel.ipAddressDetectionState.collectAsStateWithLifecycle()
+    val ipCountryCodes by viewModel.ipCountryCodes.collectAsStateWithLifecycle()
     val currentNode by viewModel.currentNode.collectAsStateWithLifecycle()
     val homeTestNode by viewModel.homeTestNode.collectAsStateWithLifecycle()
     val selectedNodeGroupId by viewModel.selectedNodeGroupId.collectAsStateWithLifecycle()
@@ -238,70 +239,47 @@ internal fun MainScreen(
                 BoxWithConstraints(
                     modifier = Modifier.fillMaxSize().padding(paddingValues)
                 ) {
-                    var testsCardHeightPx by remember { mutableIntStateOf(0) }
-                    var ipTestCardHeightPx by remember { mutableIntStateOf(0) }
-                    var selectionCardHeightPx by remember { mutableIntStateOf(0) }
-                    val measuredCardsHeight = with(LocalDensity.current) {
-                        maxOf(
-                            testsCardHeightPx,
-                            if (homeModuleSettings.showIpAddressTest) ipTestCardHeightPx else 0
-                        ).toDp() +
-                            (if (homeModuleSettings.showSelectedGroup || homeModuleSettings.showSelectedNode) {
-                                selectionCardHeightPx
-                            } else {
-                                0
-                            }).toDp()
-                    }
-                    val connectButtonSize = ((maxHeight - 48.dp - measuredCardsHeight) / 1.42f)
-                        .coerceIn(84.dp, 215.dp)
+                    val needsScroll = maxHeight < 570.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f
+                    val buttonSize = (maxWidth * 0.48f).coerceIn(160.dp, 200.dp)
                     Column(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                            .fillMaxWidth()
+                            .fillMaxHeight()
+                            .then(if (needsScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                            .padding(horizontal = 20.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            HomeTestsCard(
-                                node = homeTestNode,
-                                displayStages = skinSettings.homeTestDisplayStages,
-                                isTesting = isTesting,
-                                isHysteriaBandwidthAdapting = isHysteriaBandwidthAdapting,
-                                progressFlow = viewModel.speedTestProgress,
-                                ipTestState = unlockTestState,
-                                linkTypeResult = linkTypeTestResult,
-                                onStartTests = {
-                                    viewModel.startCurrentNodeDataTest(skinSettings.homeTestDisplayStages)
-                                },
-                                onInterruptTests = viewModel::forceCancelAllTests,
-                                modifier = if (homeModuleSettings.showIpAddressTest) {
-                                    Modifier.weight(1.12f).onSizeChanged { testsCardHeightPx = it.height }
-                                } else {
-                                    Modifier.onSizeChanged { testsCardHeightPx = it.height }
-                                }
-                            )
+                        HomeTestsCard(
+                            node = homeTestNode,
+                            displayStages = skinSettings.homeTestDisplayStages,
+                            isTesting = isTesting,
+                            isHysteriaBandwidthAdapting = isHysteriaBandwidthAdapting,
+                            progressFlow = viewModel.speedTestProgress,
+                            ipTestState = unlockTestState,
+                            linkTypeResult = linkTypeTestResult,
+                            onStartTests = {
+                                viewModel.startCurrentNodeDataTest(skinSettings.homeTestDisplayStages)
+                            },
+                            onInterruptTests = viewModel::forceCancelAllTests,
+                            modifier = Modifier.fillMaxWidth()
+                        )
 
-                            if (homeModuleSettings.showIpAddressTest) {
+                        if (homeModuleSettings.showIpAddressTest) {
                             HomeIpAddressTestCard(
                                 state = ipAddressDetectionState,
                                 settings = ipAddressTestSettings,
-                                onDetect = viewModel::detectCurrentIpAddresses,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .onSizeChanged { ipTestCardHeightPx = it.height }
+                                countryCodes = ipCountryCodes,
+                                modifier = Modifier.fillMaxWidth()
                             )
-                            }
                         }
 
-                        Spacer(modifier = Modifier.weight(1f))
+                        if (needsScroll) Spacer(Modifier.height(8.dp))
+                        else Spacer(modifier = Modifier.weight(1f))
 
                         ConnectButton(
                             vpnState = vpnState,
-                            maxButtonSize = connectButtonSize,
+                            maxButtonSize = buttonSize,
                             enabled = !isTesting,
                             isTesting = isTesting,
                             onClick = {
@@ -321,7 +299,6 @@ internal fun MainScreen(
                             } else {
                                 null
                             },
-                            // 主页连接状态显示在圆形按钮中。
                             showStatusLabel = false,
                             clickActionLabel = "连接当前节点",
                             longClickActionLabel = "主页按钮测速"
@@ -349,7 +326,6 @@ internal fun MainScreen(
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .onSizeChanged { selectionCardHeightPx = it.height }
                             )
                         }
                     }

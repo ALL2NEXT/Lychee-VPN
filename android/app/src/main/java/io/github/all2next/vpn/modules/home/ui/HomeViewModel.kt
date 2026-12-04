@@ -1,15 +1,26 @@
 package io.github.all2next.vpn.modules.home.ui
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import io.github.all2next.vpn.modules.connection.api.ConnectionActions
 import io.github.all2next.vpn.modules.home.application.HomeDisplaySettings
 import io.github.all2next.vpn.modules.node.api.NodeGroups
+import io.github.all2next.vpn.modules.node.api.IpLocationLookup
 import io.github.all2next.vpn.modules.node.api.NodeTests
 import io.github.all2next.vpn.modules.subscription.api.SubscriptionSources
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.SkinSettings
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 internal class HomeViewModel(
     private val connection: ConnectionActions,
@@ -17,13 +28,17 @@ internal class HomeViewModel(
     private val tests: NodeTests,
     subscriptions: SubscriptionSources,
     homeSettings: HomeDisplaySettings,
-    val skinSettings: StateFlow<SkinSettings>
+    val skinSettings: StateFlow<SkinSettings>,
+    private val ipLocationLookup: IpLocationLookup
 ) : ViewModel() {
     val proxyMode = connection.proxyMode
     val lanInboundSettings = connection.lanInboundSettings
     val cellularWarning = connection.cellularWarning
     val vpnState = connection.vpnState
     val ipAddressDetectionState = connection.ipAddressDetectionState
+    private val _ipCountryCodes = MutableStateFlow<Map<String, String>>(emptyMap())
+    val ipCountryCodes = _ipCountryCodes.asStateFlow()
+    private val countryCache = mutableMapOf<String, String?>()
     val isHysteriaBandwidthAdapting = connection.isHysteriaBandwidthAdapting
     val currentNode = nodes.currentNode
     val selectedNodeGroupId = nodes.selectedNodeGroupId
@@ -37,6 +52,40 @@ internal class HomeViewModel(
     val speedTestProgress = tests.speedTestProgress
     val ipAddressTestSettings = homeSettings.ipAddressTestSettings
     val homeModuleSettings = homeSettings.homeModuleSettings
+
+    init {
+        viewModelScope.launch {
+            val lookupConcurrency = Semaphore(4)
+            ipAddressDetectionState.collectLatest { state ->
+                val addresses = mutableListOf<Pair<String, String>>()
+                run {
+                    listOf(state.before, state.after).forEach { snapshot ->
+                        (snapshot.ipv4Results + snapshot.ipv6Results).forEach { result ->
+                            val key = result.normalizedAddress ?: return@forEach
+                            val address = result.address ?: return@forEach
+                            if (addresses.none { cached -> cached.first == key }) addresses.add(key to address)
+                        }
+                    }
+                }
+                val lookups = addresses.map { (key, address) ->
+                    async(Dispatchers.IO) {
+                        val cached = synchronized(countryCache) {
+                            if (countryCache.containsKey(key)) Pair(true, countryCache[key])
+                            else Pair(false, null)
+                        }
+                        val country = if (cached.first) cached.second else lookupConcurrency.withPermit {
+                            ipLocationLookup.countryCodeForIp(address)
+                        }
+                        if (country != null) synchronized(countryCache) { countryCache[key] = country }
+                        key to country
+                    }
+                }.awaitAll()
+                _ipCountryCodes.value = _ipCountryCodes.value + lookups.mapNotNull { (key, country) ->
+                    country?.let { key to it }
+                }.toMap()
+            }
+        }
+    }
 
     fun setProxyMode(mode: ProxyMode) = connection.setProxyMode(mode)
 
@@ -53,5 +102,4 @@ internal class HomeViewModel(
 
     fun forceCancelAllTests() = tests.cancelTests(connection::cancelHysteriaBandwidthAdaptation)
 
-    fun detectCurrentIpAddresses() = connection.detectCurrentIpAddresses(ipAddressTestSettings.value)
 }

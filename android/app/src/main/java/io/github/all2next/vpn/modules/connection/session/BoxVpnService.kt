@@ -169,6 +169,7 @@ class BoxVpnService : VpnService() {
                         ensureActive()
                         val vpnHost = AndroidVpnHost(this@BoxVpnService,
                             onCellular = ServiceManager::notifyCellularNetwork,
+                            onNetworkChanged = ServiceManager::notifyNetworkChanged,
                             perAppInboundSettings = settings.perAppInboundSettings)
                         host = vpnHost
                         vpnHost.start()

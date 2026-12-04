@@ -28,6 +28,13 @@ internal object ServiceManager {
     // 移动网络提醒
     private val _cellularWarning = MutableStateFlow<String?>(null)
     val cellularWarning: StateFlow<String?> = _cellularWarning.asStateFlow()
+
+    private val _networkRevision = MutableStateFlow(0L)
+    val networkRevision: StateFlow<Long> = _networkRevision.asStateFlow()
+
+    fun notifyNetworkChanged() {
+        _networkRevision.value = _networkRevision.value + 1L
+    }
     
     fun notifyStartRequested(node: Node) {
         _vpnState.value = VpnState.CONNECTING

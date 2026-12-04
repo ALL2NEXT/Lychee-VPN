@@ -4,7 +4,6 @@ import io.github.all2next.vpn.shared.model.FailoverDetectionSettings
 import io.github.all2next.vpn.shared.model.FailoverRuntimeStatus
 import io.github.all2next.vpn.shared.model.FailoverSettings
 import io.github.all2next.vpn.shared.model.FailoverTransferStrategy
-import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeGroupKey
@@ -51,5 +50,4 @@ internal interface ConnectionActions {
     fun setHysteriaBandwidthEnabled(enabled: Boolean)
     fun setHysteriaDownMbps(value: Int)
     fun setHysteriaUpMbps(value: Int)
-    fun detectCurrentIpAddresses(settings: IpAddressTestSettings)
 }

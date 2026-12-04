@@ -59,8 +59,10 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
     private val bandwidthUrl = testPreferences.speedTestDownloadUrl.stateIn(
         viewModelScope, SharingStarted.Eagerly, AppConfig.SPEED_TEST_DOWNLOAD_URL
     )
+    val homeSettings = HomeDisplaySettings(viewModelScope, application)
     private val connectionControl = ConnectionController(
-        application, viewModelScope, nodes, bandwidthDuration, bandwidthUrl
+        application, viewModelScope, nodes, bandwidthDuration, bandwidthUrl,
+        homeSettings.ipAddressTestSettings
     )
     val connection: ConnectionActions = connectionControl
     val nodeTests: NodeTests = NodeTesting(
@@ -81,7 +83,6 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
         activePhysicalNetwork = session::activePhysicalNetwork
     )
     val settings = AppSettings(application, viewModelScope)
-    val homeSettings = HomeDisplaySettings(viewModelScope, application)
     val routing = RoutingSettingsController(viewModelScope, application, connectionControl::restartVpnIfNeeded)
     private val subscriptionPreferences = SubscriptionPreferences(application)
     private val personalSources = PersonalSources(
@@ -139,10 +140,15 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun createHomeViewModel() = HomeViewModel(
-        connection, nodes, nodeTests, subscriptions, homeSettings, settings.skinSettings
+        connection, nodes, nodeTests, subscriptions, homeSettings, settings.skinSettings, locations
     )
 
     fun createPerAppInboundViewModel() = PerAppInboundViewModel(
         getApplication(), accountAccess::isOfflineMode, connectionControl::applyPerAppRouting
     )
+
+    override fun onCleared() {
+        connectionControl.dispose()
+        super.onCleared()
+    }
 }
