@@ -32,13 +32,23 @@ val clientVersionProperties = Properties().apply {
         .asText.get().reader())
 }
 val clientVersionName = clientVersionProperties.getProperty("VERSION_NAME").orEmpty()
-check(clientVersionName.matches(Regex("""\d{2}\.(?:[1-9]|1[0-2])\.(?:0|[1-9]\d*)"""))) {
-    "android/version.properties VERSION_NAME must use CalVer YY.M.PATCH"
+val clientSemVerPattern = Regex("""^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$""")
+check(clientSemVerPattern.matches(clientVersionName)) {
+    "android/version.properties VERSION_NAME must use numeric SemVer MAJOR.MINOR.PATCH without leading zeros or suffixes"
 }
 val clientVersionCode = clientVersionProperties.getProperty("VERSION_CODE")?.toIntOrNull()
     ?: error("android/version.properties VERSION_CODE must be a positive integer")
 check(clientVersionCode > 0) {
     "android/version.properties VERSION_CODE must be a positive integer"
+}
+tasks.register("validateClientVersion") {
+    group = "verification"
+    description = "Validates the canonical Android client version properties"
+    doLast {
+        check(clientSemVerPattern.matches(clientVersionName))
+        check(clientVersionCode > 0)
+        logger.lifecycle("Validated Android client version $clientVersionName ($clientVersionCode)")
+    }
 }
 val appDisplayName = providers.gradleProperty("branding.appName")
     .getOrElse(brandingProperties.getProperty("appName", "")).trim()

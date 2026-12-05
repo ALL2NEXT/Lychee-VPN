@@ -22,6 +22,7 @@ export async function handleClientConfiguration(request: Request, env: Env) {
   });
 }
 
-export async function handleAppUpdate(env: Env) {
-  return json(publicAppUpdate(await readAppSettings(env)));
+export async function handleAppUpdate(request: Request, env: Env) {
+  const versionAwareClient = new URL(request.url).searchParams.has("clientVersion");
+  return json(publicAppUpdate(await readAppSettings(env), versionAwareClient));
 }

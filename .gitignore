@@ -26,6 +26,7 @@ backend/.dev.vars.*
 
 # Gradle files
 .gradle/
+.kotlin/
 build/
 
 # 压缩包

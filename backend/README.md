@@ -22,7 +22,7 @@ Android 的业务接口使用 native AES-256-GCM 双向加密。部署新版应�
 
 ## 客户端版本兼容
 
-客户端通过 `BuildConfig.VERSION_NAME` 上报应用版本。后端以点分数字段逐段比较更新版本和订阅最低/最高版本，兼容旧版 `1.0.0` 与新 CalVer `YY.M.PATCH`；`latestAppVersion` 是独立的线上管理配置，不由客户端构建自动修改。版本命名、发布对齐和 R2 固定下载地址规则见[版本管理文档](../docs/version-management.md)。
+客户端通过 `BuildConfig.VERSION_NAME` 上报应用版本。后端按版本段比较更新版本和订阅最低/最高版本，并将历史 CalVer `26.12.*` 排在新 SemVer 之前。为让旧版更新检查器发现新 APK，未携带 `clientVersion` 的 `/api/app/update` 请求会收到兼容别名 `27.0.0`；新客户端携带该参数并收到配置中的真实 SemVer。`latestAppVersion` 是独立的线上管理配置，不由客户端构建自动修改。版本命名、发布对齐和 R2 固定下载地址规则见[版本管理文档](../docs/version-management.md)。
 
 ## 客户端应用名单端点
 

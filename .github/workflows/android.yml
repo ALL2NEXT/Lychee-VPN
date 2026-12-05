@@ -1,20 +1,30 @@
-name: Android architecture
+name: Android validation
 
 on:
   push:
     paths:
       - "android/**"
+      - "AGENTS.md"
+      - "CHANGELOG.md"
+      - "docs/version-management.md"
+      - "apis/Cloudflare R2部署/sync-apk-to-r2.yml"
+      - ".github/workflows/sync-apk-to-r2.yml"
       - ".github/workflows/android.yml"
   pull_request:
     paths:
       - "android/**"
+      - "AGENTS.md"
+      - "CHANGELOG.md"
+      - "docs/version-management.md"
+      - "apis/Cloudflare R2部署/sync-apk-to-r2.yml"
+      - ".github/workflows/sync-apk-to-r2.yml"
       - ".github/workflows/android.yml"
 
 permissions:
   contents: read
 
 jobs:
-  architecture:
+  validation:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -26,5 +36,5 @@ jobs:
           distribution: temurin
           java-version: "17"
           cache: gradle
-      - name: Validate Android module boundaries and checker fixtures
-        run: bash gradlew --configure-on-demand :architectureCheck :architectureCheckTest
+      - name: Validate SemVer configuration, module boundaries, and checker fixtures
+        run: bash gradlew --configure-on-demand :app:validateClientVersion :architectureCheck :architectureCheckTest
