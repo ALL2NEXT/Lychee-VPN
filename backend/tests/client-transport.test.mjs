@@ -8,12 +8,12 @@ import { createInterface } from "node:readline";
 import { once } from "node:events";
 import test from "node:test";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-import { handleClientTransport, openRequestPacket, sealResponsePacket } from "../server/infrastructure/transport/client-transport.ts";
+import {
+  CURRENT_TRANSPORT_PROFILE, LEGACY_TRANSPORT_PROFILE,
+  handleClientTransport, openRequestPacket, sealResponsePacket,
+} from "../server/infrastructure/transport/client-transport.ts";
 
 const encoder = new TextEncoder();
-const requestAad = encoder.encode("chimera-transport-v1/request");
-const responseAad = encoder.encode("chimera-transport-v1/response");
-const mediaType = "application/vnd.chimera.encrypted";
 const generated = generateKeyPairSync("rsa", {
   modulusLength: 3072,
   privateKeyEncoding: { type: "pkcs8", format: "der" },
@@ -24,13 +24,15 @@ const publicKey = await crypto.subtle.importKey("spki", generated.publicKey,
 const privateKey = await crypto.subtle.importKey("pkcs8", generated.privateKey,
   { name: "RSA-OAEP", hash: "SHA-256" }, false, ["decrypt"]);
 
-async function seal(path, { method = "GET", body, timestamp = Date.now() } = {}) {
+async function seal(path, {
+  method = "GET", body, timestamp = Date.now(), profile = CURRENT_TRANSPORT_PROFILE,
+} = {}) {
   const keys = crypto.getRandomValues(new Uint8Array(64));
   const wrapped = new Uint8Array(await crypto.subtle.encrypt({ name: "RSA-OAEP" }, publicKey, keys));
   const requestKey = await crypto.subtle.importKey("raw", keys.subarray(0, 32), "AES-GCM", false, ["encrypt"]);
   const responseKey = await crypto.subtle.importKey("raw", keys.subarray(32), "AES-GCM", false, ["decrypt"]);
   keys.fill(0);
-  const header = Buffer.concat([Buffer.from("CHM1"), Buffer.from([wrapped.length >> 8, wrapped.length & 255]), wrapped]);
+  const header = Buffer.concat([Buffer.from(profile.requestMagic), Buffer.from([wrapped.length >> 8, wrapped.length & 255]), wrapped]);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const payload = encoder.encode(JSON.stringify({
     method, path, timestamp,
@@ -38,19 +40,19 @@ async function seal(path, { method = "GET", body, timestamp = Date.now() } = {})
     body: body === undefined ? "" : Buffer.from(JSON.stringify(body)).toString("base64"),
   }));
   const ciphertext = await crypto.subtle.encrypt({
-    name: "AES-GCM", iv, tagLength: 128, additionalData: Buffer.concat([requestAad, header]),
+    name: "AES-GCM", iv, tagLength: 128, additionalData: Buffer.concat([profile.requestAad, header]),
   }, requestKey, payload);
-  return { packet: Buffer.concat([header, iv, Buffer.from(ciphertext)]), responseKey };
+  return { packet: Buffer.concat([header, iv, Buffer.from(ciphertext)]), responseKey, profile };
 }
 
-async function open(response, key) {
+async function open(response, key, profile = CURRENT_TRANSPORT_PROFILE) {
   assert.equal(response.status, 200);
-  assert.equal(response.headers.get("content-type"), mediaType);
+  assert.equal(response.headers.get("content-type"), profile.mediaType);
   assert.equal(response.headers.get("cache-control"), "no-store");
   const packet = new Uint8Array(await response.arrayBuffer());
-  assert.equal(Buffer.from(packet.subarray(0, 4)).toString(), "CHR1");
+  assert.equal(Buffer.from(packet.subarray(0, 4)).toString(), profile.responseMagic);
   const plain = await crypto.subtle.decrypt({
-    name: "AES-GCM", iv: packet.subarray(4, 16), tagLength: 128, additionalData: responseAad,
+    name: "AES-GCM", iv: packet.subarray(4, 16), tagLength: 128, additionalData: profile.responseAad,
   }, key, packet.subarray(16));
   const payload = JSON.parse(new TextDecoder().decode(plain));
   const body = Buffer.from(payload.body, "base64").toString();
@@ -74,8 +76,8 @@ test("客户端加密传输覆盖账号、查询参数、错误响应和持久�
     },
   }));
   t.after(() => mf.dispose());
-  const send = (packet) => mf.dispatchFetch("https://worker.test/api/transport", {
-    method: "POST", headers: { "content-type": mediaType, "user-agent": "client-test/1.0.0" }, body: packet,
+  const send = (packet, profile = CURRENT_TRANSPORT_PROFILE) => mf.dispatchFetch("https://worker.test/api/transport", {
+    method: "POST", headers: { "content-type": profile.mediaType, "user-agent": "client-test/1.0.0" }, body: packet,
   });
 
   await t.test("只公开公钥，配置密钥后拒绝明文业务请求", async () => {
@@ -110,6 +112,18 @@ test("客户端加密传输覆盖账号、查询参数、错误响应和持久�
     assert.equal(result.status, 400);
     assert.match(result.headers.get("content-type"), /application\/json/);
     assert.equal(JSON.parse(result.body).error, "invalid_device_id");
+  });
+
+  await t.test("新协议正常工作且旧版客户端继续使用原协议收发", async () => {
+    const legacy = await seal(`/api/client?deviceId=${deviceId}`, { profile: LEGACY_TRANSPORT_PROFILE });
+    const result = await open(
+      await send(legacy.packet, LEGACY_TRANSPORT_PROFILE),
+      legacy.responseKey,
+      LEGACY_TRANSPORT_PROFILE,
+    );
+    assert.equal(result.status, 200);
+    assert.ok(Array.isArray(JSON.parse(result.body).subscriptions));
+    assert.equal((await send(legacy.packet, CURRENT_TRANSPORT_PROFILE)).status, 400);
   });
 
   await t.test("篡改 GCM 标签、封装密钥、版本或截断报文均不进入业务层", async () => {

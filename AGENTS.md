@@ -26,3 +26,12 @@
 - R2 的版本目录保存各自版本；`latest/` 固定下载地址只能由 Tag 与当前 `android/version.properties` 完全对应的 Release 更新。历史版本同步不得覆盖 `latest/`。
 
 继续遵守 `android/AGENTS.md`、`backend/AGENTS.md` 及其他目录范围内的工程约定；本文件定义 Android 客户端的版本和发布规则。
+
+## 品牌与兼容迁移
+
+- 正式品牌为 Lychee VPN，核心英文品牌变量为 Lychee，Android 应用名为 Lychee VPN，管理后台为 Lychee Admin，后端服务目标名为 `lychee-server`，APK 名为 `lychee-vpn.apk`。Android 品牌配置唯一来源是 `android/branding.properties`。
+- Android 应用自身访问官方后端的 HTTP User-Agent 使用 `brandName` 品牌变量。第三方机场订阅 UA 必须与品牌变量隔离，保留代理客户端匹配列表、优先级、回退、重试与用户自定义 UA。
+- 品牌迁移不得改变 `applicationId`、签名证书、账户设备身份、节点/订阅/账户数据或加密强度。数据库、Keystore、SharedPreferences、浏览器存储、KV 和订阅正文键须安全、幂等迁移；失败时保留原始数据并允许重试。
+- 新加密协议由客户端和后端协同升级；后端需按请求协议兼容旧客户端并返回匹配协议。新客户端发布前必须先部署并验证兼容后端。
+- 仅在兼容迁移代码、兼容测试、历史记录和仍绑定线上资源的配置中保留旧品牌标识；不得为搜索零命中破坏数据或协议兼容。
+- 不得自动重命名远端 GitHub 仓库、域名或线上 Cloudflare/R2/七牛云资源，不得创建替代生产资源或执行线上部署、发布、上传。

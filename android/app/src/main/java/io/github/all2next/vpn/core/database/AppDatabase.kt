@@ -12,6 +12,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import io.github.all2next.vpn.core.database.NodeGroupEntity
 import io.github.all2next.vpn.core.database.NodeGroupMemberEntity
 import io.github.all2next.vpn.core.database.DatabasePassphraseManager
+import io.github.all2next.vpn.core.migration.LegacyBrandIdentifiers
 import java.io.File
 
 @Database(
@@ -30,8 +31,11 @@ internal abstract class AppDatabase : RoomDatabase() {
     
     companion object {
         private const val TAG = "AppDatabase"
-        private const val DB_NAME = "vpn.db"
-        private const val LEGACY_DB_NAME = "firefly_vpn.db"
+        private const val DB_NAME = "lychee_vpn.db"
+        private val LEGACY_DB_NAMES = listOf(
+            LegacyBrandIdentifiers.DATABASE_NAME_BEFORE_BRANDING,
+            LegacyBrandIdentifiers.DATABASE_NAME_FIREFLY
+        )
         private val DB_SIDECAR_SUFFIXES = listOf("-wal", "-shm", "-journal")
 
         private val MIGRATION_14_15 = object : Migration(14, 15) {
@@ -100,7 +104,12 @@ internal abstract class AppDatabase : RoomDatabase() {
         }
 
         private fun buildEncryptedDatabase(context: Context): AppDatabase {
-            val passphrase = DatabasePassphraseManager.getOrCreatePassphrase(context)
+            val hasEncryptedDatabase = context.getDatabasePath(DB_NAME).exists() ||
+                LEGACY_DB_NAMES.any { context.getDatabasePath(it).exists() }
+            val passphrase = DatabasePassphraseManager.getOrCreatePassphrase(
+                context,
+                hasEncryptedDatabase
+            )
             val factory = SupportOpenHelperFactory(passphrase)
             return Room.databaseBuilder(
                 context,
@@ -131,7 +140,7 @@ internal abstract class AppDatabase : RoomDatabase() {
 
         private fun deleteDatabaseFiles(context: Context) {
             deleteDatabaseFiles(context, DB_NAME)
-            deleteDatabaseFiles(context, LEGACY_DB_NAME)
+            LEGACY_DB_NAMES.forEach { deleteDatabaseFiles(context, it) }
         }
 
         private fun deleteDatabaseFiles(context: Context, databaseName: String) {
@@ -144,9 +153,27 @@ internal abstract class AppDatabase : RoomDatabase() {
         }
 
         private fun migrateLegacyDatabaseName(context: Context) {
-            val legacyFile = context.getDatabasePath(LEGACY_DB_NAME)
             val databaseFile = context.getDatabasePath(DB_NAME)
-            if (databaseFile.exists() || !legacyFile.exists()) return
+            val legacyDatabaseFiles = LEGACY_DB_NAMES.map(context::getDatabasePath)
+            val legacyFiles = legacyDatabaseFiles.filter(File::exists)
+            val legacySidecars = legacyDatabaseFiles.flatMap { legacyFile ->
+                DB_SIDECAR_SUFFIXES.map { suffix -> File("${legacyFile.path}$suffix") }
+            }.filter(File::exists)
+            if (databaseFile.exists()) {
+                check(legacyFiles.isEmpty() && legacySidecars.isEmpty()) {
+                    "Both Lychee and legacy encrypted databases exist; all files were preserved."
+                }
+                return
+            }
+            check(legacyFiles.size <= 1) {
+                "Multiple legacy encrypted databases exist; all files were preserved."
+            }
+            val legacyFile = legacyFiles.singleOrNull() ?: run {
+                check(legacySidecars.isEmpty()) {
+                    "Legacy database sidecars exist without a database; all files were preserved."
+                }
+                return
+            }
 
             val movedSidecars = mutableListOf<Pair<File, File>>()
             DB_SIDECAR_SUFFIXES.forEach { suffix ->

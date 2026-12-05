@@ -7,6 +7,7 @@ import {
   loadSubscriptionTraffic, readSubscriptionGroups, renderSubscriptionGroups, setSavedSubscriptionGroups,
   updateSourceRowsMeta, validateSubscriptionGroupVersions,
 } from "../modules/subscription/index.client.js";
+import { readBrandedLocalStorage, writeBrandedLocalStorage } from "../core/storage/brand-migration.client.js";
 
 let currentState = null;
 
@@ -59,7 +60,6 @@ const settingsDraftVersions = new Map();
 const settingsSaveMessages = new Map();
 const settingsSaveTimers = new Map();
 const SETTINGS_SAVE_DEBOUNCE_MS = 400;
-const SETTINGS_AUTO_SAVE_STORAGE_KEY = 'chimera.admin.settingsAutoSave';
 let settingsSaveInFlight = '';
 let settingsAutoSaveEnabled = true;
 let settingsManualSaveRun = false;
@@ -104,7 +104,7 @@ function updateSettingsSaveControls() {
 
 function readSettingsAutoSavePreference() {
   try {
-    const stored = window.localStorage.getItem(SETTINGS_AUTO_SAVE_STORAGE_KEY);
+    const stored = readBrandedLocalStorage('settingsAutoSave');
     return stored == null ? true : stored === 'true';
   } catch (_) {
     return true;
@@ -114,7 +114,7 @@ function readSettingsAutoSavePreference() {
 function setSettingsAutoSaveEnabled(enabled) {
   settingsAutoSaveEnabled = Boolean(enabled);
   try {
-    window.localStorage.setItem(SETTINGS_AUTO_SAVE_STORAGE_KEY, String(settingsAutoSaveEnabled));
+    writeBrandedLocalStorage('settingsAutoSave', String(settingsAutoSaveEnabled));
   } catch (_) {}
 
   if (settingsAutoSaveEnabled) {

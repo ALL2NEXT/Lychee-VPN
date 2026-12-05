@@ -1,14 +1,14 @@
-# lizhi Android 客户端
+# Lychee VPN Android 客户端
 
-本目录是「荔枝」的独立 Gradle 工程。构建前请在仓库根目录执行 `git submodule update --init --recursive`。
+本目录是 Lychee VPN 的独立 Gradle 工程。构建前请在仓库根目录执行 `git submodule update --init --recursive`。
 
 应用 ID 和源码命名空间为 `io.github.all2next.vpn`。同应用 ID 和签名的 APK 可覆盖安装并继续使用原有应用数据。
 
 ## 应用名称与品牌
 
-[branding.properties](branding.properties) 中的 `appName` 用于桌面、应用内名称和系统 VPN 会话名称。`brandName` 用于品牌文案和应用自身请求的默认 HTTP User-Agent。私人源也可以自动匹配或单独设定 User-Agent。`releaseApkName` 指定发布附件和下载使用的文件名。
+[branding.properties](branding.properties) 是 Android 品牌配置的唯一来源：`appName` 为 `Lychee VPN`，`brandName` 为 `Lychee`，同时作为项目自身请求的 HTTP User-Agent；`releaseApkName` 为 `lychee-vpn.apk`。私人源独立使用常见代理客户端 UA 自动匹配，也可以保留用户自定义 UA。
 
-也可以在一条构建命令中临时覆盖两个值。
+也可以在一条构建命令中临时覆盖显示名和品牌变量。
 
 ```powershell
 .\gradlew.bat :app:assembleDebug '-Pbranding.appName=示例应用' '-Pbranding.brandName=example'
@@ -20,7 +20,7 @@
 
 ## 安全防护构建配置
 
-`Debug` 构建默认关闭安全检测、截图拦截和代理拦截，风控上报通道保持开启。`Release` 构建默认开启检测、上报及相关防护。检测命中后，后台会将关联账号身份标记为机器人，客户端继续运行。使用 `security.*` Gradle 属性覆盖单项开关，详见[安全检测文档](docs/native-security.md)。
+`Debug` 构建默认关闭安全检测、截图拦截和代理拦截，风控上报通道保持开启。`Release` 构建默认开启检测、上报及相关防护。检测命中后，后台会将关联账号身份标记为机器人，客户端继续运行。使用 `lychee.security.*` Gradle 属性覆盖单项开关；既有 `security.*` 和 `chimera.security.*` 属性仅作为迁移回退读取。详见[安全检测文档](docs/native-security.md)。
 
 ## 测速与订阅导入
 
@@ -62,7 +62,7 @@ Kotlin 源码以 `app`、`modules`、`core`、`shared` 组织。公共 HTTP、�
 .\gradlew.bat :architectureCheck :architectureCheckTest
 .\gradlew.bat :app:check
 .\gradlew.bat :app:assembleDebug
-.\gradlew.bat :app:assembleRelease
+.\gradlew.bat :app:stageReleaseApk
 ```
 
 Linux 或 macOS 使用 Gradle Wrapper。
@@ -71,12 +71,12 @@ Linux 或 macOS 使用 Gradle Wrapper。
 ./gradlew :architectureCheck :architectureCheckTest
 ./gradlew :app:check
 ./gradlew :app:assembleDebug
-./gradlew :app:assembleRelease
+./gradlew :app:stageReleaseApk
 ```
 
 应用模块位于 `app/`。通过 `local.properties` 的 `sdk.dir` 或 `ANDROID_HOME` 指定 Android SDK。安装平台 37、NDK `28.0.13004108` 和 CMake `3.22.1`。在本目录下的 `keystore.properties` 配置 APK 签名。
 
-ARM64 APK 位于 `app/build/outputs/apk/`。发布到 GitHub Release 时，上传 Release APK 并命名为 `lizhi.apk`。同步与下载说明见 [R2 部署文档](../apis/Cloudflare%20R2部署/README.md)。
+ARM64 APK 位于 `app/build/outputs/apk/`，Release 文件名为 `lychee-vpn.apk`。同步与旧下载地址兼容说明见 [R2 部署文档](../apis/Cloudflare%20R2部署/README.md)。
 
 ### sing-box 源码构建
 

@@ -3,8 +3,12 @@ import java.util.Properties
 import javax.inject.Inject
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
 import org.gradle.process.ExecOperations
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
 
 plugins {
     id("com.android.application")
@@ -21,6 +25,26 @@ interface InjectedExecOperations {
 abstract class NativeBinaryBuildTask : DefaultTask() {
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
+}
+
+abstract class StageNamedReleaseApkTask : DefaultTask() {
+    @get:InputFile
+    abstract val sourceApk: RegularFileProperty
+
+    @get:OutputFile
+    abstract val namedApk: RegularFileProperty
+
+    @TaskAction
+    fun stageApk() {
+        val source = sourceApk.get().asFile
+        val target = namedApk.get().asFile
+        check(source.isFile) { "Release APK was not produced at ${source.absolutePath}" }
+        if (source.canonicalFile == target.canonicalFile) return
+        target.apply {
+            parentFile.mkdirs()
+            source.copyTo(this, overwrite = true)
+        }
+    }
 }
 
 val brandingProperties = Properties().apply {
@@ -41,6 +65,11 @@ val clientVersionCode = clientVersionProperties.getProperty("VERSION_CODE")?.toI
 check(clientVersionCode > 0) {
     "android/version.properties VERSION_CODE must be a positive integer"
 }
+val releaseApkName = providers.gradleProperty("branding.releaseApkName")
+    .getOrElse(brandingProperties.getProperty("releaseApkName", "")).trim()
+require(releaseApkName.matches(Regex("""^[A-Za-z0-9][A-Za-z0-9._-]*\.apk$"""))) {
+    "branding.properties releaseApkName must be a valid APK filename"
+}
 tasks.register("validateClientVersion") {
     group = "verification"
     description = "Validates the canonical Android client version properties"
@@ -58,7 +87,17 @@ require(appDisplayName.isNotEmpty() && appDisplayName.none(Char::isISOControl)) 
     "branding.properties appName must be non-empty and contain no control characters"
 }
 require(brandName.isNotEmpty() && brandName.all { it in ' '..'~' }) {
-    "branding.properties brandName must be non-empty printable ASCII for HTTP User-Agent"
+    "branding.properties brandName must be non-empty printable ASCII"
+}
+tasks.register("validateBranding") {
+    group = "verification"
+    description = "Validates the canonical Android client branding properties"
+    doLast {
+        check(appDisplayName.isNotEmpty() && appDisplayName.none(Char::isISOControl))
+        check(brandName.isNotEmpty() && brandName.all { it in ' '..'~' })
+        check(releaseApkName.matches(Regex("""^[A-Za-z0-9][A-Za-z0-9._-]*\.apk$""")))
+        logger.lifecycle("Validated Android branding and APK name $releaseApkName")
+    }
 }
 
 fun quotedBrandingValue(value: String): String =
@@ -85,7 +124,9 @@ val hevRunnerDir = rootProject.file("native/hev-runner")
 val generatedHevJniDir = layout.buildDirectory.dir("generated/hev/jniLibs")
 val hevTunnelVersion = "2.16.0"
 
-fun securityProperty(name: String) = providers.gradleProperty("security.$name")
+// 旧项目属性只作为迁移回退读取；新配置统一使用 lychee.security.*。
+fun securityProperty(name: String) = providers.gradleProperty("lychee.security.$name")
+    .orElse(providers.gradleProperty("security.$name"))
     .orElse(providers.gradleProperty("chimera.security.$name"))
 
 fun readSecurityFlag(name: String, defaultValue: Boolean): Boolean {
@@ -453,7 +494,7 @@ android {
             storeFile = if (keystoreProperties["storeFile"] != null) {
                 rootProject.file(keystoreProperties["storeFile"] as String)
             } else {
-                listOf("release.jks", "chimera-release.jks", "firefly-release.jks")
+                listOf("lychee-vpn-release.jks", "release.jks", "chimera-release.jks", "firefly-release.jks")
                     .map { rootProject.file(it) }
                     .firstOrNull { it.isFile } ?: rootProject.file("release.jks")
             }
@@ -544,6 +585,16 @@ androidComponents.onVariants { variant ->
         buildHevTunnel,
         NativeBinaryBuildTask::outputDirectory
     )
+}
+
+tasks.register<StageNamedReleaseApkTask>("stageReleaseApk") {
+    group = "build"
+    description = "Copies the release APK to the configured Lychee filename"
+    dependsOn("assembleRelease")
+    sourceApk.set(layout.buildDirectory.file(
+        "outputs/apk/release/${project.name}-${targetAbis.single()}-release.apk"
+    ))
+    namedApk.set(layout.buildDirectory.file("outputs/apk/release/$releaseApkName"))
 }
 
 tasks.named("check") {

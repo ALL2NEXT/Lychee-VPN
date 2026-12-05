@@ -2,6 +2,13 @@
 
 此文件记录已确认的 Android 客户端变更。自动更新版本号不代表已创建 Git Tag、GitHub Release 或发布 APK。
 
+## 1.0.1 — Lychee 品牌迁移
+
+- Android 显示名统一为 `Lychee VPN`，官方后端通信 User-Agent 使用品牌变量 `Lychee`；第三方机场 UA 自动匹配列表、优先级、回退、重试和自定义值保持兼容。
+- 新建本地数据库、应用偏好和 SQLCipher Keystore 包装键使用 Lychee 标识；旧数据库、密钥别名和偏好设置保留并安全迁移，失败时保留原数据。
+- Android 加密传输切换至 Lychee 协议标识；后端按请求标识处理新旧协议并返回匹配格式，兼容旧客户端。
+- Release APK 标准文件名设为 `lychee-vpn.apk`。
+
 ## 1.0.0 — SemVer 基线
 
 - 以 `1.0.0` 开始客户端 SemVer 序列，`VERSION_CODE` 从 25 递增到 26。

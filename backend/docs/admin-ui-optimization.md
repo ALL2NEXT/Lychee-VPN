@@ -1,4 +1,4 @@
-# lizhi 后台界面优化分析
+# Lychee Admin 界面优化分析
 
 本文为阶段实施记录。当前模块、文件路径和构建方式见[后台源码架构](architecture.md)。
 
