@@ -17,12 +17,32 @@ import java.net.URLDecoder
 import java.security.MessageDigest
 import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.shared.model.PersonalSourceUserAgentMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
+
+/** 第三方机场订阅专用 UA，不能与项目客户端的品牌 UA 共用。 */
+internal object ThirdPartySubscriptionUserAgents {
+    private const val DEFAULT_USER_AGENT = "v2rayN/7.8.2"
+
+    val automatic = listOf(
+        "NekoBox/Android/1.4.2 (Prefer ClashMeta Format)",
+        "sing-box/1.15.0",
+        "Singbox/1.14",
+        "clash-meta",
+        DEFAULT_USER_AGENT,
+        "Throne/1.0.0",
+        "sing-box/1.14.0"
+    )
+
+    fun forMode(mode: PersonalSourceUserAgentMode?, custom: String?): List<String> = when (mode) {
+        null -> listOf(DEFAULT_USER_AGENT)
+        PersonalSourceUserAgentMode.AUTO -> automatic
+        PersonalSourceUserAgentMode.CUSTOM -> listOfNotNull(custom?.trim()?.takeIf(String::isNotBlank))
+    }
+}
 
 /**
  * 订阅解析器：所有本地配置和远程响应先统一转换为 URI，再构造节点。
@@ -44,13 +64,7 @@ class SubscriptionParser {
         userAgentMode: PersonalSourceUserAgentMode? = null,
         customUserAgent: String? = null
     ): Result<ParsedSubscription> {
-        val userAgents = when (userAgentMode) {
-            null -> listOf(AppConfig.HTTP_USER_AGENT)
-            PersonalSourceUserAgentMode.AUTO -> AUTOMATIC_USER_AGENTS
-            PersonalSourceUserAgentMode.CUSTOM -> listOfNotNull(
-                customUserAgent?.trim()?.takeIf(String::isNotBlank)
-            )
-        }
+        val userAgents = ThirdPartySubscriptionUserAgents.forMode(userAgentMode, customUserAgent)
         if (userAgents.isEmpty()) {
             return Result.failure(IllegalArgumentException("固定 User-Agent 不能为空"))
         }
@@ -501,16 +515,6 @@ class SubscriptionParser {
     }
 
     private companion object {
-        // 自动模式按列表顺序逐个尝试，成功解析后立即停止。
-        val AUTOMATIC_USER_AGENTS = listOf(
-            "NekoBox/Android/1.4.2 (Prefer ClashMeta Format)",
-            "sing-box/1.15.0",
-            "Singbox/1.14",
-            "clash-meta",
-            "v2rayN/7.8.2",
-            "Throne/1.0.0",
-            "sing-box/1.14.0"
-        )
         private const val SUBSCRIPTION_USERINFO_HEADER = "Subscription-Userinfo"
         val CONTENT_DISPOSITION_EXTENDED_FILENAME =
             Regex("""(?i)(?:^|;)\s*filename\*\s*=\s*UTF-8''([^;]+)""")

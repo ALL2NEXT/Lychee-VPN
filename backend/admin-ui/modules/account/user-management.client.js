@@ -3,6 +3,7 @@ import { ADMIN_API_BASE, headers, parseResponseJson, adminErrorMessage } from ".
 import { el, value } from "../../shared/util/dom.client.js";
 import { esc, formatMegabytes } from "../../shared/util/format.client.js";
 import { show } from "../../shared/components/status.client.js";
+import { readBrandedLocalStorage, writeBrandedLocalStorage } from "../../core/storage/brand-migration.client.js";
 
 let adminUserData = null;
 let adminUserLoading = false;
@@ -11,7 +12,6 @@ let adminUserSecuritySource = null;
 let adminUserSecurityIndex = new Map();
 const adminUserSelection = new Set();
 const adminUserZeroFilters = {today: false, month: false, total: false};
-const ADMIN_USER_COLUMN_VISIBILITY_STORAGE_KEY = 'chimera.admin-user-table-column-visibility.v1';
 const ADMIN_USER_COLUMN_GROUPS = [
   {key: 'account', label: '账户信息', columns: [
     {key: 'nickname', label: '昵称'},
@@ -43,7 +43,7 @@ const ADMIN_USER_COLUMN_GROUPS = [
 
 function loadAdminUserColumnVisibility() {
   try {
-    const stored = window.localStorage.getItem(ADMIN_USER_COLUMN_VISIBILITY_STORAGE_KEY);
+    const stored = readBrandedLocalStorage('userColumnVisibility');
     if (stored === null) return {};
     const parsed = JSON.parse(stored);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
@@ -90,7 +90,7 @@ export function resetAdminUsers() {
 
 function saveAdminUserColumnVisibility() {
   try {
-    window.localStorage.setItem(ADMIN_USER_COLUMN_VISIBILITY_STORAGE_KEY, JSON.stringify(adminUserColumnVisibility));
+    writeBrandedLocalStorage('userColumnVisibility', JSON.stringify(adminUserColumnVisibility));
   } catch (_) {
     // Keep the current view working when browser storage is unavailable.
   }

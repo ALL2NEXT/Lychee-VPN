@@ -8,8 +8,8 @@ import { loadClientSecurityReports } from "../modules/security/index.client.js";
 import { isSubscriptionRefreshInFlight } from "../modules/subscription/index.client.js";
 import { loadSystemLogs, loadSystemLogRecordingSettings } from "../modules/system-log/index.client.js";
 import { isSettingsRefreshBlocked, refreshAdminSettingsPanel } from "./settings.client.js";
+import { readBrandedLocalStorage, writeBrandedLocalStorage } from "../core/storage/brand-migration.client.js";
 
-const ADMIN_PANEL_AUTO_REFRESH_STORAGE_KEY = 'chimera.admin.panel-auto-refresh.v1';
 const ADMIN_PANEL_AUTO_REFRESH_INTERVAL_MS = 30000;
 const adminPanelAutoRefreshPreferences = readAdminPanelAutoRefreshPreferences();
 let adminPanelAutoRefreshTimer = null;
@@ -17,7 +17,7 @@ let adminPanelRefreshInFlight = false;
 
 function readAdminPanelAutoRefreshPreferences() {
   try {
-    const saved = JSON.parse(window.localStorage.getItem(ADMIN_PANEL_AUTO_REFRESH_STORAGE_KEY) || '{}');
+    const saved = JSON.parse(readBrandedLocalStorage('panelAutoRefresh') || '{}');
     return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
   } catch (_) {
     return {};
@@ -117,7 +117,7 @@ export function setAdminPanelAutoRefresh(enabled) {
   if (!panelName) return;
   adminPanelAutoRefreshPreferences[panelName] = Boolean(enabled);
   try {
-    window.localStorage.setItem(ADMIN_PANEL_AUTO_REFRESH_STORAGE_KEY, JSON.stringify(adminPanelAutoRefreshPreferences));
+  writeBrandedLocalStorage('panelAutoRefresh', JSON.stringify(adminPanelAutoRefreshPreferences));
   } catch (_) {}
   syncAdminPanelAutoRefresh(panelName);
 }

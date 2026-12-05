@@ -2,6 +2,9 @@
 
 本目录包含服务端、Web 管理后台和两端使用的 API 契约。代码归属和原有行为以仓库实现、测试及部署配置为准。[后台架构](docs/architecture.md) · [模块边界](docs/module-boundaries.md)
 
+- 正式服务名为 `lychee-server`，后台显示名为 `Lychee Admin`。KV 新键使用 `lychee:` 前缀；旧键只由迁移读取路径和兼容测试访问，迁移成功后新写入只写新键并保留旧快照。
+- 加密传输的新协议使用 Lychee 标识。后端须在同一入口按请求标识兼容旧客户端，并以对应协议响应；发布新版客户端前先发布已验证的兼容后端。
+
 - Worker 和 Linux 入口位于 `server/entry/`。共享的启动、路由和跨模块 HTTP 组装位于 `server/app/`。
 - 新增业务代码时先确定状态或数据的所有者。Routes 处理 HTTP，Application 组装业务，Domain 维护纯规则，Repository 执行 SQL、数据映射和缓存 I/O。按复杂度选择文件或目录。
 - 业务模块对外只公开有调用方的命名接口。`index.ts` 公开能力，`policy.ts` 公开纯规则，`routes.ts` 供应用组装。仓储与数据库行类型在所属模块内使用。

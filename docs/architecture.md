@@ -1,4 +1,4 @@
-# lizhi 工程架构
+# Lychee VPN 工程架构
 
 `android/` 是独立 Android Gradle 工程。`backend/` 同时包含服务端和 Web 管理后台，两个部署入口共用业务模块。`core/` 和 `hev-socks5-tunnel/` 提供构建锁定的内核依赖。`apis/` 存放 APK 与订阅文件的对象存储部署说明。
 
@@ -60,7 +60,7 @@ Worker 和 Linux 构建共用 esbuild 浏览器模块入口。管理地址返回
 .\gradlew.bat :architectureCheck :architectureCheckTest
 .\gradlew.bat :app:check
 .\gradlew.bat :app:assembleDebug
-.\gradlew.bat :app:assembleRelease
+.\gradlew.bat :app:stageReleaseApk
 ```
 
 SDK、签名和内核说明见 [Android README](../android/README.md)。后端使用 Node.js 22.18.0 或以上，在 `backend/` 下运行。

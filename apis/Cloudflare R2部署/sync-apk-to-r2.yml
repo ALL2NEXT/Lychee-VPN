@@ -27,7 +27,7 @@ jobs:
       R2_BUCKET: ${{ secrets.R2_BUCKET }}
       R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
-      LEGACY_APK_NAME: Chimera.apk
+      LEGACY_APK_NAMES: "lizhi.apk Chimera.apk"
 
       # 你的公开下载域名（你这里应当设置为 https://download.example.com）
       R2_PUBLIC_BASE: ${{ secrets.R2_PUBLIC_BASE }}
@@ -99,11 +99,18 @@ jobs:
           fi
 
           assets=$(gh release view --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' -- "$TAG")
+          asset_name=""
           if grep -Fxq -- "$APK_NAME" <<< "$assets"; then
             asset_name="$APK_NAME"
-          elif grep -Fxq -- "$LEGACY_APK_NAME" <<< "$assets"; then
-            asset_name="$LEGACY_APK_NAME"
           else
+            for legacy_name in $LEGACY_APK_NAMES; do
+              if grep -Fxq -- "$legacy_name" <<< "$assets"; then
+                asset_name="$legacy_name"
+                break
+              fi
+            done
+          fi
+          if [ -z "$asset_name" ]; then
             echo "ERROR: Asset $APK_NAME not found in release $TAG"
             printf 'Available assets:\n%s\n' "$assets"
             exit 1
@@ -119,7 +126,10 @@ jobs:
           local_sha=$(sha256sum "$APK_NAME" | cut -d' ' -f1)
           keys=("$TAG/$APK_NAME")
           if [[ "${SYNC_LATEST:-false}" == "true" ]]; then
-            keys+=("latest/$APK_NAME" "latest/$LEGACY_APK_NAME")
+            keys+=("latest/$APK_NAME")
+            for legacy_name in $LEGACY_APK_NAMES; do
+              keys+=("latest/$legacy_name")
+            done
           fi
           for key in "${keys[@]}"; do
             object="s3://$R2_BUCKET/$key"

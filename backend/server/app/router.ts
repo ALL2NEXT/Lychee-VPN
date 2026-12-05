@@ -31,7 +31,7 @@ export async function dispatchBackendRequest(request: Request, env: Env) {
           : null;
         return json({
           ok: true,
-          service: env.SERVICE_NAME || "vpn-backend-worker",
+          service: env.SERVICE_NAME || "lychee-server-worker",
           bindings: {
             config: Boolean(env.CONFIG),
             usersDb: Boolean(env.USERS_DB),

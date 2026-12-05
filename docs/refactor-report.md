@@ -1,4 +1,4 @@
-# lizhi 工程重构交付报告
+# Lychee VPN 工程重构交付报告
 
 本报告记录前次全仓重构的基线。当前 Android 源码、依赖检查和验证见[客户端重构报告](../android/docs/refactor-report.md)。
 

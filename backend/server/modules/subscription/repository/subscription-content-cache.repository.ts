@@ -1,5 +1,8 @@
 import type { Env } from "../../../infrastructure/runtime/env.ts";
-import { SUBSCRIPTION_CACHE_KEY_PREFIX } from "../domain/subscription.constants.ts";
+import {
+  LEGACY_SUBSCRIPTION_CACHE_KEY_PREFIX,
+  SUBSCRIPTION_CACHE_KEY_PREFIX,
+} from "../domain/subscription.constants.ts";
 import type { SubscriptionSource, SubscriptionTrafficMetadata } from "../types/subscription.types.ts";
 import { loadSubscriptionCacheMetadata, saveSubscriptionCacheMetadata } from "./subscription-cache.repository.ts";
 
@@ -7,8 +10,12 @@ export function subscriptionCacheKey(source: SubscriptionSource) {
   return `${SUBSCRIPTION_CACHE_KEY_PREFIX}${source.id}`;
 }
 
-function subscriptionTrafficCacheKey(source: SubscriptionSource) {
-  return `${subscriptionCacheKey(source)}:traffic`;
+function legacySubscriptionCacheKey(source: SubscriptionSource) {
+  return `${LEGACY_SUBSCRIPTION_CACHE_KEY_PREFIX}${source.id}`;
+}
+
+function legacySubscriptionTrafficCacheKey(source: SubscriptionSource) {
+  return `${legacySubscriptionCacheKey(source)}:traffic`;
 }
 
 interface LegacySubscriptionCache {
@@ -42,8 +49,10 @@ export async function readSubscriptionCache(env: Env, source: SubscriptionSource
   if (!env.CONFIG) throw new Error("Missing KV binding CONFIG");
   let metadata = await loadSubscriptionCacheMetadata(env, source.id);
   let contentValue = await env.CONFIG.get(subscriptionCacheKey(source));
-  let legacyUrl = "";
-  const legacy = typeof contentValue === "string" ? legacySubscriptionCache(contentValue) : null;
+  const legacyValue = await env.CONFIG.get(legacySubscriptionCacheKey(source));
+  const legacy = typeof legacyValue === "string" ? legacySubscriptionCache(legacyValue) : null;
+  let migratedLegacyUrl = "";
+  let migratedLegacyCachedAt: number | null = null;
   if (legacy) {
     const sameUrl = !metadata || metadata.sourceUrl === legacy.url;
     const legacyIsCurrent = sameUrl && (!metadata?.contentCachedAt ||
@@ -63,17 +72,22 @@ export async function readSubscriptionCache(env: Env, source: SubscriptionSource
           });
         }
       }
-      await env.CONFIG.put(subscriptionCacheKey(source), legacy.content);
-      contentValue = legacy.content;
-      legacyUrl = legacy.url;
-    } else {
-      await env.CONFIG.delete(subscriptionCacheKey(source));
-      contentValue = null;
+      // 先迁移内容和元数据；旧缓存保留，失败时可在下次请求重试。
+      if (!contentValue || (metadata?.contentCachedAt != null && legacy.cachedAt > metadata.contentCachedAt)) {
+        await env.CONFIG.put(subscriptionCacheKey(source), legacy.content);
+        contentValue = legacy.content;
+      }
+      migratedLegacyUrl = legacy.url;
+      migratedLegacyCachedAt = legacy.cachedAt;
     }
     metadata = await loadSubscriptionCacheMetadata(env, source.id);
+  } else if (typeof legacyValue === "string" && !contentValue && metadata?.sourceUrl === source.url) {
+    // 早期缓存键直接保存订阅正文，不含 URL 时间戳包装。
+    await env.CONFIG.put(subscriptionCacheKey(source), legacyValue);
+    contentValue = legacyValue;
   }
 
-  const legacyTrafficValue = await env.CONFIG.get(subscriptionTrafficCacheKey(source));
+  const legacyTrafficValue = await env.CONFIG.get(legacySubscriptionTrafficCacheKey(source));
   if (typeof legacyTrafficValue === "string") {
     try {
       const parsed: unknown = JSON.parse(legacyTrafficValue);
@@ -92,12 +106,11 @@ export async function readSubscriptionCache(env: Env, source: SubscriptionSource
     } catch {
       // Invalid legacy metadata is discarded below.
     }
-    await env.CONFIG.delete(subscriptionTrafficCacheKey(source));
   }
 
   metadata = await loadSubscriptionCacheMetadata(env, source.id);
   const metadataMatches = metadata?.sourceUrl === source.url;
-  const legacyMatches = legacyUrl === source.url;
+  const legacyMatches = migratedLegacyUrl === source.url;
   return {
     content: (metadataMatches || legacyMatches) && typeof contentValue === "string"
       ? contentValue
@@ -106,7 +119,7 @@ export async function readSubscriptionCache(env: Env, source: SubscriptionSource
     contentCachedAt: metadataMatches
       ? metadata?.contentCachedAt ?? null
       : legacyMatches
-        ? legacy?.cachedAt ?? null
+        ? migratedLegacyCachedAt
         : null,
   };
 }

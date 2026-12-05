@@ -3,7 +3,7 @@ import test from "node:test";
 import { normalizeSettings, publicAppUpdate } from "../server/modules/configuration/settings.domain.ts";
 import { handleAppUpdate } from "../server/app/client-configuration.ts";
 
-const downloadUrl = "https://download.example.com/latest/lizhi.apk";
+const downloadUrl = "https://download.example.com/latest/lychee-vpn.apk";
 
 test("serves a numeric compatibility alias to legacy update checkers", () => {
   const settings = normalizeSettings({ latestAppVersion: "1.0.0", appDownloadUrl: downloadUrl });

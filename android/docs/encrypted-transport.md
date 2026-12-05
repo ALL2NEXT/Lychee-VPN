@@ -28,9 +28,11 @@ npx.cmd wrangler secret put CLIENT_TRANSPORT_PRIVATE_KEY
 
 - `GET /api/transport/key` 仅返回 DER SPKI 公钥，类型为 `application/pkix-key`。应用通过现有 HTTPS 证书校验取得公钥，按后端地址缓存 30 分钟。仅本地回环开发允许 HTTP。公钥引导与密文请求都禁止重定向。
 - 每个 native 会话从系统熵源生成两把独立的 256 位 AES 密钥，分别用于请求和响应，用 RSA-OAEP-SHA256 一起封装。密钥不经 JNI 返回 Kotlin，也不写入持久化存储；native 会话释放或响应校验后清零密钥。
-- AES-256-GCM 使用随机 12 字节 IV 和 16 字节认证标签。请求和响应的 AAD 分别为 UTF-8 `chimera-transport-v1/request`、`chimera-transport-v1/response`；请求 AAD 还追加其完整报文头。
+- AES-256-GCM 使用随机 12 字节 IV 和 16 字节认证标签。当前 Lychee 请求和响应的 AAD 分别为 UTF-8 `lychee-transport-v1/request`、`lychee-transport-v1/response`；请求 AAD 还追加其完整报文头。
 - 请求二进制格式：`CHM1 | RSA密文长度(u16大端) | RSA密文(64字节密钥材料) | IV(12) | 密文 | Tag(16)`。
-- 响应二进制格式：`CHR1 | IV(12) | 密文 | Tag(16)`。外层成功状态固定为 200，类型为 `application/vnd.chimera.encrypted`，业务状态码在经过认证的响应内。
+- 当前响应二进制格式：`LYR1 | IV(12) | 密文 | Tag(16)`。外层成功状态固定为 200，类型为 `application/vnd.lychee.encrypted`，业务状态码在经过认证的响应内。
+- 后端仍接受旧客户端的 `CHM1` 请求，并按原 AAD `chimera-transport-v1/request`、`chimera-transport-v1/response` 返回 `CHR1` 与 `application/vnd.chimera.encrypted`。新客户端与旧客户端各自使用匹配的协议配置；密钥交换、RSA-OAEP、AES-GCM、重放检查和认证边界不变。
+- 发布顺序要求先部署支持两种协议的后端，再发布使用 Lychee 协议的客户端。旧协议兼容代码只有在服务端不再收到旧版请求且旧版客户端已超出支持周期后才能移除。
 - 请求明文为 UTF-8 JSON：`{method,path,contentType,body,timestamp}`，`body` 为标准 Base64，`timestamp` 为 Unix 毫秒。响应明文为 `{status,headers,body}`，`headers` 是名称和值的二维数组，`body` 为标准 Base64。
 - 客户端时间需与服务端相差不超过两分钟。服务端使用 `USERS_DB` 中的 `client_transport_nonces` 表和唯一约束拒绝并发或跨实例重放，自动建表并清理过期记录，不修改账号数据。加密入口不允许访问管理接口或再次进入传输入口。
 - 请求明文上限 1 MiB；响应业务正文上限 16 MiB。客户端拒绝明文响应、认证失败和超限报文；单次 native 会话只允许加密一次、解密一次。公钥轮换使缓存失效时，当前请求会失败，下一次请求重新取公钥。

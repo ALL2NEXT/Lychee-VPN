@@ -21,7 +21,7 @@ import java.io.IOException
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.core.network.security.SecurityReportRequestTag
 
-private const val TRANSPORT_TYPE = "application/vnd.chimera.encrypted"
+private const val TRANSPORT_TYPE = "application/vnd.lychee.encrypted"
 private const val MAX_REQUEST_BYTES = 1024 * 1024
 private const val MAX_RESPONSE_BYTES = 24 * 1024 * 1024
 

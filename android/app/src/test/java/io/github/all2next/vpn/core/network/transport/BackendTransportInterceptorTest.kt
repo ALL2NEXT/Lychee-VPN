@@ -42,7 +42,7 @@ class BackendTransportInterceptorTest {
     private fun key() = MockResponse().setHeader("Content-Type", "application/pkix-key").setBody("test-public-key")
 
     private fun encrypted(body: String, status: Int = 200) = MockResponse()
-        .setHeader("Content-Type", "application/vnd.chimera.encrypted")
+        .setHeader("Content-Type", "application/vnd.lychee.encrypted")
         .setBody(JsonObject().apply {
             addProperty("status", status)
             add("headers", JsonArray().apply {
@@ -66,10 +66,15 @@ class BackendTransportInterceptorTest {
                 assertEquals("invalid_device_id", response.body!!.string())
                 assertEquals("upload=1; download=2", response.header("subscription-userinfo"))
             }
-            assertEquals("/api/transport/key", server.takeRequest().path)
+            val keyRequest = server.takeRequest()
+            assertEquals("/api/transport/key", keyRequest.path)
+            assertEquals("Lychee", keyRequest.getHeader("User-Agent"))
             val transmitted = server.takeRequest()
             assertEquals("/api/transport", transmitted.path)
             assertEquals("POST", transmitted.method)
+            assertEquals("Lychee", transmitted.getHeader("User-Agent"))
+            assertEquals("application/vnd.lychee.encrypted", transmitted.getHeader("Content-Type"))
+            assertEquals("application/vnd.lychee.encrypted", transmitted.getHeader("Accept"))
             assertEquals("opaque-request", transmitted.body.readUtf8())
             val plain = crypto.plaintexts.single()
             assertEquals("/api/account/register?deviceId=private-device", plain.get("path").asString)

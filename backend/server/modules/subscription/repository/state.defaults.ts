@@ -1,8 +1,8 @@
 import type { AppState } from "../types/state.types.ts";
 
-export const STATE_KEY = "chimera:state:v1";
+export const STATE_KEY = "lychee:state:v1";
 
-export const LEGACY_STATE_KEY = "fireflyvpn:state:v1";
+export const LEGACY_STATE_KEYS = ["chimera:state:v1", "fireflyvpn:state:v1"] as const;
 
 export const DEFAULT_STATE: AppState = {
   version: 2,

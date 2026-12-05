@@ -1,6 +1,7 @@
 {
   "$schema": "https://developers.cloudflare.com/workers/wrangler/config-schema.json",
-  "name": "chimera-tiered",
+  // 本地目标名；部署前先确认现网 Worker 迁移方案，不得因此新建替代生产 Worker。
+  "name": "lychee-server-tiered",
   "main": "serverless.js",
   "compatibility_date": "2026-08-14",
   "compatibility_flags": ["nodejs_compat"],
@@ -36,12 +37,12 @@
   "d1_databases": [
     {
       "binding": "USERS_DB",
-      "database_name": "chimera-tiered-users",
+      "database_name": "lychee-tiered-users",
       "database_id": "17e35fe6-9b3e-4c1e-95d8-bec4210639a2"
     },
     {
       "binding": "SUBSCRIPTIONS_DB",
-      "database_name": "chimera-tiered-subscriptions",
+      "database_name": "lychee-tiered-subscriptions",
       "database_id": "889f260a-21a2-48e2-8bc7-82cb57039b9f",
       "migrations_dir": "migrations/subscriptions"
     }

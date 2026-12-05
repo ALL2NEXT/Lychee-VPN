@@ -36,5 +36,5 @@ jobs:
           distribution: temurin
           java-version: "17"
           cache: gradle
-      - name: Validate SemVer configuration, module boundaries, and checker fixtures
-        run: bash gradlew --configure-on-demand :app:validateClientVersion :architectureCheck :architectureCheckTest
+      - name: Validate SemVer, branding, module boundaries, and checker fixtures
+        run: bash gradlew --configure-on-demand :app:validateClientVersion :app:validateBranding :architectureCheck :architectureCheckTest
