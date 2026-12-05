@@ -30,12 +30,14 @@ import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeSource
 import io.github.all2next.vpn.shared.model.SubscriptionList
 import io.github.all2next.vpn.shared.model.SubscriptionSource
+import io.github.all2next.vpn.shared.model.PersonalSourceUserAgentMode
 import io.github.all2next.vpn.modules.subscription.data.SubscriptionPreferences
 import io.github.all2next.vpn.modules.account.api.AccountAccess
 import io.github.all2next.vpn.core.network.NetworkClient
 import io.github.all2next.vpn.modules.subscription.SubscriptionListParser
 import io.github.all2next.vpn.modules.subscription.SubscriptionParser
 import io.github.all2next.vpn.modules.subscription.backendClientUrl
+import io.github.all2next.vpn.modules.subscription.subscriptionRequestDestination
 import io.github.all2next.vpn.modules.subscription.subscriptionCacheScope
 import io.github.all2next.vpn.modules.subscription.subscriptionRequestUrl
 import io.github.all2next.vpn.core.platform.network.NetworkUtils
@@ -247,9 +249,12 @@ internal class SubscriptionDataLoader(
                 val requestUrl = subscriptionRequestUrl(
                     subscription.url, AppConfig.BACKEND_URL, accountManager.accountId()
                 )
-                var result = subscriptionParser.fetchAndParse(
+                val requestDestination = subscriptionRequestDestination(requestUrl, AppConfig.BACKEND_URL)
+                var result = subscriptionParser.fetchAndParseForDestination(
                     requestUrl,
-                    requestTimeoutMs
+                    requestDestination,
+                    requestTimeoutMs,
+                    userAgentMode = PersonalSourceUserAgentMode.AUTO
                 )
                 if (result.isFailure) {
                     Log.w(
@@ -257,9 +262,11 @@ internal class SubscriptionDataLoader(
                         "Subscription fetch failed, retrying: ${subscription.name}",
                         result.exceptionOrNull()
                     )
-                    result = subscriptionParser.fetchAndParse(
+                    result = subscriptionParser.fetchAndParseForDestination(
                         requestUrl,
-                        requestTimeoutMs
+                        requestDestination,
+                        requestTimeoutMs,
+                        userAgentMode = PersonalSourceUserAgentMode.AUTO
                     )
                 }
                 subscription to result

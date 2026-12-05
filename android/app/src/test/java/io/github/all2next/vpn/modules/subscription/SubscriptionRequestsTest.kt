@@ -29,6 +29,27 @@ class SubscriptionRequestsTest {
     }
 
     @Test
+    fun subscriptionDestinationUsesTheActualRequestOrigin() {
+        val backendUrl = "https://worker.example/base"
+        assertEquals(
+            SubscriptionRequestDestination.OFFICIAL_BACKEND,
+            subscriptionRequestDestination("https://worker.example/api/subscription/43", backendUrl)
+        )
+        assertEquals(
+            SubscriptionRequestDestination.OFFICIAL_BACKEND,
+            subscriptionRequestDestination("/api/subscription/43", backendUrl)
+        )
+        assertEquals(
+            SubscriptionRequestDestination.THIRD_PARTY,
+            subscriptionRequestDestination("https://external.example/api/subscription/43", backendUrl)
+        )
+        assertEquals(
+            SubscriptionRequestDestination.THIRD_PARTY,
+            subscriptionRequestDestination("https://worker.example:8443/api/subscription/43", backendUrl)
+        )
+    }
+
+    @Test
     fun cacheScopeChangesWithBackendDeviceAccountVersionAndPermissions() {
         val account = AccountInfo(uid = "123")
         fun scope(

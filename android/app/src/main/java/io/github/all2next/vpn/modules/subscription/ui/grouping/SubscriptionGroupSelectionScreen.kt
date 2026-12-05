@@ -910,13 +910,13 @@ private fun SubscriptionGroupSelectionScreen(
                         )
                     }
                     Text(
-                        text = "订阅请求 User-Agent",
+                        text = "UA 模式",
                         color = MaterialTheme.colorScheme.primary,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
                     PersonalSourceUserAgentOption(
-                        title = "自动匹配（兼容 UA 重试）",
+                        title = "自动",
                         mode = PersonalSourceUserAgentMode.AUTO,
                         selectedMode = selectedUserAgentMode,
                         enabled = !isSubmitting && !isImportingLocalIcon,
@@ -926,7 +926,7 @@ private fun SubscriptionGroupSelectionScreen(
                         }
                     )
                     PersonalSourceUserAgentOption(
-                        title = "固定 User-Agent",
+                        title = "自定义",
                         mode = PersonalSourceUserAgentMode.CUSTOM,
                         selectedMode = selectedUserAgentMode,
                         enabled = !isSubmitting && !isImportingLocalIcon,
@@ -951,12 +951,6 @@ private fun SubscriptionGroupSelectionScreen(
                                 { Text(message) }
                             },
                             enabled = !isSubmitting && !isImportingLocalIcon
-                        )
-                    } else {
-                        Text(
-                            text = "自动模式会按兼容 UA 顺序重试，成功解析到节点后停止。",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall
                         )
                     }
                     Text(

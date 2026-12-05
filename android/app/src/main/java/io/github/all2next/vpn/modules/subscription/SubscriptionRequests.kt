@@ -2,6 +2,32 @@ package io.github.all2next.vpn.modules.subscription
 
 import io.github.all2next.vpn.modules.account.api.AccountInfo
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+internal enum class SubscriptionRequestDestination {
+    OFFICIAL_BACKEND,
+    THIRD_PARTY
+}
+
+/** 按最终请求 URL 的 origin 区分官方服务与第三方源，来源分组类型不参与判断。 */
+internal fun subscriptionRequestDestination(
+    url: String,
+    backendUrl: String
+): SubscriptionRequestDestination {
+    val backend = backendUrl.toHttpUrlOrNull() ?: return SubscriptionRequestDestination.THIRD_PARTY
+    val destination = url.toHttpUrlOrNull()
+        ?: backend.resolve(url)
+        ?: return SubscriptionRequestDestination.THIRD_PARTY
+    return if (
+        destination.scheme == backend.scheme &&
+        destination.host == backend.host &&
+        destination.port == backend.port
+    ) {
+        SubscriptionRequestDestination.OFFICIAL_BACKEND
+    } else {
+        SubscriptionRequestDestination.THIRD_PARTY
+    }
+}
 
 internal fun backendClientUrl(
     backendUrl: String,
