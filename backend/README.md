@@ -1,8 +1,8 @@
-# Lychee Server
+# 后端
 
-`lychee-server` TypeScript 后端可部署到 Cloudflare Workers 或独立的 Linux/Node.js 环境，随服务提供 `Lychee Admin` 管理后台。Worker 部署入口为 `serverless.js`。平台适配器、业务模块和 Web 管理页的代码位置见[工程架构](../docs/architecture.md#后端)。
+`vpn-backend` 可部署到 Cloudflare Workers 或独立的 Linux/Node.js 环境，随服务提供 Lychee Admin 管理后台。Worker 部署入口为 `serverless.js`。[工程架构](../docs/architecture.md#后端)
 
-Android 的业务接口使用 native AES-256-GCM 双向加密。新版后端兼容旧客户端协议和 Lychee 协议；先部署支持双协议的后端，再发布新版客户端。配置 `CLIENT_TRANSPORT_PRIVATE_KEY` Secret / 环境变量的步骤见 [加密通信说明](../android/docs/encrypted-transport.md)。
+Android 和后端使用 `secure-transport-v1`，通过 RSA-OAEP 封装 AES-256-GCM 双向密钥。运行前配置 `CLIENT_TRANSPORT_PRIVATE_KEY`。[加密通信说明](../android/docs/encrypted-transport.md)
 
 ## 目录结构
 
@@ -22,7 +22,7 @@ Android 的业务接口使用 native AES-256-GCM 双向加密。新版后端兼�
 
 ## 客户端版本兼容
 
-客户端通过 `BuildConfig.VERSION_NAME` 上报应用版本。后端按版本段比较更新版本和订阅最低/最高版本，并将历史 CalVer `26.12.*` 排在新 SemVer 之前。为让旧版更新检查器发现新 APK，未携带 `clientVersion` 的 `/api/app/update` 请求会收到兼容别名 `27.0.0`；新客户端携带该参数并收到配置中的真实 SemVer。`latestAppVersion` 是独立的线上管理配置，不由客户端构建自动修改。版本命名、发布对齐和 R2 固定下载地址规则见[版本管理文档](../docs/version-management.md)。
+客户端上报 `BuildConfig.VERSION_NAME`，后端逐段比较订阅的最低和最高版本。更新接口 `/api/app/update` 返回管理后台配置的 `latestAppVersion` 与 `appDownloadUrl`。[版本管理文档](../docs/version-management.md)
 
 ## 客户端应用名单端点
 
@@ -114,17 +114,17 @@ npm.cmd run dev
 
 Wrangler 与 Linux 构建调用 `scripts/build-admin-ui.mjs`，从 `admin-ui/app/main.client.js` 生成内嵌的 ES Module。HTML、CSS 和生成的 `*.client.js` 文件以文本资源导入。
 
+从旧开发版本切换时，给 Wrangler 的本地启动和本地 D1 迁移指定同一个全新的 `--persist-to` 目录，或为 Linux 指定一个空的开发环境 `LINUX_DATA_DIR`。重新保存后台配置、系统日志设置与订阅组，并重新录入托管订阅正文。第三方订阅在首次获取时重新填充缓存。浏览器的自动刷新、自动保存及用户列表列设置按需重新选择。
+
 ## Worker 部署
 
-`wrangler.jsonc` 与 `wrangler.tiered.jsonc` 中的 Worker 名称现在是 Lychee 迁移目标。部署前先完成[品牌迁移说明](../docs/brand-migration.md)中的线上资源核对；尤其要确认新名称不会建立替代生产 Worker。KV/D1 绑定 ID 保持原值，已有后台配置和用户数据继续沿用。首次部署时设置管理入口、令牌及[客户端传输密钥](../android/docs/encrypted-transport.md)。
+Worker 部署名称、自定义路由及 KV/D1 绑定由 `wrangler.jsonc` 和 `wrangler.tiered.jsonc` 管理。首次部署时设置管理入口、令牌及客户端传输密钥。[加密通信说明](../android/docs/encrypted-transport.md)
 
 ```powershell
 npx.cmd wrangler secret put ADMIN_PATH --config wrangler.jsonc
 npx.cmd wrangler secret put ADMIN_TOKEN --config wrangler.jsonc
 npx.cmd wrangler deploy --config wrangler.jsonc
 ```
-
-后台状态迁移到 `lychee:` KV 键；读取时兼容旧键，写入新键并保留旧快照。客户端协议也保留旧版只读兼容配置。完整步骤见[品牌迁移说明](../docs/brand-migration.md)。
 
 ## 独立配置 Worker
 
@@ -151,7 +151,7 @@ npm ci
 npm run linux:build
 ```
 
-新装时把完整的 `dist/linux/` 目录复制到服务器的 `/opt/lychee-server/dist/linux/`。该目录包含运行入口和订阅迁移 SQL。
+新装时把完整的 `dist/linux/` 目录复制到服务器的 `/opt/vpn-backend/dist/linux/`。该目录包含运行入口和订阅迁移 SQL。
 
 准备环境变量后可直接启动：
 
@@ -160,13 +160,13 @@ export ADMIN_PATH='替换成随机后台路径'
 export ADMIN_TOKEN='替换成高强度管理令牌'
 export HOST='127.0.0.1'
 export PORT='8788'
-export LINUX_DATA_DIR='/var/lib/lychee-server'
+export LINUX_DATA_DIR='/var/lib/vpn-backend'
 npm run linux:start
 ```
 
 `ADMIN_PATH` 只允许 1 到 128 位字母、数字、下划线或连字符；未设置有效后台路径或 `ADMIN_TOKEN` 时服务会拒绝启动。SQLite 数据目录中会生成 `users.sqlite`、`subscriptions.sqlite` 和 `config.sqlite`。默认开发数据目录为 `backend/data/linux`，正式部署建议设置为专用持久化目录并纳入备份。
 
-新装时将 [systemd 单元模板](deploy/linux/lychee-server.service) 安装到 `/etc/systemd/system/`，创建运行用户和组 `lychee-server`，并创建权限为 `600` 的 `/etc/lychee-server/backend.env`。环境文件至少包含 `ADMIN_PATH`、`ADMIN_TOKEN`、`HOST=127.0.0.1`、`PORT=8788` 和 `LINUX_DATA_DIR=/var/lib/lychee-server`。确认数据目录归运行用户所有后，运行 `systemctl enable --now lychee-server`。已有 Linux 实例请先按[品牌迁移说明](../docs/brand-migration.md)备份并迁移 SQLite 文件；不要直接在旧服务仍运行时启动新单元。
+新装时将 `vpn-backend.service` 安装到 `/etc/systemd/system/`，创建运行用户和组 `vpn-backend`，并创建权限为 `600` 的 `/etc/vpn-backend/backend.env`。环境文件至少包含 `ADMIN_PATH`、`ADMIN_TOKEN` 和 `CLIENT_TRANSPORT_PRIVATE_KEY`。服务默认将数据存放于 `/var/lib/vpn-backend`。确认数据目录归运行用户所有后，运行 `systemctl enable --now vpn-backend.service`。[systemd 单元模板](deploy/linux/vpn-backend.service)
 
 默认监听地址是 `127.0.0.1:8788`，可配合 [Nginx 模板](deploy/linux/vpn-admin.nginx.conf) 使用。若需要在管理后台保留客户端真实 IP，代理需设置可信的 `CF-Connecting-IP` 请求头。Linux 版会按 Worker 的每日 `19:00 UTC` 定时规则清理系统日志。
 

@@ -16,19 +16,6 @@ const BEIJING_TIME_FORMATTER = new Intl.DateTimeFormat("en-GB", {
   hour: "2-digit",
   minute: "2-digit",
 });
-export const DEFAULT_SYSTEM_LOG_RECORDING_SETTINGS: SystemLogRecordingSettings = {
-  categories: { request: true, outbound: true },
-  details: {
-    requestUrl: false,
-    requestHeaders: false,
-    requestBody: false,
-    responseHeaders: false,
-    responseBody: false,
-  },
-  schedule: { enabled: false, startTime: "00:00", endTime: "23:59" },
-  endpointRecording: {},
-};
-
 export function normalizeEndpointRecordingPath(value: unknown): string | null {
   if (typeof value !== "string" || value.length > 300 || !value.startsWith("/") ||
     value.includes("?") || value.includes("#") || value.includes("\\") ||

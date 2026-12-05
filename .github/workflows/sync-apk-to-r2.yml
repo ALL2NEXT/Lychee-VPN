@@ -27,7 +27,6 @@ jobs:
       R2_BUCKET: ${{ secrets.R2_BUCKET }}
       R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
-      LEGACY_APK_NAMES: "lizhi.apk Chimera.apk"
 
       # 你的公开下载域名（你这里应当设置为 https://download.example.com）
       R2_PUBLIC_BASE: ${{ secrets.R2_PUBLIC_BASE }}
@@ -43,28 +42,28 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
 
       - name: Read release APK filename
-        env:
-          RELEASE_APK_NAME: ${{ vars.RELEASE_APK_NAME }}
         run: |
           set -euo pipefail
-          apk_name="$RELEASE_APK_NAME"
-          if [ -z "$apk_name" ] && [ -f android/branding.properties ]; then
-            apk_name=$(sed -n 's/^releaseApkName=//p' android/branding.properties | tr -d '\r')
-          fi
+          apk_name=$(sed -n 's/^releaseApkName=//p' android/branding.properties | tr -d '\r')
           if [[ ! "$apk_name" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*\.apk$ ]]; then
-            echo "Set releaseApkName in android/branding.properties or the RELEASE_APK_NAME repository variable to a valid APK filename."
+            echo "Set releaseApkName in android/branding.properties to a valid APK filename."
             exit 1
           fi
           version_name=$(sed -n 's/^VERSION_NAME=//p' android/version.properties | tr -d '\r')
-          if [[ ! "$version_name" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+          semver='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
+          if [[ ! "$version_name" =~ ^$semver$ ]]; then
             echo "android/version.properties VERSION_NAME must use numeric SemVer MAJOR.MINOR.PATCH without leading zeros or suffixes."
+            exit 1
+          fi
+          if [[ ! "$TAG" =~ ^v$semver$ ]]; then
+            echo "Release tag must use vMAJOR.MINOR.PATCH."
             exit 1
           fi
           if [[ "$TAG" == "v$version_name" ]]; then
             sync_latest=true
           else
             sync_latest=false
-            echo "Release $TAG is historical or does not match v$version_name; only its versioned R2 path will be updated."
+            echo "Release $TAG differs from v$version_name and will sync only to its versioned R2 path."
           fi
           printf 'APK_NAME=%s\n' "$apk_name" >> "$GITHUB_ENV"
           printf 'SYNC_LATEST=%s\n' "$sync_latest" >> "$GITHUB_ENV"
@@ -91,59 +90,44 @@ jobs:
         run: |
           set -euo pipefail
 
-          echo "Release tag: $TAG"
-
-          if [ -z "$TAG" ]; then
-            echo "ERROR: TAG is empty. If you ran workflow manually, please provide inputs.tag."
-            exit 1
-          fi
-
-          assets=$(gh release view --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' -- "$TAG")
-          asset_name=""
-          if grep -Fxq -- "$APK_NAME" <<< "$assets"; then
-            asset_name="$APK_NAME"
-          else
-            for legacy_name in $LEGACY_APK_NAMES; do
-              if grep -Fxq -- "$legacy_name" <<< "$assets"; then
-                asset_name="$legacy_name"
-                break
-              fi
-            done
-          fi
-          if [ -z "$asset_name" ]; then
-            echo "ERROR: Asset $APK_NAME not found in release $TAG"
-            printf 'Available assets:\n%s\n' "$assets"
-            exit 1
-          fi
-
-          gh release download --repo "$GITHUB_REPOSITORY" --pattern "$asset_name" --output "$APK_NAME" -- "$TAG"
-
-          ls -lh "$APK_NAME"
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern "$APK_NAME" --output "$APK_NAME" -- "$TAG"
 
       - name: Upload versioned APK and current latest APK to R2
         run: |
           set -euo pipefail
-          local_sha=$(sha256sum "$APK_NAME" | cut -d' ' -f1)
-          keys=("$TAG/$APK_NAME")
-          if [[ "${SYNC_LATEST:-false}" == "true" ]]; then
-            keys+=("latest/$APK_NAME")
-            for legacy_name in $LEGACY_APK_NAMES; do
-              keys+=("latest/$legacy_name")
-            done
-          fi
-          for key in "${keys[@]}"; do
-            object="s3://$R2_BUCKET/$key"
-            checksum="$object.sha256"
-            remote_sha=$(aws s3 cp "$checksum" - --endpoint-url "$R2_ENDPOINT" 2>/dev/null | cut -d' ' -f1 || true)
-            if [ "$remote_sha" = "$local_sha" ]; then
-              echo "Already synced: $key"
-              continue
+          upload_versioned() {
+            local file="$1" key="$2" type="$3"
+            local output remote_sha
+            if output=$(aws s3api put-object --bucket "$R2_BUCKET" --key "$key" --body "$file" \
+              --endpoint-url "$R2_ENDPOINT" --content-type "$type" --if-none-match '*' 2>&1); then
+              return
             fi
+            if ! remote_sha=$(aws s3 cp "s3://$R2_BUCKET/$key" - --endpoint-url "$R2_ENDPOINT" \
+              | sha256sum | cut -d' ' -f1); then
+              printf '%s\n' "$output" >&2
+              return 1
+            fi
+            if [[ "$remote_sha" != "$(sha256sum "$file" | cut -d' ' -f1)" ]]; then
+              echo "Existing versioned object differs: $key" >&2
+              return 1
+            fi
+            echo "Already synced: $key"
+          }
 
-            aws s3 cp "$APK_NAME" "$object" --endpoint-url "$R2_ENDPOINT"
-            printf '%s  %s\n' "$local_sha" "${key##*/}" \
-              | aws s3 cp - "$checksum" --endpoint-url "$R2_ENDPOINT"
-          done
+          apk_content_type=application/vnd.android.package-archive
+          local_sha=$(sha256sum "$APK_NAME" | cut -d' ' -f1)
+          printf '%s  %s\n' "$local_sha" "$APK_NAME" > "$APK_NAME.sha256"
+          upload_versioned "$APK_NAME" "$TAG/$APK_NAME" "$apk_content_type"
+          upload_versioned "$APK_NAME.sha256" "$TAG/$APK_NAME.sha256" text/plain
+
+          if [[ "${SYNC_LATEST:-false}" == "true" ]]; then
+            object="s3://$R2_BUCKET/latest/$APK_NAME"
+            remote_sha=$(aws s3 cp "$object.sha256" - --endpoint-url "$R2_ENDPOINT" 2>/dev/null | cut -d' ' -f1 || true)
+            if [[ "$remote_sha" != "$local_sha" ]]; then
+              aws s3 cp "$APK_NAME" "$object" --endpoint-url "$R2_ENDPOINT" --content-type "$apk_content_type"
+              aws s3 cp "$APK_NAME.sha256" "$object.sha256" --endpoint-url "$R2_ENDPOINT" --content-type text/plain
+            fi
+          fi
 
       - name: Print public URLs
         run: |

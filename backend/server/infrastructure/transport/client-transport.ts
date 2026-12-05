@@ -3,33 +3,11 @@ import { json } from "../http/responses.ts";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
-export interface ClientTransportProfile {
-  mediaType: string;
-  requestMagic: string;
-  responseMagic: string;
-  requestAad: Uint8Array;
-  responseAad: Uint8Array;
-}
-
-/** 新客户端使用的协议标识。 */
-export const CURRENT_TRANSPORT_PROFILE: ClientTransportProfile = {
-  mediaType: "application/vnd.lychee.encrypted",
-  requestMagic: "LYM1",
-  responseMagic: "LYR1",
-  requestAad: encoder.encode("lychee-transport-v1/request"),
-  responseAad: encoder.encode("lychee-transport-v1/response"),
-};
-
-/** 仅供已安装旧客户端继续通信的协议兼容配置。 */
-export const LEGACY_TRANSPORT_PROFILE: ClientTransportProfile = {
-  mediaType: "application/vnd.chimera.encrypted",
-  requestMagic: "CHM1",
-  responseMagic: "CHR1",
-  requestAad: encoder.encode("chimera-transport-v1/request"),
-  responseAad: encoder.encode("chimera-transport-v1/response"),
-};
-
-const transportProfiles = [CURRENT_TRANSPORT_PROFILE, LEGACY_TRANSPORT_PROFILE] as const;
+const mediaType = "application/vnd.secure-transport.v1";
+const requestMagic = "REQ1";
+const responseMagic = encoder.encode("RES1");
+const requestAad = encoder.encode("secure-transport-v1/request");
+const responseAad = encoder.encode("secure-transport-v1/response");
 const maxRequestBytes = 1024 * 1024;
 const maxResponseBodyBytes = 16 * 1024 * 1024;
 const clockWindowMs = 2 * 60 * 1000;
@@ -103,20 +81,12 @@ function serverKeys(env: Env): Promise<ServerKeys> {
 }
 
 /** Public for the native/WebCrypto interoperability test; no key bytes leave the server. */
-function profileFromPacket(packet: Uint8Array<ArrayBuffer>): ClientTransportProfile {
-  const magic = decoder.decode(packet.subarray(0, 4));
-  const profile = transportProfiles.find((candidate) => candidate.requestMagic === magic);
-  if (!profile) throw new Error("invalid_packet");
-  return profile;
-}
-
 export async function openRequestPacket(
   packet: Uint8Array<ArrayBuffer>,
   privateKey: CryptoKey,
-  profile: ClientTransportProfile = profileFromPacket(packet),
 ) {
   if (packet.length < 6 + 256 + 12 + 16 || packet.length > maxRequestBytes + 6 + 512 + 28 ||
-      decoder.decode(packet.subarray(0, 4)) !== profile.requestMagic) throw new Error("invalid_packet");
+      decoder.decode(packet.subarray(0, 4)) !== requestMagic) throw new Error("invalid_packet");
   const wrappedSize = (packet[4] << 8) | packet[5];
   if (![256, 384, 512].includes(wrappedSize) ||
       wrappedSize !== (privateKey.algorithm as { modulusLength: number }).modulusLength / 8 ||
@@ -133,23 +103,22 @@ export async function openRequestPacket(
     ]);
     const plaintext = new Uint8Array(await crypto.subtle.decrypt({
       name: "AES-GCM", iv: packet.subarray(headerSize, headerSize + 12), tagLength: 128,
-      additionalData: concat(profile.requestAad, packet.subarray(0, headerSize)),
+      additionalData: concat(requestAad, packet.subarray(0, headerSize)),
     }, requestKey, packet.subarray(headerSize + 12)));
     if (plaintext.length > maxRequestBytes) throw new Error("body_too_large");
-    return { plaintext, responseKey, profile };
+    return { plaintext, responseKey };
   } finally { keys.fill(0); }
 }
 
 export async function sealResponsePacket(
   plaintext: Uint8Array,
   responseKey: CryptoKey,
-  profile: ClientTransportProfile = CURRENT_TRANSPORT_PROFILE,
 ) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ciphertext = new Uint8Array(await crypto.subtle.encrypt({
-    name: "AES-GCM", iv, additionalData: profile.responseAad, tagLength: 128,
+    name: "AES-GCM", iv, additionalData: responseAad, tagLength: 128,
   }, responseKey, plaintext));
-  return concat(encoder.encode(profile.responseMagic), iv, ciphertext);
+  return concat(responseMagic, iv, ciphertext);
 }
 
 function isClientPath(path: string): boolean {
@@ -205,7 +174,6 @@ async function rememberRequest(env: Env, packet: Uint8Array<ArrayBuffer>, timest
 async function encryptedResponse(
   response: Response,
   responseKey: CryptoKey,
-  profile: ClientTransportProfile,
 ) {
   const body = await readLimited(response, maxResponseBodyBytes);
   const excluded = new Set(["content-length", "content-encoding", "transfer-encoding", "connection", "set-cookie"]);
@@ -215,8 +183,8 @@ async function encryptedResponse(
     body: base64(body),
   }));
   try {
-    return new Response(await sealResponsePacket(payload, responseKey, profile), {
-      headers: { "content-type": profile.mediaType, "cache-control": "no-store" },
+    return new Response(await sealResponsePacket(payload, responseKey), {
+      headers: { "content-type": mediaType, "cache-control": "no-store" },
     });
   } finally { body.fill(0); payload.fill(0); }
 }
@@ -242,9 +210,7 @@ export async function handleClientTransport(
     }
     return dispatch(request);
   }
-  const requestMediaType = request.headers.get("content-type");
-  const profile = transportProfiles.find((candidate) => candidate.mediaType === requestMediaType);
-  if (request.method !== "POST" || !profile || url.search) {
+  if (request.method !== "POST" || request.headers.get("content-type") !== mediaType || url.search) {
     return json({ error: "invalid_encrypted_request" }, 400);
   }
   let keys: ServerKeys;
@@ -254,15 +220,15 @@ export async function handleClientTransport(
   let restored: ReturnType<typeof restoreRequest>;
   try {
     const packet = await readLimited(request, maxRequestBytes + 6 + 512 + 28);
-    opened = await openRequestPacket(packet, keys.privateKey, profile);
+    opened = await openRequestPacket(packet, keys.privateKey);
     try { restored = restoreRequest(request, opened.plaintext); }
     finally { opened.plaintext.fill(0); }
     await rememberRequest(env, packet, restored.timestamp);
   } catch { return json({ error: "invalid_encrypted_request" }, 400); }
   try {
     const response = await dispatch(restored.request);
-    return await encryptedResponse(response, opened.responseKey, profile);
+    return await encryptedResponse(response, opened.responseKey);
   } catch {
-    return encryptedResponse(json({ error: "internal_error" }, 500), opened.responseKey, profile);
+    return encryptedResponse(json({ error: "internal_error" }, 500), opened.responseKey);
   }
 }

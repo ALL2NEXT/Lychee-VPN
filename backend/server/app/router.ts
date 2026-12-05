@@ -31,7 +31,7 @@ export async function dispatchBackendRequest(request: Request, env: Env) {
           : null;
         return json({
           ok: true,
-          service: env.SERVICE_NAME || "lychee-server-worker",
+          service: env.SERVICE_NAME || "vpn-backend",
           bindings: {
             config: Boolean(env.CONFIG),
             usersDb: Boolean(env.USERS_DB),
@@ -49,7 +49,7 @@ export async function dispatchBackendRequest(request: Request, env: Env) {
       }
 
       if (path === "/api/app/update" && request.method === "GET") {
-        return handleAppUpdate(request, env);
+        return handleAppUpdate(env);
       }
 
       if (path.startsWith("/api/client/notifications")) {

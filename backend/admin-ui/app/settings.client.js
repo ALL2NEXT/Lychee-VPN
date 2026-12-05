@@ -7,8 +7,8 @@ import {
   loadSubscriptionTraffic, readSubscriptionGroups, renderSubscriptionGroups, setSavedSubscriptionGroups,
   updateSourceRowsMeta, validateSubscriptionGroupVersions,
 } from "../modules/subscription/index.client.js";
-import { readBrandedLocalStorage, writeBrandedLocalStorage } from "../core/storage/brand-migration.client.js";
 
+const SETTINGS_AUTO_SAVE_KEY = 'admin.settingsAutoSave';
 let currentState = null;
 
 function setSavedState(state) {
@@ -104,7 +104,7 @@ function updateSettingsSaveControls() {
 
 function readSettingsAutoSavePreference() {
   try {
-    const stored = readBrandedLocalStorage('settingsAutoSave');
+    const stored = window.localStorage.getItem(SETTINGS_AUTO_SAVE_KEY);
     return stored == null ? true : stored === 'true';
   } catch (_) {
     return true;
@@ -114,7 +114,7 @@ function readSettingsAutoSavePreference() {
 function setSettingsAutoSaveEnabled(enabled) {
   settingsAutoSaveEnabled = Boolean(enabled);
   try {
-    writeBrandedLocalStorage('settingsAutoSave', String(settingsAutoSaveEnabled));
+    window.localStorage.setItem(SETTINGS_AUTO_SAVE_KEY, String(settingsAutoSaveEnabled));
   } catch (_) {}
 
   if (settingsAutoSaveEnabled) {

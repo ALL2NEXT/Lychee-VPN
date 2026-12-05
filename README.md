@@ -1,6 +1,6 @@
 # Lychee VPN
 
-Lychee VPN 包含 Android 客户端、`lychee-server` TypeScript 后端和随服务部署的 `Lychee Admin` 管理后台。Android 显示名与英文品牌从 [branding.properties](android/branding.properties) 读取。
+Lychee VPN 包含 Android 客户端、`vpn-backend` TypeScript 后端和随服务部署的 Lychee Admin 管理后台。Android 品牌配置见 [branding.properties](android/branding.properties)。
 
 | 目录 | 内容 |
 | --- | --- |
@@ -9,6 +9,8 @@ Lychee VPN 包含 Android 客户端、`lychee-server` TypeScript 后端和随服
 | [apis/](apis/README.md) | APK 发布及订阅文件的对象存储部署 |
 | [core/](core/README.md)、`hev-socks5-tunnel/` | Android 构建使用的内核和 TUN 子模块 |
 
-开发入口、模块职责、源码路径和构建命令见[工程架构](docs/architecture.md)。Android 的模块边界、迁移清单和验证结果见[客户端重构报告](android/docs/refactor-report.md)。前次全仓重构见[工程重构报告](docs/refactor-report.md)。GitHub Release 与 Cloudflare R2 使用 `lychee-vpn.apk`，旧下载文件名保持兼容，流程见 [R2 部署说明](apis/Cloudflare%20R2部署/README.md)。品牌迁移和线上资源切换步骤见[品牌迁移说明](docs/brand-migration.md)。
+开发入口、模块职责、源码路径和构建命令见[工程架构](docs/architecture.md)。历史重构和验证记录见[客户端重构报告](android/docs/refactor-report.md)和[工程重构报告](docs/refactor-report.md)。GitHub Release 与 Cloudflare R2 使用 `lychee-vpn.apk`。[R2 部署说明](apis/Cloudflare%20R2部署/README.md)
+
+从旧开发版本切换到 2.0.0 时，使用独立的测试数据重新初始化 Android 和后端。Android 重新登录或绑定测试设备，再导入所需的私人源。后端重新保存系统配置及订阅组，重新录入托管正文，并按需重设管理页面的浏览器偏好。[Android 构建说明](android/README.md) · [后端开发说明](backend/README.md)
 
 Android 客户端的 SemVer 自动提升、迁移兼容和发布规则见[版本管理文档](docs/version-management.md)；当前版本为 `1.0.0`，版本记录见[CHANGELOG.md](CHANGELOG.md)。

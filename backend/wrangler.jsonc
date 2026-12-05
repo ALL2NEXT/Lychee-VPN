@@ -1,7 +1,7 @@
 {
   "$schema": "https://developers.cloudflare.com/workers/wrangler/config-schema.json",
-  // 本地目标名；现网 Worker 需按品牌迁移说明人工切换后再部署。
-  "name": "lychee-server",
+  // 现有 Worker 的部署名称。
+  "name": "chimera",
   "main": "serverless.js",
   "compatibility_date": "2026-08-14",
   "compatibility_flags": ["nodejs_compat"],

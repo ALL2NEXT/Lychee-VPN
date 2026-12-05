@@ -50,6 +50,7 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
 
   await t.test("健康检查初始化当前 schema，CORS 和管理资源可用", async () => {
     const { data } = await call("/health");
+    assert.equal(data.service, "vpn-backend");
     assert.equal(data.database.initialized, true);
     assert.equal(data.database.schemaVersion, USER_SCHEMA_VERSION);
     const { response } = await call("/api/client", { method: "OPTIONS", status: 204 });
@@ -104,8 +105,6 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     assert.equal(Object.hasOwn(client.subscriptions[0], "encrypted"), false);
     const subscription = await call(`/api/subscription/1?deviceId=${deviceId}`);
     assert.equal(subscription.data, source);
-    assert.equal(subscription.response.headers.get("x-chimera-client-ip"), null);
-    assert.equal(subscription.response.headers.get("x-firefly-client-ip"), null);
     await call(`/api/subscription/1?deviceId=${secondDeviceId}`, { status: 403 });
   });
 

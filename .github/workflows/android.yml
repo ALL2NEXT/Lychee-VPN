@@ -7,7 +7,6 @@ on:
       - "AGENTS.md"
       - "CHANGELOG.md"
       - "docs/version-management.md"
-      - "apis/Cloudflare R2部署/sync-apk-to-r2.yml"
       - ".github/workflows/sync-apk-to-r2.yml"
       - ".github/workflows/android.yml"
   pull_request:
@@ -16,7 +15,6 @@ on:
       - "AGENTS.md"
       - "CHANGELOG.md"
       - "docs/version-management.md"
-      - "apis/Cloudflare R2部署/sync-apk-to-r2.yml"
       - ".github/workflows/sync-apk-to-r2.yml"
       - ".github/workflows/android.yml"
 

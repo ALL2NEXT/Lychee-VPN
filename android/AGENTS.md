@@ -3,7 +3,7 @@
 Android 使用一个 Gradle `:app`。源码职责、依赖边界和检查入口见[客户端架构](docs/architecture.md)及[模块边界](docs/module-boundaries.md)。
 
 - Android 显示名、英文品牌和 Release APK 文件名统一从 `branding.properties` 读取。`brandName` 同时作为应用自身 HTTP User-Agent；第三方订阅 UA 必须独立使用代理客户端兼容列表或用户自定义值。
-- 更换品牌时保持 `applicationId`、实际签名证书和用户数据连续。数据库文件、Keystore 别名及偏好文件须经可重试迁移；迁移失败时保留原文件和密钥，不允许静默清空后新建。
+- 更换品牌时保持 `applicationId`、签名证书、设备身份、加密协议、数据库文件、Keystore 别名和偏好文件稳定。加密数据库缺失密钥或解封失败时保留原始数据。
 
 - 先选定业务状态、规则或数据的所有者，在对应的 `modules/<owner>/` 扩展实现。依赖组装、Android 组件入口和跨页面导航放在 `app/`。
 - 跨业务引用使用目标模块 `api/` 公开的能力。公开契约用业务模型和只读流。Room 查询、DataStore 键和底层网络调用由数据层维护。

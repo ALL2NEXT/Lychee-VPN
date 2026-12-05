@@ -31,7 +31,7 @@ const env: Env = {
   ...storage,
   ADMIN_PATH: adminPath,
   ADMIN_TOKEN: adminToken,
-  SERVICE_NAME: "lychee-server-linux",
+  SERVICE_NAME: "vpn-backend",
   CLIENT_TRANSPORT_PRIVATE_KEY: process.env.CLIENT_TRANSPORT_PRIVATE_KEY,
 };
 

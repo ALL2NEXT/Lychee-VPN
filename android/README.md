@@ -2,25 +2,19 @@
 
 本目录是 Lychee VPN 的独立 Gradle 工程。构建前请在仓库根目录执行 `git submodule update --init --recursive`。
 
-应用 ID 和源码命名空间为 `io.github.all2next.vpn`。同应用 ID 和签名的 APK 可覆盖安装并继续使用原有应用数据。
+应用 ID 和源码命名空间为 `io.github.all2next.vpn`。从旧开发版本切换到 2.0.0 时，请先备份所需的私人源，再在测试设备上初始化应用数据、重新绑定测试账号并导入订阅。
 
 ## 应用名称与品牌
 
-[branding.properties](branding.properties) 是 Android 品牌配置的唯一来源：`appName` 为 `Lychee VPN`，`brandName` 为 `Lychee`，同时作为项目自身请求的 HTTP User-Agent；`releaseApkName` 为 `lychee-vpn.apk`。私人源独立使用常见代理客户端 UA 自动匹配，也可以保留用户自定义 UA。
-
-也可以在一条构建命令中临时覆盖显示名和品牌变量。
-
-```powershell
-.\gradlew.bat :app:assembleDebug '-Pbranding.appName=示例应用' '-Pbranding.brandName=example'
-```
+`appName` 设置应用显示名 `Lychee VPN`。`brandName` 设置官方后端的 HTTP User-Agent `Lychee`。`releaseApkName` 设置 Release 文件名 `lychee-vpn.apk`。私人源可选择代理客户端 UA 自动匹配或自定义 UA。[branding.properties](branding.properties)
 
 ## 客户端版本管理
 
-客户端 `versionName` 与 `versionCode` 统一读取本目录的 [`version.properties`](version.properties)。当前 SemVer 序列从 `1.0.0` 开始，Tag 使用 `vMAJOR.MINOR.PATCH`。每次会改变客户端产物的开发任务完成后，AI 按变更级别自动提升一次版本；只改文档、注释、测试或 AI 指令时不提升。格式、递增规则、旧版本兼容及发布边界见[版本管理文档](../docs/version-management.md)。
+客户端 `versionName` 与 `versionCode` 统一读取本目录的 `version.properties`，Tag 使用 `vMAJOR.MINOR.PATCH`。每次会改变客户端产物的开发任务完成后，AI 按变更级别自动提升一次版本。[版本管理文档](../docs/version-management.md)
 
 ## 安全防护构建配置
 
-`Debug` 构建默认关闭安全检测、截图拦截和代理拦截，风控上报通道保持开启。`Release` 构建默认开启检测、上报及相关防护。检测命中后，后台会将关联账号身份标记为机器人，客户端继续运行。使用 `lychee.security.*` Gradle 属性覆盖单项开关；既有 `security.*` 和 `chimera.security.*` 属性仅作为迁移回退读取。详见[安全检测文档](docs/native-security.md)。
+`Debug` 构建默认关闭安全检测、截图拦截和代理拦截，风控上报通道保持开启。`Release` 构建默认开启检测、上报及相关防护。检测命中后，后台会将关联账号身份标记为机器人，客户端继续运行。使用 `security.*` Gradle 属性覆盖单项开关。[安全检测文档](docs/native-security.md)
 
 ## 测速与订阅导入
 
@@ -74,9 +68,9 @@ Linux 或 macOS 使用 Gradle Wrapper。
 ./gradlew :app:stageReleaseApk
 ```
 
-应用模块位于 `app/`。通过 `local.properties` 的 `sdk.dir` 或 `ANDROID_HOME` 指定 Android SDK。安装平台 37、NDK `28.0.13004108` 和 CMake `3.22.1`。在本目录下的 `keystore.properties` 配置 APK 签名。
+应用模块位于 `app/`。通过 `local.properties` 的 `sdk.dir` 或 `ANDROID_HOME` 指定 Android SDK。安装平台 37、NDK `28.0.13004108` 和 CMake `3.22.1`。在本目录下的 `keystore.properties` 配置签名，`storeFile` 默认指向 `release.jks`，可显式指定现有的签名文件。
 
-ARM64 APK 位于 `app/build/outputs/apk/`，Release 文件名为 `lychee-vpn.apk`。同步与旧下载地址兼容说明见 [R2 部署文档](../apis/Cloudflare%20R2部署/README.md)。
+ARM64 APK 位于 `app/build/outputs/apk/`，Release 文件名为 `lychee-vpn.apk`。[R2 部署说明](../apis/Cloudflare%20R2部署/README.md)
 
 ### sing-box 源码构建
 

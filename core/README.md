@@ -1,6 +1,6 @@
-# lizhi 内核源码
+# 代理内核源码
 
-此目录包含 lizhi Android 客户端使用的代理内核子模块。父仓库固定每个内核的版本。
+此目录包含 Android 客户端使用的代理内核子模块。父仓库固定每个内核的版本。
 
 - `sing-box/`：SagerNet sing-box 源码，供 Android 构建使用。
 - `xray-core/`：XTLS Xray-core 源码，供原生 Xray 运行器使用。

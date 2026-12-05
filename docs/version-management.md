@@ -17,11 +17,9 @@ Android 客户端采用三段式数字 SemVer。唯一可信配置位于 [`andro
 
 每次提升 `VERSION_NAME` 时，`VERSION_CODE` 恰好加 1，且必须高于此前所有正式发布 APK 的 `versionCode`；它永不重置或回退。每次提升都在 [`CHANGELOG.md`](../CHANGELOG.md) 记录该任务确认过的真实客户端变更。
 
-## 从 CalVer 迁移及旧客户端兼容
+## 版本比较
 
-当前 SemVer 序列从 `1.0.0` 开始。历史配置包括 `1.0.0` / `versionCode=23` 和 CalVer `26.12.0` / `versionCode=24`；本次将 SemVer 基线设为 `1.0.0`，并将代码递增到 `26`。Android 安装使用单调递增的 `versionCode`，允许安装较低 `versionName` 的迁移版本。
-
-新客户端和后端的版本比较会将历史 CalVer `26.12.*` 排在当前 SemVer 之前，并在同一序列内按数字段比较。新客户端检查更新时会向 `/api/app/update` 发送 `clientVersion`，接收后台配置中的真实 SemVer。旧客户端没有该参数，后端会在配置值为 SemVer 时返回兼容别名 `27.0.0`，使仍按数字比较的旧版检查器能够发现 APK 更新；该别名仅用于旧 API 响应，不是 APK `versionName`、Tag 或后台配置值。历史 `1.0.0` 客户端也能通过此别名识别更新。
+客户端通过 `/api/app/update` 获取后台配置中的真实版本号与下载地址。更新检查和订阅版本范围均逐段进行数字比较，例如 `1.10.0` 晚于 `1.2.0`。Android 使用单调递增的 `versionCode` 判定安装顺序。
 
 ## 发布与下载同步
 
@@ -29,8 +27,8 @@ Android 客户端采用三段式数字 SemVer。唯一可信配置位于 [`andro
 
 1. `android/version.properties` 中的 `VERSION_NAME`、递增后的 `VERSION_CODE`。
 2. Tag `vMAJOR.MINOR.PATCH`、GitHub Release 和 APK 的 `versionName`。
-3. 后端管理配置中的 `latestAppVersion`（保存真实 SemVer，不保存旧客户端 API 的兼容别名）。
+3. 后端管理配置中的 `latestAppVersion`。
 
-不得覆盖历史 Tag、Release 附件或版本化下载对象。R2 的版本目录保存各自版本；只有 Tag 与当前 `VERSION_NAME` 完全匹配的 Release 才能更新 `latest/`。历史版本同步只更新该版本目录，不得覆盖 `latest/`。
+不得覆盖历史 Tag、Release 附件或版本化下载对象。R2 的版本目录保存各自版本。只有 Tag 与当前 `VERSION_NAME` 完全匹配的 Release 才能更新 `latest/`。
 
 `latestAppVersion` 是线上管理配置，不由客户端构建或版本提升自动修改。客户端、TypeScript 后端、sing-box、Xray 和 hev-socks5-tunnel 使用各自独立版本，不得互相替代。

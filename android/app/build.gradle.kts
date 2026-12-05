@@ -65,8 +65,7 @@ val clientVersionCode = clientVersionProperties.getProperty("VERSION_CODE")?.toI
 check(clientVersionCode > 0) {
     "android/version.properties VERSION_CODE must be a positive integer"
 }
-val releaseApkName = providers.gradleProperty("branding.releaseApkName")
-    .getOrElse(brandingProperties.getProperty("releaseApkName", "")).trim()
+val releaseApkName = brandingProperties.getProperty("releaseApkName", "").trim()
 require(releaseApkName.matches(Regex("""^[A-Za-z0-9][A-Za-z0-9._-]*\.apk$"""))) {
     "branding.properties releaseApkName must be a valid APK filename"
 }
@@ -79,10 +78,8 @@ tasks.register("validateClientVersion") {
         logger.lifecycle("Validated Android client version $clientVersionName ($clientVersionCode)")
     }
 }
-val appDisplayName = providers.gradleProperty("branding.appName")
-    .getOrElse(brandingProperties.getProperty("appName", "")).trim()
-val brandName = providers.gradleProperty("branding.brandName")
-    .getOrElse(brandingProperties.getProperty("brandName", "")).trim()
+val appDisplayName = brandingProperties.getProperty("appName", "").trim()
+val brandName = brandingProperties.getProperty("brandName", "").trim()
 require(appDisplayName.isNotEmpty() && appDisplayName.none(Char::isISOControl)) {
     "branding.properties appName must be non-empty and contain no control characters"
 }
@@ -124,10 +121,7 @@ val hevRunnerDir = rootProject.file("native/hev-runner")
 val generatedHevJniDir = layout.buildDirectory.dir("generated/hev/jniLibs")
 val hevTunnelVersion = "2.16.0"
 
-// 旧项目属性只作为迁移回退读取；新配置统一使用 lychee.security.*。
-fun securityProperty(name: String) = providers.gradleProperty("lychee.security.$name")
-    .orElse(providers.gradleProperty("security.$name"))
-    .orElse(providers.gradleProperty("chimera.security.$name"))
+fun securityProperty(name: String) = providers.gradleProperty("security.$name")
 
 fun readSecurityFlag(name: String, defaultValue: Boolean): Boolean {
     val rawValue = securityProperty(name).orElse(defaultValue.toString()).get()
@@ -491,13 +485,7 @@ android {
                 keystoreProperties.load(FileInputStream(keystorePropertiesFile))
             }
 
-            storeFile = if (keystoreProperties["storeFile"] != null) {
-                rootProject.file(keystoreProperties["storeFile"] as String)
-            } else {
-                listOf("lychee-vpn-release.jks", "release.jks", "chimera-release.jks", "firefly-release.jks")
-                    .map { rootProject.file(it) }
-                    .firstOrNull { it.isFile } ?: rootProject.file("release.jks")
-            }
+            storeFile = rootProject.file(keystoreProperties.getProperty("storeFile", "release.jks"))
             storePassword = keystoreProperties["storePassword"] as String? ?: ""
             keyAlias = keystoreProperties["keyAlias"] as String? ?: ""
             keyPassword = keystoreProperties["keyPassword"] as String? ?: ""
@@ -589,7 +577,7 @@ androidComponents.onVariants { variant ->
 
 tasks.register<StageNamedReleaseApkTask>("stageReleaseApk") {
     group = "build"
-    description = "Copies the release APK to the configured Lychee filename"
+    description = "Copies the release APK to the configured release filename"
     dependsOn("assembleRelease")
     sourceApk.set(layout.buildDirectory.file(
         "outputs/apk/release/${project.name}-${targetAbis.single()}-release.apk"

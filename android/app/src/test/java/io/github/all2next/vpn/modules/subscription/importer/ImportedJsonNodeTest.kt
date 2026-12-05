@@ -39,7 +39,6 @@ class ImportedJsonNodeTest {
                 "multiplex":{"enabled":true}},{"type":"direct"}],"route":{"final":"Japan"}}
         """.trimIndent()).single()
         assertEquals("Japan", node.name)
-        assertFalse(node.rawLink.contains("chimera_"))
         assertFalse(node.rawLink.contains("multiplex"))
         assertEquals("/websocket", Uri.parse(node.rawLink).getQueryParameter("path"))
         val sb = singBox(node)

@@ -9,10 +9,10 @@
 
 namespace vpn::transport {
 namespace {
-constexpr unsigned char kRequestMagic[] = {'L', 'Y', 'M', '1'};
-constexpr unsigned char kResponseMagic[] = {'L', 'Y', 'R', '1'};
-constexpr char kRequestAad[] = "lychee-transport-v1/request";
-constexpr char kResponseAad[] = "lychee-transport-v1/response";
+constexpr unsigned char kRequestMagic[] = {'R', 'E', 'Q', '1'};
+constexpr unsigned char kResponseMagic[] = {'R', 'E', 'S', '1'};
+constexpr char kRequestAad[] = "secure-transport-v1/request";
+constexpr char kResponseAad[] = "secure-transport-v1/response";
 constexpr size_t kIvSize = 12;
 constexpr size_t kTagSize = 16;
 
@@ -37,7 +37,7 @@ Session::Session(const Bytes& publicKeyDer) {
         require(mbedtls_pk_get_type(&publicKey_) == MBEDTLS_PK_RSA);
         const size_t bits = mbedtls_pk_get_bitlen(&publicKey_);
         require(bits == 2048 || bits == 3072 || bits == 4096);
-        const unsigned char personalization[] = "lychee-transport-v1";
+        const unsigned char personalization[] = "secure-transport-v1";
         require(mbedtls_ctr_drbg_seed(&random_, mbedtls_entropy_func, &entropy_,
                                      personalization, sizeof(personalization) - 1) == 0);
         require(mbedtls_ctr_drbg_random(&random_, keys_.data(), keys_.size()) == 0);

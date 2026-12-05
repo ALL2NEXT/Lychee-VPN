@@ -9,10 +9,6 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
-import io.github.all2next.vpn.core.database.NodeGroupEntity
-import io.github.all2next.vpn.core.database.NodeGroupMemberEntity
-import io.github.all2next.vpn.core.database.DatabasePassphraseManager
-import io.github.all2next.vpn.core.migration.LegacyBrandIdentifiers
 import java.io.File
 
 @Database(
@@ -31,11 +27,7 @@ internal abstract class AppDatabase : RoomDatabase() {
     
     companion object {
         private const val TAG = "AppDatabase"
-        private const val DB_NAME = "lychee_vpn.db"
-        private val LEGACY_DB_NAMES = listOf(
-            LegacyBrandIdentifiers.DATABASE_NAME_BEFORE_BRANDING,
-            LegacyBrandIdentifiers.DATABASE_NAME_FIREFLY
-        )
+        private const val DB_NAME = "vpn.db"
         private val DB_SIDECAR_SUFFIXES = listOf("-wal", "-shm", "-journal")
 
         private val MIGRATION_14_15 = object : Migration(14, 15) {
@@ -74,9 +66,9 @@ internal abstract class AppDatabase : RoomDatabase() {
         
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
+                INSTANCE?.let { return it }
                 val appContext = context.applicationContext
                 ensureSqlCipherLoaded()
-                migrateLegacyDatabaseName(appContext)
                 val instance = buildEncryptedDatabase(appContext)
                 try {
                     // Force open once to validate passphrase/file format, but do not close it here.
@@ -104,11 +96,9 @@ internal abstract class AppDatabase : RoomDatabase() {
         }
 
         private fun buildEncryptedDatabase(context: Context): AppDatabase {
-            val hasEncryptedDatabase = context.getDatabasePath(DB_NAME).exists() ||
-                LEGACY_DB_NAMES.any { context.getDatabasePath(it).exists() }
             val passphrase = DatabasePassphraseManager.getOrCreatePassphrase(
                 context,
-                hasEncryptedDatabase
+                encryptedDatabaseExists = context.getDatabasePath(DB_NAME).exists()
             )
             val factory = SupportOpenHelperFactory(passphrase)
             return Room.databaseBuilder(
@@ -139,82 +129,11 @@ internal abstract class AppDatabase : RoomDatabase() {
         }
 
         private fun deleteDatabaseFiles(context: Context) {
-            deleteDatabaseFiles(context, DB_NAME)
-            LEGACY_DB_NAMES.forEach { deleteDatabaseFiles(context, it) }
-        }
-
-        private fun deleteDatabaseFiles(context: Context, databaseName: String) {
-            val dbFile = context.getDatabasePath(databaseName)
-            context.deleteDatabase(databaseName)
+            val dbFile = context.getDatabasePath(DB_NAME)
+            context.deleteDatabase(DB_NAME)
             val parent = dbFile.parentFile ?: return
             DB_SIDECAR_SUFFIXES.forEach { suffix ->
-                deleteIfExists(File(parent, "$databaseName$suffix"))
-            }
-        }
-
-        private fun migrateLegacyDatabaseName(context: Context) {
-            val databaseFile = context.getDatabasePath(DB_NAME)
-            val legacyDatabaseFiles = LEGACY_DB_NAMES.map(context::getDatabasePath)
-            val legacyFiles = legacyDatabaseFiles.filter(File::exists)
-            val legacySidecars = legacyDatabaseFiles.flatMap { legacyFile ->
-                DB_SIDECAR_SUFFIXES.map { suffix -> File("${legacyFile.path}$suffix") }
-            }.filter(File::exists)
-            if (databaseFile.exists()) {
-                check(legacyFiles.isEmpty() && legacySidecars.isEmpty()) {
-                    "Both Lychee and legacy encrypted databases exist; all files were preserved."
-                }
-                return
-            }
-            check(legacyFiles.size <= 1) {
-                "Multiple legacy encrypted databases exist; all files were preserved."
-            }
-            val legacyFile = legacyFiles.singleOrNull() ?: run {
-                check(legacySidecars.isEmpty()) {
-                    "Legacy database sidecars exist without a database; all files were preserved."
-                }
-                return
-            }
-
-            val movedSidecars = mutableListOf<Pair<File, File>>()
-            DB_SIDECAR_SUFFIXES.forEach { suffix ->
-                val legacySidecar = File("${legacyFile.path}$suffix")
-                val databaseSidecar = File("${databaseFile.path}$suffix")
-                if (databaseSidecar.exists()) {
-                    if (legacySidecar.exists()) {
-                        rollbackMovedSidecars(movedSidecars)
-                        throw IllegalStateException(
-                            "Both legacy and new database sidecars exist for $suffix."
-                        )
-                    }
-                    // A previous launch may have stopped after moving this sidecar.
-                    return@forEach
-                }
-                if (!legacySidecar.exists()) return@forEach
-                if (!legacySidecar.renameTo(databaseSidecar)) {
-                    rollbackMovedSidecars(movedSidecars)
-                    throw IllegalStateException(
-                        "Unable to migrate legacy database sidecar: ${legacySidecar.name}"
-                    )
-                }
-                movedSidecars.add(legacySidecar to databaseSidecar)
-            }
-
-            if (!legacyFile.renameTo(databaseFile)) {
-                rollbackMovedSidecars(movedSidecars)
-                throw IllegalStateException(
-                    "Unable to rename legacy database file to $DB_NAME."
-                )
-            }
-            Log.i(TAG, "Renamed legacy database file to $DB_NAME")
-        }
-
-        private fun rollbackMovedSidecars(movedSidecars: List<Pair<File, File>>) {
-            movedSidecars.asReversed().forEach { (legacySidecar, databaseSidecar) ->
-                if (databaseSidecar.exists() && !legacySidecar.exists() &&
-                    !databaseSidecar.renameTo(legacySidecar)
-                ) {
-                    Log.w(TAG, "Failed to restore database sidecar: ${legacySidecar.name}")
-                }
+                deleteIfExists(File(parent, "$DB_NAME$suffix"))
             }
         }
     }
