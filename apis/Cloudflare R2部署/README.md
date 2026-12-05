@@ -1,6 +1,6 @@
 # lizhi Cloudflare R2 部署
 
-客户端正式发布使用 CalVer `YY.M.PATCH` 和 `vYY.M.PATCH` Tag。版本与下载同步规则见[版本管理文档](../../docs/version-management.md)。
+客户端正式发布使用三段式数字 SemVer `MAJOR.MINOR.PATCH` 和 `vMAJOR.MINOR.PATCH` Tag。版本与下载同步规则见[版本管理文档](../../docs/version-management.md)。
 
 无论是API文件还是APP文件下载都可以使用Cloudflare R2对象存储！这里用 **自定义域名 `download.example.com`** 做演示，给出**Cloudflare 配置步骤 + 可直接用的 GitHub Actions** （并把下载链接设计成 **稳定的 latest 永久链接**）。
 
@@ -61,7 +61,7 @@ Cloudflare 会在你的 DNS 里自动生成一个 **R2 只读记录**（通常�
 完成后，你的文件就可以用这种形式访问：
 
 - `https://download.example.com/latest/lizhi.apk`
-- `https://download.example.com/v26.12.0/lizhi.apk`
+- `https://download.example.com/v1.0.0/lizhi.apk`
 
 ------
 

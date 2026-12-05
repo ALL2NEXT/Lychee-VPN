@@ -16,7 +16,7 @@
 
 ## 客户端版本管理
 
-客户端 `versionName` 与 `versionCode` 统一读取本目录的 [`version.properties`](version.properties)。正式版本使用 CalVer `YY.M.PATCH`，Tag 使用 `vYY.M.PATCH`；常规开发和普通提交不得改动版本文件。格式、递增规则、后端兼容及发布流程见[版本管理文档](../docs/version-management.md)。
+客户端 `versionName` 与 `versionCode` 统一读取本目录的 [`version.properties`](version.properties)。当前 SemVer 序列从 `1.0.0` 开始，Tag 使用 `vMAJOR.MINOR.PATCH`。每次会改变客户端产物的开发任务完成后，AI 按变更级别自动提升一次版本；只改文档、注释、测试或 AI 指令时不提升。格式、递增规则、旧版本兼容及发布边界见[版本管理文档](../docs/version-management.md)。
 
 ## 安全防护构建配置
 

@@ -17,7 +17,7 @@ internal suspend fun checkForAppUpdate(): Result<AppUpdateCheckResult> = withCon
         check(AppConfig.BACKEND_URL.isNotBlank()) { "backend_url_missing" }
         val response = withTimeout(20_000L) {
             NetworkClient.service(AppUpdateApi::class.java).getAppUpdateInfo(
-                "${AppConfig.BACKEND_URL.trimEnd('/')}/api/app/update"
+                "${AppConfig.BACKEND_URL.trimEnd('/')}/api/app/update?clientVersion=${BuildConfig.VERSION_NAME}"
             )
         }
         val latestVersion = response.latestAppVersion.trim()

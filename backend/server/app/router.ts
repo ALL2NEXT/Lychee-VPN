@@ -49,7 +49,7 @@ export async function dispatchBackendRequest(request: Request, env: Env) {
       }
 
       if (path === "/api/app/update" && request.method === "GET") {
-        return handleAppUpdate(env);
+        return handleAppUpdate(request, env);
       }
 
       if (path.startsWith("/api/client/notifications")) {

@@ -1,14 +1,28 @@
 # AI 开发版本规范
 
-本仓库的 Android 客户端正式采用 CalVer。所有后续参与项目的 AI Agent 都必须遵守本文件；不得自行更改版本命名规范。
+本仓库 Android 客户端采用三段式数字 SemVer。所有参与项目的 AI Agent 都必须遵守本文件。
 
-- 客户端版本的唯一配置来源是 `android/version.properties`。`VERSION_NAME` 必须是纯数字 `YY.M.PATCH`：年份为两位数，月份为不补零的 1–12，PATCH 是当月从 0 起递增的整数；跨月或跨年时 PATCH 重置为 0，同一天可发布多个递增版本。禁止 alpha、beta、rc 等后缀。
-- `VERSION_CODE` 独立于 `VERSION_NAME` 管理。每个正式 Android 发布都必须在所有此前发布值之上递增，不得重置或回退。
-- 只有用户明确要求发布新版本或提升版本号时，才可修改 `android/version.properties`。功能开发、Bug 修复、重构、UI 调整、内核升级、普通 Git Commit 均不得自动改版本；用户未明确要求时必须原样保留现有版本配置。
-- 未经用户明确授权，不得创建、移动或覆盖 Git Tag，不得创建或发布 GitHub Release，不得发布或上传 APK，也不得修改线上后端的最新客户端版本配置。
-- 获得发布授权后，按实际发布日期和当月已有正式版本确定 `VERSION_NAME`，递增 `VERSION_CODE`，并确保 `vYY.M.PATCH` Git Tag、GitHub Release、APK `versionName` 与后端 `latestAppVersion` 一致。不得覆盖历史版本标签或历史产物。
-- R2 版本目录保存各自版本；`latest/` 固定下载地址只能由 tag 与当前 `android/version.properties` 完全对应的 Release 更新。历史版本同步不得覆盖 `latest/`。
-- 客户端、TypeScript 后端、sing-box、Xray、hev-socks5-tunnel 的版本独立管理，不得相互混用。版本比较按点分数字段逐段比较，并保留旧客户端版本的兼容性。
-- `CHANGELOG.md` 从 CalVer 基线开始维护；不得虚构或回填未经核实的历史发布记录。
+## 客户端版本与自动提升
 
-继续遵守 `android/AGENTS.md`、`backend/AGENTS.md` 及其他目录范围内的工程约定；本文件只补充版本与发布规则。
+- Android 客户端版本的唯一配置来源是 `android/version.properties`。`VERSION_NAME` 必须是无前缀、无后缀且不含前导零的 `MAJOR.MINOR.PATCH` 数字格式；各段为非负整数。禁止 alpha、beta、rc 等预发行后缀和构建元数据。
+- 每次完成会改变 Android 客户端产物的实际开发任务后，AI 必须按任务最终代码变更判断一次提升级别并自动更新版本，无需用户手动指定或授权：不向下兼容的重大功能、架构或接口变更提升 MAJOR；新增功能或重大增强提升 MINOR 并将 PATCH 归零；Bug 修复、UI 调整、性能或安全修复、兼容性重构、依赖及随包内核升级提升 PATCH。
+- 只修改文档、注释、测试、AI 指令，或只影响后端且不改变客户端产物的任务，不提升客户端版本。任务取消或修改撤销时不提升。
+- 一个任务包含多种变更时，只按最高级别提升一次。同一任务中的多轮编辑、修复、构建和提交均不得重复提升。
+- 提升前必须重新读取 `android/version.properties` 的最新值；不得用过时值覆盖其他任务的版本更新。每次提升 `VERSION_NAME` 时，`VERSION_CODE` 必须恰好加 1，并且始终大于任何已正式发布 APK 的 `versionCode`。不得重置或回退。
+- 每次版本提升都必须在 `CHANGELOG.md` 记录该任务中真实且影响客户端的变更；不得虚构或回填未经核实的历史记录。
+- 客户端版本只采用三段式数字 SemVer。正式发布时，Git Tag 使用 `vMAJOR.MINOR.PATCH`，并与 Release、APK 和后端 `latestAppVersion` 保持一致。
+
+## 历史版本兼容
+
+- 当前 SemVer 序列从 `1.0.0` 开始，`VERSION_CODE` 在历史版本基础上持续递增，不得重置。
+- 新客户端和后端必须将历史 CalVer `26.12.*` 识别为早于当前 SemVer。旧客户端不认识跨格式比较，因此后端 `/api/app/update` 对未携带 `clientVersion` 的旧请求返回兼容别名 `27.0.0`；携带该参数的新客户端收到配置中的真实 SemVer。此别名不是客户端版本配置、Tag 或 Release 版本。
+- 继续按数字点分段比较同一版本序列中的版本；不得把版本比较改成字符串排序。保留历史版本的读取兼容性。
+- Android 客户端、TypeScript 后端、sing-box、Xray 和 hev-socks5-tunnel 的版本独立管理，不得相互混用。
+
+## 发布边界
+
+- 自动提升本地客户端版本号不等于发布软件。未经用户明确授权，不得创建、移动或覆盖 Git Tag，不得创建或发布 GitHub Release，不得发布或上传 APK，也不得修改线上后端最新客户端版本配置。
+- 获得发布授权后，发布前核对唯一版本配置、递增后的 `VERSION_CODE`、`vMAJOR.MINOR.PATCH` Tag、GitHub Release、APK `versionName` 和后端 `latestAppVersion`。不得覆盖历史 Tag、Release 附件或版本化产物。
+- R2 的版本目录保存各自版本；`latest/` 固定下载地址只能由 Tag 与当前 `android/version.properties` 完全对应的 Release 更新。历史版本同步不得覆盖 `latest/`。
+
+继续遵守 `android/AGENTS.md`、`backend/AGENTS.md` 及其他目录范围内的工程约定；本文件定义 Android 客户端的版本和发布规则。

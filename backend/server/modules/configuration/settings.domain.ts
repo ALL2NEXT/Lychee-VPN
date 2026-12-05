@@ -2,6 +2,10 @@ import type { Settings } from "./settings.types.ts";
 import { cleanText, parseFlag, plainObject } from "../../shared/values.ts";
 import { normalizeMinimumAppVersion } from "../../shared/app-version.ts";
 
+const LEGACY_APP_UPDATE_VERSION_ALIAS = "27.0.0";
+const NUMERIC_SEMVER_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const LEGACY_CALVER_PATTERN = /^26\.12\.(?:0|[1-9]\d*)$/;
+
 export function normalizeSettings(value: unknown): Settings {
   const settings = plainObject(value) ? value : {};
   // 旧版状态没有注册控制字段，升级时采用新的邮箱绑定经验默认值。
@@ -47,7 +51,10 @@ function normalizeAppDownloadUrl(value: unknown) {
 
 function normalizeLatestAppVersion(value: unknown) {
   try {
-    return normalizeMinimumAppVersion(value);
+    const version = normalizeMinimumAppVersion(value);
+    if (!version) return "";
+    if (NUMERIC_SEMVER_PATTERN.test(version) || LEGACY_CALVER_PATTERN.test(version)) return version;
+    throw new Error("invalid_latest_app_version");
   } catch {
     throw new Error("invalid_latest_app_version");
   }
@@ -57,9 +64,13 @@ export function publicClientSettings(settings: Settings) {
   return normalizeSettings(settings);
 }
 
-export function publicAppUpdate(settings: Settings) {
+export function publicAppUpdate(settings: Settings, versionAwareClient = false) {
+  const isSemVer = NUMERIC_SEMVER_PATTERN.test(settings.latestAppVersion) &&
+    !LEGACY_CALVER_PATTERN.test(settings.latestAppVersion);
   return {
-    latestAppVersion: settings.latestAppVersion,
+    latestAppVersion: !versionAwareClient && isSemVer
+      ? LEGACY_APP_UPDATE_VERSION_ALIAS
+      : settings.latestAppVersion,
     appDownloadUrl: settings.appDownloadUrl,
   };
 }
