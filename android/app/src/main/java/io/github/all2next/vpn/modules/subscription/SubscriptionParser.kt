@@ -2,6 +2,7 @@ package io.github.all2next.vpn.modules.subscription
 
 import io.github.all2next.vpn.modules.subscription.importer.LocalSubscriptionContent
 import io.github.all2next.vpn.core.network.NetworkClient
+import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.modules.subscription.importer.SubscriptionConverter
 
 import android.util.Base64
@@ -37,8 +38,7 @@ internal object ThirdPartySubscriptionUserAgents {
         "sing-box/1.14.0"
     )
 
-    fun forMode(mode: PersonalSourceUserAgentMode?, custom: String?): List<String> = when (mode) {
-        null -> listOf(DEFAULT_USER_AGENT)
+    fun forMode(mode: PersonalSourceUserAgentMode, custom: String?): List<String> = when (mode) {
         PersonalSourceUserAgentMode.AUTO -> automatic
         PersonalSourceUserAgentMode.CUSTOM -> listOfNotNull(custom?.trim()?.takeIf(String::isNotBlank))
     }
@@ -47,7 +47,11 @@ internal object ThirdPartySubscriptionUserAgents {
 /**
  * 订阅解析器：所有本地配置和远程响应先统一转换为 URI，再构造节点。
  */
-class SubscriptionParser {
+class SubscriptionParser internal constructor(
+    private val subscriptionApi: () -> SubscriptionApi
+) {
+    constructor() : this({ NetworkClient.service(SubscriptionApi::class.java) })
+
     
     private val gson = Gson()
     private val tag = "SubscriptionParser"
@@ -55,16 +59,40 @@ class SubscriptionParser {
     suspend fun fetchAndParse(
         url: String,
         timeoutMs: Long = 25000L
-    ): Result<List<Node>> = fetchAndParseWithMetadata(url, timeoutMs)
+    ): Result<List<Node>> = fetchAndParseWithMetadata(
+        url = url,
+        timeoutMs = timeoutMs,
+        userAgentMode = PersonalSourceUserAgentMode.AUTO,
+        requestDestination = SubscriptionRequestDestination.THIRD_PARTY
+    )
         .map(ParsedSubscription::nodes)
+
+    internal suspend fun fetchAndParseForDestination(
+        url: String,
+        requestDestination: SubscriptionRequestDestination,
+        timeoutMs: Long = 25000L,
+        userAgentMode: PersonalSourceUserAgentMode = PersonalSourceUserAgentMode.AUTO,
+        customUserAgent: String? = null
+    ): Result<List<Node>> = fetchAndParseWithMetadata(
+        url = url,
+        timeoutMs = timeoutMs,
+        userAgentMode = userAgentMode,
+        customUserAgent = customUserAgent,
+        requestDestination = requestDestination
+    ).map(ParsedSubscription::nodes)
 
     internal suspend fun fetchAndParseWithMetadata(
         url: String,
         timeoutMs: Long = 25000L,
-        userAgentMode: PersonalSourceUserAgentMode? = null,
-        customUserAgent: String? = null
+        userAgentMode: PersonalSourceUserAgentMode = PersonalSourceUserAgentMode.AUTO,
+        customUserAgent: String? = null,
+        requestDestination: SubscriptionRequestDestination = SubscriptionRequestDestination.THIRD_PARTY
     ): Result<ParsedSubscription> {
-        val userAgents = ThirdPartySubscriptionUserAgents.forMode(userAgentMode, customUserAgent)
+        val userAgents = when (requestDestination) {
+            SubscriptionRequestDestination.OFFICIAL_BACKEND -> listOf(AppConfig.HTTP_USER_AGENT)
+            SubscriptionRequestDestination.THIRD_PARTY ->
+                ThirdPartySubscriptionUserAgents.forMode(userAgentMode, customUserAgent)
+        }
         if (userAgents.isEmpty()) {
             return Result.failure(IllegalArgumentException("固定 User-Agent 不能为空"))
         }
@@ -73,7 +101,7 @@ class SubscriptionParser {
         for (userAgent in userAgents) {
             try {
                 val response = withTimeout(timeoutMs.coerceIn(5000L, 60000L)) {
-                    NetworkClient.service(SubscriptionApi::class.java).getSubscription(url, userAgent)
+                    subscriptionApi().getSubscription(url, userAgent)
                 }
                 if (!response.isSuccessful) {
                     throw IllegalStateException("订阅请求返回 HTTP ${response.code()}")
@@ -106,7 +134,10 @@ class SubscriptionParser {
                 lastFailure = error
             }
 
-            if (userAgentMode == null || userAgentMode == PersonalSourceUserAgentMode.CUSTOM) {
+            if (
+                requestDestination == SubscriptionRequestDestination.OFFICIAL_BACKEND ||
+                userAgentMode == PersonalSourceUserAgentMode.CUSTOM
+            ) {
                 break
             }
         }

@@ -13,6 +13,6 @@ internal interface SubscriptionApi {
     @GET
     suspend fun getSubscription(
         @Url url: String,
-        @Header("User-Agent") userAgent: String?
+        @Header("User-Agent") userAgent: String
     ): Response<ResponseBody>
 }
