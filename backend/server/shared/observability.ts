@@ -2,7 +2,7 @@ export interface RequestUserIdentity {
   userId: number;
   uid: string;
   deviceId: string;
-  source: "device" | "login";
+  source: "session" | "login";
 }
 
 export type SystemLogCategory = "request" | "outbound";

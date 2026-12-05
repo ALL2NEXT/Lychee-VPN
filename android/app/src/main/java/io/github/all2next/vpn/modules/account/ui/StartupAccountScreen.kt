@@ -1,6 +1,5 @@
 package io.github.all2next.vpn.modules.account.ui
 
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -48,7 +47,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -64,10 +62,13 @@ fun StartupAccountScreen(
     isBusy: Boolean,
     message: String?,
     onLogin: (email: String, password: String) -> Unit,
-    onRegister: (email: String, password: String, registrationCode: String) -> Unit,
+    onRegister: (email: String, password: String, registrationCode: String, emailCode: String) -> Unit,
+    onSendCode: (email: String, reset: Boolean) -> Unit,
+    onResetPassword: (email: String, emailCode: String, password: String) -> Unit,
     onOfflineUse: () -> Unit
 ) {
     var isRegistration by remember { mutableStateOf(false) }
+    var isReset by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
@@ -76,23 +77,21 @@ fun StartupAccountScreen(
     var passwordVisible by remember { mutableStateOf(false) }
     var confirmPasswordVisible by remember { mutableStateOf(false) }
 
-    val context = LocalContext.current
     val normalizedEmail = email.trim().lowercase()
     val validEmail = android.util.Patterns.EMAIL_ADDRESS.matcher(normalizedEmail).matches()
-    val validPassword = password.length in 8..128
-    val canSubmit = !isBusy && if (isRegistration) {
-        backendSettings.registrationEnabled &&
-            validEmail &&
-            validPassword &&
-            password == confirmPassword &&
-            (!backendSettings.requireAdminRegistrationCode || registrationCode.isNotBlank())
-    } else {
-        validEmail && validPassword
-    }
+    val needsCode = isRegistration || isReset
+    val validPassword = if (needsCode) password.codePointCount(0, password.length) in 15..128 else password.isNotEmpty()
+    val canSubmit = !isBusy && validEmail && validPassword &&
+        (!needsCode || (verificationCode.length == 8 && password == confirmPassword)) &&
+        (!isRegistration || (backendSettings.registrationEnabled &&
+            (!backendSettings.requireAdminRegistrationCode || registrationCode.isNotBlank())))
 
     // 注册页可返回登录页；登录页继续拦截系统返回，避免跳过启动认证。
     BackHandler(enabled = true) {
-        if (isRegistration && !isBusy) isRegistration = false
+        if (!isBusy) {
+            isRegistration = false
+            isReset = false
+        }
     }
 
     Surface(
@@ -125,16 +124,20 @@ fun StartupAccountScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = if (isRegistration) "创建账号" else "欢迎回来",
+                        text = when {
+                            isRegistration -> "创建账号"
+                            isReset -> "重置密码"
+                            else -> "欢迎回来"
+                        },
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = if (isRegistration) {
-                            "注册 ${AppConfig.BRAND_NAME}，开启全新体验"
-                        } else {
-                            "登录 ${AppConfig.BRAND_NAME}，继续你的旅程"
+                        text = when {
+                            isRegistration -> "注册 ${AppConfig.BRAND_NAME}"
+                            isReset -> "使用已验证的账户邮箱接收验证码"
+                            else -> "使用邮箱登录 ${AppConfig.BRAND_NAME}"
                         },
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -156,11 +159,11 @@ fun StartupAccountScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
                 )
 
-                if (isRegistration) {
+                if (needsCode) {
                     AuthOutlinedTextField(
                         value = verificationCode,
-                        onValueChange = { verificationCode = it.take(16) },
-                        placeholder = "验证码",
+                        onValueChange = { verificationCode = it.filter { char -> char in '0'..'9' }.take(8) },
+                        placeholder = "邮箱验证码",
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Outlined.VerifiedUser,
@@ -171,10 +174,8 @@ fun StartupAccountScreen(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         trailingContent = {
                             TextButton(
-                                onClick = {
-                                    Toast.makeText(context, "获取验证码功能暂未开放", Toast.LENGTH_SHORT).show()
-                                },
-                                enabled = !isBusy
+                                onClick = { onSendCode(normalizedEmail, isReset) },
+                                enabled = !isBusy && validEmail && (!isRegistration || backendSettings.registrationEnabled)
                             ) {
                                 Text("获取验证码", maxLines = 1)
                             }
@@ -184,25 +185,27 @@ fun StartupAccountScreen(
 
                 AuthPasswordField(
                     value = password,
-                    onValueChange = { password = it.take(128) },
-                    placeholder = "密码",
+                    onValueChange = { password = it.take(256) },
+                    placeholder = if (needsCode) "密码（15～128 个字符）" else "密码",
                     visible = passwordVisible,
                     onToggleVisibility = { passwordVisible = !passwordVisible },
                     enabled = !isBusy,
                     isError = password.isNotBlank() && !validPassword
                 )
 
-                if (isRegistration) {
+                if (needsCode) {
                     AuthPasswordField(
                         value = confirmPassword,
-                        onValueChange = { confirmPassword = it.take(128) },
+                        onValueChange = { confirmPassword = it.take(256) },
                         placeholder = "确认密码",
                         visible = confirmPasswordVisible,
                         onToggleVisibility = { confirmPasswordVisible = !confirmPasswordVisible },
                         enabled = !isBusy,
                         isError = confirmPassword.isNotEmpty() && password != confirmPassword
                     )
+                }
 
+                if (isRegistration) {
                     AuthOutlinedTextField(
                         value = registrationCode,
                         onValueChange = { registrationCode = it.take(32) },
@@ -227,15 +230,13 @@ fun StartupAccountScreen(
                             fontSize = 13.sp
                         )
                     }
-                } else {
+                } else if (!isReset) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End
                     ) {
                         TextButton(
-                            onClick = {
-                                Toast.makeText(context, "找回密码功能暂未开放", Toast.LENGTH_SHORT).show()
-                            },
+                            onClick = { isReset = true; password = ""; confirmPassword = ""; verificationCode = "" },
                             enabled = !isBusy
                         ) {
                             Text("忘记密码？")
@@ -247,17 +248,18 @@ fun StartupAccountScreen(
                     Text(
                         text = it,
                         modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.error,
+                        color = if (it.startsWith("若邮箱") || it.startsWith("密码已重置"))
+                            MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                         fontSize = 13.sp
                     )
                 }
 
                 Button(
                     onClick = {
-                        if (isRegistration) {
-                            onRegister(normalizedEmail, password, registrationCode)
-                        } else {
-                            onLogin(normalizedEmail, password)
+                        when {
+                            isRegistration -> onRegister(normalizedEmail, password, registrationCode, verificationCode)
+                            isReset -> onResetPassword(normalizedEmail, verificationCode, password)
+                            else -> onLogin(normalizedEmail, password)
                         }
                     },
                     enabled = canSubmit,
@@ -278,19 +280,18 @@ fun StartupAccountScreen(
                         )
                     }
                     Text(
-                        text = if (isBusy) {
-                            if (isRegistration) "正在注册…" else "正在登录…"
-                        } else if (isRegistration) {
-                            "注册并登录"
-                        } else {
-                            "登录"
+                        text = when {
+                            isBusy -> "处理中…"
+                            isRegistration -> "注册并登录"
+                            isReset -> "确认重置"
+                            else -> "登录"
                         },
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
 
-                if (!isRegistration) {
+                if (!needsCode) {
                     OutlinedButton(
                         onClick = onOfflineUse,
                         enabled = !isBusy,
@@ -314,11 +315,23 @@ fun StartupAccountScreen(
                     )
                 }
 
-                AuthModeFooter(
-                    isRegistration = isRegistration,
-                    enabled = !isBusy,
-                    onClick = { isRegistration = !isRegistration }
-                )
+                if (isReset) {
+                    TextButton(
+                        enabled = !isBusy,
+                        onClick = { isReset = false; password = ""; confirmPassword = ""; verificationCode = "" }
+                    ) { Text("返回登录") }
+                } else {
+                    AuthModeFooter(
+                        isRegistration = isRegistration,
+                        enabled = !isBusy,
+                        onClick = {
+                            isRegistration = !isRegistration
+                            password = ""
+                            confirmPassword = ""
+                            verificationCode = ""
+                        }
+                    )
+                }
             }
         }
     }

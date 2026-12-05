@@ -40,11 +40,7 @@ internal class AccountPreferences(private val context: Context) {
         val email = preferences.getString(ACCOUNT_EMAIL_KEY, "").orEmpty()
         // Clear the old unregistered identity without changing the device ID or offline setting.
         if (email.isBlank()) {
-            val editor = preferences.edit()
-            preferences.all.keys.filter { key ->
-                key.startsWith("account_") || key.startsWith("vip_") || key.startsWith("traffic_")
-            }.forEach(editor::remove)
-            editor.apply()
+            clearAccount()
             return null
         }
         val storedType = preferences.getString(ACCOUNT_TYPE_KEY, "").orEmpty()
@@ -63,6 +59,7 @@ internal class AccountPreferences(private val context: Context) {
                 ?.takeIf { it.isNotBlank() } ?: "用户",
             accountType = accountType,
             email = email,
+            emailVerified = preferences.getBoolean("account_email_verified", false),
             brand = preferences.getString(ACCOUNT_BRAND_KEY, "").orEmpty(),
             model = preferences.getString(ACCOUNT_MODEL_KEY, "").orEmpty(),
             androidVersion = preferences.getString(ACCOUNT_ANDROID_VERSION_KEY, "").orEmpty(),
@@ -87,6 +84,7 @@ internal class AccountPreferences(private val context: Context) {
             .putString(ACCOUNT_NICKNAME_KEY, normalized.nickname)
             .putString(ACCOUNT_TYPE_KEY, normalized.accountType)
             .putString(ACCOUNT_EMAIL_KEY, normalized.email)
+            .putBoolean("account_email_verified", normalized.emailVerified)
             .putString(ACCOUNT_BRAND_KEY, normalized.brand)
             .putString(ACCOUNT_MODEL_KEY, normalized.model)
             .putString(ACCOUNT_ANDROID_VERSION_KEY, normalized.androidVersion)
@@ -117,7 +115,11 @@ internal class AccountPreferences(private val context: Context) {
     }
 
     fun clearAccount() {
-        preferences.edit().clear().apply()
+        val editor = preferences.edit()
+        preferences.all.keys.filter { key ->
+            key.startsWith("account_") || key.startsWith("vip_") || key.startsWith("traffic_")
+        }.forEach(editor::remove)
+        editor.apply()
     }
 
     private companion object {

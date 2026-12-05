@@ -1,4 +1,5 @@
 import type { Database } from "../../infrastructure/storage/contracts.ts";
+import type { ClientAuth } from "../../shared/client-auth.ts";
 import { cleanText } from "../../shared/values.ts";
 
 export function readActivationAccount(db: Database, userId: number) {
@@ -10,14 +11,15 @@ export function findUnusedCard(db: Database, code: string) {
     .bind(code).first<{ duration_days: number }>();
 }
 
-export function redeemCard(db: Database, code: string, userId: number, uid: string, durationDays: number, usedAt: string) {
+export function redeemCard(db: Database, code: string, { userId, uid, sessionId }: ClientAuth, durationDays: number, usedAt: string) {
   return db.batch([
     db.prepare(
       `UPDATE vip_activation_codes_mb
               SET used_at = ?, used_by_user_id = ?, used_by_uid = ?
             WHERE code = ? AND used_at IS NULL
-              AND EXISTS (SELECT 1 FROM users_mb WHERE id = ? AND status = 'active')`,
-    ).bind(usedAt, userId, uid, code, userId),
+              AND EXISTS (SELECT 1 FROM users_mb WHERE id = ? AND status = 'active')
+              AND EXISTS (SELECT 1 FROM user_sessions_mb WHERE id = ? AND user_id = ? AND revoked_at IS NULL)`,
+    ).bind(usedAt, userId, uid, code, userId, sessionId, userId),
     db.prepare(
       `UPDATE users_mb
               SET vip_expires_at = strftime(

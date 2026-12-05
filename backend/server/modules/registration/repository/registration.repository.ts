@@ -1,8 +1,21 @@
 import type { Database } from "../../../infrastructure/storage/contracts.ts";
+import { deviceBindingAllowed, newSessionStatements } from "../../auth/index.ts";
 import type { normalizeDeviceProfile } from "../../device/index.ts";
 
 export async function emailExists(db: Database, email: string) {
   return Boolean(await db.prepare("SELECT id FROM users_mb WHERE email = ?").bind(email).first<{ id: number }>());
+}
+
+const activeEmailCode = "email = ? AND purpose = 'register' AND code_hash = ? AND expires_at > unixepoch()";
+
+export async function emailCodeAvailable(db: Database, email: string, codeHash: string) {
+  return Boolean(await db.prepare(`SELECT 1 FROM auth_email_codes_mb WHERE ${activeEmailCode}`).bind(email, codeHash).first());
+}
+
+export async function canRegisterDevice(db: Database, deviceId: string, thumbprint: string) {
+  const row = await db.prepare(`SELECT ${deviceBindingAllowed} AS allowed`)
+    .bind(deviceId, null, thumbprint, thumbprint, deviceId).first<{ allowed: number }>();
+  return row?.allowed === 1;
 }
 
 // User creation, code redemption and both device records share one atomic batch.
@@ -18,9 +31,14 @@ export async function insertRegistration(
     registrationCode: string;
     deviceId: string;
     profile: ReturnType<typeof normalizeDeviceProfile>;
+    codeHash: string;
+    proof: Parameters<typeof newSessionStatements>[3];
+    sessionId: string;
+    credentials: Parameters<typeof newSessionStatements>[5];
   },
 ) {
-  const { uid, nickname, email, passwordHash, now, registrationIp, registrationCode, deviceId, profile } = input;
+  const { uid, nickname, email, passwordHash, now, registrationIp, registrationCode, deviceId, profile,
+    codeHash, proof, sessionId, credentials } = input;
   const statements = [
     db.prepare(
       `INSERT INTO users_mb (uid, nickname, email, password_hash, identity_type, created_at, registration_ip)
@@ -28,16 +46,15 @@ export async function insertRegistration(
            WHERE (? IS NULL OR EXISTS (
              SELECT 1 FROM registration_codes_mb WHERE code = ? AND use_count < max_uses
            ))
-           AND NOT EXISTS (
-             SELECT 1 FROM user_devices_mb d JOIN device_bans_mb b ON b.device_row_id = d.id
-             WHERE d.device_id = ? AND b.lifted_at IS NULL
-           )
+           AND EXISTS (SELECT 1 FROM auth_email_codes_mb WHERE ${activeEmailCode})
+           AND ${deviceBindingAllowed}
            AND NOT EXISTS (
              SELECT 1 FROM user_devices_mb d JOIN users_mb u ON u.id = d.user_id
              WHERE d.device_id = ? AND u.status = 'banned'
            )`,
     ).bind(uid, nickname, email, passwordHash, now, registrationIp,
-      registrationCode || null, registrationCode || null, deviceId, deviceId),
+      registrationCode || null, registrationCode || null, email, codeHash,
+      deviceId, null, proof.thumbprint, proof.thumbprint, deviceId, deviceId),
   ];
   if (registrationCode) {
     statements.push(db.prepare(
@@ -72,6 +89,12 @@ export async function insertRegistration(
            ON CONFLICT(device_row_id, user_uid) DO UPDATE SET
              user_id = excluded.user_id, last_bound_at = excluded.last_bound_at`,
     ).bind(now, now, deviceId, uid),
+    db.prepare(`INSERT INTO auth_verified_emails_mb (user_id, email, verified_at)
+      SELECT id, email, ? FROM users_mb WHERE uid = ?`).bind(credentials.now, uid),
+    // The insert above checked expiry atomically. Avoid a second expiry check across a clock tick.
+    db.prepare(`DELETE FROM auth_email_codes_mb WHERE email = ? AND purpose = 'register' AND code_hash = ? AND changes() = 1`)
+      .bind(email, codeHash),
+    ...newSessionStatements(db, deviceId, uid, proof, sessionId, credentials, "register_success"),
   );
   const results = await db.batch(statements);
   return Number(results[0]?.meta?.changes || 0);

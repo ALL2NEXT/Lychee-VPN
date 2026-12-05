@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /** Owns account actions, and startup authentication state. */
@@ -20,6 +21,7 @@ internal class AccountSessionCoordinator(
     private val vpnState: StateFlow<VpnState>,
     private val refreshSubscriptions: suspend (Boolean) -> Boolean,
     private val loadStartupData: suspend () -> Unit,
+    private val clearAccountCache: suspend () -> Unit,
     private val clearLocalData: suspend () -> Unit
 ) : AccountSession {
     private val tag = "AccountSessionCoordinator"
@@ -47,6 +49,23 @@ internal class AccountSessionCoordinator(
     override val isDeletingAccount = _isDeletingAccount.asStateFlow()
     private val _accountMessage = MutableStateFlow<String?>(null)
     override val accountMessage = _accountMessage.asStateFlow()
+
+    init {
+        scope.launch {
+            accountManager.sessionIdentity.combine(accountManager.backendScopeChanges) { identity, backend ->
+                identity?.backend == backend
+            }.collect { valid ->
+                if (!valid && !accountManager.isOfflineMode()) {
+                    accountManager.onSessionStateChanged()
+                    if (_startupAccountAuthenticated.value) {
+                        _startupAccountAuthenticated.value = false
+                        if (_accountMessage.value == null) _accountMessage.value = "请重新登录账户"
+                        scope.launch { clearAccountCache() }
+                    }
+                }
+            }
+        }
+    }
 
     override fun updateNickname(nickname: String) {
         if (_isUpdatingNickname.value || _isActivatingVip.value) return
@@ -174,17 +193,48 @@ internal class AccountSessionCoordinator(
     override fun registerAtStartup(
         email: String,
         password: String,
-        registrationCode: String
+        registrationCode: String,
+        emailCode: String
     ) {
         runStartupAccountAction {
             accountManager.registerAccount(
                 email = email,
                 password = password,
                 registrationCode = registrationCode,
+                emailCode = emailCode,
                 timeoutMs = serviceRequestTimeoutMs.value
             ).getOrThrow()
         }
     }
+
+    override fun sendStartupEmailCode(email: String, reset: Boolean) = startupRecovery(
+        "若邮箱符合条件，验证码将发送到该邮箱"
+    ) { accountManager.sendPublicEmailCode(email, reset, serviceRequestTimeoutMs.value) }
+
+    override fun resetStartupPassword(email: String, code: String, password: String) = startupRecovery(
+        "密码已重置，请返回登录"
+    ) { accountManager.resetPassword(email, code, password, serviceRequestTimeoutMs.value) }
+
+    private fun startupRecovery(message: String, action: suspend () -> Result<Unit>) {
+        if (_isStartupAccountActionInProgress.value || _startupAccountAuthenticated.value) return
+        _isStartupAccountActionInProgress.value = true
+        _accountMessage.value = null
+        scope.launch {
+            try {
+                _accountMessage.value = action().fold({ message }, ::startupAccountErrorMessage)
+            } finally {
+                _isStartupAccountActionInProgress.value = false
+            }
+        }
+    }
+
+    override suspend fun loginDevices() = accountManager.listSessions(serviceRequestTimeoutMs.value)
+    override suspend fun revokeDeviceSession(id: String) = accountManager.revokeSession(id, serviceRequestTimeoutMs.value)
+    override suspend fun logout(all: Boolean) = accountManager.logout(all, serviceRequestTimeoutMs.value)
+    override suspend fun sendVerificationCode() = accountManager.sendVerificationCode(serviceRequestTimeoutMs.value)
+    override suspend fun verifyEmail(code: String) = accountManager.verifyEmail(code, serviceRequestTimeoutMs.value)
+    override suspend fun changePassword(current: String, replacement: String) =
+        accountManager.changePassword(current, replacement, serviceRequestTimeoutMs.value)
 
     override fun continueOfflineAtStartup() {
         if (_isStartupAccountActionInProgress.value || _startupAccountAuthenticated.value) return
@@ -294,14 +344,13 @@ internal class AccountSessionCoordinator(
 
     private fun startupAccountErrorMessage(error: Throwable): String = when (error.message) {
         "invalid_email" -> "邮箱格式无效"
-        "invalid_password" -> "密码长度需在 8～128 个字符之间"
+        "invalid_password" -> "请输入有效密码"
         "device_banned" -> "当前设备已被封禁"
         "registration_disabled",
         "registration_code_required",
         "invalid_registration_code",
         "formal_registration_closed",
-        "invalid_registration_credentials",
-        "email_already_bound" -> accountRegistrationErrorMessage(error)
+        "invalid_registration_credentials" -> accountRegistrationErrorMessage(error)
         else -> accountActionErrorMessage(error)
     }
 
@@ -313,7 +362,6 @@ internal class AccountSessionCoordinator(
             "formal_registration_closed" -> "用户注册暂未开放"
             "invalid_registration_credentials" -> "邮箱或密码格式无效"
             "account_banned" -> "账户已被封禁"
-            "email_already_bound" -> "该邮箱已注册"
             "account_not_found" -> "账户不存在，请重新同步账户"
             else -> error.message ?: "注册失败"
         }
@@ -324,6 +372,8 @@ internal class AccountSessionCoordinator(
             "offline_mode_enabled" -> "离线模式下无法访问后台服务"
             "backend_url_missing" -> "未配置服务地址"
             "invalid_login_credentials" -> "邮箱或密码错误"
+            "device_binding_conflict" -> "此设备标识已绑定，请先用其原账户登录"
+            "device_limit_reached" -> "在线设备数量已达上限，请从已登录设备撤销一个会话"
             "invalid_account_password" -> "当前账户密码错误"
             "account_banned" -> "账户已被封禁，无法切换"
             "account_not_found" -> "账户不存在，请重新同步账户"
@@ -331,11 +381,25 @@ internal class AccountSessionCoordinator(
             "invalid_vip_activation_request" -> "VIP 卡密格式无效"
             "invalid_or_used_vip_card" -> "VIP 卡密无效或已兑换"
             "vip_activation_failed" -> "VIP 激活失败，请稍后重试"
-            else -> error.message ?: "账户操作失败"
+            else -> accountSecurityMessage(error)
         }
     }
 
     private companion object {
         const val ACCOUNT_OVERVIEW_SYNC_COOLDOWN_MS = 60_000L
     }
+}
+
+internal fun accountSecurityMessage(error: Throwable): String = when (error.message) {
+    "password_length" -> "新密码需要 15～128 个字符"
+    "password_blocked" -> "此密码太常见，请选择其他密码"
+    "invalid_email_code" -> "验证码无效或已过期"
+    "mail_unavailable" -> "邮件服务暂不可用"
+    "auth_rate_limited" -> "操作过于频繁，请稍后再试"
+    "invalid_device_proof", "invalid_dpop_proof" -> "设备签名验证失败，请确认系统日期和时间"
+    "device_key_unavailable" -> "无法读取设备安全密钥，请重新登录"
+    "session_expired", "session_required", "session_changed" -> "登录会话已失效，请重新登录"
+    "invalid_account_password" -> "当前密码错误"
+    "account_request_timeout" -> "请求超时，请稍后再试"
+    else -> "账户操作失败，请稍后再试"
 }

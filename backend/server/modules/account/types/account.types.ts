@@ -24,6 +24,7 @@ export interface User {
   nickname: string;
   accountType: AccountType;
   email: string;
+  emailVerified: boolean;
   brand: string;
   model: string;
   androidVersion: string;

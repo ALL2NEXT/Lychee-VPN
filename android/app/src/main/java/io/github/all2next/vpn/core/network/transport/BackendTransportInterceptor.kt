@@ -10,11 +10,12 @@ import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.RequestBody
 import okhttp3.Response
 import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
+import okio.BufferedSink
 import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.toByteString
 import java.io.IOException
@@ -28,7 +29,7 @@ private const val MAX_RESPONSE_BYTES = 24 * 1024 * 1024
 /** Marks both key bootstrap and encrypted calls so redirects cannot forward them. */
 internal data class TransportDestination(val url: HttpUrl)
 
-private fun isBackendApi(url: HttpUrl, base: HttpUrl): Boolean =
+internal fun isBackendApi(url: HttpUrl, base: HttpUrl): Boolean =
     url.scheme == base.scheme && url.host == base.host && url.port == base.port &&
         url.encodedPath.startsWith("${base.encodedPath.trimEnd('/')}/api/")
 
@@ -79,7 +80,12 @@ internal class BackendTransportInterceptor(
                         original.tag(SecurityReportRequestTag::class.java)
                     )
                     .tag(TransportDestination::class.java, TransportDestination(endpoint))
-                    .post(packet.toRequestBody(TRANSPORT_TYPE.toMediaType()))
+                    .post(object : RequestBody() {
+                        override fun contentType() = TRANSPORT_TYPE.toMediaType()
+                        override fun contentLength() = packet.size.toLong()
+                        override fun isOneShot() = true
+                        override fun writeTo(sink: BufferedSink) { sink.write(packet) }
+                    })
                     .build()
                 val response = chain.proceed(encrypted)
                 try {
@@ -145,6 +151,8 @@ internal class BackendTransportInterceptor(
             addProperty("contentType", body?.contentType()?.toString().orEmpty())
             addProperty("body", bytes.toByteString().base64())
             addProperty("timestamp", clock())
+            request.header("Authorization")?.let { addProperty("authorization", it) }
+            request.header("DPoP")?.let { addProperty("dpop", it) }
         }.toString().toByteArray(Charsets.UTF_8)
         bytes.fill(0)
         if (payload.size > MAX_REQUEST_BYTES) {

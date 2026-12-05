@@ -5,12 +5,13 @@
 ```text
 core/network/
 ├── NetworkClient.kt            Retrofit 实例、通用拦截器和转换器
+├── auth/                       Android Keystore、设备证明和后端会话续签
 ├── socks/                      本机 SOCKS 端点与 HTTP 探测
 ├── security/                   业务 HTTP 请求的网络策略
 └── transport/                  加密通信拦截和密钥引导
 
 modules/
-├── account/data/               账号 API、账号偏好、设备身份和上报请求
+├── account/data/               账号 API、账号偏好和设备标识
 ├── subscription/
 │   ├── official/               后端订阅列表加载与刷新
 │   ├── importer/               混合输入、格式转换与二维码
@@ -25,7 +26,7 @@ modules/
 
 ## 订阅导入流程
 
-Android 与自有后端的接口经统一拦截器封装为 native AES-256-GCM 通信，服务端也需配置密钥；协议和部署步骤见 [加密通信说明](encrypted-transport.md)。
+自有后端的受保护请求在应用拦截层获取会话、生成设备证明，再封装进 native AES-256-GCM 报文。认证凭据与 Android 配置的后端地址绑定。托管订阅会携带当前账户的会话，第三方源沿用原有 UA 选择和请求流程。 [加密通信说明](encrypted-transport.md) · [账户认证](../../backend/docs/account-authentication.md)
 
 1. 输入框接收手动输入、剪贴板、二维码或文件内容。
 2. `SubscriptionInputDetector` 使用 `SubscriptionTextNormalizer` 递归解码并拆成明文片段，区分配置之外的远程订阅地址与本地配置。

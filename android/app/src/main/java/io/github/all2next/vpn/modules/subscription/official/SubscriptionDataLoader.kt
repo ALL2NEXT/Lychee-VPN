@@ -34,12 +34,12 @@ import io.github.all2next.vpn.shared.model.PersonalSourceUserAgentMode
 import io.github.all2next.vpn.modules.subscription.data.SubscriptionPreferences
 import io.github.all2next.vpn.modules.account.api.AccountAccess
 import io.github.all2next.vpn.core.network.NetworkClient
+import io.github.all2next.vpn.core.network.auth.BackendSessionOwner
 import io.github.all2next.vpn.modules.subscription.SubscriptionListParser
 import io.github.all2next.vpn.modules.subscription.SubscriptionParser
-import io.github.all2next.vpn.modules.subscription.backendClientUrl
+import io.github.all2next.vpn.modules.subscription.backendClientPath
 import io.github.all2next.vpn.modules.subscription.subscriptionRequestDestination
 import io.github.all2next.vpn.modules.subscription.subscriptionCacheScope
-import io.github.all2next.vpn.modules.subscription.subscriptionRequestUrl
 import io.github.all2next.vpn.core.platform.network.NetworkUtils
 import retrofit2.HttpException
 
@@ -179,14 +179,13 @@ internal class SubscriptionDataLoader(
             // 首次配置请求使用本机超时值，不能依赖本次响应下发的配置。
             val requestTimeoutMs = serviceRequestTimeoutMs.first()
             // 同步已登录设备，确保后台保存当前客户端版本和设备关联。
-            accountManager.syncCurrentAccount(requestTimeoutMs).getOrThrow()
+            val account = accountManager.syncCurrentAccount(requestTimeoutMs).getOrThrow()
             discardCacheForChangedAccount()
-            val backendUrl = AppConfig.BACKEND_URL
-            val deviceId = accountManager.accountId()
             val cacheScope = currentCacheScope()
             // 配置缓存只用于启动预览，实际刷新每次都获取后台最新的权限列表。
             suspend fun request() = withTimeout(requestTimeoutMs) {
-                NetworkClient.service(SubscriptionApi::class.java).getBackendConfig(backendClientUrl(backendUrl, deviceId, forceRefresh))
+                NetworkClient.service(SubscriptionApi::class.java)
+                    .getBackendConfig(backendClientPath(forceRefresh), BackendSessionOwner(account.uid))
             }
             var response = runCatching { request() }
             if (response.isFailure) response = runCatching { request() }
@@ -213,8 +212,16 @@ internal class SubscriptionDataLoader(
     }
 
     private fun currentCacheScope(): String = subscriptionCacheScope(
-        AppConfig.BACKEND_URL, accountManager.accountId(), accountManager.currentAccount(), BuildConfig.VERSION_NAME
+        AppConfig.BACKEND_URL, accountManager.deviceId(), accountManager.currentAccount(), BuildConfig.VERSION_NAME
     )
+
+    suspend fun clearAccountCache() = initializeMutex.withLock {
+        if (accountManager.currentAccount() == null) {
+            preferences.clearSubscriptionList()
+            preferences.setOfficialSubscriptionVersions(emptyMap(), currentCacheScope())
+            persistNodes(emptyList())
+        }
+    }
 
     private suspend fun discardCacheForChangedAccount() {
         if (preferences.subscriptionListJson(currentCacheScope()).first() != null) return
@@ -241,20 +248,20 @@ internal class SubscriptionDataLoader(
     }
 
     private suspend fun fetchNodesFromSubscriptions(
-        sources: List<SubscriptionSource>
+        sources: List<SubscriptionSource>,
+        owner: BackendSessionOwner
     ): Result<SubscriptionFetchResult> = coroutineScope {
         val requestTimeoutMs = serviceRequestTimeoutMs.first()
         val results = sources.map { subscription ->
             async {
-                val requestUrl = subscriptionRequestUrl(
-                    subscription.url, AppConfig.BACKEND_URL, accountManager.accountId()
-                )
+                val requestUrl = subscription.url
                 val requestDestination = subscriptionRequestDestination(requestUrl, AppConfig.BACKEND_URL)
                 var result = subscriptionParser.fetchAndParseForDestination(
                     requestUrl,
                     requestDestination,
                     requestTimeoutMs,
-                    userAgentMode = PersonalSourceUserAgentMode.AUTO
+                    userAgentMode = PersonalSourceUserAgentMode.AUTO,
+                    owner = owner
                 )
                 if (result.isFailure) {
                     Log.w(
@@ -266,7 +273,8 @@ internal class SubscriptionDataLoader(
                         requestUrl,
                         requestDestination,
                         requestTimeoutMs,
-                        userAgentMode = PersonalSourceUserAgentMode.AUTO
+                        userAgentMode = PersonalSourceUserAgentMode.AUTO,
+                        owner = owner
                     )
                 }
                 subscription to result
@@ -344,7 +352,9 @@ internal class SubscriptionDataLoader(
             if (!NetworkUtils.isNetworkAvailable(context)) {
                 return false
             }
-            val result = fetchNodesFromSubscriptions(sourcesToRefresh)
+            val account = accountManager.currentAccount() ?: return false
+            val result = fetchNodesFromSubscriptions(sourcesToRefresh, BackendSessionOwner(account.uid))
+            if (subscriptionVersionsScope != currentCacheScope()) return false
             if (result.isFailure) {
                 val error = result.exceptionOrNull()
                 if (cachedNodes.isNotEmpty()) {

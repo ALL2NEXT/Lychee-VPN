@@ -1,11 +1,8 @@
 import type { Env } from "../../../infrastructure/runtime/env.ts";
-import { observeRequestUser } from "../../../infrastructure/runtime/observability.ts";
+import type { ClientAuth } from "../../../shared/client-auth.ts";
 import { ensureUserSchema, usersDb } from "../../../infrastructure/storage/user-schema.ts";
 import { beijingTimestamp } from "../../../shared/time.ts";
 import { cleanText } from "../../../shared/values.ts";
-import { readAccountAccess } from "../../account/index.ts";
-import { readDeviceContext, resolveDeviceIdentity } from "../../device/index.ts";
-import { clientAccessError } from "../domain/security.domain.ts";
 import {
   banReportedDevice, dismissReport, findReportedDevice, findSecurityReport, liftReportBan,
   readClientReports, readSecurityAccounts, writeClientReport, writeManagedDeviceBans,
@@ -14,20 +11,9 @@ import { readUserIpLinks } from "../repository/user-ip.repository.ts";
 
 export { readUserIpLinks };
 
-export async function authorizeClient(env: Env, deviceId: string) {
-  const identity = await readDeviceContext(env, deviceId);
-  const account = identity?.registered && identity.userId > 0 ? await readAccountAccess(env, identity.userId) : null;
-  if (account && identity) observeRequestUser(env, identity);
-  const error = clientAccessError(Boolean(identity?.deviceBanned), account?.accountStatus);
-  if (error || !account || !identity) return { ok: false, error: error ?? "account_access_denied" } as const;
-  return { ok: true, access: { ...account, appVersion: cleanText(identity.appVersion) } } as const;
-}
-
-export async function submitSecurityReport(env: Env, deviceId: string, codes: string[]) {
-  const identity = await resolveDeviceIdentity(env, deviceId);
-  if (!identity) return { ok: false, error: "device_not_registered" } as const;
+export async function submitSecurityReport(env: Env, identity: ClientAuth, codes: string[]) {
   const reportedAt = beijingTimestamp();
-  await writeClientReport(usersDb(env), identity.userId, deviceId, codes, reportedAt);
+  await writeClientReport(usersDb(env), identity.userId, identity.deviceId, codes, reportedAt);
   return { ok: true, acceptedCount: codes.length, identityType: "bot" } as const;
 }
 

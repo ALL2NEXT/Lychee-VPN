@@ -3,8 +3,8 @@ import test from "node:test";
 import {
   accountTypeForUser,
   normalizeAccountType,
-  normalizeAccountPassword,
 } from "../server/modules/account/domain/account.domain.ts";
+import { newPasswordError, readPassword } from "../server/modules/account/application/password.service.ts";
 import { normalizeRegistrationCode } from "../server/modules/registration/domain/registration.domain.ts";
 import { normalizeDeviceId } from "../server/modules/device/device.domain.ts";
 import { normalizeReportTimestamp, reportBytes } from "../server/modules/traffic/traffic.domain.ts";
@@ -27,8 +27,10 @@ const node = "vless://id@example.com:443#日本";
 test("账号输入限制及封禁优先级", () => {
   assert.equal(normalizeDeviceId(" A" + "a".repeat(63) + " "), "a".repeat(64));
   assert.equal(normalizeDeviceId({ deviceId: "a".repeat(64) }), "");
-  assert.equal(normalizeAccountPassword("short"), "");
-  assert.equal(normalizeAccountPassword("  password  "), "  password  ");
+  assert.equal(newPasswordError("short", ""), "password_length");
+  assert.equal(newPasswordError("passwordpassword", ""), "password_blocked");
+  assert.equal(readPassword("  password  "), "  password  ");
+  assert.equal(newPasswordError("😀".repeat(127) + "🛟", ""), null);
   assert.equal(normalizeRegistrationCode("reg-abcd-efgh-jkmn"), "REGABCDEFGHJKMN");
   assert.equal(accountTypeForUser({ email: "user@example.com", deviceBlocked: true }), "banned");
   assert.equal(accountTypeForUser({ email: "user@example.com" }), "formal");

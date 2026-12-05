@@ -118,6 +118,7 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
         vpnState = connection.vpnState,
         refreshSubscriptions = subscriptionRefresh::refreshAfterAccountChange,
         loadStartupData = subscriptionRefresh::loadStartupDataAfterAuthentication,
+        clearAccountCache = subscriptionRefresh::clearAccountCache,
         clearLocalData = { clearLocalAccountData(application) }
     )
     val notifications: Notifications = NotificationCenter(viewModelScope, accountAccess)

@@ -1,6 +1,7 @@
 import { ADMIN_API_PREFIX } from "../../contracts/admin-api.ts";
 import type { BackendExecutionContext, Env } from "../infrastructure/runtime/env.ts";
 import { resolveAdminBasePath } from "../infrastructure/http/admin-access.ts";
+import { isClientPath } from "../infrastructure/http/client-paths.ts";
 import { beijingTimestamp } from "../shared/time.ts";
 import { normalizeClientIp } from "../infrastructure/http/client-ip.ts";
 import { writeUserIpLink } from "../modules/security/index.ts";
@@ -21,7 +22,8 @@ function requestIp(request: Request) {
 }
 
 function serializeHeaders(headers: Headers): [string, string][] {
-  return Array.from(headers.entries());
+  const sensitive = new Set(["authorization", "proxy-authorization", "dpop", "dpop-nonce", "cookie", "set-cookie", "x-admin-token"]);
+  return Array.from(headers.entries()).filter(([name]) => !sensitive.has(name));
 }
 
 function base64FromBytes(bytes: Uint8Array) {
@@ -55,12 +57,12 @@ async function captureRequest(
 ): Promise<NonNullable<SystemLogHttpCapture["request"]>> {
   // Account credentials must never be written to the optional full request log.
   const path = new URL(request.url).pathname.replace(/\/+$/, "");
-  const containsAccountCredentials = [
+  const containsAccountCredentials = path.startsWith("/api/auth/") || [
     "/api/account/register", "/api/account/bind", "/api/account/login", "/api/account/delete",
   ].includes(path);
   return {
     method: request.method,
-    ...(details.requestUrl ? { url: request.url } : {}),
+    ...(details.requestUrl ? { url: isClientPath(path) ? new URL(request.url).origin + path : request.url } : {}),
     ...(details.requestHeaders ? { headers: serializeHeaders(request.headers) } : {}),
     ...(details.requestBody && !containsAccountCredentials ? { body: await captureBody(request) } : {}),
   };
@@ -69,11 +71,14 @@ async function captureRequest(
 async function captureResponse(
   response: Response,
   details: SystemLogDetailSettings,
+  path: string,
 ): Promise<NonNullable<SystemLogHttpCapture["response"]>> {
   return {
     status: response.status,
     ...(details.responseHeaders ? { statusText: response.statusText, headers: serializeHeaders(response.headers) } : {}),
-    ...(details.responseBody ? { body: await captureBody(response) } : {}),
+    ...(details.responseBody && !path.startsWith("/api/auth/") &&
+      !["/api/account/login", "/api/account/register", "/api/account/delete"].includes(path)
+      ? { body: await captureBody(response) } : {}),
   };
 }
 
@@ -125,9 +130,7 @@ export async function observeRequest(
       });
     };
     const requestContext: { user: RequestUserIdentity | null } = { user: null };
-    const isClientRequest = path === "/api/client" ||
-      path.startsWith("/api/client/notifications") ||
-      path.startsWith("/api/subscription/") || path.startsWith("/api/account/");
+    const isClientRequest = isClientPath(path);
     const observedEnv = createObservedEnv(env, sink, isClientRequest
       ? (identity) => { requestContext.user = identity; }
       : undefined);
@@ -165,7 +168,7 @@ export async function observeRequest(
       if (requestCapturePromise || (captureResponseDetails && details)) {
         try {
           const responseCapturePromise = captureResponseDetails && details
-            ? captureResponse(response.clone(), details).catch(() => null)
+            ? captureResponse(response.clone(), details, path).catch(() => null)
             : null;
           const [capturedRequest, capturedResponse] = await Promise.all([
             requestCapturePromise || Promise.resolve(null),

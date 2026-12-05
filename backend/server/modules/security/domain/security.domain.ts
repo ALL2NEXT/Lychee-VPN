@@ -1,4 +1,3 @@
-import type { SubscriptionAccountStatus } from "../../account/index.ts";
 import { cleanText } from "../../../shared/values.ts";
 
 const SECURITY_FINDING_CODES = new Set([
@@ -80,10 +79,4 @@ export function normalizeFindingCodes(rawCodes: unknown[]) {
     return !/^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+$/.test(packageName);
   });
   return codes.length === 0 || invalidCode ? null : codes;
-}
-
-export function clientAccessError(deviceBanned: boolean, accountStatus?: SubscriptionAccountStatus) {
-  if (deviceBanned) return "device_banned";
-  if (!accountStatus) return "account_access_denied";
-  return accountStatus === "banned" ? "account_banned" : null;
 }

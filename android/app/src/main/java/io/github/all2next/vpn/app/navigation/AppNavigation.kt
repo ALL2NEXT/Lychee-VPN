@@ -586,6 +586,8 @@ internal fun AppNavigation(
                         message = accountMessage,
                         onLogin = client.account::loginAtStartup,
                         onRegister = client.account::registerAtStartup,
+                        onSendCode = client.account::sendStartupEmailCode,
+                        onResetPassword = client.account::resetStartupPassword,
                         onOfflineUse = client.account::continueOfflineAtStartup
                     )
                 }

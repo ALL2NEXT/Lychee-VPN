@@ -1,5 +1,6 @@
 package io.github.all2next.vpn.core.network
 
+import android.content.Context
 import com.google.gson.GsonBuilder
 import okhttp3.OkHttpClient
 import okhttp3.ResponseBody
@@ -10,10 +11,32 @@ import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.core.network.security.SecurityNetworkPolicy
 import io.github.all2next.vpn.core.network.transport.BackendTransportInterceptor
 import io.github.all2next.vpn.core.network.transport.TransportDestinationGuard
+import io.github.all2next.vpn.core.network.auth.BackendAuthInterceptor
+import io.github.all2next.vpn.core.network.auth.BackendSessions
+import io.github.all2next.vpn.core.network.auth.DeviceSigningKey
+import io.github.all2next.vpn.core.network.auth.KeystoreSessionStorage
+import io.github.all2next.vpn.core.network.auth.SigningKeyUnavailable
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.lang.reflect.Type
 import java.util.concurrent.TimeUnit
 
 object NetworkClient {
+    @Volatile private var auth: BackendSessions? = null
+    @Volatile private var signingKey: DeviceSigningKey? = null
+    private val backendScopeState = MutableStateFlow(backendScope())
+    internal val backendScopeChanges = backendScopeState.asStateFlow()
+
+    @Synchronized
+    internal fun accountSessions(context: Context): BackendSessions {
+        auth?.let { return it }
+        val application = context.applicationContext
+        signingKey = DeviceSigningKey(application)
+        return BackendSessions(KeystoreSessionStorage(application)).also { auth = it }
+    }
+
+    internal fun backendScope(): String = AppConfig.BACKEND_URL.toHttpUrl().toString().trimEnd('/')
 
     fun withUserAgent(
         builder: OkHttpClient.Builder,
@@ -30,7 +53,9 @@ object NetworkClient {
                 originalRequest
             }
             chain.proceed(request)
-        }.addInterceptor(BackendTransportInterceptor(backendUrl))
+        }.addInterceptor(BackendAuthInterceptor(backendUrl, { auth }) { enrollment, input ->
+            (signingKey ?: throw SigningKeyUnavailable()).sign(enrollment, input)
+        }).addInterceptor(BackendTransportInterceptor(backendUrl))
             .addNetworkInterceptor(TransportDestinationGuard(backendUrl))
     }
     
@@ -58,9 +83,15 @@ object NetworkClient {
 
     internal fun <T> service(api: Class<T>): T = retrofitInstance.create(api)
 
+    internal fun <T> scopedService(api: Class<T>): Pair<String, T> {
+        val retrofit = retrofitInstance
+        return retrofit.baseUrl().toString().trimEnd('/') to retrofit.create(api)
+    }
+
     /** 后端地址切换后重建 Retrofit，后续请求将使用新地址。 */
     fun reloadBackend() {
         retrofitInstance = createRetrofit(AppConfig.BACKEND_URL)
+        backendScopeState.value = backendScope()
     }
 
     private fun createRetrofit(baseUrl: String): Retrofit {

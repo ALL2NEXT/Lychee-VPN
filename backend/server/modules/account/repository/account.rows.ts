@@ -26,6 +26,7 @@ export interface UserRow extends Partial<DeviceFields>, Partial<TrafficFields> {
   nickname: string;
   status: UserStatus;
   email: string | null;
+  email_verified?: number;
   password_hash: string;
   vip_expires_at?: string | null;
   identity_type?: UserIdentityType;

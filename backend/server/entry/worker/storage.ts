@@ -5,6 +5,7 @@ import type {
   DatabaseResult,
   PreparedStatement,
 } from "../../infrastructure/storage/contracts.ts";
+import { readAuthBindings, type AuthBindings } from "../../infrastructure/runtime/env.ts";
 
 class CloudflarePreparedStatement implements PreparedStatement {
   constructor(private readonly statement: D1PreparedStatement) {}
@@ -80,7 +81,7 @@ class CloudflareConfigStore implements ConfigStore {
   }
 }
 
-export interface WorkerBindings extends Partial<CloudflareBindings> {
+export interface WorkerBindings extends Partial<CloudflareBindings>, AuthBindings {
   CONFIG?: KVNamespace;
   USERS_DB?: D1Database;
   SUBSCRIPTIONS_DB?: D1Database;
@@ -101,5 +102,6 @@ export function createWorkerEnv(bindings: WorkerBindings) {
     ADMIN_TOKEN: bindings.ADMIN_TOKEN,
     SERVICE_NAME: bindings.SERVICE_NAME,
     CLIENT_TRANSPORT_PRIVATE_KEY: bindings.CLIENT_TRANSPORT_PRIVATE_KEY,
+    ...readAuthBindings(bindings),
   };
 }

@@ -12,6 +12,14 @@ export function headers() {
 export function parseResponseJson(responseText) {
   try { return JSON.parse(responseText); } catch (_) { return {}; }
 }
+export async function adminAuthRequest(path, method = "GET") {
+  const response = await fetch(ADMIN_API_BASE + path, { method, headers: headers() });
+  const data = parseResponseJson(await response.text());
+  if (!response.ok || !data.ok) {
+    throw new Error(adminErrorMessage(data.error, "认证信息请求失败（HTTP " + response.status + "）"));
+  }
+  return data;
+}
 export function adminApiUrl(path) {
   return new URL(ADMIN_API_BASE + path, window.location.origin).toString();
 }

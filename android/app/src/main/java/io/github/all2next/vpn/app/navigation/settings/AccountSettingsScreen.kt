@@ -236,7 +236,7 @@ internal fun AccountSettingsScreen(
         account.accountType != "banned" &&
         !account.deviceBlocked &&
         android.util.Patterns.EMAIL_ADDRESS.matcher(switchEmail.trim()).matches() &&
-        switchPassword.length in 8..128 &&
+        switchPassword.isNotEmpty() &&
         !isSwitchingAccount &&
         !isDeletingAccount
     val canStartDeleteAccount = account != null &&
@@ -345,6 +345,7 @@ internal fun AccountSettingsScreen(
                     )
                     AccountSettingsPage.ACCOUNT_INFO -> AccountInfoDetailContent(
                         account = account,
+                        session = session,
                         isUpdatingNickname = isUpdatingNickname,
                         onEditNickname = {
                             nickname = account.nickname
@@ -502,7 +503,7 @@ internal fun AccountSettingsScreen(
                     )
                     OutlinedTextField(
                         value = switchPassword,
-                        onValueChange = { if (it.length <= 128) switchPassword = it },
+                        onValueChange = { if (it.length <= 256) switchPassword = it },
                         label = { Text("账户密码") },
                         singleLine = true,
                         enabled = !isSwitchingAccount,
@@ -543,7 +544,7 @@ internal fun AccountSettingsScreen(
                     Text("账户数据、流量记录和本地数据将永久删除，注销成功后软件会立即退出。此操作不可恢复。")
                     OutlinedTextField(
                         value = deletePassword,
-                        onValueChange = { if (it.length <= 128) deletePassword = it },
+                        onValueChange = { if (it.length <= 256) deletePassword = it },
                         label = { Text("当前账户密码") },
                         supportingText = { Text("注销账户时必须填写") },
                         singleLine = true,
@@ -556,7 +557,7 @@ internal fun AccountSettingsScreen(
             },
             confirmButton = {
                 TextButton(
-                    enabled = !isDeletingAccount && deletePassword.length in 8..128,
+                    enabled = !isDeletingAccount && deletePassword.isNotEmpty(),
                     onClick = {
                         showDeleteConfirmation = false
                         session.deleteAccount(deletePassword, onAccountDeleted)

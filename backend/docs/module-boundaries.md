@@ -6,10 +6,11 @@
 
 | 模块 | 所有权 | 公开入口 |
 | --- | --- | --- |
-| `account` | 账号身份、凭据、资料、生命周期、管理读模型 | `routes.ts` 提供登录、删除、资料和用户管理。`index.ts` 提供 `readUser`、`readUserWithTraffic`、`readAccountAccess`、`publicAccount`、身份投影和注册所用的默认值及密码能力。`policy.ts` 提供 `normalizeAccountType` |
-| `device` | 设备身份和资料、当前绑定、历史关联、设备读模型 | `routes.ts` 提供设备及关联列表。`index.ts` 提供 `readDeviceContext`、`resolveDeviceIdentity`、`attachDeviceToUser`、`syncUserDevice` 以及设备字段归一化 |
-| `security` | 风控上报、审核、封禁、客户端授权、用户 IP 关联 | `routes.ts` 提供环境上报、复核、设备封禁、安全账号和历史 IP 关联。`index.ts` 提供 `authorizeClient` 和 `writeUserIpLink` |
-| `registration` | 注册、已绑定设备同步、注册码发放及核销 | `routes.ts` 提供 `handleRegistration` 和 `handleAdminRegistrationCodes` |
+| `account` | 账号身份、密码能力、资料、生命周期和管理读模型 | `routes.ts` 提供已认证同步、删除、资料和用户管理。`index.ts` 提供账户读取、投影及密码能力。`policy.ts` 提供 `normalizeAccountType` |
+| `auth` | 登录、挑战、设备密钥、签名、会话、邮箱所有权和密码恢复 | `routes.ts` 提供统一客户端认证和会话管理接口。`index.ts` 提供注册流程复用的挑战消费、发证及清理能力 |
+| `device` | 设备资料、当前绑定、历史关联和设备读模型 | `routes.ts` 提供设备及关联列表。`index.ts` 提供 `readDeviceContext` 及设备字段归一化 |
+| `security` | 风控上报、审核、封禁及用户 IP 关联 | `routes.ts` 提供环境上报、复核、设备封禁、安全账号和历史 IP 关联。`index.ts` 提供 `writeUserIpLink` |
+| `registration` | 注册、注册码发放及核销 | `routes.ts` 提供 `handleRegistration` 和 `handleAdminRegistrationCodes` |
 | `membership` | VIP 兑换、权益有效期、卡密管理 | `routes.ts` 提供 `handleMembershipActivation` 和 `handleAdminVipCodes` |
 | `subscription` | 分组、资源、访问权限、格式转换、上游缓存、版本和历史快照 | `routes.ts` 提供下载、流量查询和刷新。`index.ts` 提供 `readClientSubscriptionCatalog`、`readAppSettings`、`readAdminState`、`saveAdminState` |
 | `traffic` | 流量上报、会话用量更新、输入单位兼容 | `routes.ts` 提供 `handleTrafficReport` |
@@ -18,7 +19,7 @@
 | `analytics` | 用户增长、活跃、流量与设备画像聚合 | `routes.ts` 提供 `handleAdminAnalytics` |
 | `system-log` | 日志存储查询、记录策略、详情和清理 | `routes.ts` 提供日志管理。`index.ts` 提供 `readSystemLogRecordingSettings`、`isSystemLogEntryRecordingEnabled`、`writeSystemLogs`、`pruneSystemLogs` 与记录设置类型 |
 
-设备关联读取包含账号和封禁事实。授权结论由安全模块提供。注册、卡密和安全复核等操作在发起业务流程的模块仓储中执行跨表批处理。跨表统计使用所属模块内的查询和投影类型。
+应用路由统一取得经过验证的 `ClientAuth` 并传递给业务模块。认证模块读取封禁和会员事实，订阅模块独立执行分组授权规则。注册、卡密和安全复核在发起业务流程的模块仓储中执行跨表批处理。 [账户认证](account-authentication.md)
 
 ## 源码依赖图
 
@@ -50,21 +51,21 @@ flowchart LR
 ```mermaid
 flowchart LR
   registration --> account
+  registration --> auth
   registration --> device
   registration --> subscription
+  auth --> account
+  auth --> device
+  auth --> subscription
   membership --> account
-  membership --> device
   traffic --> account
-  traffic --> device
-  notification --> security
-  notification --> device
   subscription --> configuration
-  subscription --> security
   subscription --> account
   subscription --> device
   security --> account
   security --> device
   account --> device
+  notification["notification"]
   analytics["analytics"]
   systemLog["system-log"]
 ```

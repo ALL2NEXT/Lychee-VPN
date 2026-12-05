@@ -3,25 +3,16 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { client, enroll, seedLegacy, setupWorker, testKey, testPassword } from "./helpers/auth.mjs";
 
 test("客户端按设备获取可用订阅，下载时再次校验完整权限", async (t) => {
-  const buildDir = fileURLToPath(new URL("../.wrangler/build/", import.meta.url));
-  const assets = readdirSync(buildDir).filter((name) => /\.(html|css|client\.js)$/.test(name));
-  const mf = new Miniflare(convertV4MiniflareOptions({
-    cf: false,
-    modulesRoot: buildDir,
-    modules: [
-      { type: "ESModule", path: join(buildDir, "serverless.js") },
-      ...assets.map((name) => ({ type: "Text", path: join(buildDir, name) })),
-    ],
-    compatibilityDate: "2026-08-14",
-    compatibilityFlags: ["nodejs_compat"],
-    kvNamespaces: ["CONFIG"],
-    d1Databases: ["USERS_DB", "SUBSCRIPTIONS_DB"],
-    bindings: { ADMIN_PATH: "local-admin", ADMIN_TOKEN: "local-test-token" },
-  }));
-  t.after(() => mf.dispose());
+  const { mf, fetcher, adminToken } = setupWorker(t, { tiered: true, mail: false });
+  const request = client(fetcher, { adminToken });
+  const sessions = new Map();
+  async function call(path, options = {}) {
+    const deviceId = options.body?.deviceId || new URL(path, "https://worker.test").searchParams.get("deviceId");
+    return request(path, { ...options, status: options.status ?? 200, session: sessions.get(deviceId) });
+  }
 
   const subscriptionsDb = await mf.getD1Database("SUBSCRIPTIONS_DB");
   const migrationsDir = fileURLToPath(new URL("../migrations/subscriptions/", import.meta.url));
@@ -29,23 +20,6 @@ test("客户端按设备获取可用订阅，下载时再次校验完整权限",
     const statements = readFileSync(join(migrationsDir, file), "utf8").split(";")
       .map((sql) => sql.trim()).filter(Boolean);
     await subscriptionsDb.batch(statements.map((sql) => subscriptionsDb.prepare(sql)));
-  }
-
-  async function call(path, { method = "GET", body, admin = false, status = 200 } = {}) {
-    const response = await mf.dispatchFetch("https://worker.test" + path, {
-      method,
-      headers: {
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
-        ...(admin ? { authorization: "Bearer local-test-token" } : {}),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-    const text = await response.text();
-    assert.equal(response.status, status, `${method} ${path}: ${text}`);
-    return {
-      response,
-      data: response.headers.get("content-type")?.includes("application/json") ? JSON.parse(text) : text,
-    };
   }
 
   const humanDevice = "a".repeat(64);
@@ -66,18 +40,25 @@ test("客户端按设备获取可用订阅，下载时再次校验完整权限",
       { id: "banned", allowedStatuses: ["banned"], subscriptions: [{ id: "99", name: "封禁线路", content }] },
     ],
   };
-  await call("/api/account/register", { method: "POST", body: { deviceId: humanDevice, email: "human@example.com", password: "test-password", appVersion: "1.2.0" } });
-  await call("/api/account/register", { method: "POST", body: { deviceId: robotDevice, email: "robot@example.com", password: "test-password", appVersion: "1.0.0" } });
+  await call("/health");
   const usersDb = await mf.getD1Database("USERS_DB");
+  const humanLogin = { deviceId: humanDevice, email: "human@example.com", password: testPassword, appVersion: "1.2.0" };
+  const robotLogin = { deviceId: robotDevice, email: "robot@example.com", password: testPassword, appVersion: "1.0.0" };
+  const humanKey = await testKey();
+  await seedLegacy(usersDb, humanLogin.email, { deviceId: humanDevice });
+  await seedLegacy(usersDb, robotLogin.email, { deviceId: robotDevice });
+  sessions.set(humanDevice, (await enroll(request, "login", humanLogin, humanKey)).session);
+  sessions.set(robotDevice, (await enroll(request, "login", robotLogin, await testKey())).session);
   await usersDb.prepare("UPDATE users_mb SET identity_type = 'bot', email = 'robot@example.com', vip_expires_at = ? WHERE id = (SELECT user_id FROM user_devices_mb WHERE device_id = ?)")
     .bind(new Date(Date.now() + 86_400_000).toISOString(), robotDevice).run();
   await call("/local-admin/api/state", { method: "PUT", admin: true, body: state });
   const list = async (deviceId) => (await call(`/api/client?deviceId=${deviceId}`)).data;
 
-  await t.test("设备 ID 必填且必须已注册，查询参数不能伪造权限", async () => {
-    assert.equal((await call("/api/client", { status: 401 })).data.error, "device_id_required");
+  await t.test("认证会话必填，查询参数不能伪造权限", async () => {
+    assert.equal((await call("/api/client", { status: 401 })).data.error, "invalid_token");
+    await request(`/api/client?deviceId=${humanDevice}`, { status: 401 });
     await call("/api/client?deviceId=invalid", { status: 401 });
-    await call(`/api/client?deviceId=${unregisteredDevice}`, { status: 403 });
+    await call(`/api/client?deviceId=${unregisteredDevice}`, { status: 401 });
     const result = await call(`/api/client?deviceId=${humanDevice}&identityType=bot&vipActive=true&accountType=formal`);
     assert.deepEqual(result.data.subscriptions.map((source) => source.id), ["11", "44", "55", "88", "89"]);
     assert.equal(result.response.headers.get("cache-control"), "no-store");
@@ -115,12 +96,13 @@ test("客户端按设备获取可用订阅，下载时再次校验完整权限",
   await t.test("账号或设备封禁后拒绝订阅请求", async () => {
     await usersDb.prepare("INSERT INTO device_bans_mb (device_row_id, source_uid, reason, banned_at) SELECT d.id, u.uid, 'test_device_ban', ? FROM user_devices_mb d JOIN users_mb u ON u.id = d.user_id WHERE d.device_id = ?")
       .bind(new Date().toISOString(), humanDevice).run();
-    await call(`/api/client?deviceId=${humanDevice}`, { status: 403 });
+    await call(`/api/client?deviceId=${humanDevice}`, { status: 401 });
     await usersDb.prepare("UPDATE device_bans_mb SET lifted_at = ? WHERE reason = 'test_device_ban'")
       .bind(new Date().toISOString()).run();
     await usersDb.prepare("UPDATE users_mb SET status = 'banned' WHERE id = (SELECT user_id FROM user_devices_mb WHERE device_id = ?)").bind(humanDevice).run();
-    await call(`/api/client?deviceId=${humanDevice}`, { status: 403 });
+    await call(`/api/client?deviceId=${humanDevice}`, { status: 401 });
     await usersDb.prepare("UPDATE users_mb SET status = 'active' WHERE id = (SELECT user_id FROM user_devices_mb WHERE device_id = ?)").bind(humanDevice).run();
+    sessions.set(humanDevice, (await enroll(request, "login", humanLogin, humanKey)).session);
   });
 
   await t.test("获取列表后权限被撤销仍拒绝下载，空列表仍返回客户端设置", async () => {

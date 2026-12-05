@@ -1,31 +1,15 @@
 package io.github.all2next.vpn.modules.subscription
 
 import io.github.all2next.vpn.modules.account.api.AccountInfo
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class SubscriptionRequestsTest {
     @Test
-    fun listRequestIncludesEncodedDeviceIdAndRefreshFlag() {
-        val url = backendClientUrl("https://worker.example/", "device +/?", true).toHttpUrl()
-        assertEquals("/api/client", url.encodedPath)
-        assertEquals("device +/?", url.queryParameter("deviceId"))
-        assertEquals("1", url.queryParameter("refresh"))
-        assertEquals(listOf("deviceId"), backendClientUrl("https://worker.example", "device").toHttpUrl().queryParameterNames.toList())
-    }
-
-    @Test
-    fun downloadRequestUsesCurrentDeviceAndPreservesOtherParameters() {
-        val url = subscriptionRequestUrl(
-            "https://worker.example/api/subscription/43?deviceId=old&refresh=1",
-            "https://worker.example/", "current"
-        ).toHttpUrl()
-        assertEquals(listOf("current"), url.queryParameterValues("deviceId"))
-        assertEquals("1", url.queryParameter("refresh"))
-        val external = "https://external.example/api/subscription/1"
-        assertEquals(external, subscriptionRequestUrl(external, "https://worker.example", "current"))
+    fun listRequestUsesOnlyOptionalRefreshFlag() {
+        assertEquals("api/client?refresh=1", backendClientPath(true))
+        assertEquals("api/client", backendClientPath())
     }
 
     @Test

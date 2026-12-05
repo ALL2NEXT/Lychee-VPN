@@ -2,12 +2,12 @@ package io.github.all2next.vpn.modules.connection.traffic
 
 import com.google.gson.annotations.SerializedName
 import io.github.all2next.vpn.core.network.NetworkClient
-import io.github.all2next.vpn.core.platform.configuration.AppConfig
+import io.github.all2next.vpn.core.network.auth.BackendSessionOwner
 import io.github.all2next.vpn.modules.account.api.AccountAccess
 import kotlinx.coroutines.withTimeout
 import retrofit2.http.Body
 import retrofit2.http.POST
-import retrofit2.http.Url
+import retrofit2.http.Tag
 
 internal suspend fun reportTraffic(
     account: AccountAccess,
@@ -30,16 +30,15 @@ internal suspend fun reportTraffic(
     return runCatching {
         val response = withTimeout(timeoutMs.coerceIn(5000L, 30000L)) {
             NetworkClient.service(TrafficReportApi::class.java).reportTraffic(
-                AppConfig.BACKEND_URL.trimEnd('/') + "/api/account/report",
                 TrafficReportRequest(
-                    deviceId = account.accountId(),
                     sessionId = sessionId,
                     subscriptionGroupName = subscriptionGroupName.trim(),
                     startedAt = startedAt,
                     endedAt = endedAt,
                     uploadBytes = uploadBytes.coerceAtLeast(0L),
                     downloadBytes = downloadBytes.coerceAtLeast(0L)
-                )
+                ),
+                BackendSessionOwner(registered.uid)
             )
         }
         if (!response.ok) throw IllegalStateException(response.error ?: "traffic_report_failed")
@@ -48,17 +47,14 @@ internal suspend fun reportTraffic(
 }
 
 private interface TrafficReportApi {
-    @POST
+    @POST("api/account/report")
     suspend fun reportTraffic(
-        @Url url: String,
-        @Body request: TrafficReportRequest
+        @Body request: TrafficReportRequest,
+        @Tag owner: BackendSessionOwner
     ): TrafficReportResponse
 }
 
 private data class TrafficReportRequest(
-    @SerializedName("deviceId")
-    val deviceId: String,
-
     @SerializedName("sessionId")
     val sessionId: String,
 

@@ -749,7 +749,7 @@ function renderSystemLogDetails() {
       systemLogDetailField('类型', systemLogCategoryName(record.category)) +
       systemLogDetailField('用户 UID', record.userUid, record.userUid) +
       systemLogDetailField('设备 ID', record.deviceId, record.deviceId) +
-      systemLogDetailField('身份来源', record.identitySource === 'login' ? '密码登录' : record.identitySource === 'device' ? '设备关联' : '-') +
+      systemLogDetailField('身份来源', ({ login: '密码登录', session: '认证会话', device: '设备关联' })[record.identitySource] || '-') +
       systemLogDetailField('请求关联 ID', record.requestId, record.requestId) +
       systemLogDetailField('操作者', record.actor) +
       systemLogDetailField('User-Agent', record.userAgent) +

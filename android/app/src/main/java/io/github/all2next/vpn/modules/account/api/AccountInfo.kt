@@ -14,6 +14,8 @@ data class AccountInfo(
 
     @SerializedName("email")
     val email: String = "",
+    @SerializedName("emailVerified")
+    val emailVerified: Boolean = false,
 
     @SerializedName("brand")
     val brand: String = "",

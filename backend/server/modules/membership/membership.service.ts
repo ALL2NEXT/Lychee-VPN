@@ -4,17 +4,11 @@ import { beijingTimestamp } from "../../shared/time.ts";
 import { cleanText } from "../../shared/values.ts";
 import { randomCode } from "../../shared/random-code.ts";
 import { publicAccount, readUserWithTraffic } from "../account/index.ts";
-import { readDeviceContext, resolveDeviceIdentity } from "../device/index.ts";
+import type { ClientAuth } from "../../shared/client-auth.ts";
 import { findUnusedCard, insertVipCodes, readActivationAccount, readVipCodes, redeemCard } from "./membership.repository.ts";
 
-export async function activateMembership(env: Env, deviceId: string, code: string) {
+export async function activateMembership(env: Env, identity: ClientAuth, code: string) {
   const db = await ensureUserSchema(env);
-  const currentDevice = await readDeviceContext(env, deviceId);
-  if (!currentDevice || currentDevice.userId <= 0) return { ok: false, error: "account_not_found" } as const;
-  if (currentDevice.userStatus === "banned") return { ok: false, error: "account_banned" } as const;
-  if (currentDevice.deviceBanned) return { ok: false, error: "device_banned" } as const;
-  const identity = await resolveDeviceIdentity(env, deviceId);
-  if (!identity) return { ok: false, error: "account_not_found" } as const;
 
   const user = await readActivationAccount(db, identity.userId);
   if (!user) return { ok: false, error: "account_not_found" } as const;
@@ -24,7 +18,7 @@ export async function activateMembership(env: Env, deviceId: string, code: strin
 
   const usedAt = beijingTimestamp();
   const addedDays = Number(card.duration_days);
-  const [cardUpdate, accountUpdate] = await redeemCard(db, code, identity.userId, identity.uid, addedDays, usedAt);
+  const [cardUpdate, accountUpdate] = await redeemCard(db, code, identity, addedDays, usedAt);
   if (!cardUpdate.meta || Number(cardUpdate.meta.changes) < 1) {
     return { ok: false, error: "invalid_or_used_vip_card" } as const;
   }

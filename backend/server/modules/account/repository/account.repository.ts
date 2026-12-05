@@ -41,7 +41,8 @@ export async function readUser(env: Env, userId: number) {
   const row = await db.prepare(
     "SELECT u.*, d.brand AS device_brand, d.model AS device_model, " +
     "d.android_version AS device_android_version, d.android_sdk AS device_android_sdk, " +
-    "d.app_version AS device_app_version " +
+      "d.app_version AS device_app_version, " +
+      "EXISTS (SELECT 1 FROM auth_verified_emails_mb v WHERE v.user_id = u.id AND v.email = u.email) AS email_verified " +
     "FROM users_mb u LEFT JOIN user_devices_mb d ON d.id = (" +
     "SELECT id FROM user_devices_mb WHERE user_id = u.id " +
     "ORDER BY last_seen_at DESC, id DESC LIMIT 1" +
@@ -58,6 +59,7 @@ export async function readUserWithTraffic(env: Env, userId: number, now = new Da
   const row = await db.prepare(
     `SELECT
        u.*,
+       EXISTS (SELECT 1 FROM auth_verified_emails_mb v WHERE v.user_id = u.id AND v.email = u.email) AS email_verified,
        d.brand AS device_brand,
        d.model AS device_model,
        d.android_version AS device_android_version,
@@ -118,6 +120,7 @@ function safeTrafficBytes(value: unknown) {
 function rowToUser(row: AccountRow): User {
   return {
     ...describeAccountIdentity(row),
+    emailVerified: Boolean(row.email_verified),
     brand: cleanText(row.device_brand ?? row.brand),
     model: cleanText(row.device_model ?? row.model),
     androidVersion: cleanText(row.device_android_version ?? row.android_version),
@@ -139,6 +142,7 @@ export function publicAccount(user: User | null): PublicAccount {
     nickname: user.nickname,
     accountType,
     email: cleanText(user.email),
+    emailVerified: user.emailVerified,
     brand: user.brand,
     model: user.model,
     androidVersion: user.androidVersion,
@@ -200,16 +204,4 @@ export async function deleteUser(db: Database, userId: number) {
 export async function updateNickname(db: Database, userId: number, nickname: string) {
   const result = await db.prepare("UPDATE users_mb SET nickname = ? WHERE id = ?").bind(nickname, userId).run();
   return Boolean(result.meta) && !(Number(result.meta?.changes) < 1);
-}
-
-export async function readAccountAccess(env: Env, userId: number) {
-  const db = await ensureUserSchema(env);
-  const row = await db.prepare("SELECT status, email, identity_type, vip_expires_at FROM users_mb WHERE id = ?")
-    .bind(userId).first<Pick<UserRow, "status" | "email" | "identity_type" | "vip_expires_at">>();
-  if (!row || !isFormalAccount(row) || !(row.status === "active" || row.status === "banned")) return null;
-  return {
-    accountStatus: row.status === "banned" ? "banned" : "normal",
-    identityType: normalizeUserIdentityType(row.identity_type),
-    vipActive: isFutureTimestamp(row.vip_expires_at),
-  } as const;
 }

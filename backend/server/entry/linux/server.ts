@@ -6,7 +6,8 @@ import { resolve } from "node:path";
 import { fetchBackend, scheduledBackend } from "../../app/bootstrap.ts";
 import { resolveAdminBasePath } from "../../infrastructure/http/admin-access.ts";
 import { initializeUserSchema } from "../../infrastructure/storage/user-schema.ts";
-import type { BackendExecutionContext, Env } from "../../infrastructure/runtime/env.ts";
+import { readAuthBindings, type AuthBindings, type BackendExecutionContext, type Env } from "../../infrastructure/runtime/env.ts";
+import { normalizeClientIp } from "../../infrastructure/http/client-ip.ts";
 import { createLinuxStorage } from "./storage.ts";
 
 const host = process.env.HOST?.trim() || "127.0.0.1";
@@ -33,6 +34,7 @@ const env: Env = {
   ADMIN_TOKEN: adminToken,
   SERVICE_NAME: "vpn-backend",
   CLIENT_TRANSPORT_PRIVATE_KEY: process.env.CLIENT_TRANSPORT_PRIVATE_KEY,
+  ...readAuthBindings(process.env as AuthBindings),
 };
 
 await initializeUserSchema(env);
@@ -52,7 +54,9 @@ const executionContext = (): BackendExecutionContext => ({
 });
 
 function requestFromNode(message: IncomingMessage, signal: AbortSignal) {
-  const forwardedProto = message.headers["x-forwarded-proto"];
+  const peer = normalizeClientIp(message.socket.remoteAddress);
+  const trustedProxy = peer === "127.0.0.1" || peer === "::1";
+  const forwardedProto = trustedProxy ? message.headers["x-forwarded-proto"] : undefined;
   const proto = (Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto)
     ?.split(",", 1)[0].trim().toLowerCase() === "https" ? "https" : "http";
   const authority = message.headers.host || `${host}:${port}`;
@@ -60,13 +64,14 @@ function requestFromNode(message: IncomingMessage, signal: AbortSignal) {
   const headers = new Headers();
   const hopByHopHeaders = new Set([
     "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
-    "te", "trailer", "transfer-encoding", "upgrade", "host",
+    "te", "trailer", "transfer-encoding", "upgrade", "host", "cf-connecting-ip",
   ]);
   for (const [name, value] of Object.entries(message.headers)) {
     if (value === undefined || hopByHopHeaders.has(name.toLowerCase())) continue;
     if (Array.isArray(value)) value.forEach((item) => headers.append(name, item));
     else headers.set(name, value);
   }
+  headers.set("cf-connecting-ip", (trustedProxy && normalizeClientIp(message.headers["cf-connecting-ip"])) || peer);
 
   const method = message.method || "GET";
   const hasBody = method !== "GET" && method !== "HEAD";
@@ -136,7 +141,7 @@ async function runScheduledCleanup() {
     waitUntil(promise: Promise<unknown>) { tasks.push(Promise.resolve(promise)); },
   };
   scheduledBackend(env, context);
-  await Promise.allSettled(tasks);
+  await Promise.all(tasks);
 }
 
 function millisecondsUntilNextCleanup() {

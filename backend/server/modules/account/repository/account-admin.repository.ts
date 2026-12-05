@@ -22,6 +22,7 @@ export async function readAdminUserList(db: Database, day: string, month: string
     )
     SELECT
       u.*,
+      EXISTS (SELECT 1 FROM auth_verified_emails_mb v WHERE v.user_id = u.id AND v.email = u.email) AS email_verified,
       d.brand AS device_brand,
       d.model AS device_model,
       d.android_version AS device_android_version,

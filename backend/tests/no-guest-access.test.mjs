@@ -42,9 +42,9 @@ test("残留的空邮箱记录不能用于设备同步、资料修改或订阅",
       ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}),
     });
   }
-  assert.equal((await request("/api/account/sync", "POST", { deviceId })).status, 404);
-  assert.equal((await request("/api/account/profile", "PATCH", { deviceId, nickname: "changed" })).status, 400);
-  assert.equal((await request("/api/account/security-report", "POST", { deviceId, codes: ["root_uid"] })).status, 404);
-  assert.equal((await request(`/api/client?deviceId=${deviceId}`)).status, 403);
+  assert.equal((await request("/api/account/sync", "POST", { deviceId })).status, 401);
+  assert.equal((await request("/api/account/profile", "PATCH", { deviceId, nickname: "changed" })).status, 401);
+  assert.equal((await request("/api/account/security-report", "POST", { deviceId, codes: ["root_uid"] })).status, 401);
+  assert.equal((await request(`/api/client?deviceId=${deviceId}`)).status, 401);
   assert.equal((await db.prepare("SELECT nickname FROM users_mb WHERE id = 1").first()).nickname, "legacy");
 });

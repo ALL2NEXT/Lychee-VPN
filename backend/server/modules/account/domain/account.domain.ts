@@ -1,6 +1,6 @@
 import { normalizeHexIdentifier, normalizeStoredUid, normalizeUid } from "../../../shared/identifiers.ts";
 import type { AccountType, UserIdentityType } from "../types/account.types.ts";
-import { cleanText, constantTimeBytesEqual, TEXT_ENCODER } from "../../../shared/values.ts";
+import { cleanText } from "../../../shared/values.ts";
 
 export { constantTimeBytesEqual, TEXT_ENCODER } from "../../../shared/values.ts";
 
@@ -49,68 +49,6 @@ export function normalizeAccountEmail(value: unknown) {
   return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
     ? email
     : "";
-}
-
-export function normalizeAccountPassword(value: unknown) {
-  if (typeof value !== "string") return "";
-  return value.length >= 8 && value.length <= 128 ? value : "";
-}
-
-export async function hashAccountPassword(password: string) {
-  const iterations = 100000;
-  const salt = new Uint8Array(16);
-  crypto.getRandomValues(salt);
-  const key = await crypto.subtle.importKey(
-    "raw",
-    TEXT_ENCODER.encode(password),
-    "PBKDF2",
-    false,
-    ["deriveBits"],
-  );
-  const derived = await crypto.subtle.deriveBits(
-    {
-      name: "PBKDF2",
-      salt,
-      iterations,
-      hash: "SHA-256",
-    },
-    key,
-    256,
-  );
-  return `pbkdf2-sha256$${iterations}$${base64EncodeBytes(salt)}$${base64EncodeBytes(new Uint8Array(derived))}`;
-}
-
-export async function verifyAccountPassword(password: string, storedHash: unknown) {
-  const parts = String(storedHash || "").split("$");
-  if (parts.length !== 4 || parts[0] !== "pbkdf2-sha256") return false;
-  const iterations = Number(parts[1]);
-  if (!Number.isInteger(iterations) || iterations < 10000 || iterations > 1000000) {
-    return false;
-  }
-
-  let salt;
-  let expected;
-  try {
-    salt = base64DecodeBytes(parts[2]);
-    expected = base64DecodeBytes(parts[3]);
-  } catch (_) {
-    return false;
-  }
-  if (salt.length !== 16 || expected.length !== 32) return false;
-
-  const key = await crypto.subtle.importKey(
-    "raw",
-    TEXT_ENCODER.encode(password),
-    "PBKDF2",
-    false,
-    ["deriveBits"],
-  );
-  const derived = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", salt, iterations, hash: "SHA-256" },
-    key,
-    expected.length * 8,
-  );
-  return constantTimeBytesEqual(new Uint8Array(derived), expected);
 }
 
 export function base64EncodeBytes(bytes: Uint8Array) {

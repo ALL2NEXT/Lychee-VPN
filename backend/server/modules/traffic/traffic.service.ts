@@ -3,14 +3,13 @@ import { usersDb } from "../../infrastructure/storage/user-schema.ts";
 import { beijingTimestamp } from "../../shared/time.ts";
 import { cleanText } from "../../shared/values.ts";
 import { readUser } from "../account/index.ts";
-import { resolveDeviceIdentity } from "../device/index.ts";
+import type { ClientAuth } from "../../shared/client-auth.ts";
 import { normalizeReportTimestamp, reportBytes } from "./traffic.domain.ts";
 import { writeTrafficReport } from "./traffic.repository.ts";
 
-export async function reportTraffic(env: Env, deviceId: string, body: Record<string, unknown>) {
+export async function reportTraffic(env: Env, identity: ClientAuth, body: Record<string, unknown>) {
   const sessionId = cleanText(body && body.sessionId).slice(0, 128);
-  const identity = await resolveDeviceIdentity(env, deviceId);
-  if (!identity || !sessionId) return { ok: false, error: "invalid_report" } as const;
+  if (!sessionId) return { ok: false, error: "invalid_report" } as const;
 
   const user = await readUser(env, identity.userId);
   if (!user) return { ok: false, error: "account_not_found" } as const;

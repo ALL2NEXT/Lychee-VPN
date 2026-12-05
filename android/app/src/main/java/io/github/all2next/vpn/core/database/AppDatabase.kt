@@ -28,6 +28,7 @@ internal abstract class AppDatabase : RoomDatabase() {
     companion object {
         private const val TAG = "AppDatabase"
         private const val DB_NAME = "vpn.db"
+        private val DB_NAMES = listOf(DB_NAME, "lychee_vpn.db", "firefly_vpn.db")
         private val DB_SIDECAR_SUFFIXES = listOf("-wal", "-shm", "-journal")
 
         private val MIGRATION_14_15 = object : Migration(14, 15) {
@@ -91,25 +92,34 @@ internal abstract class AppDatabase : RoomDatabase() {
             synchronized(this) {
                 runCatching { INSTANCE?.close() }
                 INSTANCE = null
-                deleteDatabaseFiles(context.applicationContext)
+                DB_NAMES.forEach { deleteDatabaseFiles(context.applicationContext, it) }
             }
         }
 
         private fun buildEncryptedDatabase(context: Context): AppDatabase {
+            val existingNames = DB_NAMES.filter { context.getDatabasePath(it).exists() }
+            check(existingNames.size <= 1) {
+                "Multiple encrypted databases exist; local data was preserved."
+            }
+            val existingName = existingNames.singleOrNull()
+            // 原地打开已安装版本的数据库及其 WAL，避免覆盖升级时重新创建空库。
+            val databaseName = existingName ?: DB_NAME
+            val hasSidecar = existingName == null && DB_NAMES.any { name ->
+                DB_SIDECAR_SUFFIXES.any { suffix -> context.getDatabasePath(name + suffix).exists() }
+            }
+            check(!hasSidecar) { "Database sidecars exist without their database; local data was preserved." }
             val passphrase = DatabasePassphraseManager.getOrCreatePassphrase(
                 context,
-                encryptedDatabaseExists = context.getDatabasePath(DB_NAME).exists()
+                encryptedDatabaseExists = existingName != null
             )
             val factory = SupportOpenHelperFactory(passphrase)
             return Room.databaseBuilder(
                 context,
                 AppDatabase::class.java,
-                DB_NAME
+                databaseName
             )
                 .openHelperFactory(factory)
                 .addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
-                // 发布前开发版允许在表结构变化时重建本地数据库。
-                .fallbackToDestructiveMigration()
                 .build()
         }
 
@@ -128,12 +138,10 @@ internal abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        private fun deleteDatabaseFiles(context: Context) {
-            val dbFile = context.getDatabasePath(DB_NAME)
-            context.deleteDatabase(DB_NAME)
-            val parent = dbFile.parentFile ?: return
+        private fun deleteDatabaseFiles(context: Context, name: String) {
+            context.deleteDatabase(name)
             DB_SIDECAR_SUFFIXES.forEach { suffix ->
-                deleteIfExists(File(parent, "$DB_NAME$suffix"))
+                deleteIfExists(context.getDatabasePath(name + suffix))
             }
         }
     }

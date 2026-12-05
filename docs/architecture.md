@@ -26,7 +26,7 @@
 | `backend/contracts/` | 服务端与管理页使用的 API 契约 |
 | `backend/migrations/`、`backend/schema.sql` | 订阅迁移、历史用户迁移和用户 schema 副本 |
 
-服务以模块化单体运行。应用使用业务模块的 `routes.ts` 组装 HTTP 入口，跨模块能力通过 `index.ts` 与 `policy.ts` 公开。设备模块管理身份、绑定和历史关联，安全模块作出客户端授权决定。综合状态接口在应用层组合。快照与旧 KV 数据兼容由订阅模块维护，设置字段由配置模块维护。[后台架构与迁移清单](../backend/docs/architecture.md) · [模块边界和依赖图](../backend/docs/module-boundaries.md)
+服务以模块化单体运行。应用使用各模块的 `routes.ts` 组装 HTTP 入口，跨模块能力通过 `index.ts` 与 `policy.ts` 公开。认证模块管理会话与密钥绑定，安全模块管理封禁和上报。订阅模块按已认证账户状态检查分组权限。 [后台架构与迁移清单](../backend/docs/architecture.md) · [模块边界和依赖图](../backend/docs/module-boundaries.md) · [账户认证](../backend/docs/account-authentication.md)
 
 ## Web 管理后台
 

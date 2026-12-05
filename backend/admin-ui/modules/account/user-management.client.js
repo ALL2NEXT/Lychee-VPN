@@ -1,5 +1,6 @@
 import { bindActions } from "../../shared/util/actions.client.js";
-import { ADMIN_API_BASE, headers, parseResponseJson, adminErrorMessage } from "../../core/network/admin-api.client.js";
+import { ADMIN_API_BASE, headers, parseResponseJson, adminErrorMessage, adminAuthRequest } from "../../core/network/admin-api.client.js";
+import { openAuthSessions } from "../../shared/components/auth-sessions.client.js";
 import { el, value } from "../../shared/util/dom.client.js";
 import { esc, formatMegabytes } from "../../shared/util/format.client.js";
 import { show } from "../../shared/components/status.client.js";
@@ -459,10 +460,11 @@ function renderAdminUsers() {
       '<td>' + formatMegabytes(user.totalMb) + '</td>' +
       '<td>' + esc(user.lastReportAt || '暂无') + '</td>' +
       '<td class="user-admin-ip-cell">' + adminUserAssociatedIpCell(user) + '</td>' +
+      '<td><button class="secondary" type="button" data-account-action="auth-sessions" data-user-uid="' + esc(uid) + '">认证与会话</button></td>' +
       '</tr>';
   }).join('');
   host.innerHTML = '<table class="traffic-detail-table user-admin-table" aria-label="用户总表">' +
-    '<thead><tr><th><input class="user-admin-checkbox" id="userAdminSelectAll" type="checkbox" aria-label="全选当前结果" title="全选当前结果" data-account-action="select-all"></th><th>昵称</th><th>邮箱</th><th>UID</th><th>注册时间</th><th>注册 IP</th><th>封禁状态</th><th>风控状态</th><th>会员状态</th><th>VIP 到期时间</th><th>设备信息</th><th>受限设备数</th><th>今日流量</th><th>本月流量</th><th>累计流量</th><th>最后上报</th><th>关联 IP</th></tr></thead>' +
+    '<thead><tr><th><input class="user-admin-checkbox" id="userAdminSelectAll" type="checkbox" aria-label="全选当前结果" title="全选当前结果" data-account-action="select-all"></th><th>昵称</th><th>邮箱</th><th>UID</th><th>注册时间</th><th>注册 IP</th><th>封禁状态</th><th>风控状态</th><th>会员状态</th><th>VIP 到期时间</th><th>设备信息</th><th>受限设备数</th><th>今日流量</th><th>本月流量</th><th>累计流量</th><th>最后上报</th><th>关联 IP</th><th>认证与会话</th></tr></thead>' +
     '<tbody>' + rows + '</tbody></table>';
   applyAdminUserColumnVisibility();
   host.querySelectorAll('[data-admin-user-select]').forEach(function(input) {
@@ -522,6 +524,7 @@ export async function loadAdminUsers(force) {
     }
     adminUserData = Object.assign({}, userData, {securityAccounts: securityData.accounts || []});
     renderAdminUsers();
+    void loadAuthSummary();
     return true;
   } catch (error) {
     if (host) host.innerHTML = '<div class="error-state">用户总表读取失败</div>';
@@ -529,6 +532,19 @@ export async function loadAdminUsers(force) {
     return false;
   } finally {
     adminUserLoading = false;
+  }
+}
+
+async function loadAuthSummary() {
+  const host = el('userAdminAuthSummary');
+  if (!host) return;
+  try {
+    const { summary } = await adminAuthRequest('/auth/summary');
+    host.textContent = '邮箱已验证 ' + summary.verifiedAccounts + '/' + summary.accounts +
+      ' · 有效会话 ' + summary.activeSessions + ' · 已绑定设备 ' + summary.boundDevices +
+      ' · 近 24 小时登录失败 ' + summary.loginFailures24h + ' · 刷新凭据重用 ' + summary.refreshReuses24h;
+  } catch (_) {
+    host.textContent = '暂时无法读取认证统计';
   }
 }
 
@@ -669,6 +685,10 @@ export function initializeAdminUsers() {
     'reset-columns': resetAdminUserColumnVisibility,
     export: exportAdminUsersCsv,
     'clear-selection': clearAdminUserSelection,
+    'auth-sessions': (button) => openAuthSessions({
+      title: '账户认证与会话', path: '/users/' + encodeURIComponent(button.dataset.userUid) + '/auth',
+      api: adminAuthRequest, changed: loadAuthSummary,
+    }),
     ban: function() { void batchSetAdminUserBan(true); },
     unban: function() { void batchSetAdminUserBan(false); },
     delete: batchDeleteAdminUsers,

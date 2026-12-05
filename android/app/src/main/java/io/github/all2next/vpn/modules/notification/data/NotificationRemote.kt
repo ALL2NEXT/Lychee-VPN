@@ -1,7 +1,7 @@
 package io.github.all2next.vpn.modules.notification.data
 
 import io.github.all2next.vpn.core.network.NetworkClient
-import io.github.all2next.vpn.core.platform.configuration.AppConfig
+import io.github.all2next.vpn.core.network.auth.BackendSessionOwner
 import io.github.all2next.vpn.modules.account.api.AccountAccess
 import kotlinx.coroutines.withTimeout
 
@@ -10,14 +10,11 @@ internal class NotificationRemote(private val account: AccountAccess) {
         if (account.isOfflineMode()) {
             return Result.failure(IllegalStateException("offline_mode_enabled"))
         }
-        if (account.currentAccount() == null) {
-            return Result.failure(IllegalStateException("account_not_synced"))
-        }
+        val current = account.currentAccount() ?: return Result.failure(IllegalStateException("account_not_synced"))
         return runCatching {
             val response = withTimeout(timeoutMs.coerceIn(3000L, 30000L)) {
                 NetworkClient.service(NotificationApi::class.java).getClientNotifications(
-                    accountEndpoint("/api/client/notifications"),
-                    account.accountId()
+                    BackendSessionOwner(current.uid)
                 )
             }
             if (!response.ok) {
@@ -31,13 +28,13 @@ internal class NotificationRemote(private val account: AccountAccess) {
         notificationId: Long,
         timeoutMs: Long = 10000L
     ): Result<Unit> = notificationAction(
-        path = "/api/client/notifications/$notificationId/read",
+        path = "api/client/notifications/$notificationId/read",
         timeoutMs = timeoutMs
     )
 
     suspend fun markAllClientNotificationsRead(timeoutMs: Long = 10000L): Result<Unit> =
         notificationAction(
-            path = "/api/client/notifications/read-all",
+        path = "api/client/notifications/read-all",
             timeoutMs = timeoutMs
         )
 
@@ -45,14 +42,12 @@ internal class NotificationRemote(private val account: AccountAccess) {
         if (account.isOfflineMode()) {
             return Result.failure(IllegalStateException("offline_mode_enabled"))
         }
-        if (account.currentAccount() == null) {
-            return Result.failure(IllegalStateException("account_not_synced"))
-        }
+        val current = account.currentAccount() ?: return Result.failure(IllegalStateException("account_not_synced"))
         return runCatching {
             val response = withTimeout(timeoutMs.coerceIn(3000L, 30000L)) {
                 NetworkClient.service(NotificationApi::class.java).markClientNotificationRead(
-                    accountEndpoint(path),
-                    account.accountId()
+                    path,
+                    BackendSessionOwner(current.uid)
                 )
             }
             if (!response.ok) {
@@ -61,5 +56,4 @@ internal class NotificationRemote(private val account: AccountAccess) {
         }
     }
 
-    private fun accountEndpoint(path: String): String = AppConfig.BACKEND_URL.trimEnd('/') + path
 }

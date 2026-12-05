@@ -7,6 +7,7 @@ import { handleAdminAnalytics } from "../modules/analytics/routes.ts";
 import { handleAdminRegistrationCodes } from "../modules/registration/routes.ts";
 import { handleAdminVipCodes } from "../modules/membership/routes.ts";
 import { handleAdminUsers } from "../modules/account/routes.ts";
+import { handleAdminAuth } from "../modules/auth/routes.ts";
 import { handleAdminSubscriptions } from "../modules/subscription/routes.ts";
 import { handleAdminDevices } from "../modules/device/routes.ts";
 import { handleAdminState } from "./admin-state.ts";
@@ -14,6 +15,7 @@ import { handleAdminState } from "./admin-state.ts";
 const handlers = [
   handleAdminAccess,
   handleAdminSecurity,
+  handleAdminAuth,
   handleAdminDevices,
   handleAdminNotifications,
   handleAdminAnalytics,

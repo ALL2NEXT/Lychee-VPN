@@ -2,6 +2,7 @@ import type { Env } from "../runtime/env.ts";
 import type { Database } from "./contracts.ts";
 
 import { beijingTimestamp } from "../../shared/time.ts";
+import { AUTH_SCHEMA_STATEMENTS } from "./auth-schema.ts";
 
 const REGISTRATION_CODE_USAGE_SCHEMA = `CREATE TABLE IF NOT EXISTS registration_code_usages_mb (
   id INTEGER PRIMARY KEY,
@@ -139,7 +140,7 @@ const USER_EMAIL_REQUIRED_TRIGGERS = [
    BEGIN SELECT RAISE(ABORT, 'user_email_required'); END`,
 ];
 
-export const USER_SCHEMA_VERSION = 31;
+export const USER_SCHEMA_VERSION = 32;
 const USER_SESSIONS_SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS user_sessions_mb (
     id TEXT PRIMARY KEY,
@@ -363,6 +364,7 @@ export const USER_SCHEMA_STATEMENTS = [
   CLIENT_SECURITY_REPORTS_INDEX,
   ...USER_SESSIONS_SCHEMA_STATEMENTS,
   ...API_RATE_LIMIT_SCHEMA_STATEMENTS,
+  ...AUTH_SCHEMA_STATEMENTS,
   `INSERT OR IGNORE INTO app_schema_mb (component, version, applied_at)
     VALUES ('users', ${USER_SCHEMA_VERSION}, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`,
 ];
@@ -592,6 +594,14 @@ export const USER_SCHEMA_MIGRATIONS: Record<number, string[]> = {
     `DROP TABLE IF EXISTS security_risk_rule_hits_mb`,
   ],
   31: [...USER_SESSIONS_SCHEMA_STATEMENTS, ...API_RATE_LIMIT_SCHEMA_STATEMENTS],
+  32: [
+    ...AUTH_SCHEMA_STATEMENTS,
+    `UPDATE user_sessions_mb
+     SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), revoke_reason = 'unbound_session'
+     WHERE revoked_at IS NULL AND NOT EXISTS (
+       SELECT 1 FROM auth_device_keys_mb k WHERE k.device_row_id = user_sessions_mb.device_row_id
+     )`,
+  ],
 };
 let userSchemaReady = false;
 let userSchemaInitialization: Promise<number> | null = null;
@@ -645,12 +655,12 @@ export async function initializeUserSchemaDatabase(db: Database) {
     }
     for (let nextVersion = version + 1; nextVersion <= USER_SCHEMA_VERSION; nextVersion += 1) {
       const statements = USER_SCHEMA_MIGRATIONS[nextVersion] || [];
-      if (statements.length > 0) {
-        await db.batch(statements.map((statement) => db.prepare(statement)));
-      }
-      await db.prepare(
-        "UPDATE app_schema_mb SET version = ?, applied_at = ? WHERE component = 'users'",
-      ).bind(nextVersion, beijingTimestamp()).run();
+      await db.batch([
+        ...statements.map((statement) => db.prepare(statement)),
+        db.prepare(
+          "UPDATE app_schema_mb SET version = ?, applied_at = ? WHERE component = 'users' AND version < ?",
+        ).bind(nextVersion, beijingTimestamp(), nextVersion),
+      ]);
       version = nextVersion;
     }
     return version;

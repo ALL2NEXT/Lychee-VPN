@@ -1,52 +1,26 @@
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { client, emailCode, enroll, setupWorker, testKey, testPassword } from "./helpers/auth.mjs";
 import { SYSTEM_LOG_SETTINGS_KEY } from "../server/modules/system-log/system-log-settings.repository.ts";
 import { USER_SCHEMA_VERSION } from "../server/infrastructure/storage/user-schema.ts";
 
 test("本地 Worker 的账号、订阅和管理接口", async (t) => {
-  const buildDir = fileURLToPath(new URL("../.wrangler/build/", import.meta.url));
-  const assets = readdirSync(buildDir).filter((name) => /\.(html|css|client\.js)$/.test(name));
-  const mf = new Miniflare(convertV4MiniflareOptions({
-    cf: false,
-    modulesRoot: buildDir,
-    modules: [
-      { type: "ESModule", path: join(buildDir, "serverless.js") },
-      ...assets.map((name) => ({ type: "Text", path: join(buildDir, name) })),
-    ],
-    compatibilityDate: "2026-08-14",
-    compatibilityFlags: ["nodejs_compat"],
-    kvNamespaces: ["CONFIG"],
-    d1Databases: ["USERS_DB"],
-    bindings: { ADMIN_PATH: "local-admin", ADMIN_TOKEN: "local-test-token" },
-  }));
-  t.after(() => mf.dispose());
-
-  async function call(path, { method = "GET", body, admin = false, status = 200 } = {}) {
-    const response = await mf.dispatchFetch("https://worker.test" + path, {
-      method,
-      headers: {
-        "CF-Connecting-IP": "192.0.2.65",
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
-        ...(admin ? { authorization: "Bearer local-test-token" } : {}),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-    const content = await response.text();
-    assert.equal(response.status, status, `${method} ${path}: ${content}`);
-    return {
-      response,
-      data: response.headers.get("content-type")?.includes("application/json") ? JSON.parse(content) : content,
-    };
+  const { mf, fetcher, delivered, adminToken } = setupWorker(t);
+  const request = client(fetcher, { adminToken });
+  const sessions = new Map();
+  async function call(path, options = {}) {
+    const id = options.body?.deviceId || new URL(path, "https://worker.test").searchParams.get("deviceId");
+    return request(path, { ...options, session: sessions.get(id), status: options.status ?? 200 });
   }
 
   const deviceId = "a".repeat(64);
   const secondDeviceId = "b".repeat(64);
   const source = "vless://id@example.com:443#test";
   let uid;
+  const firstKey = await testKey();
+  const secondKey = await testKey();
+  const credentials = { deviceId, email: "user@example.com", password: testPassword, brand: "Test", model: "Phone",
+    androidSdk: 35, appVersion: "1.2.0" };
 
   await t.test("健康检查初始化当前 schema，CORS 和管理资源可用", async () => {
     const { data } = await call("/health");
@@ -68,9 +42,9 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
   await t.test("游客注册被拒绝且不会创建账户", async () => {
     await call("/api/account/register", { method: "POST", body: { deviceId: 12 }, status: 400 });
     await call("/api/account/register", { method: "POST", body: null, status: 400 });
-    await call("/api/account/register", { method: "POST", body: { deviceId }, status: 404 });
-    await call("/api/account/sync", { method: "POST", body: { deviceId }, status: 404 });
-    await call("/api/account/bind", { method: "POST", body: { deviceId }, status: 404 });
+    await call("/api/account/register", { method: "POST", body: { deviceId }, status: 400 });
+    await call("/api/account/sync", { method: "POST", body: { deviceId }, status: 401 });
+    await call("/api/account/bind", { method: "POST", body: { deviceId }, status: 401 });
     assert.deepEqual((await call("/local-admin/api/users", { admin: true })).data.users, []);
   });
 
@@ -80,26 +54,26 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
       method: "PUT", admin: true,
       body: { subscriptions: [{ content: source, name: "formal", minAccountType: "formal", minAppVersion: "1.2" }], settings: { requireAdminRegistrationCode: true } },
     });
-    await call(`/api/subscription/1?deviceId=${deviceId}`, { status: 403 });
-    await call(`/api/client?deviceId=${deviceId}`, { status: 403 });
+    await call(`/api/subscription/1?deviceId=${deviceId}`, { status: 401 });
+    await call(`/api/client?deviceId=${deviceId}`, { status: 401 });
   });
 
   await t.test("注册码直接创建邮箱账户，设备同步及密码登录正常", async () => {
-    const credentials = { deviceId, email: "user@example.com", password: "test-password-123", brand: "Test", model: "Phone", androidSdk: 35, appVersion: "1.2.0" };
-    await call("/api/account/register", { method: "POST", body: credentials, status: 400 });
     const codes = (await call("/local-admin/api/registration-codes", { method: "POST", admin: true, body: { count: 1 } })).data.codes;
-    const bound = await call("/api/account/register", { method: "POST", body: { ...credentials, registrationCode: codes[0] } });
+    const verified = await emailCode(request, delivered, credentials.email);
+    await enroll(request, "register", { ...credentials, emailCode: verified }, firstKey, 400);
+    const bound = await enroll(request, "register", { ...credentials, emailCode: verified, registrationCode: codes[0] }, firstKey);
+    sessions.set(deviceId, bound.session);
     uid = bound.data.account.uid;
     assert.equal(bound.data.account.accountType, "formal");
     assert.equal(bound.data.account.androidSdk, 35);
-    await call("/api/account/register", { method: "POST", body: { ...credentials, deviceId: secondDeviceId, email: "other@example.com", registrationCode: codes[0] }, status: 409 });
-    await call("/api/account/register", { method: "POST", body: { ...credentials, registrationCode: codes[0] }, status: 409 });
     assert.equal((await call("/api/account/sync", { method: "POST", body: { deviceId } })).data.account.uid, uid);
-    assert.equal((await call("/api/account/register", { method: "POST", body: { deviceId } })).data.account.uid, uid);
+    await call("/api/account/register", { method: "POST", body: { deviceId }, status: 400 });
     const usedCodes = (await call("/local-admin/api/registration-codes", { admin: true })).data.codes;
     assert.equal(usedCodes[0].usedByUid, uid);
-    await call("/api/account/login", { method: "POST", body: { ...credentials, deviceId: secondDeviceId, password: "wrong-password" }, status: 401 });
-    const loggedIn = await call("/api/account/login", { method: "POST", body: { ...credentials, appVersion: "", deviceId: secondDeviceId } });
+    await enroll(request, "login", { ...credentials, deviceId: secondDeviceId, password: "wrong-password" }, secondKey, 401);
+    const loggedIn = await enroll(request, "login", { ...credentials, appVersion: "", deviceId: secondDeviceId }, secondKey);
+    sessions.set(secondDeviceId, loggedIn.session);
     assert.equal(loggedIn.data.account.uid, uid);
     const client = (await call(`/api/client?deviceId=${deviceId}`)).data;
     assert.equal(Object.hasOwn(client.subscriptions[0], "encrypted"), false);
@@ -110,31 +84,31 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
 
   await t.test("单次注册码并发使用时只创建一个账号", async () => {
     const codes = (await call("/local-admin/api/registration-codes", { method: "POST", admin: true, body: { count: 1 } })).data.codes;
-    const attempts = ["c", "d"].map((letter) => ({
-      deviceId: letter.repeat(64), email: `${letter}@example.com`,
-      password: "test-password-123", registrationCode: codes[0],
+    const attempts = await Promise.all(["c", "d"].map(async (letter) => {
+      const deviceId = letter.repeat(64);
+      const email = letter + "@example.com";
+      const verified = await emailCode(request, delivered, email);
+      const key = await testKey();
+      const { data } = await request("/api/auth/challenge", { method: "POST", body: { deviceId, email, purpose: "register" }, status: 200 });
+      return { deviceId, key, body: { deviceId, email, password: testPassword, registrationCode: codes[0], emailCode: verified, challenge: data.challenge } };
     }));
-    const responses = await Promise.all(attempts.map((body) => mf.dispatchFetch("https://worker.test/api/account/register", {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    const responses = await Promise.all(attempts.map(({ key, body }) => request("/api/account/register", {
+      method: "POST", key, body, nonce: body.challenge,
     })));
-    assert.deepEqual(responses.map((response) => response.status).sort(), [200, 409]);
-    const winner = responses.findIndex((response) => response.status === 200);
-    const account = (await responses[winner].json()).account;
-    await call("/api/account/delete", { method: "POST", body: {
-      deviceId: attempts[winner].deviceId, uid: account.uid, password: attempts[winner].password,
-    } });
+    assert.deepEqual(responses.map(({ response }) => response.status).sort(), [200, 409]);
+    const winner = responses.findIndex(({ response }) => response.status === 200);
+    const session = { ...responses[winner].data, key: attempts[winner].key };
+    await request("/api/account/delete", { method: "POST", body: { password: testPassword }, session, status: 200 });
   });
 
   await t.test("开启详细请求日志时不会保存账户密码", async () => {
     const kv = await mf.getKVNamespace("CONFIG");
     const db = await mf.getD1Database("USERS_DB");
     await kv.put(SYSTEM_LOG_SETTINGS_KEY, JSON.stringify({
-      categories: { request: true, outbound: false }, details: { requestBody: true },
+      categories: { request: true, outbound: false }, details: { requestHeaders: true, requestBody: true, responseHeaders: true, responseBody: true },
     }));
     const password = "secret-not-for-logs";
-    await call("/api/account/login", { method: "POST", status: 401, body: {
-      deviceId, email: "user@example.com", password,
-    } });
+    await enroll(request, "login", { ...credentials, password }, firstKey, 401);
     let captures = [];
     for (let attempt = 0; attempt < 50 && !captures.length; attempt += 1) {
       captures = (await db.prepare(
@@ -164,16 +138,17 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     await call("/api/account/report", { method: "POST", body: { ...report, endedAt: Date.now() + 600000 }, status: 400 });
   });
 
-  await t.test("封禁关联设备并撤销封禁，批量更新和密码删除可用", async () => {
+  await t.test("账号封禁和解封、批量更新及重新登录后密码删除可用", async () => {
     const banned = (await call(`/local-admin/api/users/${uid}/ban`, { method: "POST", admin: true })).data;
     assert.equal(banned.status, "banned");
-    await call(`/api/subscription/1?deviceId=${deviceId}`, { status: 403 });
-    await call("/api/account/login", { method: "POST", body: { deviceId, email: "user@example.com", password: "test-password-123" }, status: 403 });
+    await call(`/api/subscription/1?deviceId=${deviceId}`, { status: 401 });
+    await enroll(request, "login", credentials, firstKey, 403);
     await call(`/local-admin/api/users/${uid}/ban`, { method: "DELETE", admin: true });
     const batch = (await call("/local-admin/api/users/batch", { method: "PATCH", admin: true, body: { uids: [uid], accountType: "active" } })).data;
     assert.equal(batch.changed, 1);
+    sessions.set(deviceId, (await enroll(request, "login", credentials, firstKey)).session);
     await call("/api/account/delete", { method: "POST", body: { deviceId, uid, password: "wrong" }, status: 401 });
-    await call("/api/account/delete", { method: "POST", body: { deviceId, uid, password: "test-password-123" } });
+    await call("/api/account/delete", { method: "POST", body: { deviceId, uid, password: testPassword } });
     assert.deepEqual((await call("/local-admin/api/users", { admin: true })).data.users, []);
   });
 

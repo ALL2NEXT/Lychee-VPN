@@ -1,5 +1,6 @@
 import type { Env } from "../runtime/env.ts";
 import { json } from "../http/responses.ts";
+import { isClientPath } from "../http/client-paths.ts";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
@@ -121,17 +122,10 @@ export async function sealResponsePacket(
   return concat(responseMagic, iv, ciphertext);
 }
 
-function isClientPath(path: string): boolean {
-  return path === "/api/client" || path === "/api/app/proxy-packages" ||
-    path === "/api/app/update" ||
-    path.startsWith("/api/client/notifications") || path.startsWith("/api/account/") ||
-    path.startsWith("/api/subscription/");
-}
-
 function restoreRequest(outer: Request, plaintext: Uint8Array<ArrayBuffer>) {
   const payload: unknown = JSON.parse(decoder.decode(plaintext));
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("invalid_payload");
-  const { method, path, contentType, body, timestamp } = payload as Record<string, unknown>;
+  const { method, path, contentType, body, timestamp, authorization, dpop } = payload as Record<string, unknown>;
   if (typeof method !== "string" || !["GET", "POST", "PATCH", "DELETE"].includes(method) ||
       typeof path !== "string" || path.length > 8192 || !path.startsWith("/api/") ||
       path.includes("#") || path.includes("\\") || /[\u0000-\u0020]/.test(path) ||
@@ -147,6 +141,11 @@ function restoreRequest(outer: Request, plaintext: Uint8Array<ArrayBuffer>) {
     const value = outer.headers.get(name);
     if (value) headers.set(name, value);
   }
+  for (const [name, value, max] of [["authorization", authorization, 128], ["dpop", dpop, 2048]] as const) {
+    if (value === undefined) continue;
+    if (typeof value !== "string" || value.length > max || !/^[\x20-\x7e]+$/.test(value)) throw new Error("invalid_headers");
+    headers.set(name, value);
+  }
   if (contentType) headers.set("content-type", contentType);
   return {
     request: new Request(url, {
@@ -161,12 +160,13 @@ async function rememberRequest(env: Env, packet: Uint8Array<ArrayBuffer>, timest
   const db = env.USERS_DB;
   if (!db) throw new Error("replay_store_unavailable");
   const id = base64(new Uint8Array(await crypto.subtle.digest("SHA-256", packet)));
+  const expiry = timestamp + clockWindowMs;
   // A database uniqueness constraint works across Worker isolates and Linux processes.
   const results = await db.batch([
     db.prepare("CREATE TABLE IF NOT EXISTS client_transport_nonces (id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)"),
-    db.prepare("DELETE FROM client_transport_nonces WHERE expires_at < ?").bind(Date.now()),
-    db.prepare("INSERT OR IGNORE INTO client_transport_nonces (id, expires_at) VALUES (?, ?)")
-      .bind(id, timestamp + clockWindowMs),
+    db.prepare("DELETE FROM client_transport_nonces WHERE expires_at <= unixepoch('subsec') * 1000"),
+    db.prepare(`INSERT OR IGNORE INTO client_transport_nonces (id, expires_at)
+      SELECT ?, ? WHERE ? > unixepoch('subsec') * 1000`).bind(id, expiry, expiry),
   ]);
   if (results[2]?.meta?.changes !== 1) throw new Error("replayed_request");
 }
@@ -196,6 +196,10 @@ export async function handleClientTransport(
 ): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "") || "/";
+  if ((isClientPath(path) || path === "/api/transport" || path === "/api/transport/key") &&
+      url.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
+    return json({ error: "https_required" }, 426);
+  }
   if (path === "/api/transport/key" && request.method === "GET") {
     try {
       const keys = await serverKeys(env);

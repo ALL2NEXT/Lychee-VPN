@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -14,6 +15,11 @@ import javax.crypto.spec.GCMParameterSpec
 object DatabasePassphraseManager {
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
     private const val KEY_ALIAS = "sqlcipher_wrap_key_v1"
+    private val WRAP_KEY_ALIASES = listOf(
+        KEY_ALIAS,
+        "lychee_sqlcipher_wrap_key_v1",
+        "firefly_sqlcipher_wrap_key_v1"
+    )
     private const val PREFS_NAME = "secure_db_prefs"
     private const val PREF_WRAPPED_DB_KEY = "wrapped_sqlcipher_db_key_v1"
     private const val GCM_IV_LENGTH = 12
@@ -57,15 +63,16 @@ object DatabasePassphraseManager {
     }
 
     /** 注销账户时删除数据库凭据和包装密钥。 */
+    @Synchronized
     fun clear(context: Context) {
         context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .clear()
             .apply()
-        runCatching {
-            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-            if (keyStore.containsAlias(KEY_ALIAS)) keyStore.deleteEntry(KEY_ALIAS)
+        val keyStore = runCatching { loadKeyStore() }.getOrNull() ?: return
+        for (alias in WRAP_KEY_ALIASES) {
+            runCatching { keyStore.deleteEntry(alias) }
         }
     }
 
@@ -82,24 +89,31 @@ object DatabasePassphraseManager {
 
     private fun unwrapPassphrase(base64Payload: String): ByteArray {
         val payload = Base64.decode(base64Payload, Base64.DEFAULT)
-        require(payload.size > GCM_IV_LENGTH) { "Invalid wrapped DB key payload" }
+        require(payload.size == GCM_IV_LENGTH + DB_KEY_LENGTH_BYTES + GCM_TAG_LENGTH_BITS / Byte.SIZE_BITS) {
+            "Invalid wrapped DB key payload"
+        }
 
         val iv = payload.copyOfRange(0, GCM_IV_LENGTH)
         val ciphertext = payload.copyOfRange(GCM_IV_LENGTH, payload.size)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        val wrapKey = checkNotNull(readWrapKey()) { "Missing Android Keystore alias: $KEY_ALIAS" }
-        cipher.init(
-            Cipher.DECRYPT_MODE,
-            wrapKey,
-            GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv)
-        )
-        return cipher.doFinal(ciphertext)
+        val keyStore = loadKeyStore()
+        var lastError: GeneralSecurityException? = null
+        // 已有数据库沿用其 Keystore 条目和封装密钥，覆盖安装无需重新加密。
+        for (alias in WRAP_KEY_ALIASES) {
+            try {
+                val wrapKey = keyStore.getKey(alias, null) as? SecretKey ?: continue
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, wrapKey, GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv))
+                return cipher.doFinal(ciphertext)
+            } catch (error: GeneralSecurityException) {
+                lastError = error
+            }
+        }
+        throw IllegalStateException("No installed Keystore entry could unwrap the database key.", lastError)
     }
 
-    private fun readWrapKey(): SecretKey? {
-        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        return keyStore.getKey(KEY_ALIAS, null) as SecretKey?
-    }
+    private fun readWrapKey(): SecretKey? = loadKeyStore().getKey(KEY_ALIAS, null) as? SecretKey
+
+    private fun loadKeyStore(): KeyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
 
     private fun createWrapKey(): SecretKey {
         val keyGenerator = KeyGenerator.getInstance(

@@ -1,5 +1,6 @@
 import { bindActions } from "../../shared/util/actions.client.js";
-import { ADMIN_API_BASE, headers, parseResponseJson, adminErrorMessage } from "../../core/network/admin-api.client.js";
+import { ADMIN_API_BASE, headers, parseResponseJson, adminErrorMessage, adminAuthRequest } from "../../core/network/admin-api.client.js";
+import { openAuthSessions } from "../../shared/components/auth-sessions.client.js";
 import { el, value } from "../../shared/util/dom.client.js";
 import { esc } from "../../shared/util/format.client.js";
 import { show } from "../../shared/components/status.client.js";
@@ -127,6 +128,7 @@ function renderAdminDevices() {
       '<td>' + esc(device.appVersion || '—') + '</td>' +
       '<td>' + esc(device.createdAt || '—') + '</td>' +
       '<td>' + esc(device.lastSeenAt || '—') + '</td>' +
+      '<td><button class="secondary" type="button" data-device-action="auth-sessions" data-device-id="' + esc(deviceId) + '">认证与会话</button></td>' +
       '</tr>';
   }).join('');
 
@@ -134,7 +136,7 @@ function renderAdminDevices() {
     '<thead><tr><th scope="col"><input class="user-admin-checkbox" id="adminDeviceSelectAll" type="checkbox" aria-label="全选当前结果" title="全选当前结果" data-device-action="select-all"></th><th scope="col">设备</th><th scope="col">设备 ID</th>' +
     '<th scope="col">当前账户 UID</th><th scope="col">历史关联账户</th><th scope="col">设备封禁状态</th>' +
     '<th scope="col">Android 版本</th><th scope="col">App 版本</th><th scope="col">首次登记</th>' +
-    '<th scope="col">最近活动</th></tr></thead><tbody>' + rows + '</tbody></table>';
+    '<th scope="col">最近活动</th><th scope="col">认证与会话</th></tr></thead><tbody>' + rows + '</tbody></table>';
   host.querySelectorAll('[data-admin-device-select]').forEach(function(input) {
     input.addEventListener('change', function() {
       const deviceId = input.dataset.adminDeviceSelect;
@@ -251,6 +253,10 @@ export function initializeAdminDevices() {
   });
   bindActions('click', 'data-device-action', {
     'clear-selection': clearAdminDeviceSelection,
+    'auth-sessions': (button) => openAuthSessions({
+      title: '设备认证与会话', path: '/devices/' + encodeURIComponent(button.dataset.deviceId) + '/auth',
+      device: true, api: adminAuthRequest,
+    }),
     ban: function() { void batchSetAdminDeviceBan('ban'); },
     unban: function() { void batchSetAdminDeviceBan('unban'); },
   });

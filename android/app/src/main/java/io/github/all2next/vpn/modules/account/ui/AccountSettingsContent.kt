@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.all2next.vpn.modules.account.api.AccountInfo
+import io.github.all2next.vpn.modules.account.api.AccountSession
 import io.github.all2next.vpn.modules.account.api.AccountTrafficInfo
 import io.github.all2next.vpn.modules.account.api.AccountTrafficPeriod
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
@@ -220,6 +221,7 @@ internal fun AccountSettingsLoadingContent() {
 @Composable
 internal fun AccountInfoDetailContent(
     account: AccountInfo,
+    session: AccountSession,
     isUpdatingNickname: Boolean,
     onEditNickname: () -> Unit
 ) {
@@ -248,6 +250,7 @@ internal fun AccountInfoDetailContent(
             subtitle = account.email.displayOrUnknown(),
             subtitleMaxLines = 3
         )
+        AccountSecurityContent(account, session)
     }
 }
 

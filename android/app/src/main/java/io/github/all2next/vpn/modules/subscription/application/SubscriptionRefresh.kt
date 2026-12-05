@@ -101,6 +101,8 @@ internal class SubscriptionRefresh(
     suspend fun refreshAfterAccountChange(forceRefresh: Boolean): Boolean =
         officialSubscriptionRefresh.initialize(forceRefresh = forceRefresh)
 
+    suspend fun clearAccountCache() = subscriptionDataLoader.clearAccountCache()
+
     override fun deleteSubscriptionNode(
         node: Node,
         onResult: (SubscriptionNodeDeleteResult) -> Unit

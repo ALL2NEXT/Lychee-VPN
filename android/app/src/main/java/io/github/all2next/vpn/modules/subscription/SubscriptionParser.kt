@@ -1,5 +1,6 @@
 package io.github.all2next.vpn.modules.subscription
 
+import io.github.all2next.vpn.core.network.auth.BackendSessionOwner
 import io.github.all2next.vpn.modules.subscription.importer.LocalSubscriptionContent
 import io.github.all2next.vpn.core.network.NetworkClient
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
@@ -72,13 +73,15 @@ class SubscriptionParser internal constructor(
         requestDestination: SubscriptionRequestDestination,
         timeoutMs: Long = 25000L,
         userAgentMode: PersonalSourceUserAgentMode = PersonalSourceUserAgentMode.AUTO,
-        customUserAgent: String? = null
+        customUserAgent: String? = null,
+        owner: BackendSessionOwner? = null
     ): Result<List<Node>> = fetchAndParseWithMetadata(
         url = url,
         timeoutMs = timeoutMs,
         userAgentMode = userAgentMode,
         customUserAgent = customUserAgent,
-        requestDestination = requestDestination
+        requestDestination = requestDestination,
+        owner = owner
     ).map(ParsedSubscription::nodes)
 
     internal suspend fun fetchAndParseWithMetadata(
@@ -86,7 +89,8 @@ class SubscriptionParser internal constructor(
         timeoutMs: Long = 25000L,
         userAgentMode: PersonalSourceUserAgentMode = PersonalSourceUserAgentMode.AUTO,
         customUserAgent: String? = null,
-        requestDestination: SubscriptionRequestDestination = SubscriptionRequestDestination.THIRD_PARTY
+        requestDestination: SubscriptionRequestDestination = SubscriptionRequestDestination.THIRD_PARTY,
+        owner: BackendSessionOwner? = null
     ): Result<ParsedSubscription> {
         val userAgents = when (requestDestination) {
             SubscriptionRequestDestination.OFFICIAL_BACKEND -> listOf(AppConfig.HTTP_USER_AGENT)
@@ -101,7 +105,7 @@ class SubscriptionParser internal constructor(
         for (userAgent in userAgents) {
             try {
                 val response = withTimeout(timeoutMs.coerceIn(5000L, 60000L)) {
-                    subscriptionApi().getSubscription(url, userAgent)
+                    subscriptionApi().getSubscription(url, userAgent, owner)
                 }
                 if (!response.isSuccessful) {
                     throw IllegalStateException("订阅请求返回 HTTP ${response.code()}")

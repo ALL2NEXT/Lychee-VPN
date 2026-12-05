@@ -1,6 +1,6 @@
 # Android 与后端的 AES-GCM 通信
 
-Android 的账号、配置、通知、托管订阅、代理应用名单及上报接口通过 `POST /api/transport` 传输。请求方法、路径、查询参数、Content-Type、正文和时间戳一起加密；服务端解密后交给原有路由。响应状态码、响应头和正文也一起加密，校验成功后恢复成原有 Retrofit/OkHttp 响应。
+Android 的账号、配置、通知、托管订阅、代理应用名单及上报接口通过 `POST /api/transport` 传输。请求方法、路径、查询参数、Content-Type、正文、时间戳及适用的认证头一起加密。后端解密后还原请求并进行会话认证。响应状态码、响应头和正文也一起加密，校验成功后恢复成 Retrofit/OkHttp 响应。 [认证 API 与证明格式](../../backend/docs/account-authentication.md)
 
 第三方订阅、图标、规则下载和测速仍使用各自的 HTTP 协议。应用和代理节点之间的 VPN 协议由原有核心负责。
 
@@ -31,7 +31,7 @@ npx.cmd wrangler secret put CLIENT_TRANSPORT_PRIVATE_KEY
 - AES-256-GCM 使用随机 12 字节 IV 和 16 字节认证标签。请求和响应分别使用 UTF-8 AAD `secure-transport-v1/request` 和 `secure-transport-v1/response`，请求 AAD 追加完整报文头。随机数生成器的个性化参数为 `secure-transport-v1`。
 - 请求二进制格式为 `REQ1 | RSA密文长度(u16大端) | RSA密文(64字节密钥材料) | IV(12) | 密文 | Tag(16)`。
 - 响应二进制格式为 `RES1 | IV(12) | 密文 | Tag(16)`。请求和加密响应的 Content-Type 均为 `application/vnd.secure-transport.v1`。加密响应的外层 HTTP 状态为 200，业务状态码封装在经认证的响应中。
-- 请求明文为 UTF-8 JSON：`{method,path,contentType,body,timestamp}`，`body` 为标准 Base64，`timestamp` 为 Unix 毫秒。响应明文为 `{status,headers,body}`，`headers` 是名称和值的二维数组，`body` 为标准 Base64。
+- 请求明文是 UTF-8 JSON，包含 `method`、`path`、`contentType`、`body`、`timestamp` 及可选 `authorization` 和 `dpop`。还原认证头只使用解密后的内层字段。`body` 为标准 Base64，`timestamp` 为 Unix 毫秒。响应明文为 `{status,headers,body}`，响应头用名称和值的二维数组表示。
 - 客户端时间需与服务端相差不超过两分钟。服务端使用 `USERS_DB` 中的 `client_transport_nonces` 表和唯一约束拒绝并发或跨实例重放，自动建表并清理过期记录，不修改账号数据。加密入口不允许访问管理接口或再次进入传输入口。
 - 请求明文上限 1 MiB；响应业务正文上限 16 MiB。客户端拒绝明文响应、认证失败和超限报文；单次 native 会话只允许加密一次、解密一次。公钥轮换使缓存失效时，当前请求会失败，下一次请求重新取公钥。
 
