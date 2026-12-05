@@ -88,7 +88,7 @@ Release 默认开启检测、报告和相关防护。Debug 默认关闭检测、
 
 检测开关为 `detectCapture`、`detectXposed`、`detectLsposed`、`detectFrida`、`detectRoot`、`detectLspatch`、`detectNpatch`、`verifySignature`、`detectBlacklist`、`detectAdb`、`detectDeveloperMode`，均使用 `security.` 前缀。代理防护开启时，即使关闭 `detectCapture`，仍会检查系统代理。
 
-`expectedCertSha256` 使用预期签名证书的 64 位十六进制 SHA-256；配置属性使用 `-Plychee.security.expectedCertSha256=<值>`。既有 `security.*` 和 `chimera.security.*` 属性仍作为读取回退。保持原签名证书不变，不要重新生成密钥。
+`expectedCertSha256` 使用预期签名证书的 64 位十六进制 SHA-256，通过 `-Psecurity.expectedCertSha256=<值>` 设置。继续使用原签名证书和密钥。
 
 默认构建：
 

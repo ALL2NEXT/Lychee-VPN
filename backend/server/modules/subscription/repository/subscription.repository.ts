@@ -2,10 +2,7 @@ import type { Env } from "../../../infrastructure/runtime/env.ts";
 import type { SubscriptionGroup, SubscriptionSource } from "../types/subscription.types.ts";
 import type { Database, PreparedStatement } from "../../../infrastructure/storage/contracts.ts";
 
-import {
-  LEGACY_SUBSCRIPTION_CONTENT_KEY_PREFIX,
-  SUBSCRIPTION_CONTENT_KEY_PREFIX,
-} from "../domain/subscription.constants.ts";
+import { SUBSCRIPTION_CONTENT_KEY_PREFIX } from "../domain/subscription.constants.ts";
 
 const LEGACY_IMPORT_KEY = "legacy_kv_imported";
 const MAX_JSON_BATCH_BYTES = 1_500_000;
@@ -198,9 +195,7 @@ export async function loadSubscriptionGroups(env: Env, includeContent = false): 
       .filter((source) => source.sourceType === "content" && source.contentKey);
     for (let offset = 0; offset < keyedSources.length; offset += 40) {
       await Promise.all(keyedSources.slice(offset, offset + 40).map(async (source) => {
-        const content = await env.CONFIG!.get(source.contentKey!);
-        if (typeof content !== "string") throw new Error("subscription_content_unavailable");
-        source.content = content;
+        source.content = await readSubscriptionContent(env, source);
       }));
     }
   }
@@ -247,6 +242,9 @@ async function prepareSources(env: Env, groups: SubscriptionGroup[], importLegac
         newKeys.add(contentKey);
         content = "";
       } else if (local && source.contentKey) {
+        if (!source.contentKey.startsWith(SUBSCRIPTION_CONTENT_KEY_PREFIX)) {
+          throw new Error("subscription_content_unavailable");
+        }
         contentKey = source.contentKey;
         newKeys.add(contentKey);
       } else if (local) {
@@ -376,30 +374,13 @@ export async function readSubscriptionContent(env: Env, source: SubscriptionSour
     throw new Error("subscription_content_unavailable");
   }
   if (source.contentKey) {
+    if (!source.contentKey.startsWith(SUBSCRIPTION_CONTENT_KEY_PREFIX)) {
+      throw new Error("subscription_content_unavailable");
+    }
     const config = env.CONFIG;
     if (!config) throw new Error("Missing KV binding CONFIG");
-    const migratedKey = source.contentKey.startsWith(LEGACY_SUBSCRIPTION_CONTENT_KEY_PREFIX)
-      ? `${SUBSCRIPTION_CONTENT_KEY_PREFIX}${source.contentKey.slice(LEGACY_SUBSCRIPTION_CONTENT_KEY_PREFIX.length)}`
-      : source.contentKey;
-    const migratedContent = await config.get(migratedKey);
-    if (typeof migratedContent === "string") {
-      if (migratedKey !== source.contentKey) {
-        await env.SUBSCRIPTIONS_DB.prepare(
-          "UPDATE subscription_sources SET content_key = ? WHERE id = ? AND content_key = ?",
-        ).bind(migratedKey, source.id, source.contentKey).run();
-      }
-      return migratedContent;
-    }
-
-    const legacyContent = await config.get(source.contentKey);
-    if (typeof legacyContent === "string") {
-      const contentKey = await subscriptionContentKey(source.id, legacyContent);
-      await config.put(contentKey, legacyContent);
-      await env.SUBSCRIPTIONS_DB.prepare(
-        "UPDATE subscription_sources SET content_key = ? WHERE id = ? AND content_key = ?",
-      ).bind(contentKey, source.id, source.contentKey).run();
-      return legacyContent;
-    }
+    const content = await config.get(source.contentKey);
+    if (typeof content === "string") return content;
     throw new Error("subscription_content_unavailable");
   }
   const row = await env.SUBSCRIPTIONS_DB.prepare(

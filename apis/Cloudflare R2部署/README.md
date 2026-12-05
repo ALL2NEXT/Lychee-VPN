@@ -46,7 +46,7 @@
 ### 1) 创建 R2 Bucket
 
 Cloudflare Dashboard → **R2 Object Storage** → Create bucket
-例如新建的 bucket 名为：`lychee-download`。如果线上仍使用旧 bucket，请先按[品牌迁移说明](../../docs/brand-migration.md)复制对象并核对权限；不要直接修改生产密钥变量。
+已有存储桶继续使用其部署名称。首次配置时可以使用独立的名称，例如 `vpn-download`。
 
 ------
 
@@ -114,26 +114,25 @@ GitHub → Settings → Secrets and variables → Actions → New repository sec
 - `R2_ACCOUNT_ID`：你的 Cloudflare Account ID
 - `R2_ACCESS_KEY_ID`：R2 Access Key ID，即访问密钥 ID
 - `R2_SECRET_ACCESS_KEY`：R2 Secret Access Key，即机密访问密钥
-- `R2_BUCKET`：`lychee-download`（新建 bucket 示例；已有线上 bucket 继续保留原值）
+- `R2_BUCKET` 为实际部署的存储桶名称
 - `R2_PUBLIC_BASE`：`https://download.example.com`  你自定义的域名
 
 ## 四、同步 GitHub Release
 
-仓库已配置 [GitHub Actions 工作流](../../.github/workflows/sync-apk-to-r2.yml)。附件名读取 [branding.properties](../../android/branding.properties) 的 `releaseApkName`，也可以用 GitHub Actions 仓库变量 `RELEASE_APK_NAME` 覆盖。如需在其他仓库使用，可将[模板](sync-apk-to-r2.yml)保存到该仓库的 `.github/workflows/sync-apk-to-r2.yml` 并设置该变量。
+GitHub Actions 从 `android/branding.properties` 的 `releaseApkName` 读取正式 APK 附件名。[发布同步工作流](../../.github/workflows/sync-apk-to-r2.yml)
 
-按 [Android 构建说明](../../android/README.md) 生成 Release APK，并以 `lychee-vpn.apk` 为文件名上传到 GitHub Release。发布或编辑 Release 会触发同步。旧 Release 的 `lizhi.apk` 和 `Chimera.apk` 附件仍可作为同步来源。
+在获得发布授权后，将 `lychee-vpn.apk` 上传到对应的 GitHub Release。发布或编辑 Release 会触发同步。[Android 构建说明](../../android/README.md)
 
 工作流上传以下对象及各自的 `.sha256` 校验文件。
 
-- `/<tag>/lychee-vpn.apk` 是指定版本的标准下载地址。
-- `/latest/lychee-vpn.apk` 是新的固定下载地址。只有 Tag 与当前 `android/version.properties` 版本完全一致的 Release 才能更新 `latest/`。
-- 为兼容已配置旧地址的客户端，每次匹配当前版本的 Release 也会更新 `/latest/lizhi.apk` 和 `/latest/Chimera.apk`。历史 Release 只写入版本目录，不会改写任何 `latest/` 对象。
+- `/<tag>/lychee-vpn.apk` 是指定版本的下载地址。
+- `/latest/lychee-vpn.apk` 是固定下载地址。只有 Tag 与当前 `android/version.properties` 版本完全匹配的 Release 才能更新 `latest/`。
 
-工作流按对象路径比较 SHA-256，重跑时可跳过已同步的文件，也能为旧 Release 补齐版本路径。旧版 Release 的附件仍可作为同步来源，但只写入其版本目录，不会覆盖 `latest/` 地址。
+工作流首次写入版本化对象时使用 R2 的条件写入。重跑时通过 SHA-256 校验已有对象，同内容视为已同步，内容冲突时停止。
 
 ## 五、配置下载地址
 
-将 `https://download.example.com/latest/lychee-vpn.apk` 中的域名替换为自己的下载域名。可在 Lychee Admin 的「客户端配置」→「更新管理」填写该地址。保留的旧文件名别名可继续服务尚未改配置的安装。
+将 `https://download.example.com/latest/lychee-vpn.apk` 中的域名替换为实际下载域名，然后在 Lychee Admin 的「客户端配置」→「更新管理」填写该地址。
 
 ## 六、上传其他订阅文件
 

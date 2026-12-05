@@ -12,11 +12,9 @@
 - 每次版本提升都必须在 `CHANGELOG.md` 记录该任务中真实且影响客户端的变更；不得虚构或回填未经核实的历史记录。
 - 客户端版本只采用三段式数字 SemVer。正式发布时，Git Tag 使用 `vMAJOR.MINOR.PATCH`，并与 Release、APK 和后端 `latestAppVersion` 保持一致。
 
-## 历史版本兼容
+## 版本比较
 
-- 当前 SemVer 序列从 `1.0.0` 开始，`VERSION_CODE` 在历史版本基础上持续递增，不得重置。
-- 新客户端和后端必须将历史 CalVer `26.12.*` 识别为早于当前 SemVer。旧客户端不认识跨格式比较，因此后端 `/api/app/update` 对未携带 `clientVersion` 的旧请求返回兼容别名 `27.0.0`；携带该参数的新客户端收到配置中的真实 SemVer。此别名不是客户端版本配置、Tag 或 Release 版本。
-- 继续按数字点分段比较同一版本序列中的版本；不得把版本比较改成字符串排序。保留历史版本的读取兼容性。
+- `/api/app/update` 返回后端配置中的真实 SemVer。客户端更新检查和后端订阅版本范围均按点分隔的数字段比较。
 - Android 客户端、TypeScript 后端、sing-box、Xray 和 hev-socks5-tunnel 的版本独立管理，不得相互混用。
 
 ## 发布边界
@@ -27,11 +25,12 @@
 
 继续遵守 `android/AGENTS.md`、`backend/AGENTS.md` 及其他目录范围内的工程约定；本文件定义 Android 客户端的版本和发布规则。
 
-## 品牌与兼容迁移
+## 产品品牌、技术标识和部署资源
 
-- 正式品牌为 Lychee VPN，核心英文品牌变量为 Lychee，Android 应用名为 Lychee VPN，管理后台为 Lychee Admin，后端服务目标名为 `lychee-server`，APK 名为 `lychee-vpn.apk`。Android 品牌配置唯一来源是 `android/branding.properties`。
+- 产品品牌、技术标识和部署资源标识独立管理。正式产品名称为 Lychee VPN，管理后台显示 Lychee Admin，后端服务名为 `vpn-backend`。Android 应用名、英文品牌变量 `Lychee` 和 APK 名 `lychee-vpn.apk` 统一从 `android/branding.properties` 读取。
 - Android 应用自身访问官方后端的 HTTP User-Agent 使用 `brandName` 品牌变量。第三方机场订阅 UA 必须与品牌变量隔离，保留代理客户端匹配列表、优先级、回退、重试与用户自定义 UA。
-- 品牌迁移不得改变 `applicationId`、签名证书、账户设备身份、节点/订阅/账户数据或加密强度。数据库、Keystore、SharedPreferences、浏览器存储、KV 和订阅正文键须安全、幂等迁移；失败时保留原始数据并允许重试。
-- 新加密协议由客户端和后端协同升级；后端需按请求协议兼容旧客户端并返回匹配协议。新客户端发布前必须先部署并验证兼容后端。
-- 仅在兼容迁移代码、兼容测试、历史记录和仍绑定线上资源的配置中保留旧品牌标识；不得为搜索零命中破坏数据或协议兼容。
-- 不得自动重命名远端 GitHub 仓库、域名或线上 Cloudflare/R2/七牛云资源，不得创建替代生产资源或执行线上部署、发布、上传。
+- 产品更名时，数据库、加密协议、密钥别名、存储键、设备身份、内部接口、`applicationId` 和签名证书保持稳定。协议变更由 Android 和后端同步实现，发布客户端前验证配套后端。
+- 开发阶段默认移除废弃开发版本的兼容代码，仅在确有明确需求时保留。继续保留正常的数据库结构迁移、业务并发控制和数据保护。
+- 遵循最小必要原则，禁止为简单功能添加多余的抽象、迁移层、回退机制和重复配置。
+- 保留真实历史记录中的品牌名称，继续执行上述 SemVer 自动提升规范。
+- Cloudflare Worker、D1、KV、R2 和七牛云资源使用各自的部署配置。保留现有部署名称、资源 ID 和绑定关系。不得擅自创建、重命名、迁移或删除线上资源、域名及远端 GitHub 仓库，不得清空线上数据或执行线上部署、发布、上传。

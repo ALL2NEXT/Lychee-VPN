@@ -139,54 +139,22 @@ test("旧公告和客户端更新字段不会进入归一化状态", () => {
   assert.equal(Object.hasOwn(state, "appUpdate"), false);
 });
 
-test("KV 从较新的旧键幂等迁移到 Lychee 键，旧快照保留且旧写入不会覆盖新数据", async () => {
-  const storage = new Map([
-    ["chimera:state:v1", { updatedAt: "2026-10-01T00:00:00Z", subscriptions: [] }],
-    ["fireflyvpn:state:v1", { updatedAt: "2026-10-02T00:00:00Z", sources: [{ title: "legacy", content: node }] }],
-  ]);
+test("KV 状态按写入顺序保存，同一秒的更新递增毫秒并拒绝过期写入", async () => {
+  const storage = new Map();
   const env = { CONFIG: {
     get: async (key) => storage.get(key) ?? null,
     put: async (key, value) => storage.set(key, JSON.parse(value)),
   } };
+  const updatedAt = "2026-10-03T00:00:00.000Z";
+  const first = normalizeState({ updatedAt, settings: { websiteUrl: "https://first.example" } });
+  const second = normalizeState({ updatedAt, settings: { websiteUrl: "https://second.example" } });
+  await Promise.all([writeState(env, first), writeState(env, second)]);
+  await writeState(env, { ...first, updatedAt: "2026-10-01T00:00:00.000Z" });
+
+  assert.deepEqual([...storage.keys()], ["state:v1"]);
   const state = await readState(env);
-  assert.equal(state.subscriptionGroups[0].subscriptions[0].name, "legacy");
-  assert.equal(storage.has("lychee:state:v1"), true);
-  assert.equal(storage.get("lychee:state:v1").updatedAt, "2026-10-02T00:00:00Z");
-  const migratedSnapshot = structuredClone(storage.get("lychee:state:v1"));
-  await readState(env);
-  assert.deepEqual(storage.get("lychee:state:v1"), migratedSnapshot);
-
-  const current = { ...state, updatedAt: "2026-10-03T00:00:00Z" };
-  await writeState(env, current);
-  assert.equal(storage.get("lychee:state:v1").updatedAt, "2026-10-03T00:00:00Z");
-  const currentSnapshot = structuredClone(storage.get("lychee:state:v1"));
-  await writeState(env, { ...state, updatedAt: "2026-10-01T00:00:00Z" });
-  assert.deepEqual(storage.get("lychee:state:v1"), currentSnapshot);
-  assert.equal(storage.get("fireflyvpn:state:v1").updatedAt, "2026-10-02T00:00:00Z");
-});
-
-test("KV 状态迁移失败保留旧值并可在后续请求重试", async () => {
-  const storage = new Map([
-    ["fireflyvpn:state:v1", { updatedAt: "2026-10-02T00:00:00Z", settings: { websiteUrl: "https://saved.example" } }],
-  ]);
-  let failNextWrite = true;
-  const env = { CONFIG: {
-    get: async (key) => storage.get(key) ?? null,
-    put: async (key, value) => {
-      if (key === "lychee:state:v1" && failNextWrite) {
-        failNextWrite = false;
-        throw new Error("temporary KV failure");
-      }
-      storage.set(key, JSON.parse(value));
-    },
-  } };
-
-  await assert.rejects(readState(env), /temporary KV failure/);
-  assert.equal(storage.has("fireflyvpn:state:v1"), true);
-  assert.equal(storage.has("lychee:state:v1"), false);
-  const retried = await readState(env);
-  assert.equal(retried.settings.websiteUrl, "https://saved.example");
-  assert.equal(storage.has("lychee:state:v1"), true);
+  assert.equal(state.settings.websiteUrl, "https://second.example");
+  assert.equal(state.updatedAt, "2026-10-03T00:00:00.001Z");
 });
 
 test("JSON 请求字段保持 unknown 边界，非对象输入采用空对象，坏 JSON 抛错", async () => {

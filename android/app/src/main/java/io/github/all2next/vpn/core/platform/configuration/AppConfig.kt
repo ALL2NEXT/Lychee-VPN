@@ -3,10 +3,9 @@ package io.github.all2next.vpn.core.platform.configuration
 import android.content.Context
 import android.content.SharedPreferences
 import io.github.all2next.vpn.BuildConfig
-import java.net.URI
-import io.github.all2next.vpn.core.migration.LegacyBrandIdentifiers
 import io.github.all2next.vpn.shared.model.BandwidthTestTargets
 import io.github.all2next.vpn.shared.model.UrlTestTargets
+import java.net.URI
 
 /**
  * 应用配置常量
@@ -18,32 +17,16 @@ object AppConfig {
     // Cloudflare Worker 默认地址；主页连续点击标题五次可以切换到其他后端。
     const val DEFAULT_BACKEND_URL = "https://test.11145149.xyz"
 
-    private const val PREFERENCES_NAME = "lychee_app_config"
+    private const val PREFERENCES_NAME = "app_config"
     private const val BACKEND_URL_KEY = "backend_url"
-    private const val BRAND_MIGRATION_COMPLETE = "__lychee_brand_migration_complete"
-    private val preferencesLock = Any()
 
     @Volatile
     private var configuredBackendUrl = DEFAULT_BACKEND_URL
 
     /** 在 Activity 启动时加载用户保存的后端地址。 */
     fun initialize(context: Context) {
-        val appContext = context.applicationContext
-        val currentPreferences = preferences(appContext)
-        val savedBackendUrl = normalizeBackendUrl(
-            currentPreferences.getString(BACKEND_URL_KEY, null)
-        )
-        configuredBackendUrl = when {
-            savedBackendUrl == null -> DEFAULT_BACKEND_URL
-            // 将旧版默认地址迁移到新 Worker，保留其他自定义地址。
-            savedBackendUrl.equals(LegacyBrandIdentifiers.HISTORICAL_DEFAULT_BACKEND_URL, ignoreCase = true) -> {
-                currentPreferences.edit()
-                    .putString(BACKEND_URL_KEY, DEFAULT_BACKEND_URL)
-                    .commit()
-                DEFAULT_BACKEND_URL
-            }
-            else -> savedBackendUrl
-        }
+        configuredBackendUrl = normalizeBackendUrl(preferences(context).getString(BACKEND_URL_KEY, null))
+            ?: DEFAULT_BACKEND_URL
     }
 
     val BACKEND_URL: String
@@ -52,7 +35,7 @@ object AppConfig {
     /** 保存并立即切换后端地址；返回 false 表示地址格式无效。 */
     fun updateBackendUrl(context: Context, value: String): Boolean {
         val normalized = normalizeBackendUrl(value) ?: return false
-        preferences(context.applicationContext)
+        preferences(context)
             .edit()
             .putString(BACKEND_URL_KEY, normalized)
             .apply()
@@ -62,43 +45,15 @@ object AppConfig {
 
     /** 注销账户时恢复默认后端地址。 */
     fun resetBackendUrl(context: Context) {
-        preferences(context.applicationContext)
+        preferences(context)
             .edit()
             .remove(BACKEND_URL_KEY)
             .apply()
         configuredBackendUrl = DEFAULT_BACKEND_URL
     }
 
-    /** 复制旧配置中的所有值；提交失败时继续使用原文件，供下次启动重试迁移。 */
-    private fun preferences(context: Context): SharedPreferences {
-        synchronized(preferencesLock) {
-            val current = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
-            if (current.getBoolean(BRAND_MIGRATION_COMPLETE, false)) return current
-            val legacy = context.getSharedPreferences(
-                LegacyBrandIdentifiers.APP_CONFIG_PREFERENCES,
-                Context.MODE_PRIVATE
-            )
-            val editor = current.edit()
-            legacy.all.forEach { (key, value) ->
-                if (current.contains(key)) return@forEach
-                when (value) {
-                    is String -> editor.putString(key, value)
-                    is Boolean -> editor.putBoolean(key, value)
-                    is Int -> editor.putInt(key, value)
-                    is Long -> editor.putLong(key, value)
-                    is Float -> editor.putFloat(key, value)
-                    is Set<*> -> editor.putStringSet(
-                        key,
-                        value.filterIsInstance<String>().toMutableSet()
-                    )
-                    else -> return@forEach
-                }
-            }
-            editor.putBoolean(BRAND_MIGRATION_COMPLETE, true)
-            if (!editor.commit()) return legacy
-            return current
-        }
-    }
+    private fun preferences(context: Context): SharedPreferences =
+        context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
     private fun normalizeBackendUrl(value: String?): String? {
         val raw = value?.trim().orEmpty()

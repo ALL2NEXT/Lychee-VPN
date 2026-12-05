@@ -2,9 +2,7 @@ import type { Settings } from "./settings.types.ts";
 import { cleanText, parseFlag, plainObject } from "../../shared/values.ts";
 import { normalizeMinimumAppVersion } from "../../shared/app-version.ts";
 
-const LEGACY_APP_UPDATE_VERSION_ALIAS = "27.0.0";
 const NUMERIC_SEMVER_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
-const LEGACY_CALVER_PATTERN = /^26\.12\.(?:0|[1-9]\d*)$/;
 
 export function normalizeSettings(value: unknown): Settings {
   const settings = plainObject(value) ? value : {};
@@ -53,7 +51,7 @@ function normalizeLatestAppVersion(value: unknown) {
   try {
     const version = normalizeMinimumAppVersion(value);
     if (!version) return "";
-    if (NUMERIC_SEMVER_PATTERN.test(version) || LEGACY_CALVER_PATTERN.test(version)) return version;
+    if (NUMERIC_SEMVER_PATTERN.test(version)) return version;
     throw new Error("invalid_latest_app_version");
   } catch {
     throw new Error("invalid_latest_app_version");
@@ -64,13 +62,9 @@ export function publicClientSettings(settings: Settings) {
   return normalizeSettings(settings);
 }
 
-export function publicAppUpdate(settings: Settings, versionAwareClient = false) {
-  const isSemVer = NUMERIC_SEMVER_PATTERN.test(settings.latestAppVersion) &&
-    !LEGACY_CALVER_PATTERN.test(settings.latestAppVersion);
+export function publicAppUpdate(settings: Settings) {
   return {
-    latestAppVersion: !versionAwareClient && isSemVer
-      ? LEGACY_APP_UPDATE_VERSION_ALIAS
-      : settings.latestAppVersion,
+    latestAppVersion: settings.latestAppVersion,
     appDownloadUrl: settings.appDownloadUrl,
   };
 }

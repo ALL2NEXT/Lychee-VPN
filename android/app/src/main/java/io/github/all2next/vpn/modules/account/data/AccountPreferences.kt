@@ -5,7 +5,6 @@ import android.provider.Settings
 import io.github.all2next.vpn.modules.account.api.AccountInfo
 import io.github.all2next.vpn.modules.account.api.AccountTrafficInfo
 import io.github.all2next.vpn.modules.account.api.AccountTrafficPeriod
-import io.github.all2next.vpn.core.migration.LegacyBrandIdentifiers
 import java.security.MessageDigest
 import java.time.OffsetDateTime
 import java.util.UUID
@@ -28,7 +27,8 @@ internal class AccountPreferences(private val context: Context) {
         val fallback = preferences.getString("install_id", null)
             ?: UUID.randomUUID().toString().also { preferences.edit().putString("install_id", it).apply() }
         // 该命名空间参与服务端设备 ID 派生，改动会让既有账户识别成新设备。
-        return sha256("${LegacyBrandIdentifiers.ACCOUNT_DEVICE_ID_NAMESPACE}${androidId?.takeIf { it.isNotBlank() } ?: fallback}")
+        val deviceId = androidId?.takeIf { it.isNotBlank() } ?: fallback
+        return sha256("account-device:v1:$deviceId")
     }
 
     private fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")

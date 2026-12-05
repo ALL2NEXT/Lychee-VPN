@@ -6,7 +6,7 @@ import test from "node:test";
 import { checkArchitecture } from "../scripts/architecture/check.mjs";
 
 function fixture(t, files) {
-  const directory = mkdtempSync(join(tmpdir(), "lychee-architecture-"));
+  const directory = mkdtempSync(join(tmpdir(), "backend-architecture-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const compilerOptions = {
     module: "ESNext",

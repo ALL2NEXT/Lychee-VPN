@@ -9,11 +9,13 @@ import { once } from "node:events";
 import test from "node:test";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import {
-  CURRENT_TRANSPORT_PROFILE, LEGACY_TRANSPORT_PROFILE,
   handleClientTransport, openRequestPacket, sealResponsePacket,
 } from "../server/infrastructure/transport/client-transport.ts";
 
 const encoder = new TextEncoder();
+const mediaType = "application/vnd.secure-transport.v1";
+const requestAad = encoder.encode("secure-transport-v1/request");
+const responseAad = encoder.encode("secure-transport-v1/response");
 const generated = generateKeyPairSync("rsa", {
   modulusLength: 3072,
   privateKeyEncoding: { type: "pkcs8", format: "der" },
@@ -25,14 +27,14 @@ const privateKey = await crypto.subtle.importKey("pkcs8", generated.privateKey,
   { name: "RSA-OAEP", hash: "SHA-256" }, false, ["decrypt"]);
 
 async function seal(path, {
-  method = "GET", body, timestamp = Date.now(), profile = CURRENT_TRANSPORT_PROFILE,
+  method = "GET", body, timestamp = Date.now(),
 } = {}) {
   const keys = crypto.getRandomValues(new Uint8Array(64));
   const wrapped = new Uint8Array(await crypto.subtle.encrypt({ name: "RSA-OAEP" }, publicKey, keys));
   const requestKey = await crypto.subtle.importKey("raw", keys.subarray(0, 32), "AES-GCM", false, ["encrypt"]);
   const responseKey = await crypto.subtle.importKey("raw", keys.subarray(32), "AES-GCM", false, ["decrypt"]);
   keys.fill(0);
-  const header = Buffer.concat([Buffer.from(profile.requestMagic), Buffer.from([wrapped.length >> 8, wrapped.length & 255]), wrapped]);
+  const header = Buffer.concat([Buffer.from("REQ1"), Buffer.from([wrapped.length >> 8, wrapped.length & 255]), wrapped]);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const payload = encoder.encode(JSON.stringify({
     method, path, timestamp,
@@ -40,19 +42,19 @@ async function seal(path, {
     body: body === undefined ? "" : Buffer.from(JSON.stringify(body)).toString("base64"),
   }));
   const ciphertext = await crypto.subtle.encrypt({
-    name: "AES-GCM", iv, tagLength: 128, additionalData: Buffer.concat([profile.requestAad, header]),
+    name: "AES-GCM", iv, tagLength: 128, additionalData: Buffer.concat([requestAad, header]),
   }, requestKey, payload);
-  return { packet: Buffer.concat([header, iv, Buffer.from(ciphertext)]), responseKey, profile };
+  return { packet: Buffer.concat([header, iv, Buffer.from(ciphertext)]), responseKey };
 }
 
-async function open(response, key, profile = CURRENT_TRANSPORT_PROFILE) {
+async function open(response, key) {
   assert.equal(response.status, 200);
-  assert.equal(response.headers.get("content-type"), profile.mediaType);
+  assert.equal(response.headers.get("content-type"), mediaType);
   assert.equal(response.headers.get("cache-control"), "no-store");
   const packet = new Uint8Array(await response.arrayBuffer());
-  assert.equal(Buffer.from(packet.subarray(0, 4)).toString(), profile.responseMagic);
+  assert.equal(Buffer.from(packet.subarray(0, 4)).toString(), "RES1");
   const plain = await crypto.subtle.decrypt({
-    name: "AES-GCM", iv: packet.subarray(4, 16), tagLength: 128, additionalData: profile.responseAad,
+    name: "AES-GCM", iv: packet.subarray(4, 16), tagLength: 128, additionalData: responseAad,
   }, key, packet.subarray(16));
   const payload = JSON.parse(new TextDecoder().decode(plain));
   const body = Buffer.from(payload.body, "base64").toString();
@@ -76,15 +78,15 @@ test("客户端加密传输覆盖账号、查询参数、错误响应和持久�
     },
   }));
   t.after(() => mf.dispose());
-  const send = (packet, profile = CURRENT_TRANSPORT_PROFILE) => mf.dispatchFetch("https://worker.test/api/transport", {
-    method: "POST", headers: { "content-type": profile.mediaType, "user-agent": "client-test/1.0.0" }, body: packet,
+  const send = (packet, contentType = mediaType) => mf.dispatchFetch("https://worker.test/api/transport", {
+    method: "POST", headers: { "content-type": contentType, "user-agent": "Lychee" }, body: packet,
   });
 
   await t.test("只公开公钥，配置密钥后拒绝明文业务请求", async () => {
     const key = await mf.dispatchFetch("https://worker.test/api/transport/key");
     assert.equal(key.headers.get("content-type"), "application/pkix-key");
     assert.deepEqual(Buffer.from(await key.arrayBuffer()), generated.publicKey);
-    for (const path of ["/api/client", "/api/account/register", "/api/subscription/1", "/api/app/proxy-packages"]) {
+    for (const path of ["/api/client", "/api/account/register", "/api/subscription/1", "/api/app/proxy-packages", "/api/app/update"]) {
       assert.equal((await mf.dispatchFetch("https://worker.test" + path)).status, 426);
     }
     assert.equal((await mf.dispatchFetch("https://worker.test/health")).status, 200);
@@ -114,20 +116,41 @@ test("客户端加密传输覆盖账号、查询参数、错误响应和持久�
     assert.equal(JSON.parse(result.body).error, "invalid_device_id");
   });
 
-  await t.test("新协议正常工作且旧版客户端继续使用原协议收发", async () => {
-    const legacy = await seal(`/api/client?deviceId=${deviceId}`, { profile: LEGACY_TRANSPORT_PROFILE });
-    const result = await open(
-      await send(legacy.packet, LEGACY_TRANSPORT_PROFILE),
-      legacy.responseKey,
-      LEGACY_TRANSPORT_PROFILE,
-    );
-    assert.equal(result.status, 200);
-    assert.ok(Array.isArray(JSON.parse(result.body).subscriptions));
-    assert.equal((await send(legacy.packet, CURRENT_TRANSPORT_PROFILE)).status, 400);
+  await t.test("使用加密入口获取官方订阅和真实更新版本", async () => {
+    const content = "vless://11111111-1111-1111-1111-111111111111@node.example:443#test";
+    const settings = {
+      latestAppVersion: "2.0.0",
+      appDownloadUrl: "https://download.example.com/latest/lychee-vpn.apk",
+    };
+    const saved = await mf.dispatchFetch("https://worker.test/local-admin/api/state", {
+      method: "PUT",
+      headers: { "content-type": "application/json", authorization: "Bearer local-test-token" },
+      body: JSON.stringify({
+        subscriptionGroups: [{ subscriptions: [{ id: "1", name: "official", sourceType: "content", content }] }],
+        settings,
+      }),
+    });
+    assert.equal(saved.status, 200);
+
+    const catalog = await seal(`/api/client?deviceId=${deviceId}`);
+    const available = await open(await send(catalog.packet), catalog.responseKey);
+    assert.equal(available.status, 200);
+    const [source] = JSON.parse(available.body).subscriptions;
+    assert.equal(source.id, "1");
+    const download = await seal(`/api/subscription/${source.id}?deviceId=${deviceId}`);
+    const subscription = await open(await send(download.packet), download.responseKey);
+    assert.equal(subscription.status, 200);
+    assert.equal(subscription.body, content);
+
+    const update = await seal("/api/app/update");
+    const updateInfo = await open(await send(update.packet), update.responseKey);
+    assert.equal(updateInfo.status, 200);
+    assert.deepEqual(JSON.parse(updateInfo.body), settings);
   });
 
   await t.test("篡改 GCM 标签、封装密钥、版本或截断报文均不进入业务层", async () => {
     const sealed = await seal("/api/account/register", { method: "POST", body: { deviceId: "b".repeat(64) } });
+    assert.equal((await send(sealed.packet, "application/octet-stream")).status, 400);
     for (const index of [0, 4, 9, sealed.packet.length - 1]) {
       const corrupted = Buffer.from(sealed.packet);
       corrupted[index] ^= 1;
