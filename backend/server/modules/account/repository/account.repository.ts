@@ -194,22 +194,17 @@ export function readStoredPassword(db: Database, userId: number) {
 
 export async function deleteUser(db: Database, userId: number) {
   const result = await db.prepare("DELETE FROM users_mb WHERE id = ?").bind(userId).run();
+  return Number(result.meta?.changes) > 0;
+}
+
+export async function deleteAuthenticatedUser(db: Database, userId: number, passwordHash: string, sessionId: string) {
+  const result = await db.prepare(`DELETE FROM users_mb WHERE id = ? AND password_hash = ?
+    AND EXISTS (SELECT 1 FROM user_sessions_mb WHERE id = ? AND user_id = users_mb.id AND revoked_at IS NULL)`)
+    .bind(userId, passwordHash, sessionId).run();
   return Boolean(result.meta) && !(Number(result.meta?.changes) < 1);
 }
 
 export async function updateNickname(db: Database, userId: number, nickname: string) {
   const result = await db.prepare("UPDATE users_mb SET nickname = ? WHERE id = ?").bind(nickname, userId).run();
   return Boolean(result.meta) && !(Number(result.meta?.changes) < 1);
-}
-
-export async function readAccountAccess(env: Env, userId: number) {
-  const db = await ensureUserSchema(env);
-  const row = await db.prepare("SELECT status, email, identity_type, vip_expires_at FROM users_mb WHERE id = ?")
-    .bind(userId).first<Pick<UserRow, "status" | "email" | "identity_type" | "vip_expires_at">>();
-  if (!row || !isFormalAccount(row) || !(row.status === "active" || row.status === "banned")) return null;
-  return {
-    accountStatus: row.status === "banned" ? "banned" : "normal",
-    identityType: normalizeUserIdentityType(row.identity_type),
-    vipActive: isFutureTimestamp(row.vip_expires_at),
-  } as const;
 }

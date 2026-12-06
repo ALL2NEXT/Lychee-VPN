@@ -19,6 +19,7 @@ import java.security.MessageDigest
 import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import io.github.all2next.vpn.shared.model.PersonalSourceUserAgentMode
+import io.github.all2next.vpn.shared.model.BackendSessionRef
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -48,9 +49,14 @@ internal object ThirdPartySubscriptionUserAgents {
  * 订阅解析器：所有本地配置和远程响应先统一转换为 URI，再构造节点。
  */
 class SubscriptionParser internal constructor(
-    private val subscriptionApi: () -> SubscriptionApi
+    private val subscriptionApi: (SubscriptionRequestDestination) -> SubscriptionApi
 ) {
-    constructor() : this({ NetworkClient.service(SubscriptionApi::class.java) })
+    constructor() : this({ destination ->
+        when (destination) {
+            SubscriptionRequestDestination.OFFICIAL_BACKEND -> NetworkClient.service(SubscriptionApi::class.java)
+            SubscriptionRequestDestination.THIRD_PARTY -> NetworkClient.externalService(SubscriptionApi::class.java)
+        }
+    })
 
     
     private val gson = Gson()
@@ -72,13 +78,15 @@ class SubscriptionParser internal constructor(
         requestDestination: SubscriptionRequestDestination,
         timeoutMs: Long = 25000L,
         userAgentMode: PersonalSourceUserAgentMode = PersonalSourceUserAgentMode.AUTO,
-        customUserAgent: String? = null
+        customUserAgent: String? = null,
+        session: BackendSessionRef? = null
     ): Result<List<Node>> = fetchAndParseWithMetadata(
         url = url,
         timeoutMs = timeoutMs,
         userAgentMode = userAgentMode,
         customUserAgent = customUserAgent,
-        requestDestination = requestDestination
+        requestDestination = requestDestination,
+        session = session
     ).map(ParsedSubscription::nodes)
 
     internal suspend fun fetchAndParseWithMetadata(
@@ -86,7 +94,8 @@ class SubscriptionParser internal constructor(
         timeoutMs: Long = 25000L,
         userAgentMode: PersonalSourceUserAgentMode = PersonalSourceUserAgentMode.AUTO,
         customUserAgent: String? = null,
-        requestDestination: SubscriptionRequestDestination = SubscriptionRequestDestination.THIRD_PARTY
+        requestDestination: SubscriptionRequestDestination = SubscriptionRequestDestination.THIRD_PARTY,
+        session: BackendSessionRef? = null
     ): Result<ParsedSubscription> {
         val userAgents = when (requestDestination) {
             SubscriptionRequestDestination.OFFICIAL_BACKEND -> listOf(AppConfig.HTTP_USER_AGENT)
@@ -101,7 +110,8 @@ class SubscriptionParser internal constructor(
         for (userAgent in userAgents) {
             try {
                 val response = withTimeout(timeoutMs.coerceIn(5000L, 60000L)) {
-                    subscriptionApi().getSubscription(url, userAgent)
+                    val protectedSession = session.takeIf { requestDestination == SubscriptionRequestDestination.OFFICIAL_BACKEND }
+                    subscriptionApi(requestDestination).getSubscription(url, userAgent, protectedSession)
                 }
                 if (!response.isSuccessful) {
                     throw IllegalStateException("订阅请求返回 HTTP ${response.code()}")

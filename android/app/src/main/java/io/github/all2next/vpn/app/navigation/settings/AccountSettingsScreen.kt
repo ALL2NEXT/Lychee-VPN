@@ -95,6 +95,7 @@ internal fun AccountSettingsScreen(
     val isActivatingVip by session.isActivatingVip.collectAsStateWithLifecycle()
     val isSwitchingAccount by session.isSwitchingAccount.collectAsStateWithLifecycle()
     val isDeletingAccount by session.isDeletingAccount.collectAsStateWithLifecycle()
+    val isLoggingOut by session.isLoggingOut.collectAsStateWithLifecycle()
     val accountMessage by session.accountMessage.collectAsStateWithLifecycle()
     val backendSettings by backendSettingsFlow.collectAsStateWithLifecycle()
     val offlineModeEnabled by session.offlineModeEnabled.collectAsStateWithLifecycle()
@@ -355,6 +356,7 @@ internal fun AccountSettingsScreen(
                         account = account,
                         isSwitchingAccount = isSwitchingAccount,
                         isDeletingAccount = isDeletingAccount,
+                        isLoggingOut = isLoggingOut,
                         canStartDeleteAccount = canStartDeleteAccount,
                         onOpenAccountInfo = { onOpenPage(AccountSettingsPage.ACCOUNT_INFO) },
                         onOpenVip = { onOpenPage(AccountSettingsPage.VIP) },
@@ -369,6 +371,7 @@ internal fun AccountSettingsScreen(
                             switchPassword = ""
                             showSwitchDialog = true
                         },
+                        onLogout = session::logout,
                         onDeleteAccount = { showDeleteConfirmation = true }
                     )
                     AccountSettingsPage.ACCOUNT_INFO -> AccountInfoDetailContent(

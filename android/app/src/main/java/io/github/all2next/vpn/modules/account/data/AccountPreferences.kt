@@ -38,13 +38,8 @@ internal class AccountPreferences(private val context: Context) {
     fun loadPersistedAccount(): AccountInfo? {
         val uid = preferences.getString(ACCOUNT_ID_KEY, null)?.takeIf { it.isNotBlank() } ?: return null
         val email = preferences.getString(ACCOUNT_EMAIL_KEY, "").orEmpty()
-        // Clear the old unregistered identity without changing the device ID or offline setting.
         if (email.isBlank()) {
-            val editor = preferences.edit()
-            preferences.all.keys.filter { key ->
-                key.startsWith("account_") || key.startsWith("vip_") || key.startsWith("traffic_")
-            }.forEach(editor::remove)
-            editor.apply()
+            clearAccount()
             return null
         }
         val storedType = preferences.getString(ACCOUNT_TYPE_KEY, "").orEmpty()
@@ -117,7 +112,11 @@ internal class AccountPreferences(private val context: Context) {
     }
 
     fun clearAccount() {
-        preferences.edit().clear().apply()
+        val editor = preferences.edit()
+        preferences.all.keys.filter { key ->
+            key.startsWith("account_") || key.startsWith("vip_") || key.startsWith("traffic_")
+        }.forEach(editor::remove)
+        editor.apply()
     }
 
     private companion object {

@@ -51,9 +51,9 @@ Worker 从 `serverless.js` 进入 `server/entry/worker/`。Linux 构建从 `serv
 
 - 管理端 `GET/PUT /<ADMIN_PATH>/api/state` 由 `server/app/admin-state.ts` 组装。订阅模块负责历史快照的 KV 双键、D1 导入与版本协调，配置模块负责设置字段归一化。页面的应用层汇总各模块表单，并按已有的草稿版本和保存顺序提交。
 - `GET /api/client` 由应用层组合订阅目录、访问授权和公开设置。`GET /api/app/update` 从同一快照读取配置。订阅正文下载在订阅模块独立校验当前设备及分组权限。
-- 注册将创建用户、消耗注册码、绑定设备及写入历史关联放在一个 `db.batch` 中。登录绑定和设备同步由设备模块负责，保留绑定与历史关联的同批写入。管理员编辑用户资料与设备字段仍调用一个批处理。
+- 注册将创建用户、消耗注册码、绑定设备、写入历史关联和签发会话放在一个 `db.batch` 中。登录确认密码后由设备模块在绑定批处理内签发会话。会话刷新通过条件更新和触发器同时轮换凭证和记录已使用的刷新哈希。管理员编辑用户资料与设备字段仍调用一个批处理。[客户端接口与升级步骤](client-auth.md)
 - VIP 兑换在一个批处理中核销卡密并延长账户有效期。安全上报和复核各自保留报告、账号标记或设备封禁的同批写入。仓储内的条件更新和 `changes()` 依赖原有语句顺序。
-- `server/infrastructure/storage/user-schema.ts` 持有用户库引导。`migrations/subscriptions/` 持有订阅库迁移。账户与设备、流量和安全统计使用同一用户库中的 JOIN 或事务投影。
+- `server/infrastructure/storage/user-schema.ts` 持有用户库 v32 的引导和迁移，`schema.sql` 是供全新数据库使用的快照。`migrations/subscriptions/` 持有订阅库迁移。账户与设备、会话、流量和安全统计使用同一用户库中的 JOIN 或事务投影。
 
 ## 文件迁移与拆分
 

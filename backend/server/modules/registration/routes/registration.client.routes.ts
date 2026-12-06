@@ -6,16 +6,12 @@ import { cleanText } from "../../../shared/values.ts";
 import { normalizeAccountEmail, normalizeAccountPassword } from "../../account/index.ts";
 import { normalizeDeviceId } from "../../device/index.ts";
 import { normalizeRegistrationCode } from "../domain/registration.domain.ts";
-import { registerAccount, syncRegisteredDevice } from "../application/registration.service.ts";
+import { registerAccount } from "../application/registration.service.ts";
 
-export async function handleRegistration(path: string, request: Request, env: Env) {
+export async function handleRegistration(request: Request, env: Env) {
   const body = await readJsonObject(request);
   const deviceId = normalizeDeviceId(body.deviceId);
   if (!deviceId) return json({ ok: false, error: "invalid_device_id" }, 400);
-  if (path === "/api/account/sync" || (!body.email && !body.password)) {
-    const result = await syncRegisteredDevice(env, deviceId, body);
-    return json(result, result.ok ? 200 : result.error === "account_not_found" ? 404 : 403);
-  }
 
   const email = normalizeAccountEmail(body.email);
   const password = normalizeAccountPassword(body.password);

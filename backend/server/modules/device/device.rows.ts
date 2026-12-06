@@ -6,17 +6,6 @@ interface DeviceFields {
   app_version: string;
 }
 
-export interface DeviceContextRow extends DeviceFields {
-  device_row_id: number;
-  device_id: string;
-  user_id: number | null;
-  uid: string | null;
-  user_status: string | null;
-  user_registered: number;
-  device_banned: number;
-  block_reason: string;
-}
-
 export interface AccountDeviceRow extends DeviceFields {
   id: number;
   last_seen_at: string | null;

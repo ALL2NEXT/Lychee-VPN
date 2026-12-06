@@ -1,7 +1,7 @@
 import type { Env } from "../../../infrastructure/runtime/env.ts";
 import { isAppVersionAtLeast } from "../../../shared/app-version.ts";
-import { beijingTimestamp } from "../../../shared/time.ts";
-import { authorizeClient } from "../../security/index.ts";
+import { beijingTimestamp, isFutureTimestamp } from "../../../shared/time.ts";
+import type { AuthContext } from "../../session/index.ts";
 import { subscriptionGroupAccessError } from "../domain/subscription-access.ts";
 import { autoRenameSubscriptionContent, deduplicateSubscriptionContent } from "../format/content.ts";
 import { readState, writeState } from "../repository/state.repository.ts";
@@ -16,10 +16,15 @@ const hasSubscriptionData = (source: SubscriptionSource) =>
 const isLocalSubscription = (source: SubscriptionSource) =>
   source.sourceType === "content" || Boolean(source.content);
 
-export async function readClientSubscriptionCatalog(env: Env, deviceId: string) {
-  const authorization = await authorizeClient(env, deviceId);
-  if (!authorization.ok) return authorization;
-  const { access } = authorization;
+function subscriptionAccess(auth: AuthContext) {
+  return {
+    accountStatus: "normal" as const, identityType: auth.identityType,
+    vipActive: isFutureTimestamp(auth.vipExpiresAt), appVersion: auth.appVersion,
+  };
+}
+
+export async function readClientSubscriptionCatalog(env: Env, auth: AuthContext) {
+  const access = subscriptionAccess(auth);
   let state = await readState(env);
   let groups = state.subscriptionGroups.filter((group) =>
     subscriptionGroupAccessError(group, access, isAppVersionAtLeast) === null
@@ -82,7 +87,7 @@ export async function readClientSubscriptionCatalog(env: Env, deviceId: string) 
   } as const;
 }
 
-export async function downloadManagedSubscription(env: Env, suffix: string, deviceId: string) {
+export async function downloadManagedSubscription(env: Env, suffix: string, auth: AuthContext) {
   const state = await readState(env);
   const group = state.subscriptionGroups.find((item) =>
     item.subscriptions.some((itemSource) => itemSource.id === suffix));
@@ -91,10 +96,7 @@ export async function downloadManagedSubscription(env: Env, suffix: string, devi
     return { error: "subscription_not_found" } as const;
   }
 
-  if (!deviceId) return { ok: false, error: "device_id_required" } as const;
-  const authorization = await authorizeClient(env, deviceId);
-  if (!authorization.ok) return authorization;
-  const { access } = authorization;
+  const access = subscriptionAccess(auth);
   const accessError = subscriptionGroupAccessError(group, access, isAppVersionAtLeast);
   if (accessError === "account_access_denied") {
     return {

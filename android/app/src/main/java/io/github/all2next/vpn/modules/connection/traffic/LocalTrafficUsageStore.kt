@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import io.github.all2next.vpn.shared.model.BackendSessionRef
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -21,6 +22,8 @@ data class PendingDailyTrafficRecord(
     var endedAt: Long,
     var uploadBytes: Long,
     var downloadBytes: Long,
+    val accountUid: String? = null,
+    val backendUrl: String? = null,
 )
 
 object LocalTrafficUsageStore {
@@ -39,11 +42,12 @@ object LocalTrafficUsageStore {
     ).type
 
     /** Adds only the newly observed bytes to today's pending record. */
-    fun addDelta(
+    internal fun addDelta(
         context: Context,
         timestamp: Long,
         uploadBytes: Long,
         downloadBytes: Long,
+        owner: BackendSessionRef?,
     ): Boolean {
         val uploadDelta = uploadBytes.coerceAtLeast(0L)
         val downloadDelta = downloadBytes.coerceAtLeast(0L)
@@ -53,12 +57,16 @@ object LocalTrafficUsageStore {
             val preferences = preferences(context)
             val records = read(preferences)
             val day = dayKey(timestamp)
-            val record = records.values.firstOrNull { it.day == day }
+            val record = records.values.firstOrNull {
+                it.day == day && it.accountUid == owner?.uid && it.backendUrl == owner?.backendUrl
+            }
                 ?: PendingDailyTrafficRecord(
                     day = day,
                     endedAt = timestamp,
                     uploadBytes = 0L,
                     downloadBytes = 0L,
+                    accountUid = owner?.uid,
+                    backendUrl = owner?.backendUrl,
                 ).also { records[it.id] = it }
 
             record.endedAt = maxOf(record.endedAt, timestamp)
@@ -106,6 +114,8 @@ object LocalTrafficUsageStore {
                     endedAt = current.endedAt,
                     uploadBytes = remainingUpload,
                     downloadBytes = remainingDownload,
+                    accountUid = current.accountUid,
+                    backendUrl = current.backendUrl,
                 )
                 records[remainder.id] = remainder
             }

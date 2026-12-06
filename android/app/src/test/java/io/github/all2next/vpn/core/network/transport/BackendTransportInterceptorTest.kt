@@ -3,11 +3,16 @@ package io.github.all2next.vpn.core.network.transport
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import io.github.all2next.vpn.core.network.auth.BackendAuthInterceptor
+import io.github.all2next.vpn.core.network.auth.BackendSessionAccess
+import io.github.all2next.vpn.shared.model.BackendSessionRef
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.RecordedRequest
 import okio.ByteString.Companion.toByteString
 import org.junit.Assert.*
 import org.junit.Test
@@ -176,6 +181,88 @@ class BackendTransportInterceptorTest {
             client.newCall(Request.Builder().url(second.url("/api/client")).build()).execute().close()
             assertEquals(2, first.requestCount)
             assertEquals(2, second.requestCount)
+        } }
+    }
+
+    @Test fun decrypted401TriggersOneRefreshAndOneFreshEncryptedRetry() {
+        MockWebServer().use { server ->
+            server.enqueue(key())
+            server.enqueue(encrypted("""{"error":"access_token_expired"}""", 401))
+            server.enqueue(encrypted("""{"ok":true}""")) // Refresh call
+            server.enqueue(encrypted("""{"error":"invalid_access_token"}""", 401))
+            val crypto = Crypto()
+            val backendUrl = server.url("/").toString().trimEnd('/')
+            val session = BackendSessionRef(backendUrl, "owner")
+            val old = "a".repeat(43)
+            val rotated = "b".repeat(43)
+            var refreshCount = 0
+            lateinit var client: OkHttpClient
+            val tokens = object : BackendSessionAccess {
+                override fun accessToken(session: BackendSessionRef, rejectedToken: String?): String {
+                    if (rejectedToken == null) return old
+                    assertEquals(old, rejectedToken)
+                    refreshCount++
+                    val refresh = Request.Builder().url(server.url("/api/account/refresh"))
+                        .post("""{"refreshToken":"fixture"}""".toRequestBody()).build()
+                    client.newCall(refresh).execute().use { assertTrue(it.isSuccessful) }
+                    return rotated
+                }
+                override fun checkCurrent(session: BackendSessionRef) = Unit
+                override fun invalidate(session: BackendSessionRef, reason: String) = fail("unexpected invalidation")
+                override fun backendChanged() = Unit
+            }
+            client = client({ backendUrl }, crypto).newBuilder()
+                .apply { interceptors().add(0, BackendAuthInterceptor(server.url("/"), { backendUrl }) { tokens }) }
+                .build()
+            val request = Request.Builder().url(server.url("/api/client"))
+                .tag(BackendSessionRef::class.java, session).build()
+            client.newCall(request).execute().use { response ->
+                assertEquals(401, response.code)
+                assertNull(response.request.header("Authorization"))
+            }
+            assertEquals(1, refreshCount)
+            assertEquals(3, crypto.created)
+            assertEquals(3, crypto.closed)
+            assertEquals(listOf("/api/client", "/api/account/refresh", "/api/client"),
+                crypto.plaintexts.map { it["path"].asString })
+            assertEquals("Bearer $old", crypto.plaintexts[0]["authorization"].asString)
+            assertFalse(crypto.plaintexts[1].has("authorization"))
+            assertEquals("Bearer $rotated", crypto.plaintexts[2]["authorization"].asString)
+            repeat(4) { assertNull(server.takeRequest().getHeader("Authorization")) }
+        }
+    }
+
+    @Test fun ordinary401DoesNotRefreshAndTaggedCallsAreBlockedOnOtherOrigins() {
+        MockWebServer().use { server -> MockWebServer().use { external ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = if (request.path == "/api/transport/key") {
+                    key()
+                } else {
+                    encrypted("""{"error":"invalid_account_password"}""", 401)
+                }
+            }
+            val backendUrl = server.url("/").toString().trimEnd('/')
+            val session = BackendSessionRef(backendUrl, "owner")
+            val tokens = object : BackendSessionAccess {
+                override fun accessToken(session: BackendSessionRef, rejectedToken: String?): String {
+                    assertNull(rejectedToken)
+                    return "a".repeat(43)
+                }
+                override fun checkCurrent(session: BackendSessionRef) = Unit
+                override fun invalidate(session: BackendSessionRef, reason: String) = fail("unexpected invalidation")
+                override fun backendChanged() = Unit
+            }
+            val client = client({ backendUrl }, Crypto()).newBuilder()
+                .apply { interceptors().add(0, BackendAuthInterceptor(server.url("/"), { backendUrl }) { tokens }) }
+                .build()
+            val request = Request.Builder().url(server.url("/api/account/delete"))
+                .tag(BackendSessionRef::class.java, session).post("{}".toRequestBody()).build()
+            client.newCall(request).execute().use { assertEquals(401, it.code) }
+            assertEquals(2, server.requestCount)
+            expectFailure {
+                client.newCall(request.newBuilder().url(external.url("/api/account/delete")).build()).execute().close()
+            }
+            assertEquals(0, external.requestCount)
         } }
     }
 

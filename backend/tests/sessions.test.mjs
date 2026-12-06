@@ -1,0 +1,340 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { DatabaseSync } from "node:sqlite";
+import { setTimeout } from "node:timers/promises";
+import test from "node:test";
+import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { buildLinux } from "../scripts/build-linux.mjs";
+import { USER_SCHEMA_STATEMENTS, USER_SCHEMA_VERSION } from "../server/infrastructure/storage/user-schema.ts";
+import { pruneSessionData } from "../server/modules/session/index.ts";
+import { SYSTEM_LOG_SETTINGS_KEY } from "../server/modules/system-log/system-log-settings.repository.ts";
+
+const hash = (value) => createHash("sha256").update(value).digest("hex");
+const deviceA = "a".repeat(64);
+const deviceB = "b".repeat(64);
+const deviceC = "c".repeat(64);
+const password = "sample-password-123";
+const credentials = { email: "alice@example.test", password, deviceId: deviceA };
+
+function dispatcher(fetch, base = "https://test.invalid") {
+  return async (path, options = {}) => {
+    const { method = "GET", body, access, admin, ip = "203.0.113.35" } = options;
+    const headers = { "cf-connecting-ip": ip };
+    if (access) headers.authorization = `Bearer ${access}`;
+    if (admin) headers.authorization = "Bearer sample-admin-key";
+    if (body) headers["content-type"] = "application/json";
+    const response = await fetch(base + path, { method, headers, body: body && JSON.stringify(body) });
+    const value = await response.json();
+    return { ...value, accountStatus: value.status, status: response.status, headers: response.headers };
+  };
+}
+
+function accountApi(call) {
+  const post = (action, body, access) => call(`/api/account/${action}`, { method: "POST", body, access });
+  return {
+    register: (body = credentials) => post("register", body),
+    login: (body = credentials) => post("login", body),
+    refresh: (session) => post("refresh", { refreshToken: session.refreshToken }),
+    logout: (session) => post("logout", undefined, session.accessToken),
+    sync: (session, profile = {}) => post("sync", profile, session.accessToken),
+  };
+}
+
+async function expectError(result, status, code) {
+  const response = await result;
+  assert.equal(response.status, status);
+  assert.equal(response.error, code);
+  assert.equal(response.session, undefined);
+  return response;
+}
+
+test("D1 Worker issues, rotates, revokes and scopes user sessions by account and device", async (t) => {
+  const root = fileURLToPath(new URL("../.wrangler/build/", import.meta.url));
+  const worker = new Miniflare(convertV4MiniflareOptions({
+    cf: false, modulesRoot: root,
+    modules: [
+      { type: "ESModule", path: join(root, "serverless.js") },
+      ...readdirSync(root).filter((name) => /\.(html|css|client\.js)$/.test(name))
+        .map((name) => ({ type: "Text", path: join(root, name) })),
+    ],
+    compatibilityDate: "2026-08-14", compatibilityFlags: ["nodejs_compat"],
+    kvNamespaces: ["CONFIG"], d1Databases: ["USERS_DB"],
+    bindings: { ADMIN_PATH: "local-admin", ADMIN_TOKEN: "sample-admin-key" },
+  }));
+  t.after(() => worker.dispose());
+  const db = await worker.getD1Database("USERS_DB");
+  const kv = await worker.getKVNamespace("CONFIG");
+  const call = dispatcher((...args) => worker.dispatchFetch(...args));
+  const api = accountApi(call);
+  const find = (session) => db.prepare("SELECT * FROM user_sessions_mb WHERE access_token_hash = ?")
+    .bind(hash(session.accessToken)).first();
+  const registered = await api.register();
+  const alice = registered.account;
+  let first = registered.session;
+  let other = (await api.login({ ...credentials, deviceId: deviceB })).session;
+  const bob = await api.register({ email: "bob@example.test", password, deviceId: deviceC });
+  assert.equal(registered.status, 200);
+  assert.equal(registered.headers.get("cache-control"), "no-store");
+  assert.equal(first.tokenType, "Bearer");
+  assert.equal(first.expiresIn, 900);
+  for (const token of [first.accessToken, first.refreshToken, other.accessToken]) assert.match(token, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(new Set([first.accessToken, first.refreshToken, other.accessToken]).size, 3);
+  const row = await find(first);
+  assert.equal(row.access_token_hash, hash(first.accessToken));
+  assert.equal(row.refresh_token_hash, hash(first.refreshToken));
+  assert.equal(Date.parse(row.refresh_expires_at) - Date.parse(row.created_at), 30 * 86_400_000);
+  assert.equal(Date.parse(row.absolute_expires_at) - Date.parse(row.created_at), 90 * 86_400_000);
+  assert.equal((await api.sync(first)).account.uid, alice.uid);
+  assert.equal((await find(first)).last_used_at, row.last_used_at);
+  await expectError(api.login({ ...credentials, password: "incorrect-password" }), 401, "invalid_login_credentials");
+  await expectError(call("/api/client"), 401, "access_token_required");
+  await expectError(call("/api/client", { access: "bad-value" }), 401, "invalid_access_token");
+  await expectError(call("/api/client", { access: first.refreshToken }), 401, "invalid_access_token");
+  await expectError(api.refresh({ refreshToken: first.accessToken }), 401, "invalid_refresh_token");
+  await expectError(call("/local-admin/api/users", { access: first.accessToken }), 401, "unauthorized");
+
+  await t.test("expired access refreshes, the current tokens are replaced, and a replay revokes only that session", async () => {
+    const past = new Date(Date.now() - 1_000).toISOString();
+    await db.prepare("UPDATE user_sessions_mb SET access_expires_at = ? WHERE id = ?").bind(past, row.id).run();
+    await expectError(api.sync(first), 401, "access_token_expired");
+    const refreshed = await api.refresh(first);
+    assert.equal(refreshed.status, 200);
+    assert.equal(refreshed.session.absoluteExpiresAt, first.absoluteExpiresAt);
+    assert.notEqual(refreshed.session.accessToken, first.accessToken);
+    assert.notEqual(refreshed.session.refreshToken, first.refreshToken);
+    await expectError(api.sync(first), 401, "invalid_access_token");
+    assert.equal((await api.sync(refreshed.session)).account.uid, alice.uid);
+    const history = await db.prepare("SELECT * FROM user_session_refresh_history_mb WHERE session_id = ?").bind(row.id).first();
+    assert.equal(history.token_hash, hash(first.refreshToken));
+    assert.match(history.used_at, /Z$/);
+    await expectError(api.refresh(first), 401, "session_revoked");
+    await expectError(api.sync(refreshed.session), 401, "session_revoked");
+    assert.equal((await find(refreshed.session)).revoke_reason, "refresh_token_replay");
+    assert.equal((await api.sync(other)).account.uid, alice.uid);
+    first = (await api.login()).session;
+  });
+
+  await t.test("concurrent reuse has one winner and replay revokes the winning rotation", async () => {
+    const replies = await Promise.all([api.refresh(first), api.refresh(first)]);
+    assert.deepEqual(replies.map((reply) => reply.status).sort(), [200, 401]);
+    const winner = replies.find((reply) => reply.status === 200).session;
+    assert.equal(replies.find((reply) => reply.status === 401).error, "session_revoked");
+    await expectError(api.sync(winner), 401, "session_revoked");
+    assert.equal((await api.sync(other)).status, 200);
+    first = (await api.login()).session;
+  });
+
+  await t.test("subscriptions, notifications, security reports and profile changes use the verified owner", async () => {
+    const forged = { uid: bob.account.uid, deviceId: deviceC };
+    assert.equal((await api.sync(first, forged)).account.uid, alice.uid);
+    assert.equal((await call("/api/account/profile", { method: "PATCH", access: first.accessToken,
+      body: { ...forged, nickname: "Alice" } })).account.uid, alice.uid);
+    assert.notEqual((await api.sync(bob.session)).account.nickname, "Alice");
+    const newNotice = await call("/local-admin/api/notifications", { method: "POST", admin: true,
+      body: { title: "News", body: "New release", status: "published" } });
+    assert.equal(newNotice.status, 201);
+    await expectError(call(`/api/client/notifications?deviceId=${deviceC}`), 401, "access_token_required");
+    const aliceFeed = await call("/api/client/notifications", { access: first.accessToken });
+    assert.equal(aliceFeed.unreadCount, 1);
+    const read = await call(`/api/client/notifications/${aliceFeed.items[0].id}/read?uid=${bob.account.uid}`,
+      { method: "POST", access: first.accessToken });
+    assert.equal(read.ok, true);
+    assert.equal((await call("/api/client/notifications", { access: first.accessToken })).unreadCount, 0);
+    assert.equal((await call("/api/client/notifications", { access: bob.session.accessToken })).unreadCount, 1);
+    assert.equal((await call("/api/client/notifications/read-all", { method: "POST", access: bob.session.accessToken })).ok, true);
+    const vip = await call("/local-admin/api/vip-codes", { method: "POST", admin: true, body: { count: 1, durationDays: 7 } });
+    const activated = await call("/api/account/activate-vip", { method: "POST", access: first.accessToken,
+      body: { ...forged, code: vip.codes[0] } });
+    assert.equal(activated.account.uid, alice.uid);
+    assert.equal(activated.account.vipActive, true);
+    assert.equal((await api.sync(bob.session)).account.vipActive, false);
+    assert.equal((await call("/api/account/security-report", { method: "POST", access: first.accessToken,
+      body: { ...forged, codes: ["root_uid"] } })).status, 200);
+    assert.equal(await db.prepare("SELECT device_id FROM client_security_reports_mb").first("device_id"), deviceA);
+    await expectError(call("/api/account/delete", { method: "POST", access: first.accessToken,
+      body: { ...forged, password: "wrong" } }), 401, "invalid_account_password");
+  });
+
+  await t.test("logout, device transfers, device bans, password changes and user bans revoke existing sessions", async () => {
+    const endedAt = Date.now();
+    const usage = await call("/api/account/report", { method: "POST", access: first.accessToken,
+      body: { sessionId: "vpn-usage", startedAt: endedAt - 60_000, endedAt, uploadBytes: 64, downloadBytes: 128 } });
+    assert.equal(usage.stored, true);
+    assert.equal((await api.logout(first)).status, 200);
+    await expectError(api.sync(first), 401, "session_revoked");
+    await expectError(api.refresh(first), 401, "session_revoked");
+    assert.equal((await find(first)).revoke_reason, "logout");
+    assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM user_devices_mb").first("n"), 3);
+    assert.equal((await api.sync(other)).account.traffic.total.totalBytes, 192);
+
+    first = (await api.login()).session;
+    const transferred = (await api.login({ email: "bob@example.test", password, deviceId: deviceA })).session;
+    await expectError(api.sync(first), 401, "session_revoked");
+    assert.equal((await api.sync(transferred)).account.uid, bob.account.uid);
+    assert.equal((await api.sync(other)).account.uid, alice.uid);
+    first = (await api.login()).session;
+    await expectError(api.refresh(transferred), 401, "session_revoked");
+
+    await db.prepare(`INSERT INTO device_bans_mb (device_row_id, source_uid, reason, banned_at)
+      VALUES (?, ?, 'test-ban', ?)`).bind(row.device_row_id, alice.uid, new Date().toISOString()).run();
+    await expectError(api.sync(first), 403, "device_banned");
+    await expectError(api.refresh(first), 403, "device_banned");
+    assert.equal((await api.sync(other)).status, 200);
+    await db.prepare("UPDATE device_bans_mb SET lifted_at = ? WHERE device_row_id = ?")
+      .bind(new Date().toISOString(), row.device_row_id).run();
+    await expectError(api.sync(first), 401, "session_revoked");
+
+    const passwordHash = await db.prepare("SELECT password_hash FROM users_mb WHERE uid = ?").bind(alice.uid).first("password_hash");
+    await db.prepare("UPDATE users_mb SET password_hash = 'changed' WHERE uid = ?").bind(alice.uid).run();
+    await expectError(api.refresh(other), 401, "session_revoked");
+    assert.equal((await find(other)).revoke_reason, "password_changed");
+    await db.prepare("UPDATE users_mb SET password_hash = ? WHERE uid = ?").bind(passwordHash, alice.uid).run();
+    first = (await api.login()).session;
+    other = (await api.login({ ...credentials, deviceId: deviceB })).session;
+    const ban = `/local-admin/api/users/${alice.uid}/ban`;
+    assert.equal((await call(ban, { method: "POST", admin: true })).accountStatus, "banned");
+    await expectError(api.sync(first), 403, "account_banned");
+    await expectError(api.refresh(other), 403, "account_banned");
+    await call(ban, { method: "DELETE", admin: true });
+    await expectError(api.sync(first), 401, "session_revoked");
+    await expectError(api.refresh(other), 401, "session_revoked");
+    assert.equal((await api.sync(bob.session)).status, 200);
+  });
+
+  await t.test("absolute and refresh expiration, user and device cascade deletion", async () => {
+    first = (await api.login()).session;
+    await db.prepare("UPDATE user_sessions_mb SET absolute_expires_at = ? WHERE id = ?")
+      .bind(new Date(Date.now() + 60_000).toISOString(), (await find(first)).id).run();
+    const capped = (await api.refresh(first)).session;
+    assert.ok(capped.expiresIn <= 60);
+    assert.equal(capped.refreshExpiresAt, capped.absoluteExpiresAt);
+    await db.prepare("UPDATE user_sessions_mb SET absolute_expires_at = ? WHERE id = ?")
+      .bind(new Date(Date.now() - 1_000).toISOString(), (await find(capped)).id).run();
+    await expectError(api.refresh(capped), 401, "session_expired");
+    await expectError(api.sync(capped), 401, "session_expired");
+    other = (await api.login({ ...credentials, deviceId: deviceB })).session;
+    const otherRow = await find(other);
+    await db.prepare("UPDATE user_sessions_mb SET refresh_expires_at = ? WHERE id = ?")
+      .bind(new Date(Date.now() - 1_000).toISOString(), otherRow.id).run();
+    await expectError(api.refresh(other), 401, "refresh_token_expired");
+    await db.prepare("DELETE FROM user_devices_mb WHERE id = ?").bind(otherRow.device_row_id).run();
+    assert.equal(await find(other), null);
+    const deleted = await call("/api/account/delete", { method: "POST", access: bob.session.accessToken,
+      body: { uid: alice.uid, deviceId: deviceA, password } });
+    assert.equal(deleted.status, 200);
+    assert.equal(await find(bob.session), null);
+    assert.equal(await db.prepare("SELECT uid FROM users_mb WHERE uid = ?").bind(alice.uid).first("uid"), alice.uid);
+  });
+
+  await t.test("request details exclude secrets in success responses, headers, and refresh bodies", async () => {
+    await kv.put(SYSTEM_LOG_SETTINGS_KEY, JSON.stringify({ categories: { request: true, outbound: false },
+      details: { requestUrl: true, requestHeaders: true, requestBody: true, responseHeaders: true, responseBody: true } }));
+    const signedIn = (await api.login()).session;
+    const rotated = (await api.refresh(signedIn)).session;
+    await call("/api/account/sync?accessToken=fixture-query-secret", { method: "POST", access: rotated.accessToken,
+      body: { appVersion: "4.0.0", extra: { password: "nested-fixture-secret" } } });
+    let captured = "";
+    for (let i = 0; i < 100; i++) {
+      const parts = (await db.prepare("SELECT content FROM system_log_payload_parts_mb").all()).results;
+      captured = parts.map((part) => part.content).join("\n");
+      if (captured.includes("[REDACTED]") && captured.includes("/api/account/refresh")) break;
+      await setTimeout(20);
+    }
+    assert.ok(captured.includes("[REDACTED]"));
+    assert.ok(captured.includes("/api/account/refresh"));
+    for (const secret of [password, signedIn.accessToken, signedIn.refreshToken, rotated.accessToken, rotated.refreshToken,
+      "nested-fixture-secret", "fixture-query-secret"]) assert.equal(captured.includes(secret), false);
+    assert.doesNotMatch(captured, /\["(?:proxy-)?authorization",/i);
+  });
+
+  await t.test("scheduled cleanup cascades expired sessions and preserves rotated hashes for live sessions", async () => {
+    await db.prepare("INSERT INTO api_rate_limits_mb VALUES ('old', 1, 1, 2)").run();
+    const live = await db.prepare(`SELECT COUNT(*) AS n FROM user_session_refresh_history_mb h
+      JOIN user_sessions_mb s ON s.id = h.session_id WHERE s.revoked_at IS NULL`).first("n");
+    assert.equal(live, 1);
+    await pruneSessionData({ USERS_DB: db });
+    assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM user_sessions_mb WHERE absolute_expires_at <= ?")
+      .bind(new Date().toISOString()).first("n"), 0);
+    assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM api_rate_limits_mb WHERE bucket_key = 'old'").first("n"), 0);
+    assert.equal(await db.prepare(`SELECT COUNT(*) AS n FROM user_session_refresh_history_mb h
+      JOIN user_sessions_mb s ON s.id = h.session_id WHERE s.revoked_at IS NULL`).first("n"), live);
+  });
+});
+
+test("Linux entry on SQLite migrates v31, rotates and revokes sessions, and rate limits by ingress IP", async (t) => {
+  const manual = new DatabaseSync(":memory:");
+  const runtime = new DatabaseSync(":memory:");
+  t.after(() => { manual.close(); runtime.close(); });
+  manual.exec(readFileSync(new URL("../schema.sql", import.meta.url), "utf8"));
+  for (const sql of USER_SCHEMA_STATEMENTS) runtime.exec(sql);
+  const schemaObjects = (db) => db.prepare("SELECT name, sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name")
+    .all().map(({ name, sql }) => [name, sql.replace(/\s+/g, " ").replace(/\s*([(),;])\s*/g, "$1").trim()]);
+  assert.deepEqual(schemaObjects(manual), schemaObjects(runtime));
+
+  const directory = mkdtempSync(join(tmpdir(), "lychee-session-test-"));
+  const db = new DatabaseSync(join(directory, "users.sqlite"));
+  let child;
+  let stopped;
+  t.after(async () => {
+    if (child) { child.kill(); await stopped; }
+    db.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  for (const sql of USER_SCHEMA_STATEMENTS) db.exec(sql);
+  db.exec(`DROP TRIGGER trg_user_sessions_record_refresh_mb;
+    DROP TRIGGER trg_user_sessions_replace_device_mb;
+    DROP INDEX idx_user_sessions_mb_refresh_expiry;
+    UPDATE app_schema_mb SET version = 31 WHERE component = 'users';
+    INSERT INTO system_log_payload_parts_mb VALUES ('old', '2026-01-01', 0, 1, 'old raw capture');`);
+  await buildLinux(directory);
+  const socket = createServer().listen(0, "127.0.0.1");
+  await once(socket, "listening");
+  const { port } = socket.address();
+  await new Promise((done) => socket.close(done));
+
+  child = spawn(process.execPath, [join(directory, "server.mjs")], {
+    env: { ...process.env, HOST: "127.0.0.1", PORT: String(port), ADMIN_PATH: "local-admin",
+      ADMIN_TOKEN: "sample-admin-key", LINUX_DATA_DIR: directory, CLIENT_TRANSPORT_PRIVATE_KEY: "" },
+    windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+  });
+  stopped = once(child, "exit");
+  let diagnostics = "";
+  child.stderr.on("data", (data) => { diagnostics += data; });
+  const base = `http://127.0.0.1:${port}`;
+  const health = () => fetch(`${base}/health`).then((response) => response.json()).catch(() => null);
+  let healthy;
+  for (let i = 0; i < 100 && child.exitCode == null; i++) {
+    healthy = await health();
+    if (healthy?.ok) break;
+    await setTimeout(30);
+  }
+  assert.equal(healthy?.database.schemaVersion, USER_SCHEMA_VERSION, diagnostics);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM system_log_payload_parts_mb").get().n, 0);
+  const call = dispatcher(fetch, base);
+  const api = accountApi(call);
+  const { account, session } = await api.register();
+  assert.equal((await api.sync(session)).account.uid, account.uid);
+  const rotated = (await api.refresh(session)).session;
+  await expectError(api.sync(session), 401, "invalid_access_token");
+  assert.equal((await api.sync(rotated)).status, 200);
+  assert.equal(db.prepare("SELECT token_hash FROM user_session_refresh_history_mb").get().token_hash, hash(session.refreshToken));
+  await expectError(api.refresh(session), 401, "session_revoked");
+
+  const untilNextMinute = 60_000 - (Date.now() % 60_000);
+  if (untilNextMinute < 5_000) await setTimeout(untilNextMinute + 100);
+  const hits = await Promise.all(Array.from({ length: 22 }, (_, i) => call("/api/account/login", { method: "POST",
+    body: { ...credentials, email: `unknown-${i}@example.test`, deviceId: hash(String(i)), password: "incorrect-password" },
+  }).then((reply) => reply.status)));
+  assert.equal(hits.filter((status) => status === 401).length, 20);
+  assert.equal(hits.filter((status) => status === 429).length, 2);
+  const tooMany = await expectError(api.login(), 429, "rate_limited");
+  assert.ok(Number(tooMany.headers.get("retry-after")) > 0);
+  assert.equal((await call("/api/account/login", { ip: "203.0.113.50", method: "POST", body: credentials })).status, 200);
+});

@@ -23,7 +23,7 @@ function normalizeDraft(entry: SystemLogDraft) {
     ip: truncate(entry.ip, 64),
     userUid: truncate(entry.userUid, 64),
     deviceId: truncate(entry.deviceId, 64),
-    identitySource: entry.identitySource === "login" || entry.identitySource === "device"
+    identitySource: ["login", "session", "registration"].includes(entry.identitySource ?? "")
       ? entry.identitySource : "",
     userAgent: truncate(entry.userAgent, 300),
     message: truncate(entry.message, 300),

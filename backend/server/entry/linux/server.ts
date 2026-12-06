@@ -5,6 +5,7 @@ import { fileURLToPath, URL as NodeURL } from "node:url";
 import { resolve } from "node:path";
 import { fetchBackend, scheduledBackend } from "../../app/bootstrap.ts";
 import { resolveAdminBasePath } from "../../infrastructure/http/admin-access.ts";
+import { normalizeClientIp } from "../../infrastructure/http/client-ip.ts";
 import { initializeUserSchema } from "../../infrastructure/storage/user-schema.ts";
 import type { BackendExecutionContext, Env } from "../../infrastructure/runtime/env.ts";
 import { createLinuxStorage } from "./storage.ts";
@@ -52,21 +53,25 @@ const executionContext = (): BackendExecutionContext => ({
 });
 
 function requestFromNode(message: IncomingMessage, signal: AbortSignal) {
+  const peerIp = normalizeClientIp(message.socket.remoteAddress);
+  const fromLocalProxy = peerIp === "127.0.0.1" || peerIp === "::1";
   const forwardedProto = message.headers["x-forwarded-proto"];
-  const proto = (Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto)
+  const proto = fromLocalProxy && (Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto)
     ?.split(",", 1)[0].trim().toLowerCase() === "https" ? "https" : "http";
   const authority = message.headers.host || `${host}:${port}`;
   const url = new URL(message.url || "/", `${proto}://${authority}`);
   const headers = new Headers();
   const hopByHopHeaders = new Set([
     "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
-    "te", "trailer", "transfer-encoding", "upgrade", "host",
+    "te", "trailer", "transfer-encoding", "upgrade", "host", "cf-connecting-ip",
   ]);
   for (const [name, value] of Object.entries(message.headers)) {
     if (value === undefined || hopByHopHeaders.has(name.toLowerCase())) continue;
     if (Array.isArray(value)) value.forEach((item) => headers.append(name, item));
     else headers.set(name, value);
   }
+  const clientIp = (fromLocalProxy ? normalizeClientIp(message.headers["cf-connecting-ip"]) : "") || peerIp;
+  if (clientIp) headers.set("cf-connecting-ip", clientIp);
 
   const method = message.method || "GET";
   const hasBody = method !== "GET" && method !== "HEAD";
@@ -113,7 +118,7 @@ const server = createServer((incoming, outgoing) => {
       if (outgoing.destroyed) return;
       console.error(JSON.stringify({
         message: "linux_http_request_failed",
-        error: error instanceof Error ? error.message : String(error),
+        error: error instanceof Error ? error.name : "Error",
       }));
       if (!outgoing.headersSent) {
         outgoing.statusCode = 500;

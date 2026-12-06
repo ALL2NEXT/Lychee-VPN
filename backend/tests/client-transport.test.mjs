@@ -27,7 +27,7 @@ const privateKey = await crypto.subtle.importKey("pkcs8", generated.privateKey,
   { name: "RSA-OAEP", hash: "SHA-256" }, false, ["decrypt"]);
 
 async function seal(path, {
-  method = "GET", body, timestamp = Date.now(),
+  method = "GET", body, timestamp = Date.now(), authorization,
 } = {}) {
   const keys = crypto.getRandomValues(new Uint8Array(64));
   const wrapped = new Uint8Array(await crypto.subtle.encrypt({ name: "RSA-OAEP" }, publicKey, keys));
@@ -37,7 +37,7 @@ async function seal(path, {
   const header = Buffer.concat([Buffer.from("REQ1"), Buffer.from([wrapped.length >> 8, wrapped.length & 255]), wrapped]);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const payload = encoder.encode(JSON.stringify({
-    method, path, timestamp,
+    method, path, timestamp, authorization,
     contentType: body === undefined ? "" : "application/json; charset=utf-8",
     body: body === undefined ? "" : Buffer.from(JSON.stringify(body)).toString("base64"),
   }));
@@ -78,8 +78,8 @@ test("客户端加密传输覆盖账号、查询参数、错误响应和持久�
     },
   }));
   t.after(() => mf.dispose());
-  const send = (packet, contentType = mediaType) => mf.dispatchFetch("https://worker.test/api/transport", {
-    method: "POST", headers: { "content-type": contentType, "user-agent": "Lychee" }, body: packet,
+  const send = (packet, contentType = mediaType, headers = {}) => mf.dispatchFetch("https://worker.test/api/transport", {
+    method: "POST", headers: { "content-type": contentType, "user-agent": "Lychee", ...headers }, body: packet,
   });
 
   await t.test("只公开公钥，配置密钥后拒绝明文业务请求", async () => {
@@ -94,18 +94,38 @@ test("客户端加密传输覆盖账号、查询参数、错误响应和持久�
   });
 
   const deviceId = "a".repeat(64);
-  await t.test("账号注册和配置查询均通过 AES-GCM，网络正文不含账号或设备信息", async () => {
+  let session;
+  let account;
+  const bearer = () => `Bearer ${session.accessToken}`;
+  await t.test("在 AES-GCM 中传输凭证，外层 Authorization 不参与鉴权", async () => {
     const registration = await seal("/api/account/register", { method: "POST", body: { deviceId, email: "transport@example.com", password: "test-password" } });
     assert.equal(registration.packet.includes(Buffer.from(deviceId)), false);
     const result = await open(await send(registration.packet), registration.responseKey);
     assert.equal(result.status, 200);
-    assert.equal(JSON.parse(result.body).ok, true);
+    const registered = JSON.parse(result.body);
+    assert.equal(registered.ok, true);
+    session = registered.session;
+    account = registered.account;
     assert.equal(result.packet.includes(Buffer.from(deviceId)), false);
+    assert.equal(result.packet.includes(Buffer.from(session.accessToken)), false);
+    assert.equal(result.packet.includes(Buffer.from(session.refreshToken)), false);
     const query = await seal(`/api/client?deviceId=${deviceId}`);
     assert.equal(query.packet.includes(Buffer.from("deviceId")), false);
-    const config = await open(await send(query.packet), query.responseKey);
-    assert.equal(config.status, 200);
-    assert.ok(Array.isArray(JSON.parse(config.body).subscriptions));
+    const missing = await open(await send(query.packet, mediaType, { authorization: bearer() }), query.responseKey);
+    assert.equal(missing.status, 401);
+    assert.equal(JSON.parse(missing.body).error, "access_token_required");
+
+    const sync = await seal("/api/account/sync", { method: "POST", body: {}, authorization: bearer() });
+    assert.equal(sync.packet.includes(Buffer.from(session.accessToken)), false);
+    const restored = await open(await send(sync.packet, mediaType, { authorization: "Bearer unrelated-outer-value" }), sync.responseKey);
+    assert.equal(restored.status, 200);
+    assert.equal(JSON.parse(restored.body).account.uid, account.uid);
+
+    const rotate = await seal("/api/account/refresh", { method: "POST", body: { refreshToken: session.refreshToken } });
+    assert.equal(rotate.packet.includes(Buffer.from(session.refreshToken)), false);
+    const refreshed = await open(await send(rotate.packet), rotate.responseKey);
+    assert.equal(refreshed.status, 200);
+    session = JSON.parse(refreshed.body).session;
   });
 
   await t.test("业务 400 错误也被加密且保留原状态码和 Content-Type", async () => {
@@ -132,12 +152,12 @@ test("客户端加密传输覆盖账号、查询参数、错误响应和持久�
     });
     assert.equal(saved.status, 200);
 
-    const catalog = await seal(`/api/client?deviceId=${deviceId}`);
+    const catalog = await seal("/api/client", { authorization: bearer() });
     const available = await open(await send(catalog.packet), catalog.responseKey);
     assert.equal(available.status, 200);
     const [source] = JSON.parse(available.body).subscriptions;
     assert.equal(source.id, "1");
-    const download = await seal(`/api/subscription/${source.id}?deviceId=${deviceId}`);
+    const download = await seal(`/api/subscription/${source.id}`, { authorization: bearer() });
     const subscription = await open(await send(download.packet), download.responseKey);
     assert.equal(subscription.status, 200);
     assert.equal(subscription.body, content);
@@ -160,10 +180,10 @@ test("客户端加密传输覆盖账号、查询参数、错误响应和持久�
   });
 
   await t.test("串行与并发重放都只接受一次", async () => {
-    const first = await seal(`/api/client?deviceId=${deviceId}`);
+    const first = await seal("/api/client", { authorization: bearer() });
     assert.equal((await send(first.packet)).status, 200);
     assert.equal((await send(first.packet)).status, 400);
-    const second = await seal(`/api/client?deviceId=${deviceId}`);
+    const second = await seal("/api/client", { authorization: bearer() });
     const results = await Promise.all([send(second.packet), send(second.packet)]);
     assert.deepEqual(results.map((response) => response.status).sort(), [200, 400]);
   });

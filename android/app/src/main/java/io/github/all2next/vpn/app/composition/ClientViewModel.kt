@@ -45,7 +45,7 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
     private val nodeDao = preloadNodeDao(application, viewModelScope)
     private val nodeRepository = NodeRepository(nodeDao)
     private val nodeTestResults = NodeTestResultsStore(nodeDao)
-    private val accountAccess = AccountManager(application) { NativeSecurityActions.flushPendingFindings(application) }
+    private val accountAccess = AccountManager.get(application)
     private val session = ConnectionSession(viewModelScope)
     private val selection = NodeSelectionPreferences(application)
     private val catalog = NodeCatalog(viewModelScope, selection, nodeRepository, session.activeConnectionNode)
@@ -124,6 +124,12 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
 
     init {
         locations.observeChanges()
+        viewModelScope.launch {
+            accountAccess.sessionStatus.collect { state ->
+                notifications.clearClientNotifications()
+                if (state.ref != null) NativeSecurityActions.flushPendingFindings(application)
+            }
+        }
         viewModelScope.launch {
             try {
                 catalog.markInitialized()

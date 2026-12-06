@@ -3,6 +3,7 @@ package io.github.all2next.vpn.modules.account.application
 import android.util.Log
 import io.github.all2next.vpn.modules.account.api.AccountSession
 import io.github.all2next.vpn.modules.account.api.AccountInfo
+import io.github.all2next.vpn.shared.model.BackendAppSettings
 import io.github.all2next.vpn.shared.model.VpnState
 import io.github.all2next.vpn.modules.account.data.AccountManager
 import kotlinx.coroutines.CancellationException
@@ -10,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /** Owns account actions, and startup authentication state. */
@@ -39,18 +41,41 @@ internal class AccountSessionCoordinator(
     private val _isStartupAccountActionInProgress = MutableStateFlow(false)
     override val isStartupAccountActionInProgress = _isStartupAccountActionInProgress.asStateFlow()
     private val _startupAccountAuthenticated = MutableStateFlow(
-        accountManager.currentAccount() != null || accountManager.isOfflineMode()
+        accountManager.requestSession() != null || accountManager.isOfflineMode()
     )
     override val startupAccountAuthenticated = _startupAccountAuthenticated.asStateFlow()
     private val _isSwitchingAccount = MutableStateFlow(false)
     override val isSwitchingAccount = _isSwitchingAccount.asStateFlow()
     private val _isDeletingAccount = MutableStateFlow(false)
     override val isDeletingAccount = _isDeletingAccount.asStateFlow()
+    private val _isLoggingOut = MutableStateFlow(false)
+    override val isLoggingOut = _isLoggingOut.asStateFlow()
+    private val _registrationSettings = MutableStateFlow(BackendAppSettings())
+    override val registrationSettings = _registrationSettings.asStateFlow()
     private val _accountMessage = MutableStateFlow<String?>(null)
     override val accountMessage = _accountMessage.asStateFlow()
 
+    init {
+        scope.launch {
+            accountManager.sessionStatus.collectLatest { state ->
+                _startupAccountAuthenticated.value = state.ref != null || accountManager.isOfflineMode()
+                if (state.ref == null) {
+                    accountManager.clearAccountDevices()
+                    state.loginReason?.let { _accountMessage.value = accountActionErrorMessage(IllegalStateException(it)) }
+                    if (!accountManager.isOfflineMode()) refreshRegistrationSettings()
+                }
+            }
+        }
+    }
+
+    private suspend fun refreshRegistrationSettings() {
+        _registrationSettings.value = BackendAppSettings()
+        runCatching { accountManager.registrationSettings(serviceRequestTimeoutMs.value) }
+            .onSuccess { _registrationSettings.value = it }
+    }
+
     override fun updateNickname(nickname: String) {
-        if (_isUpdatingNickname.value || _isActivatingVip.value) return
+        if (_isUpdatingNickname.value || _isActivatingVip.value || _isLoggingOut.value) return
         scope.launch {
             _isUpdatingNickname.value = true
             _accountMessage.value = null
@@ -73,7 +98,7 @@ internal class AccountSessionCoordinator(
     override fun activateVipCard(code: String) {
         if (
             _isActivatingVip.value || _isSyncingAccount.value || _isUpdatingNickname.value ||
-            _isSwitchingAccount.value || _isDeletingAccount.value
+            _isSwitchingAccount.value || _isDeletingAccount.value || _isLoggingOut.value
         ) return
         scope.launch {
             _isActivatingVip.value = true
@@ -101,7 +126,7 @@ internal class AccountSessionCoordinator(
             _isUpdatingNickname.value ||
             _isSwitchingAccount.value ||
             _isDeletingAccount.value ||
-            _isActivatingVip.value
+            _isActivatingVip.value || _isLoggingOut.value
         ) return
         scope.launch {
             _isSyncingAccount.value = true
@@ -220,7 +245,10 @@ internal class AccountSessionCoordinator(
         accountManager.setOfflineMode(false)
         accountManager.clearAccountDevices()
         _offlineModeEnabled.value = false
-        _startupAccountAuthenticated.value = false
+        _startupAccountAuthenticated.value = accountManager.requestSession() != null
+        scope.launch {
+            if (_startupAccountAuthenticated.value) loadStartupData() else refreshRegistrationSettings()
+        }
     }
 
     private fun runStartupAccountAction(action: suspend () -> AccountInfo) {
@@ -236,7 +264,7 @@ internal class AccountSessionCoordinator(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                Log.w(tag, "Startup account action failed", error)
+                Log.w(tag, "Startup account action failed: ${error.javaClass.simpleName}")
                 _accountMessage.value = startupAccountErrorMessage(error)
             } finally {
                 _isStartupAccountActionInProgress.value = false
@@ -249,7 +277,7 @@ internal class AccountSessionCoordinator(
     }
 
     override fun switchAccount(email: String, password: String) {
-        if (_isSwitchingAccount.value || _isDeletingAccount.value || _isActivatingVip.value) return
+        if (_isSwitchingAccount.value || _isDeletingAccount.value || _isActivatingVip.value || _isLoggingOut.value) return
         if (vpnState.value != VpnState.DISCONNECTED) {
             _accountMessage.value = "请先断开 VPN，再切换账户"
             return
@@ -265,7 +293,7 @@ internal class AccountSessionCoordinator(
                     timeoutMs = serviceRequestTimeoutMs.value
                 )
                 result.onFailure { error ->
-                    Log.w(tag, "Failed to switch account", error)
+                    Log.w(tag, "Failed to switch account: ${error.javaClass.simpleName}")
                     _accountMessage.value = accountActionErrorMessage(error)
                     refreshAccountDevices(force = true)
                 }
@@ -284,8 +312,24 @@ internal class AccountSessionCoordinator(
         }
     }
 
+    override fun logout() {
+        if (_isLoggingOut.value || _isSwitchingAccount.value || _isDeletingAccount.value) return
+        scope.launch {
+            _isLoggingOut.value = true
+            _accountMessage.value = null
+            try {
+                accountManager.logout(serviceRequestTimeoutMs.value).fold(
+                    onSuccess = { _accountMessage.value = "已退出登录" },
+                    onFailure = { _accountMessage.value = accountActionErrorMessage(it) }
+                )
+            } finally {
+                _isLoggingOut.value = false
+            }
+        }
+    }
+
     override fun deleteAccount(password: String, onDeleted: () -> Unit) {
-        if (_isDeletingAccount.value || _isSwitchingAccount.value || _isActivatingVip.value) return
+        if (_isDeletingAccount.value || _isSwitchingAccount.value || _isActivatingVip.value || _isLoggingOut.value) return
         if (vpnState.value != VpnState.DISCONNECTED) {
             _accountMessage.value = "请先断开 VPN，再注销账户"
             return
@@ -300,7 +344,7 @@ internal class AccountSessionCoordinator(
                     timeoutMs = serviceRequestTimeoutMs.value
                 )
                 result.onFailure { error ->
-                    Log.w(tag, "Failed to delete account", error)
+                    Log.w(tag, "Failed to delete account: ${error.javaClass.simpleName}")
                     _accountMessage.value = accountActionErrorMessage(error)
                     refreshAccountDevices(force = true)
                 }
@@ -350,13 +394,22 @@ internal class AccountSessionCoordinator(
             "backend_url_missing" -> "未配置服务地址"
             "invalid_login_credentials" -> "邮箱或密码错误"
             "invalid_account_password" -> "当前账户密码错误"
-            "account_banned" -> "账户已被封禁，无法切换"
+            "account_banned" -> "账户已被封禁"
+            "device_banned" -> "当前设备已被封禁"
+            "session_login_required", "session_expired", "refresh_token_expired", "invalid_refresh_token",
+            "session_revoked", "access_token_required" -> "登录已过期，请重新登录"
+            "backend_changed" -> "服务地址已切换，请重新登录"
+            "session_storage_unavailable" -> "无法读取或保存安全凭证，请重新登录"
+            "rate_limited" -> "操作过于频繁，请稍后重试"
+            "account_logout_failed" -> "退出登录失败，请重试"
             "account_not_found" -> "账户不存在，请重新同步账户"
             "account_not_registered" -> "账号已失效，请使用邮箱登录"
             "invalid_vip_activation_request" -> "VIP 卡密格式无效"
             "invalid_or_used_vip_card" -> "VIP 卡密无效或已兑换"
             "vip_activation_failed" -> "VIP 激活失败，请稍后重试"
-            else -> error.message ?: "账户操作失败"
+            else -> if (error is java.io.IOException || error is kotlinx.coroutines.TimeoutCancellationException) {
+                "暂时无法访问服务，请检查网络后重试"
+            } else "账户操作失败"
         }
     }
 

@@ -22,10 +22,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.BuildConfig
 import io.github.all2next.vpn.modules.node.api.OfficialNodeInventory
 import io.github.all2next.vpn.shared.model.BackendAppSettings
+import io.github.all2next.vpn.shared.model.BackendSessionRef
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeSource
 import io.github.all2next.vpn.shared.model.SubscriptionList
@@ -39,9 +39,8 @@ import io.github.all2next.vpn.modules.subscription.SubscriptionParser
 import io.github.all2next.vpn.modules.subscription.backendClientUrl
 import io.github.all2next.vpn.modules.subscription.subscriptionRequestDestination
 import io.github.all2next.vpn.modules.subscription.subscriptionCacheScope
-import io.github.all2next.vpn.modules.subscription.subscriptionRequestUrl
+import io.github.all2next.vpn.modules.subscription.SubscriptionRequestDestination
 import io.github.all2next.vpn.core.platform.network.NetworkUtils
-import retrofit2.HttpException
 
 /** Owns backend metadata and subscription persistence. */
 internal class SubscriptionDataLoader(
@@ -77,14 +76,17 @@ internal class SubscriptionDataLoader(
     var lastFetchedNodes: List<Node>? = null
         private set
     suspend fun loadCachedSubscriptionList(): SubscriptionList? {
-        val cachedJson = preferences.subscriptionListJson(currentCacheScope()).first() ?: return null
+        val session = accountManager.requestSession() ?: return null
+        val cachedJson = preferences.subscriptionListJson(cacheScope(session)).first() ?: return null
         return withContext(Dispatchers.Default) {
+            if (session !== accountManager.requestSession()) return@withContext null
             applyBackendConfig(cachedJson)
             subscriptionListParser.parse(cachedJson).getOrNull()
         }
     }
 
     suspend fun initialize(
+        session: BackendSessionRef,
         forceRefresh: Boolean = false,
         sourceId: String? = null,
         forceSourceRefresh: Boolean = false
@@ -93,9 +95,10 @@ internal class SubscriptionDataLoader(
             return false
         }
         return initializeMutex.withLock {
+            if (!isCurrent(session)) return@withLock false
             _isLoading.value = true
             try {
-                initializeInternal(forceRefresh, sourceId, forceSourceRefresh)
+                initializeInternal(session, forceRefresh, sourceId, forceSourceRefresh)
             } finally {
                 _isLoading.value = false
             }
@@ -103,22 +106,18 @@ internal class SubscriptionDataLoader(
     }
 
     private suspend fun initializeInternal(
+        session: BackendSessionRef,
         forceRefresh: Boolean = false,
         sourceId: String? = null,
         forceSourceRefresh: Boolean = false
     ): Boolean = coroutineScope {
-        discardCacheForChangedAccount()
-        val listRequest = async { fetchSubscriptionList(forceRefresh) }
-        val listResult = listRequest.await()
-        val subscriptionList = listResult.getOrNull()
-
-        if (subscriptionList == null) {
-            return@coroutineScope false
-        }
+        discardCacheForChangedAccount(session)
+        val subscriptionList = fetchSubscriptionList(session, forceRefresh).getOrNull() ?: return@coroutineScope false
+        if (!isCurrent(session)) return@coroutineScope false
 
         // 后台已经按账号、设备和版本筛选；客户端直接使用返回的可用列表。
         val accessibleSources = subscriptionList.sources
-        val cacheScope = currentCacheScope()
+        val cacheScope = cacheScope(session)
         val serverSubscriptionVersions = subscriptionList.subscriptionVersions
         val accessibleSourceIds = accessibleSources.mapTo(mutableSetOf()) { it.id }
         val storedSubscriptionVersions = preferences.officialSubscriptionVersions(cacheScope)
@@ -159,6 +158,7 @@ internal class SubscriptionDataLoader(
             return@coroutineScope true
         }
         val fetched = fetchAndPersistNodes(
+            session,
             subscriptionList.copy(sources = accessibleSources),
             sourcesToRefresh = targetSources,
             cachedNodes = cachedAccessibleNodes,
@@ -170,55 +170,45 @@ internal class SubscriptionDataLoader(
         fetched
     }
 
-    private suspend fun fetchSubscriptionList(forceRefresh: Boolean): Result<SubscriptionList> {
-        if (AppConfig.BACKEND_URL.isBlank()) {
-            return Result.failure(IllegalStateException("未配置订阅列表接口"))
-        }
-
+    private suspend fun fetchSubscriptionList(session: BackendSessionRef, forceRefresh: Boolean): Result<SubscriptionList> {
         return try {
             // 首次配置请求使用本机超时值，不能依赖本次响应下发的配置。
             val requestTimeoutMs = serviceRequestTimeoutMs.first()
             // 同步已登录设备，确保后台保存当前客户端版本和设备关联。
-            accountManager.syncCurrentAccount(requestTimeoutMs).getOrThrow()
-            discardCacheForChangedAccount()
-            val backendUrl = AppConfig.BACKEND_URL
-            val deviceId = accountManager.accountId()
-            val cacheScope = currentCacheScope()
+            accountManager.syncCurrentAccount(requestTimeoutMs, session).getOrThrow()
+            check(isCurrent(session)) { "account_changed" }
+            val scope = cacheScope(session)
             // 配置缓存只用于启动预览，实际刷新每次都获取后台最新的权限列表。
-            suspend fun request() = withTimeout(requestTimeoutMs) {
-                NetworkClient.service(SubscriptionApi::class.java).getBackendConfig(backendClientUrl(backendUrl, deviceId, forceRefresh))
+            val raw = withTimeout(requestTimeoutMs) {
+                NetworkClient.service(SubscriptionApi::class.java)
+                    .getBackendConfig(backendClientUrl(session.backendUrl, forceRefresh), session)
             }
-            var response = runCatching { request() }
-            if (response.isFailure) response = runCatching { request() }
-
-            val raw = response.getOrThrow()
-            check(cacheScope == currentCacheScope()) { "账号或后台已变化，请重新刷新线路" }
-            val parsed = withContext(Dispatchers.Default) {
-                subscriptionListParser.parse(raw).getOrThrow().also { applyBackendConfig(raw) }
-            }
-            preferences.setSubscriptionList(raw, cacheScope)
+            val parsed = withContext(Dispatchers.Default) { subscriptionListParser.parse(raw).getOrThrow() }
+            check(isCurrent(session) && scope == cacheScope(session)) { "account_changed" }
+            applyBackendConfig(raw)
+            preferences.setSubscriptionList(raw, scope)
             Result.success(parsed)
         } catch (error: Exception) {
             if (error is CancellationException &&
                 (error !is TimeoutCancellationException || !currentCoroutineContext().isActive)
             ) throw error
-            if (error is HttpException && error.code() in setOf(401, 403)) {
-                preferences.clearSubscriptionList()
-                preferences.setOfficialSubscriptionVersions(emptyMap(), currentCacheScope())
-                persistNodes(emptyList())
-            }
             Log.e(TAG, "Failed to fetch subscription list", error)
             Result.failure(error)
         }
     }
 
-    private fun currentCacheScope(): String = subscriptionCacheScope(
-        AppConfig.BACKEND_URL, accountManager.accountId(), accountManager.currentAccount(), BuildConfig.VERSION_NAME
+    private fun cacheScope(session: BackendSessionRef): String = subscriptionCacheScope(
+        session.backendUrl, accountManager.deviceId(),
+        accountManager.currentAccount()?.takeIf { it.uid == session.uid }, BuildConfig.VERSION_NAME
     )
 
-    private suspend fun discardCacheForChangedAccount() {
-        if (preferences.subscriptionListJson(currentCacheScope()).first() != null) return
+    private fun isCurrent(session: BackendSessionRef) = !accountManager.isOfflineMode() && session === accountManager.requestSession()
+
+    private suspend fun discardCacheForChangedAccount(session: BackendSessionRef) {
+        val previous = preferences.subscriptionListScope() ?: return
+        if (!isCurrent(session) || previous.startsWith("${session.backendUrl}\n${accountManager.deviceId()}\n${session.uid}\n")) return
         preferences.clearSubscriptionList()
+        _backendSettings.value = BackendAppSettings()
         persistNodes(emptyList())
     }
 
@@ -241,22 +231,22 @@ internal class SubscriptionDataLoader(
     }
 
     private suspend fun fetchNodesFromSubscriptions(
+        session: BackendSessionRef,
         sources: List<SubscriptionSource>
     ): Result<SubscriptionFetchResult> = coroutineScope {
         val requestTimeoutMs = serviceRequestTimeoutMs.first()
         val results = sources.map { subscription ->
             async {
-                val requestUrl = subscriptionRequestUrl(
-                    subscription.url, AppConfig.BACKEND_URL, accountManager.accountId()
-                )
-                val requestDestination = subscriptionRequestDestination(requestUrl, AppConfig.BACKEND_URL)
+                val requestUrl = subscription.url
+                val requestDestination = subscriptionRequestDestination(requestUrl, session.backendUrl)
                 var result = subscriptionParser.fetchAndParseForDestination(
                     requestUrl,
                     requestDestination,
                     requestTimeoutMs,
-                    userAgentMode = PersonalSourceUserAgentMode.AUTO
+                    userAgentMode = PersonalSourceUserAgentMode.AUTO,
+                    session = session
                 )
-                if (result.isFailure) {
+                if (result.isFailure && requestDestination == SubscriptionRequestDestination.THIRD_PARTY && isCurrent(session)) {
                     Log.w(
                         TAG,
                         "Subscription fetch failed, retrying: ${subscription.name}",
@@ -325,6 +315,7 @@ internal class SubscriptionDataLoader(
     }
 
     private suspend fun fetchAndPersistNodes(
+        session: BackendSessionRef,
         subscriptionList: SubscriptionList,
         sourcesToRefresh: List<SubscriptionSource> = subscriptionList.sources,
         cachedNodes: List<Node>,
@@ -344,7 +335,8 @@ internal class SubscriptionDataLoader(
             if (!NetworkUtils.isNetworkAvailable(context)) {
                 return false
             }
-            val result = fetchNodesFromSubscriptions(sourcesToRefresh)
+            val result = fetchNodesFromSubscriptions(session, sourcesToRefresh)
+            if (!isCurrent(session)) return false
             if (result.isFailure) {
                 val error = result.exceptionOrNull()
                 if (cachedNodes.isNotEmpty()) {
@@ -367,14 +359,11 @@ internal class SubscriptionDataLoader(
             }
             val connectedNode = activeNode()?.takeIf { it.source == NodeSource.SUBSCRIPTION }
             val mergedFetchedNodes = (retainedNodes + fetchedNodes).distinctBy(Node::id)
-            val shouldRetainConnectedNode = connectedNode != null &&
-                subscriptionList.sources.any { it.id == connectedNode.subscriptionSourceId } && (
-                connectedNode.subscriptionSourceId !in refreshedSourceIds ||
-                    connectedNode.subscriptionSourceId in fetchedResult.failedSourceIds
-            )
-            val nodesToPersist = if (
-                shouldRetainConnectedNode &&
-                    connectedNode != null && fetchedNodes.none { it.id == connectedNode.id }
+            val nodesToPersist = if (connectedNode != null &&
+                subscriptionList.sources.any { it.id == connectedNode.subscriptionSourceId } &&
+                (connectedNode.subscriptionSourceId !in refreshedSourceIds ||
+                    connectedNode.subscriptionSourceId in fetchedResult.failedSourceIds) &&
+                fetchedNodes.none { it.id == connectedNode.id }
             ) {
                 Log.w(TAG, "Retaining active node missing from refreshed subscription: ${connectedNode.id}")
                 mergedFetchedNodes + connectedNode
@@ -399,6 +388,7 @@ internal class SubscriptionDataLoader(
             Log.d(TAG, "Fetched ${fetchedNodes.size} nodes, persisted ${nodesToPersist.size}")
             return true
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             Log.e(TAG, "Error fetching nodes", error)
             return false
         } finally {

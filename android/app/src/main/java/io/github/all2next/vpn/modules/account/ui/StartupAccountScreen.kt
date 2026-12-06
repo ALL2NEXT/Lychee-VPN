@@ -106,6 +106,7 @@ fun StartupAccountScreen(
                 when (visiblePage) {
                     StartupPage.Welcome -> WelcomeScreen(
                         enabled = enabled,
+                        message = message.takeIf { enabled },
                         onEmailContinue = { navigateTo(StartupPage.Login) },
                         onOfflineUse = { if (page == StartupPage.Welcome && !isBusy) onOfflineUse() }
                     )

@@ -1,11 +1,11 @@
-import type { Database } from "../../../infrastructure/storage/contracts.ts";
+import type { Database, PreparedStatement } from "../../../infrastructure/storage/contracts.ts";
 import type { normalizeDeviceProfile } from "../../device/index.ts";
 
 export async function emailExists(db: Database, email: string) {
   return Boolean(await db.prepare("SELECT id FROM users_mb WHERE email = ?").bind(email).first<{ id: number }>());
 }
 
-// User creation, code redemption and both device records share one atomic batch.
+// User creation, code redemption, device binding and session issuance share one atomic batch.
 export async function insertRegistration(
   db: Database,
   input: {
@@ -19,6 +19,7 @@ export async function insertRegistration(
     deviceId: string;
     profile: ReturnType<typeof normalizeDeviceProfile>;
   },
+  sessionInsert: PreparedStatement,
 ) {
   const { uid, nickname, email, passwordHash, now, registrationIp, registrationCode, deviceId, profile } = input;
   const statements = [
@@ -68,11 +69,12 @@ export async function insertRegistration(
     db.prepare(
       `INSERT INTO device_account_links_mb (device_row_id, user_id, user_uid, first_bound_at, last_bound_at)
            SELECT d.id, u.id, u.uid, ?, ? FROM user_devices_mb d
-           JOIN users_mb u ON u.id = d.user_id WHERE d.device_id = ? AND u.uid = ?
+           JOIN users_mb u ON u.id = d.user_id WHERE d.device_id = ? AND u.uid = ? AND changes() > 0
            ON CONFLICT(device_row_id, user_uid) DO UPDATE SET
              user_id = excluded.user_id, last_bound_at = excluded.last_bound_at`,
     ).bind(now, now, deviceId, uid),
+    sessionInsert,
   );
-  const results = await db.batch(statements);
-  return Number(results[0]?.meta?.changes || 0);
+  const results = await db.batch<{ user_id: number }>(statements);
+  return results.at(-1)?.results[0]?.user_id;
 }

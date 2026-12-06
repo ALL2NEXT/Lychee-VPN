@@ -41,6 +41,7 @@ import io.github.all2next.vpn.modules.account.ui.components.GoogleSignInButton
 @Composable
 internal fun WelcomeScreen(
     enabled: Boolean,
+    message: String?,
     onEmailContinue: () -> Unit,
     onOfflineUse: () -> Unit
 ) {
@@ -89,6 +90,14 @@ internal fun WelcomeScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                if (!message.isNullOrBlank()) {
+                    Text(
+                        text = message,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center
+                    )
+                }
                 AuthButton(
                     text = "使用邮箱继续",
                     onClick = onEmailContinue,

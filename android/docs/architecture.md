@@ -30,7 +30,7 @@ flowchart LR
 - `core/database` 保存 SQLCipher 打开流程、Room schema、迁移和事务。`NodeEntity` 按原有 `nodes` 列写入。Room 读取使用无注解的 `shared/model/Node` 投影。节点数据层把测试表 JSON 转成带类型的结果，订阅数据层管理私人源属性、图标和节点成员事务。
 - `core/datastore/SettingsDataStore.kt` 维护唯一的 `settings` 委托。节点选择与分组、节点测试、连接与故障转移、路由与入站、订阅缓存与刷新、首页显示、外观与请求超时各有读写实现。引擎配置维护协议选择和各核心 TUN 模式。
 - 节点组和旧筛选字段、LAN 与本机代理模式首次分离、首页 IP 检测与旧显示开关迁移均在原有编辑边界内更新。VPN 启动先取得一个 `Preferences` 快照，再用引擎和路由的解码器读取该快照中的字段。各页面通过所属业务动作保存设置。
-- Backend Retrofit 接口、传输模型和缓存读取位于业务数据路径。账户会话保留原有设备标识和 SharedPreferences。数据库中的节点、私人源及成员关系沿用已有标识和表结构。
+- Backend Retrofit 接口、传输模型和缓存读取位于业务数据路径。`account/data` 保留设备标识与账户资料的 SharedPreferences，并用 Android Keystore 保护独立凭证文件。官方 HTTP 请求在加密前注入 Access Token。网络失败时可保留账户资料、订阅缓存和本地 VPN 配置。[客户端鉴权](../../backend/docs/client-auth.md)
 
 ## VPN 服务和引擎
 

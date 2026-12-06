@@ -2,6 +2,7 @@ import { ADMIN_API_PREFIX } from "../../contracts/admin-api.ts";
 import type { BackendExecutionContext, Env } from "../infrastructure/runtime/env.ts";
 import { resolveAdminBasePath } from "../infrastructure/http/admin-access.ts";
 import { beijingTimestamp } from "../shared/time.ts";
+import { AUTH_ENTRY_LIMITS, isProtectedClientPath } from "../shared/client-api.ts";
 import { normalizeClientIp } from "../infrastructure/http/client-ip.ts";
 import { writeUserIpLink } from "../modules/security/index.ts";
 import type {
@@ -21,7 +22,26 @@ function requestIp(request: Request) {
 }
 
 function serializeHeaders(headers: Headers): [string, string][] {
-  return Array.from(headers.entries());
+  return Array.from(headers.entries()).filter(([name]) => !isSensitiveField(name));
+}
+
+function isSensitiveField(name: string) {
+  const field = name.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return /authorization|password|passwd|token|secret|cookie|privatekey|apikey|encryptionkey|registrationcode|activationcode/.test(field);
+}
+
+function withoutCredentials(url: string) {
+  const safe = new URL(url);
+  for (const name of [...safe.searchParams.keys()]) {
+    if (isSensitiveField(name)) safe.searchParams.delete(name);
+  }
+  return safe.toString();
+}
+
+function omitHttpBody(path: string) {
+  return AUTH_ENTRY_LIMITS.has(path) || path.startsWith("/api/subscription/") || new Set([
+    "/api/account/bind", "/api/account/logout", "/api/account/delete", "/api/account/devices", "/api/account/activate-vip",
+  ]).has(path);
 }
 
 function base64FromBytes(bytes: Uint8Array) {
@@ -32,7 +52,7 @@ function base64FromBytes(bytes: Uint8Array) {
   return btoa(binary);
 }
 
-async function captureBody(message: Request | Response): Promise<SystemLogHttpBodyCapture> {
+async function captureBody(message: Request | Response): Promise<SystemLogHttpBodyCapture | undefined> {
   const contentType = message.headers.get("content-type") || "";
   const charset = /charset\s*=\s*["']?([^;"'\s]+)/i.exec(contentType)?.[1].toLowerCase();
   const mediaType = contentType.split(";", 1)[0].trim().toLowerCase();
@@ -41,7 +61,17 @@ async function captureBody(message: Request | Response): Promise<SystemLogHttpBo
   const bytes = new Uint8Array(await message.arrayBuffer());
   if (textContent && (!charset || charset === "utf-8" || charset === "utf8")) {
     try {
-      return { contentType, encoding: "utf-8", data: new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes) };
+      const data = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes);
+      if (mediaType.endsWith("json") || /^[\s]*[{\[]/.test(data)) {
+        try {
+          const sanitized = JSON.stringify(JSON.parse(data), (key, value: unknown) =>
+            isSensitiveField(key) ? "[REDACTED]" : value);
+          return { contentType, encoding: "utf-8", data: sanitized };
+        } catch {
+          return undefined;
+        }
+      }
+      return { contentType, encoding: "utf-8", data };
     } catch {
       // Keep non-UTF-8 bytes losslessly as base64.
     }
@@ -52,29 +82,27 @@ async function captureBody(message: Request | Response): Promise<SystemLogHttpBo
 async function captureRequest(
   request: Request,
   details: SystemLogDetailSettings,
+  omitBody: boolean,
 ): Promise<NonNullable<SystemLogHttpCapture["request"]>> {
-  // Account credentials must never be written to the optional full request log.
-  const path = new URL(request.url).pathname.replace(/\/+$/, "");
-  const containsAccountCredentials = [
-    "/api/account/register", "/api/account/bind", "/api/account/login", "/api/account/delete",
-    "/api/account/devices",
-  ].includes(path);
+  const body = details.requestBody && !omitBody ? await captureBody(request) : undefined;
   return {
     method: request.method,
-    ...(details.requestUrl ? { url: request.url } : {}),
+    ...(details.requestUrl ? { url: withoutCredentials(request.url) } : {}),
     ...(details.requestHeaders ? { headers: serializeHeaders(request.headers) } : {}),
-    ...(details.requestBody && !containsAccountCredentials ? { body: await captureBody(request) } : {}),
+    ...(body ? { body } : {}),
   };
 }
 
 async function captureResponse(
   response: Response,
   details: SystemLogDetailSettings,
+  omitBody: boolean,
 ): Promise<NonNullable<SystemLogHttpCapture["response"]>> {
+  const body = details.responseBody && !omitBody ? await captureBody(response) : undefined;
   return {
     status: response.status,
     ...(details.responseHeaders ? { statusText: response.statusText, headers: serializeHeaders(response.headers) } : {}),
-    ...(details.responseBody ? { body: await captureBody(response) } : {}),
+    ...(body ? { body } : {}),
   };
 }
 
@@ -88,6 +116,7 @@ export async function observeRequest(
     const occurredAt = beijingTimestamp();
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
+    const omitBody = omitHttpBody(path);
     const adminBasePath = resolveAdminBasePath(env.ADMIN_PATH);
     const isAdminApi = Boolean(adminBasePath && path.startsWith(`${adminBasePath}${ADMIN_API_PREFIX}/`));
     const requestId = request.headers.get("cf-ray") || crypto.randomUUID();
@@ -110,7 +139,7 @@ export async function observeRequest(
       details?.responseHeaders || details?.responseBody
     );
     const requestCapturePromise = captureRequestDetails && details
-      ? captureRequest(request.clone(), details).catch(() => null)
+      ? captureRequest(omitBody ? request : request.clone(), details, omitBody).catch(() => null)
       : null;
     const diagnostics: SystemLogDraft[] = [];
     const sink = (entry: SystemLogDraft) => {
@@ -126,9 +155,7 @@ export async function observeRequest(
       });
     };
     const requestContext: { user: RequestUserIdentity | null } = { user: null };
-    const isClientRequest = path === "/api/client" ||
-      path.startsWith("/api/client/notifications") ||
-      path.startsWith("/api/subscription/") || path.startsWith("/api/account/");
+    const isClientRequest = isProtectedClientPath(path);
     const observedEnv = createObservedEnv(env, sink, isClientRequest
       ? (identity) => { requestContext.user = identity; }
       : undefined);
@@ -166,7 +193,7 @@ export async function observeRequest(
       if (requestCapturePromise || (captureResponseDetails && details)) {
         try {
           const responseCapturePromise = captureResponseDetails && details
-            ? captureResponse(response.clone(), details).catch(() => null)
+            ? captureResponse(omitBody ? response : response.clone(), details, omitBody).catch(() => null)
             : null;
           const [capturedRequest, capturedResponse] = await Promise.all([
             requestCapturePromise || Promise.resolve(null),

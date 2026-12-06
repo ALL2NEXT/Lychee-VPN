@@ -25,13 +25,14 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
   }));
   t.after(() => mf.dispose());
 
-  async function call(path, { method = "GET", body, admin = false, status = 200 } = {}) {
+  async function call(path, { method = "GET", body, admin = false, accessToken, status = 200 } = {}) {
     const response = await mf.dispatchFetch("https://worker.test" + path, {
       method,
       headers: {
         "CF-Connecting-IP": "192.0.2.65",
         ...(body === undefined ? {} : { "content-type": "application/json" }),
         ...(admin ? { authorization: "Bearer local-test-token" } : {}),
+        ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
@@ -48,6 +49,7 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
   const thirdDeviceId = "e".repeat(64);
   const source = "vless://id@example.com:443#test";
   let uid;
+  let accessToken;
 
   await t.test("健康检查初始化当前 schema，CORS 和管理资源可用", async () => {
     const { data } = await call("/health");
@@ -69,9 +71,10 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
   await t.test("游客注册被拒绝且不会创建账户", async () => {
     await call("/api/account/register", { method: "POST", body: { deviceId: 12 }, status: 400 });
     await call("/api/account/register", { method: "POST", body: null, status: 400 });
-    await call("/api/account/register", { method: "POST", body: { deviceId }, status: 404 });
-    await call("/api/account/sync", { method: "POST", body: { deviceId }, status: 404 });
-    await call("/api/account/bind", { method: "POST", body: { deviceId }, status: 404 });
+    assert.equal((await call("/api/account/register", { method: "POST", body: { deviceId }, status: 400 })).data.error,
+      "invalid_registration_credentials");
+    await call("/api/account/sync", { method: "POST", body: { deviceId }, status: 401 });
+    await call("/api/account/bind", { method: "POST", body: { deviceId }, status: 401 });
     assert.deepEqual((await call("/local-admin/api/users", { admin: true })).data.users, []);
   });
 
@@ -81,8 +84,11 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
       method: "PUT", admin: true,
       body: { subscriptions: [{ content: source, name: "formal", minAccountType: "formal", minAppVersion: "1.2" }], settings: { requireAdminRegistrationCode: true } },
     });
-    await call(`/api/subscription/1?deviceId=${deviceId}`, { status: 403 });
-    await call(`/api/client?deviceId=${deviceId}`, { status: 403 });
+    await call(`/api/subscription/1?deviceId=${deviceId}`, { status: 401 });
+    await call(`/api/client?deviceId=${deviceId}`, { status: 401 });
+    assert.deepEqual((await call("/api/app/registration")).data, {
+      registrationEnabled: true, requireAdminRegistrationCode: true,
+    });
   });
 
   await t.test("注册码直接创建邮箱账户，设备同步及密码登录正常", async () => {
@@ -91,19 +97,21 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     const codes = (await call("/local-admin/api/registration-codes", { method: "POST", admin: true, body: { count: 1 } })).data.codes;
     const bound = await call("/api/account/register", { method: "POST", body: { ...credentials, registrationCode: codes[0] } });
     uid = bound.data.account.uid;
+    accessToken = bound.data.session.accessToken;
     assert.equal(bound.data.account.accountType, "formal");
     assert.equal(bound.data.account.androidSdk, 35);
     await call("/api/account/register", { method: "POST", body: { ...credentials, deviceId: secondDeviceId, email: "other@example.com", registrationCode: codes[0] }, status: 409 });
     await call("/api/account/register", { method: "POST", body: { ...credentials, registrationCode: codes[0] }, status: 409 });
-    assert.equal((await call("/api/account/sync", { method: "POST", body: { deviceId } })).data.account.uid, uid);
-    assert.equal((await call("/api/account/register", { method: "POST", body: { deviceId } })).data.account.uid, uid);
+    assert.equal((await call("/api/account/sync", { method: "POST", accessToken, body: {} })).data.account.uid, uid);
+    assert.equal((await call("/api/account/register", { method: "POST", body: { deviceId }, status: 400 })).data.session, undefined);
+    await call("/api/account/bind", { method: "POST", accessToken, body: { deviceId }, status: 404 });
     const usedCodes = (await call("/local-admin/api/registration-codes", { admin: true })).data.codes;
     assert.equal(usedCodes[0].usedByUid, uid);
     await call("/api/account/login", { method: "POST", body: { ...credentials, deviceId: secondDeviceId, password: "wrong-password" }, status: 401 });
     const loggedIn = await call("/api/account/login", { method: "POST", body: { ...credentials, appVersion: "", deviceId: secondDeviceId } });
     assert.equal(loggedIn.data.account.uid, uid);
     const listed = (await call("/api/account/devices", {
-      method: "POST", body: { deviceId, uid: "caller-controlled-uid" },
+      method: "POST", accessToken, body: { deviceId: secondDeviceId, uid: "caller-controlled-uid" },
     })).data;
     assert.equal(listed.ok, true);
     assert.equal(listed.devices.length, 2);
@@ -117,13 +125,13 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     assert.equal(JSON.stringify(listed).includes(deviceId), false);
     assert.equal(JSON.stringify(listed).includes(secondDeviceId), false);
     await call("/api/account/devices", {
-      method: "POST", body: { deviceId: "c".repeat(64), uid }, status: 403,
+      method: "POST", body: { deviceId: "c".repeat(64), uid }, status: 401,
     });
-    const client = (await call(`/api/client?deviceId=${deviceId}`)).data;
+    const client = (await call("/api/client", { accessToken })).data;
     assert.equal(Object.hasOwn(client.subscriptions[0], "encrypted"), false);
-    const subscription = await call(`/api/subscription/1?deviceId=${deviceId}`);
+    const subscription = await call("/api/subscription/1", { accessToken });
     assert.equal(subscription.data, source);
-    await call(`/api/subscription/1?deviceId=${secondDeviceId}`, { status: 403 });
+    await call(`/api/subscription/1?deviceId=${deviceId}`, { accessToken: loggedIn.data.session.accessToken, status: 403 });
   });
 
   await t.test("设备列表排除封禁和转移到账户外的设备", async () => {
@@ -134,7 +142,7 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
       (device_row_id, source_uid, reason, banned_at, lifted_at)
       VALUES (?, 'test', 'test_ban', '2026-01-01', NULL)`).bind(secondRow.id).run();
     let devices = (await call("/api/account/devices", {
-      method: "POST", body: { deviceId },
+      method: "POST", accessToken,
     })).data.devices;
     assert.equal(devices.length, 1);
     assert.equal(devices[0].isCurrentDevice, true);
@@ -156,7 +164,7 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
         androidSdk: 36,
         appVersion: "2.0.2",
       },
-    })).data.account;
+    })).data;
 
     await call("/api/account/login", {
       method: "POST",
@@ -172,13 +180,13 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
       },
     });
     devices = (await call("/api/account/devices", {
-      method: "POST", body: { deviceId, uid: secondAccount.uid },
+      method: "POST", accessToken, body: { deviceId: thirdDeviceId, uid: secondAccount.account.uid },
     })).data.devices;
     assert.equal(devices.length, 1);
     assert.equal(devices[0].isCurrentDevice, true);
 
     const newOwnerDevices = (await call("/api/account/devices", {
-      method: "POST", body: { deviceId: thirdDeviceId, uid },
+      method: "POST", accessToken: secondAccount.session.accessToken, body: { deviceId, uid },
     })).data.devices;
     assert.equal(newOwnerDevices.length, 2);
     assert.equal(newOwnerDevices[0].isCurrentDevice, true);
@@ -189,7 +197,8 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     assert.equal(JSON.stringify(newOwnerDevices).includes(secondDeviceId), false);
     await call("/api/account/delete", {
       method: "POST",
-      body: { deviceId: thirdDeviceId, uid: secondAccount.uid, password: "another-password-123" },
+      accessToken: secondAccount.session.accessToken,
+      body: { password: "another-password-123" },
     });
   });
 
@@ -204,10 +213,9 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     })));
     assert.deepEqual(responses.map((response) => response.status).sort(), [200, 409]);
     const winner = responses.findIndex((response) => response.status === 200);
-    const account = (await responses[winner].json()).account;
-    await call("/api/account/delete", { method: "POST", body: {
-      deviceId: attempts[winner].deviceId, uid: account.uid, password: attempts[winner].password,
-    } });
+    const account = await responses[winner].json();
+    await call("/api/account/delete", { method: "POST", accessToken: account.session.accessToken,
+      body: { password: attempts[winner].password } });
   });
 
   await t.test("开启详细请求日志时不会保存账户密码", async () => {
@@ -220,7 +228,7 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     await call("/api/account/login", { method: "POST", status: 401, body: {
       deviceId, email: "user@example.com", password,
     } });
-    await call("/api/account/devices", { method: "POST", body: { deviceId } });
+    await call("/api/account/devices", { method: "POST", accessToken, body: { deviceId } });
     let captures = [];
     for (let attempt = 0; attempt < 50 && !captures.length; attempt += 1) {
       captures = (await db.prepare(
@@ -239,10 +247,10 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
 
   await t.test("重复上报以会话最大值更新，报表 SQL 和账号流量一致", async () => {
     const time = Date.now() - 60000;
-    const report = { deviceId, sessionId: "session-1", startedAt: time - 60000, endedAt: time, uploadBytes: 1048576, downloadBytes: 2097152 };
-    await call("/api/account/report", { method: "POST", body: report });
-    await call("/api/account/report", { method: "POST", body: { ...report, uploadBytes: 1 } });
-    const profile = (await call("/api/account/profile", { method: "PATCH", body: { deviceId, nickname: "Tester" } })).data.account;
+    const report = { sessionId: "session-1", startedAt: time - 60000, endedAt: time, uploadBytes: 1048576, downloadBytes: 2097152 };
+    await call("/api/account/report", { method: "POST", accessToken, body: report });
+    await call("/api/account/report", { method: "POST", accessToken, body: { ...report, uploadBytes: 1 } });
+    const profile = (await call("/api/account/profile", { method: "PATCH", accessToken, body: { nickname: "Tester" } })).data.account;
     assert.equal(profile.traffic.total.uploadBytes, 1048576);
     assert.equal(profile.traffic.total.downloadBytes, 2097152);
     for (const suffix of ["users", "users/growth", "users/traffic", "users/activity", "dashboard/devices", "device-relations", "devices", "security/accounts"]) {
@@ -251,19 +259,24 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     const edited = await call(`/local-admin/api/users/${uid}`, { method: "PATCH", admin: true, body: { model: "Edited", nickname: "Admin edit" } });
     assert.equal(edited.data.user.model, "Edited");
     assert.equal(edited.data.user.nickname, "Admin edit");
-    await call("/api/account/report", { method: "POST", body: { ...report, endedAt: Date.now() + 600000 }, status: 400 });
+    await call("/api/account/report", { method: "POST", accessToken, body: { ...report, endedAt: Date.now() + 600000 }, status: 400 });
   });
 
   await t.test("封禁关联设备并撤销封禁，批量更新和密码删除可用", async () => {
     const banned = (await call(`/local-admin/api/users/${uid}/ban`, { method: "POST", admin: true })).data;
     assert.equal(banned.status, "banned");
-    await call(`/api/subscription/1?deviceId=${deviceId}`, { status: 403 });
+    await call("/api/subscription/1", { accessToken, status: 403 });
     await call("/api/account/login", { method: "POST", body: { deviceId, email: "user@example.com", password: "test-password-123" }, status: 403 });
     await call(`/local-admin/api/users/${uid}/ban`, { method: "DELETE", admin: true });
     const batch = (await call("/local-admin/api/users/batch", { method: "PATCH", admin: true, body: { uids: [uid], accountType: "active" } })).data;
     assert.equal(batch.changed, 1);
-    await call("/api/account/delete", { method: "POST", body: { deviceId, uid, password: "wrong" }, status: 401 });
-    await call("/api/account/delete", { method: "POST", body: { deviceId, uid, password: "test-password-123" } });
+    assert.equal((await call("/api/client", { accessToken, status: 401 })).data.error, "session_revoked");
+    accessToken = (await call("/api/account/login", { method: "POST", body: {
+      deviceId, email: "user@example.com", password: "test-password-123",
+    } })).data.session.accessToken;
+    assert.equal((await call("/api/account/delete", { method: "POST", accessToken, body: { password: "wrong" }, status: 401 })).data.error,
+      "invalid_account_password");
+    await call("/api/account/delete", { method: "POST", accessToken, body: { password: "test-password-123" } });
     assert.deepEqual((await call("/local-admin/api/users", { admin: true })).data.users, []);
   });
 

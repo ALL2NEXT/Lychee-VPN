@@ -1,122 +1,62 @@
-package io.github.all2next.vpn.modules.account.data.model
+﻿package io.github.all2next.vpn.modules.account.data.model
 
 import com.google.gson.annotations.SerializedName
-import io.github.all2next.vpn.modules.account.api.AccountInfo
 import io.github.all2next.vpn.modules.account.api.AccountDeviceInfo
+import io.github.all2next.vpn.modules.account.api.AccountInfo
 
-data class AccountRegisterRequest(
-    @SerializedName("deviceId")
-    val deviceId: String,
-
-    @SerializedName("appVersion")
-    val appVersion: String,
-
-    @SerializedName("brand")
-    val brand: String,
-
-    @SerializedName("model")
-    val model: String,
-
-    @SerializedName("androidVersion")
-    val androidVersion: String,
-
-    @SerializedName("androidSdk")
-    val androidSdk: Int,
-
-    @SerializedName("email")
-    val email: String? = null,
-
-    @SerializedName("password")
-    val password: String? = null,
-
-    @SerializedName("registrationCode")
-    val registrationCode: String? = null
+internal class AccountCredentialsRequest(
+    @SerializedName("deviceId") val deviceId: String,
+    @SerializedName("email") val email: String,
+    @SerializedName("password") val password: String,
+    @SerializedName("appVersion") val appVersion: String,
+    @SerializedName("brand") val brand: String,
+    @SerializedName("model") val model: String,
+    @SerializedName("androidVersion") val androidVersion: String,
+    @SerializedName("androidSdk") val androidSdk: Int,
+    @SerializedName("registrationCode") val registrationCode: String? = null
 )
 
-data class AccountRegisterResponse(
-    @SerializedName("ok")
-    val ok: Boolean = false,
-
-    @SerializedName("account")
-    val account: AccountInfo? = null,
-
-    @SerializedName("error")
-    val error: String? = null
+internal class AccountSyncRequest(
+    @SerializedName("appVersion") val appVersion: String,
+    @SerializedName("brand") val brand: String,
+    @SerializedName("model") val model: String,
+    @SerializedName("androidVersion") val androidVersion: String,
+    @SerializedName("androidSdk") val androidSdk: Int
 )
 
-data class AccountLoginRequest(
-    @SerializedName("deviceId")
-    val deviceId: String,
-
-    @SerializedName("email")
-    val email: String,
-
-    @SerializedName("password")
-    val password: String,
-
-    @SerializedName("appVersion")
-    val appVersion: String,
-
-    @SerializedName("brand")
-    val brand: String,
-
-    @SerializedName("model")
-    val model: String,
-
-    @SerializedName("androidVersion")
-    val androidVersion: String,
-
-    @SerializedName("androidSdk")
-    val androidSdk: Int
+internal class AccountLoginResponse(
+    @SerializedName("ok") val ok: Boolean = false,
+    @SerializedName("account") val account: AccountInfo? = null,
+    @SerializedName("session") val session: SessionTokens? = null
 )
 
-data class AccountVipActivationRequest(
-    @SerializedName("deviceId")
-    val deviceId: String,
+internal class SessionRefreshRequest(@SerializedName("refreshToken") val refreshToken: String)
 
-    @SerializedName("code")
-    val code: String
+internal class SessionRefreshResponse(
+    @SerializedName("ok") val ok: Boolean = false,
+    @SerializedName("session") val session: SessionTokens? = null
 )
 
-data class AccountDeleteRequest(
-    @SerializedName("deviceId")
-    val deviceId: String,
-
-    @SerializedName("uid")
-    val uid: String,
-
-    @SerializedName("password")
-    val password: String = ""
+internal class SessionTokens(
+    @SerializedName("accessToken") val accessToken: String? = null,
+    @SerializedName("refreshToken") val refreshToken: String? = null,
+    @SerializedName("tokenType") val tokenType: String? = null,
+    @SerializedName("expiresIn") val expiresIn: Long = 0,
+    @SerializedName("refreshExpiresAt") val refreshExpiresAt: String? = null,
+    @SerializedName("absoluteExpiresAt") val absoluteExpiresAt: String? = null
 )
 
-data class AccountActionResponse(
-    @SerializedName("ok")
-    val ok: Boolean = false,
-
-    @SerializedName("error")
-    val error: String? = null
+internal class AccountResponse(
+    @SerializedName("ok") val ok: Boolean = false,
+    @SerializedName("account") val account: AccountInfo? = null
 )
 
-data class AccountProfileUpdateRequest(
-    @SerializedName("deviceId")
-    val deviceId: String,
+internal class AccountVipActivationRequest(@SerializedName("code") val code: String)
+internal class AccountDeleteRequest(@SerializedName("password") val password: String)
+internal class AccountProfileUpdateRequest(@SerializedName("nickname") val nickname: String)
+internal class AccountActionResponse(@SerializedName("ok") val ok: Boolean = false)
 
-    @SerializedName("nickname")
-    val nickname: String
-)
-
-data class AccountDevicesRequest(
-    @SerializedName("deviceId")
-    val deviceId: String
-)
-
-data class AccountDevicesResponse(
-    @SerializedName("ok")
-    val ok: Boolean = false,
-
-    @SerializedName("devices")
-    val devices: List<AccountDeviceInfo> = emptyList(),
-
-    @SerializedName("error")
-    val error: String? = null
+internal class AccountDevicesResponse(
+    @SerializedName("ok") val ok: Boolean = false,
+    @SerializedName("devices") val devices: List<AccountDeviceInfo> = emptyList()
 )

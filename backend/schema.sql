@@ -257,5 +257,142 @@ ON user_ip_links_mb(user_uid, last_seen_at DESC, ip);
 CREATE INDEX idx_user_ip_links_mb_seen
 ON user_ip_links_mb(last_seen_at DESC, user_uid, ip);
 
+CREATE INDEX idx_system_logs_mb_ip_occurred
+  ON system_logs_mb(ip, occurred_at DESC)
+  WHERE category = 'request' AND user_uid <> '' AND device_id <> '';
+
+CREATE TABLE notifications_mb (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 100),
+    body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 10000),
+    level TEXT NOT NULL DEFAULT 'info' CHECK (level IN ('info', 'important')),
+    status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'archived')),
+    starts_at TEXT,
+    expires_at TEXT,
+    published_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    CHECK (expires_at IS NULL OR starts_at IS NULL OR expires_at > starts_at)
+  );
+
+CREATE INDEX idx_notifications_mb_visibility
+    ON notifications_mb(status, starts_at, expires_at, published_at DESC, id DESC);
+
+CREATE TABLE notification_reads_mb (
+    notification_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    read_at TEXT NOT NULL,
+    PRIMARY KEY (notification_id, user_id),
+    FOREIGN KEY (notification_id) REFERENCES notifications_mb(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE CASCADE
+  );
+
+CREATE INDEX idx_notification_reads_mb_user
+    ON notification_reads_mb(user_id, notification_id);
+
+CREATE TABLE user_sessions_mb (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    device_row_id INTEGER NOT NULL,
+    access_token_hash TEXT NOT NULL UNIQUE,
+    refresh_token_hash TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    access_expires_at TEXT NOT NULL,
+    refresh_expires_at TEXT NOT NULL,
+    absolute_expires_at TEXT NOT NULL,
+    last_used_at TEXT NOT NULL,
+    revoked_at TEXT,
+    revoke_reason TEXT NOT NULL DEFAULT '',
+    FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE CASCADE,
+    FOREIGN KEY (device_row_id) REFERENCES user_devices_mb(id) ON DELETE CASCADE
+  );
+
+CREATE INDEX idx_user_sessions_mb_user_active
+    ON user_sessions_mb(user_id, revoked_at, absolute_expires_at);
+
+CREATE INDEX idx_user_sessions_mb_device_active
+    ON user_sessions_mb(device_row_id, revoked_at, absolute_expires_at);
+
+CREATE INDEX idx_user_sessions_mb_expiry
+    ON user_sessions_mb(absolute_expires_at, revoked_at);
+
+CREATE TABLE user_session_refresh_history_mb (
+    session_id TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    used_at TEXT NOT NULL,
+    PRIMARY KEY (session_id, token_hash),
+    FOREIGN KEY (session_id) REFERENCES user_sessions_mb(id) ON DELETE CASCADE
+  );
+
+CREATE TRIGGER trg_user_sessions_revoke_banned_mb
+   AFTER UPDATE OF status ON users_mb WHEN NEW.status = 'banned'
+   BEGIN
+     UPDATE user_sessions_mb SET revoked_at = COALESCE(revoked_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+       revoke_reason = CASE WHEN revoked_at IS NULL THEN 'account_banned' ELSE revoke_reason END
+     WHERE user_id = NEW.id AND revoked_at IS NULL;
+   END;
+
+CREATE TRIGGER trg_user_sessions_revoke_password_mb
+   AFTER UPDATE OF password_hash ON users_mb WHEN NEW.password_hash <> OLD.password_hash
+   BEGIN
+     UPDATE user_sessions_mb SET revoked_at = COALESCE(revoked_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+       revoke_reason = CASE WHEN revoked_at IS NULL THEN 'password_changed' ELSE revoke_reason END
+     WHERE user_id = NEW.id AND revoked_at IS NULL;
+   END;
+
+CREATE TRIGGER trg_user_sessions_revoke_device_switch_mb
+   AFTER UPDATE OF user_id ON user_devices_mb WHEN NEW.user_id IS NOT OLD.user_id
+   BEGIN
+     UPDATE user_sessions_mb SET revoked_at = COALESCE(revoked_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+       revoke_reason = CASE WHEN revoked_at IS NULL THEN 'device_account_switch' ELSE revoke_reason END
+     WHERE device_row_id = NEW.id AND revoked_at IS NULL;
+   END;
+
+CREATE TRIGGER trg_user_sessions_revoke_device_ban_mb
+   AFTER INSERT ON device_bans_mb WHEN NEW.lifted_at IS NULL
+   BEGIN
+     UPDATE user_sessions_mb SET revoked_at = COALESCE(revoked_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+       revoke_reason = CASE WHEN revoked_at IS NULL THEN 'device_banned' ELSE revoke_reason END
+     WHERE device_row_id = NEW.device_row_id AND revoked_at IS NULL;
+   END;
+
+CREATE TRIGGER trg_user_sessions_revoke_device_reban_mb
+   AFTER UPDATE OF lifted_at ON device_bans_mb
+   WHEN NEW.lifted_at IS NULL AND OLD.lifted_at IS NOT NULL
+   BEGIN
+     UPDATE user_sessions_mb SET revoked_at = COALESCE(revoked_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+       revoke_reason = CASE WHEN revoked_at IS NULL THEN 'device_banned' ELSE revoke_reason END
+     WHERE device_row_id = NEW.device_row_id AND revoked_at IS NULL;
+   END;
+
+CREATE INDEX idx_user_sessions_mb_refresh_expiry
+    ON user_sessions_mb(refresh_expires_at);
+
+CREATE TRIGGER trg_user_sessions_record_refresh_mb
+   AFTER UPDATE OF refresh_token_hash ON user_sessions_mb
+   WHEN NEW.refresh_token_hash <> OLD.refresh_token_hash
+   BEGIN
+     INSERT INTO user_session_refresh_history_mb (session_id, token_hash, used_at)
+       VALUES (OLD.id, OLD.refresh_token_hash, NEW.last_used_at);
+   END;
+
+CREATE TRIGGER trg_user_sessions_replace_device_mb
+   AFTER INSERT ON user_sessions_mb
+   BEGIN
+     UPDATE user_sessions_mb SET revoked_at = NEW.created_at, revoke_reason = 'new_login'
+       WHERE device_row_id = NEW.device_row_id AND id <> NEW.id AND revoked_at IS NULL;
+   END;
+
+CREATE TABLE api_rate_limits_mb (
+    bucket_key TEXT NOT NULL,
+    window_start INTEGER NOT NULL,
+    hit_count INTEGER NOT NULL CHECK (hit_count > 0),
+    expires_at INTEGER NOT NULL,
+    PRIMARY KEY (bucket_key, window_start)
+  );
+
+CREATE INDEX idx_api_rate_limits_mb_expiry
+    ON api_rate_limits_mb(expires_at);
+
 INSERT INTO app_schema_mb (component, version, applied_at)
-VALUES ('users', 25, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+VALUES ('users', 32, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));

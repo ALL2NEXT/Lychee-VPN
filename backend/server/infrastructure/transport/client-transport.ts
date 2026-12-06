@@ -1,5 +1,6 @@
 import type { Env } from "../runtime/env.ts";
 import { json } from "../http/responses.ts";
+import { isClientPath } from "../../shared/client-api.ts";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
@@ -121,25 +122,20 @@ export async function sealResponsePacket(
   return concat(responseMagic, iv, ciphertext);
 }
 
-function isClientPath(path: string): boolean {
-  return path === "/api/client" || path === "/api/app/proxy-packages" ||
-    path === "/api/app/update" ||
-    path.startsWith("/api/client/notifications") || path.startsWith("/api/account/") ||
-    path.startsWith("/api/subscription/");
-}
-
 function restoreRequest(outer: Request, plaintext: Uint8Array<ArrayBuffer>) {
   const payload: unknown = JSON.parse(decoder.decode(plaintext));
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("invalid_payload");
-  const { method, path, contentType, body, timestamp } = payload as Record<string, unknown>;
+  const { method, path, contentType, body, timestamp, authorization } = payload as Record<string, unknown>;
   if (typeof method !== "string" || !["GET", "POST", "PATCH", "DELETE"].includes(method) ||
       typeof path !== "string" || path.length > 8192 || !path.startsWith("/api/") ||
       path.includes("#") || path.includes("\\") || /[\u0000-\u0020]/.test(path) ||
       typeof contentType !== "string" || contentType.length > 256 ||
+      (authorization !== undefined && (typeof authorization !== "string" || authorization.length > 128 ||
+        !/^[\x20-\x7E]*$/.test(authorization))) ||
       typeof timestamp !== "number" || !Number.isSafeInteger(timestamp) ||
       Math.abs(Date.now() - timestamp) > clockWindowMs) throw new Error("invalid_payload");
   const url = new URL(path, new URL(outer.url).origin);
-  if (!isClientPath(url.pathname) || url.pathname + url.search !== path) throw new Error("invalid_target");
+  if (!isClientPath(url.pathname.replace(/\/+$/, "")) || url.pathname + url.search !== path) throw new Error("invalid_target");
   const bytes = unbase64(body, maxRequestBytes);
   if (method === "GET" && bytes.length) throw new Error("invalid_body");
   const headers = new Headers();
@@ -148,6 +144,7 @@ function restoreRequest(outer: Request, plaintext: Uint8Array<ArrayBuffer>) {
     if (value) headers.set(name, value);
   }
   if (contentType) headers.set("content-type", contentType);
+  if (authorization) headers.set("authorization", authorization);
   return {
     request: new Request(url, {
       method, headers, signal: outer.signal,

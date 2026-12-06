@@ -1,6 +1,7 @@
 package io.github.all2next.vpn.modules.account.data
 
 import android.content.Context
+import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.modules.account.api.AccountDeviceInfo
 import io.github.all2next.vpn.modules.account.api.AccountDevicesState
 import io.github.all2next.vpn.modules.account.api.AccountInfo
@@ -41,7 +42,7 @@ class AccountManagerTest {
             .putBoolean("offline_mode_enabled", true)
             .commit()
 
-        assertNull(AccountManager(context).currentAccount())
+        assertNull(AccountManager(context, MemorySessionStorage()).currentAccount())
         assertFalse(preferences.contains("account_id"))
         assertFalse(preferences.contains("traffic_total_total_bytes"))
         assertEquals("existing-install", preferences.getString("install_id", null))
@@ -50,7 +51,7 @@ class AccountManagerTest {
 
     @Test
     fun legacyGuestResponseCannotCreateAnAuthenticatedSession() {
-        val manager = AccountManager(context)
+        val manager = AccountManager(context, MemorySessionStorage())
         val persist = AccountManager::class.java.getDeclaredMethod("persistAccount", AccountInfo::class.java)
         persist.isAccessible = true
 
@@ -65,14 +66,20 @@ class AccountManagerTest {
     }
 
     @Test
-    fun registeredSessionRemainsAvailable() {
+    fun savedProfileRequiresMatchingCredentialsAfterRestart() {
         preferences.edit()
             .putString("account_id", "registered-uid")
             .putString("account_type", "formal")
             .putString("account_email", "user@example.com")
             .commit()
 
-        assertEquals("registered-uid", AccountManager(context).currentAccount()?.uid)
+        assertNull(AccountManager(context, MemorySessionStorage()).currentAccount())
+        assertEquals("registered-uid", preferences.getString("account_id", null))
+        val expiry = System.currentTimeMillis() + 60_000L
+        val stored = StoredSession(AppConfig.BACKEND_URL, "registered-uid", "r".repeat(43), expiry, expiry)
+        val restored = AccountManager(context, MemorySessionStorage(stored))
+        assertEquals("registered-uid", restored.currentAccount()?.uid)
+        assertEquals("registered-uid", restored.requestSession()?.uid)
     }
 
     @Test
@@ -82,7 +89,7 @@ class AccountManagerTest {
             .putString("account_type", "formal")
             .putString("account_email", "first@example.com")
             .commit()
-        val manager = AccountManager(context)
+        val manager = AccountManager(context, MemorySessionStorage())
         val cached = AccountDevicesState(
             accountUid = "first-uid",
             devices = listOf(AccountDeviceInfo(id = 7L, brand = "Test", model = "Phone")),

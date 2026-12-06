@@ -1,5 +1,6 @@
 package io.github.all2next.vpn.modules.subscription.official
 
+import io.github.all2next.vpn.shared.model.BackendSessionRef
 import io.github.all2next.vpn.shared.tasks.GlobalTestExecution
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.*
@@ -8,7 +9,7 @@ import kotlinx.coroutines.launch
 internal class OfficialSubscriptionRefresh(
     private val scope: CoroutineScope,
     private val subscriptionDataLoader: SubscriptionDataLoader,
-    private val isOfflineMode: () -> Boolean,
+    private val requestSession: () -> BackendSessionRef?,
     private val isTesting: () -> Boolean
 ) {
     private val _pendingSourceRefreshCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
@@ -18,6 +19,7 @@ internal class OfficialSubscriptionRefresh(
         sourceId: String?,
         onResult: ((Boolean) -> Unit)?
     ) {
+        val session = requestSession() ?: run { onResult?.invoke(false); return }
         val pendingSourceId = sourceId?.takeIf(String::isNotBlank)
         if (pendingSourceId != null) {
             _pendingSourceRefreshCounts.update { counts ->
@@ -35,6 +37,7 @@ internal class OfficialSubscriptionRefresh(
                     return@launch
                 }
                 val fetchOk = initialize(
+                    session = session,
                     forceRefresh = true,
                     sourceId = sourceId,
                     forceSourceRefresh = true
@@ -59,10 +62,12 @@ internal class OfficialSubscriptionRefresh(
     suspend fun initialize(
         forceRefresh: Boolean,
         sourceId: String? = null,
-        forceSourceRefresh: Boolean = false
+        forceSourceRefresh: Boolean = false,
+        session: BackendSessionRef? = requestSession()
     ): Boolean {
-        if (isOfflineMode()) return false
+        if (session == null) return false
         return subscriptionDataLoader.initialize(
+            session = session,
             forceRefresh = forceRefresh,
             sourceId = sourceId,
             forceSourceRefresh = forceSourceRefresh

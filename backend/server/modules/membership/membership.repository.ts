@@ -1,10 +1,6 @@
 import type { Database } from "../../infrastructure/storage/contracts.ts";
 import { cleanText } from "../../shared/values.ts";
 
-export function readActivationAccount(db: Database, userId: number) {
-  return db.prepare("SELECT status FROM users_mb WHERE id = ?").bind(userId).first<{ status: string }>();
-}
-
 export function findUnusedCard(db: Database, code: string) {
   return db.prepare("SELECT duration_days FROM vip_activation_codes_mb WHERE code = ? AND used_at IS NULL")
     .bind(code).first<{ duration_days: number }>();

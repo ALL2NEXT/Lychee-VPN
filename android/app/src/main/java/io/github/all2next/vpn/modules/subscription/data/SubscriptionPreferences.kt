@@ -24,6 +24,8 @@ internal class SubscriptionPreferences(private val store: DataStore<Preferences>
         preferences[SUBSCRIPTION_LIST_JSON].takeIf { preferences[SUBSCRIPTION_LIST_SCOPE] == scope }
     }
 
+    suspend fun subscriptionListScope(): String? = store.data.first()[SUBSCRIPTION_LIST_SCOPE]
+
     suspend fun setSubscriptionList(json: String, scope: String) {
         store.edit { preferences ->
             preferences[SUBSCRIPTION_LIST_JSON] = json

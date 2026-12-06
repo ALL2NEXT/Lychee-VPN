@@ -1,9 +1,12 @@
 package io.github.all2next.vpn.modules.account.api
 
-/** Account identity and synchronization used by authenticated client requests. */
+import io.github.all2next.vpn.shared.model.BackendSessionRef
+
+/** Identifies the login that owns a request or a background task. */
 internal interface AccountAccess {
     fun currentAccount(): AccountInfo?
     fun isOfflineMode(): Boolean
-    fun accountId(): String
-    suspend fun syncCurrentAccount(timeoutMs: Long = 25_000L): Result<AccountInfo>
+    fun deviceId(): String
+    fun requestSession(): BackendSessionRef?
+    suspend fun syncCurrentAccount(timeoutMs: Long = 25_000L, session: BackendSessionRef? = requestSession()): Result<AccountInfo>
 }

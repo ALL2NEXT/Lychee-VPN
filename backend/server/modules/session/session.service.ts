@@ -1,0 +1,94 @@
+import type { Env } from "../../infrastructure/runtime/env.ts";
+import type { Database } from "../../infrastructure/storage/contracts.ts";
+import { ensureUserSchema } from "../../infrastructure/storage/user-schema.ts";
+import { hashSecret, isOpaqueToken, issueTokens, LAST_USE_INTERVAL_MS, SESSION_TTL_MS, type AuthContext } from "./session.domain.ts";
+import {
+  findRefreshHistory, findSession, pruneSessions, recordRateLimit, revoke, rotateSession, sessionInsert,
+  touchLastUse, type SessionRow,
+} from "./session.repository.ts";
+
+export async function prepareSessionIssue(db: Database, uid: string, deviceId: string) {
+  const now = Date.now();
+  const issue = await issueTokens(now, new Date(now + SESSION_TTL_MS).toISOString());
+  return {
+    tokens: issue.tokens,
+    insert: sessionInsert(db, crypto.randomUUID(), uid, deviceId, new Date(now).toISOString(), issue),
+  };
+}
+
+function sessionError(row: SessionRow, now: string) {
+  if (row.bound_user_id !== row.user_id) return "session_revoked";
+  if (row.device_banned) return "device_banned";
+  if (row.status !== "active") return "account_banned";
+  if (row.revoked_at) return "session_revoked";
+  if (row.absolute_expires_at <= now) return "session_expired";
+  return null;
+}
+
+export async function authenticateAccessToken(env: Env, token: string) {
+  if (!isOpaqueToken(token)) return { error: "invalid_access_token" } as const;
+  const db = await ensureUserSchema(env);
+  const row = await findSession(db, "access", await hashSecret(token));
+  if (!row) return { error: "invalid_access_token" } as const;
+  const now = Date.now();
+  const timestamp = new Date(now).toISOString();
+  const error = sessionError(row, timestamp);
+  if (error) return { error } as const;
+  if (row.access_expires_at <= timestamp) return { error: "access_token_expired" } as const;
+
+  const oldest = new Date(now - LAST_USE_INTERVAL_MS).toISOString();
+  if (row.last_used_at <= oldest) await touchLastUse(db, row.id, timestamp, oldest);
+  const auth: AuthContext = {
+    sessionId: row.id, userId: row.user_id, uid: row.uid, deviceRowId: row.device_row_id,
+    deviceId: row.device_id, appVersion: row.app_version, identityType: row.identity_type,
+    vipExpiresAt: row.vip_expires_at,
+  };
+  return { auth } as const;
+}
+
+export async function refreshSession(env: Env, token: unknown) {
+  if (!isOpaqueToken(token)) return { error: "invalid_refresh_token" } as const;
+  const db = await ensureUserSchema(env);
+  const hash = await hashSecret(token);
+  const row = await findSession(db, "refresh", hash);
+  if (!row) return detectRefreshReplay(db, hash);
+  const now = Date.now();
+  const timestamp = new Date(now).toISOString();
+  const error = sessionError(row, timestamp);
+  if (error) return { error } as const;
+  if (row.refresh_expires_at <= timestamp) return { error: "refresh_token_expired" } as const;
+
+  const issue = await issueTokens(now, row.absolute_expires_at);
+  if (await rotateSession(db, row.id, hash, new Date().toISOString(), issue)) {
+    return { tokens: issue.tokens } as const;
+  }
+  // Another refresh, a revocation, or a binding change committed first.
+  const current = await findSession(db, "refresh", hash);
+  if (!current) return detectRefreshReplay(db, hash);
+  return { error: sessionError(current, new Date().toISOString()) ?? "refresh_token_expired" } as const;
+}
+
+async function detectRefreshReplay(db: Database, hash: string) {
+  const id = await findRefreshHistory(db, hash);
+  if (!id) return { error: "invalid_refresh_token" } as const;
+  await revoke(db, id, new Date().toISOString(), "refresh_token_replay");
+  return { error: "session_revoked" } as const;
+}
+
+export async function logoutSession(env: Env, id: string) {
+  await revoke(await ensureUserSchema(env), id, new Date().toISOString(), "logout");
+}
+
+export async function rateLimitAuth(env: Env, path: string, ip: string, limit: number) {
+  const windowMs = 60_000;
+  const now = Date.now();
+  const start = Math.floor(now / windowMs) * windowMs;
+  const end = start + windowMs;
+  const key = `${path}:${await hashSecret(ip || "unknown")}`;
+  const allowed = await recordRateLimit(await ensureUserSchema(env), key, start, end, limit);
+  return allowed ? 0 : Math.ceil((end - now) / 1_000);
+}
+
+export async function pruneSessionData(env: Env) {
+  if (env.USERS_DB) await pruneSessions(await ensureUserSchema(env), Date.now());
+}

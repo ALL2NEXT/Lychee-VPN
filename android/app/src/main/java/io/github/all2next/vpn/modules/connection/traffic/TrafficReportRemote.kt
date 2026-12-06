@@ -2,15 +2,14 @@ package io.github.all2next.vpn.modules.connection.traffic
 
 import com.google.gson.annotations.SerializedName
 import io.github.all2next.vpn.core.network.NetworkClient
-import io.github.all2next.vpn.core.platform.configuration.AppConfig
-import io.github.all2next.vpn.modules.account.api.AccountAccess
+import io.github.all2next.vpn.shared.model.BackendSessionRef
 import kotlinx.coroutines.withTimeout
 import retrofit2.http.Body
 import retrofit2.http.POST
-import retrofit2.http.Url
+import retrofit2.http.Tag
 
 internal suspend fun reportTraffic(
-    account: AccountAccess,
+    session: BackendSessionRef,
     sessionId: String,
     subscriptionGroupName: String,
     startedAt: Long,
@@ -19,20 +18,11 @@ internal suspend fun reportTraffic(
     downloadBytes: Long,
     timeoutMs: Long = 10000L
 ): Result<TrafficReportResponse> {
-    if (account.isOfflineMode()) {
-        return Result.failure(IllegalStateException("offline_mode_enabled"))
-    }
-    val registered = account.currentAccount()
-        ?: return Result.failure(IllegalStateException("account_not_registered"))
-    if (registered.accountType == "banned") {
-        return Result.failure(IllegalStateException("account_banned"))
-    }
     return runCatching {
         val response = withTimeout(timeoutMs.coerceIn(5000L, 30000L)) {
             NetworkClient.service(TrafficReportApi::class.java).reportTraffic(
-                AppConfig.BACKEND_URL.trimEnd('/') + "/api/account/report",
+                session,
                 TrafficReportRequest(
-                    deviceId = account.accountId(),
                     sessionId = sessionId,
                     subscriptionGroupName = subscriptionGroupName.trim(),
                     startedAt = startedAt,
@@ -48,17 +38,14 @@ internal suspend fun reportTraffic(
 }
 
 private interface TrafficReportApi {
-    @POST
+    @POST("api/account/report")
     suspend fun reportTraffic(
-        @Url url: String,
+        @Tag session: BackendSessionRef,
         @Body request: TrafficReportRequest
     ): TrafficReportResponse
 }
 
 private data class TrafficReportRequest(
-    @SerializedName("deviceId")
-    val deviceId: String,
-
     @SerializedName("sessionId")
     val sessionId: String,
 

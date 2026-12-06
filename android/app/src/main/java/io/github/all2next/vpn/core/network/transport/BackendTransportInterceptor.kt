@@ -10,11 +10,12 @@ import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.RequestBody
 import okhttp3.Response
 import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
+import okio.BufferedSink
 import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.toByteString
 import java.io.IOException
@@ -28,9 +29,14 @@ private const val MAX_RESPONSE_BYTES = 24 * 1024 * 1024
 /** Marks both key bootstrap and encrypted calls so redirects cannot forward them. */
 internal data class TransportDestination(val url: HttpUrl)
 
-private fun isBackendApi(url: HttpUrl, base: HttpUrl): Boolean =
-    url.scheme == base.scheme && url.host == base.host && url.port == base.port &&
-        url.encodedPath.startsWith("${base.encodedPath.trimEnd('/')}/api/")
+internal fun backendApiPath(url: HttpUrl, base: HttpUrl): String? {
+    val prefix = base.encodedPath.trimEnd('/')
+    if (url.scheme != base.scheme || url.host != base.host || url.port != base.port ||
+        url.username.isNotEmpty() || url.password.isNotEmpty() ||
+        !url.encodedPath.startsWith("$prefix/api/")
+    ) return null
+    return url.encodedPath.removePrefix(prefix).trimEnd('/')
+}
 
 internal class TransportDestinationGuard(private val backendUrl: () -> String) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -39,7 +45,7 @@ internal class TransportDestinationGuard(private val backendUrl: () -> String) :
         if (destination != null && destination.url != request.url) {
             throw IOException("已阻止加密通信重定向")
         }
-        if (destination == null && isBackendApi(request.url, backendUrl().trimEnd('/').toHttpUrl())) {
+        if (destination == null && backendApiPath(request.url, backendUrl().trimEnd('/').toHttpUrl()) != null) {
             throw IOException("已阻止绕过加密入口访问后端")
         }
         return chain.proceed(request)
@@ -58,7 +64,7 @@ internal class BackendTransportInterceptor(
         val original = chain.request()
         val base = backendUrl().trimEnd('/').toHttpUrl()
         val prefix = base.encodedPath.trimEnd('/')
-        if (!isBackendApi(original.url, base)) {
+        if (backendApiPath(original.url, base) == null) {
             return chain.proceed(original)
         }
         if (!base.isHttps && base.host !in setOf("127.0.0.1", "::1", "[::1]")) {
@@ -79,7 +85,12 @@ internal class BackendTransportInterceptor(
                         original.tag(SecurityReportRequestTag::class.java)
                     )
                     .tag(TransportDestination::class.java, TransportDestination(endpoint))
-                    .post(packet.toRequestBody(TRANSPORT_TYPE.toMediaType()))
+                    .post(object : RequestBody() {
+                        override fun contentType() = TRANSPORT_TYPE.toMediaType()
+                        override fun contentLength() = packet.size.toLong()
+                        override fun isOneShot() = true
+                        override fun writeTo(sink: BufferedSink) { sink.write(packet) }
+                    })
                     .build()
                 val response = chain.proceed(encrypted)
                 try {
@@ -99,8 +110,8 @@ internal class BackendTransportInterceptor(
             }
         } catch (error: IOException) {
             throw error
-        } catch (error: Exception) {
-            throw IOException("加密通信校验失败", error)
+        } catch (_: Exception) {
+            throw IOException("加密通信校验失败")
         }
     }
 
@@ -145,6 +156,7 @@ internal class BackendTransportInterceptor(
             addProperty("contentType", body?.contentType()?.toString().orEmpty())
             addProperty("body", bytes.toByteString().base64())
             addProperty("timestamp", clock())
+            request.header("Authorization")?.let { addProperty("authorization", it) }
         }.toString().toByteArray(Charsets.UTF_8)
         bytes.fill(0)
         if (payload.size > MAX_REQUEST_BYTES) {
@@ -167,7 +179,8 @@ internal class BackendTransportInterceptor(
         val authenticatedHeaders = headers.build()
         val bytes = payload.get("body").asString.decodeBase64()?.toByteArray()
             ?: throw IOException("无效的加密响应正文")
-        return outer.newBuilder().request(original).code(status).message("Encrypted response")
+        return outer.newBuilder().request(original.newBuilder().removeHeader("Authorization").build())
+            .code(status).message("Encrypted response")
             .headers(authenticatedHeaders)
             .body(bytes.toResponseBody(authenticatedHeaders["Content-Type"]?.toMediaTypeOrNull()))
             .build()

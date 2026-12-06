@@ -4,12 +4,14 @@ import { isAdmin, resolveAdminBasePath } from "../infrastructure/http/admin-acce
 import { renderAdminPage } from "./admin-ui.ts";
 import { corsHeaders, json } from "../infrastructure/http/responses.ts";
 import { initializeUserSchema, USER_SCHEMA_VERSION } from "../infrastructure/storage/user-schema.ts";
-import { handleAccount } from "./account-router.ts";
+import { handleAccount, handleAccountEntry } from "./account-router.ts";
 import { handleAdmin } from "./admin-router.ts";
 import { handleManagedSubscription } from "../modules/subscription/routes.ts";
-import { handleClientConfiguration, handleAppUpdate } from "./client-configuration.ts";
+import { handleClientConfiguration, handleAppUpdate, handleRegistrationSettings } from "./client-configuration.ts";
 import { handleClientNotifications } from "../modules/notification/routes.ts";
 import { handleProxyAppList } from "../modules/configuration/routes.ts";
+import { authenticate } from "../middleware/authenticate.ts";
+import { isProtectedClientPath } from "../shared/client-api.ts";
 
 export async function dispatchBackendRequest(request: Request, env: Env) {
   try {
@@ -44,28 +46,34 @@ export async function dispatchBackendRequest(request: Request, env: Env) {
         });
       }
 
-      if (path === "/api/client" && request.method === "GET") {
-        return handleClientConfiguration(request, env);
-      }
-
       if (path === "/api/app/update" && request.method === "GET") {
-        return handleAppUpdate(env);
+        return await handleAppUpdate(env);
       }
 
-      if (path.startsWith("/api/client/notifications")) {
-        return handleClientNotifications(path, request, env);
+      if (path === "/api/app/registration" && request.method === "GET") {
+        return await handleRegistrationSettings(env);
       }
 
       if (path === "/api/app/proxy-packages" && request.method === "GET") {
-        return handleProxyAppList(env);
+        return await handleProxyAppList(env);
       }
 
-      if (path.startsWith("/api/subscription/") && request.method === "GET") {
-        return handleManagedSubscription(path, request, env);
-      }
+      if (isProtectedClientPath(path)) {
+        const entry = await handleAccountEntry(path, request, env);
+        if (entry) return entry;
 
-      if (path.startsWith("/api/account/")) {
-        return handleAccount(path, request, env);
+        const auth = await authenticate(request, env);
+        if (auth instanceof Response) return auth;
+        if (path === "/api/client" && request.method === "GET") {
+          return await handleClientConfiguration(request, env, auth);
+        }
+        if (path === "/api/client/notifications" || path.startsWith("/api/client/notifications/")) {
+          return await handleClientNotifications(path, request, env, auth);
+        }
+        if (path.startsWith("/api/subscription/") && request.method === "GET") {
+          return await handleManagedSubscription(path, env, auth);
+        }
+        if (path.startsWith("/api/account/")) return await handleAccount(path, request, env, auth);
       }
 
       if (adminBasePath && path.startsWith(`${adminBasePath}${ADMIN_API_PREFIX}/`)) {
@@ -73,16 +81,17 @@ export async function dispatchBackendRequest(request: Request, env: Env) {
         if (!authorized) {
           return json({ error: "unauthorized" }, 401);
         }
-        return handleAdmin(path.slice(adminBasePath.length), request, env);
+        return await handleAdmin(path.slice(adminBasePath.length), request, env);
       }
 
       return json({ error: "not_found" }, 404);
     } catch (error) {
+      if (error instanceof SyntaxError) return json({ error: "invalid_json" }, 400);
       console.error(JSON.stringify({
         message: "request_failed",
         method: request.method,
         path: new URL(request.url).pathname,
-        error: error instanceof Error ? error.message : String(error),
+        error: error instanceof Error ? error.name : "Error",
       }));
       return json({ error: "internal_error" }, 500);
     }

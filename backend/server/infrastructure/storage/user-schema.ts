@@ -139,7 +139,7 @@ const USER_EMAIL_REQUIRED_TRIGGERS = [
    BEGIN SELECT RAISE(ABORT, 'user_email_required'); END`,
 ];
 
-export const USER_SCHEMA_VERSION = 31;
+export const USER_SCHEMA_VERSION = 32;
 const USER_SESSIONS_SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS user_sessions_mb (
     id TEXT PRIMARY KEY,
@@ -170,8 +170,6 @@ const USER_SESSIONS_SCHEMA_STATEMENTS = [
     PRIMARY KEY (session_id, token_hash),
     FOREIGN KEY (session_id) REFERENCES user_sessions_mb(id) ON DELETE CASCADE
   )`,
-  `CREATE INDEX IF NOT EXISTS idx_user_session_refresh_history_used
-    ON user_session_refresh_history_mb(used_at)`,
   `CREATE TRIGGER IF NOT EXISTS trg_user_sessions_revoke_banned_mb
    AFTER UPDATE OF status ON users_mb WHEN NEW.status = 'banned'
    BEGIN
@@ -207,6 +205,23 @@ const USER_SESSIONS_SCHEMA_STATEMENTS = [
      UPDATE user_sessions_mb SET revoked_at = COALESCE(revoked_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
        revoke_reason = CASE WHEN revoked_at IS NULL THEN 'device_banned' ELSE revoke_reason END
      WHERE device_row_id = NEW.device_row_id AND revoked_at IS NULL;
+   END`,
+];
+const USER_SESSION_LIFECYCLE_STATEMENTS = [
+  `CREATE INDEX IF NOT EXISTS idx_user_sessions_mb_refresh_expiry
+    ON user_sessions_mb(refresh_expires_at)`,
+  `CREATE TRIGGER IF NOT EXISTS trg_user_sessions_record_refresh_mb
+   AFTER UPDATE OF refresh_token_hash ON user_sessions_mb
+   WHEN NEW.refresh_token_hash <> OLD.refresh_token_hash
+   BEGIN
+     INSERT INTO user_session_refresh_history_mb (session_id, token_hash, used_at)
+       VALUES (OLD.id, OLD.refresh_token_hash, NEW.last_used_at);
+   END`,
+  `CREATE TRIGGER IF NOT EXISTS trg_user_sessions_replace_device_mb
+   AFTER INSERT ON user_sessions_mb
+   BEGIN
+     UPDATE user_sessions_mb SET revoked_at = NEW.created_at, revoke_reason = 'new_login'
+       WHERE device_row_id = NEW.device_row_id AND id <> NEW.id AND revoked_at IS NULL;
    END`,
 ];
 const API_RATE_LIMIT_SCHEMA_STATEMENTS = [
@@ -362,6 +377,7 @@ export const USER_SCHEMA_STATEMENTS = [
   CLIENT_SECURITY_REPORTS_SCHEMA,
   CLIENT_SECURITY_REPORTS_INDEX,
   ...USER_SESSIONS_SCHEMA_STATEMENTS,
+  ...USER_SESSION_LIFECYCLE_STATEMENTS,
   ...API_RATE_LIMIT_SCHEMA_STATEMENTS,
   `INSERT OR IGNORE INTO app_schema_mb (component, version, applied_at)
     VALUES ('users', ${USER_SCHEMA_VERSION}, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`,
@@ -592,6 +608,15 @@ export const USER_SCHEMA_MIGRATIONS: Record<number, string[]> = {
     `DROP TABLE IF EXISTS security_risk_rule_hits_mb`,
   ],
   31: [...USER_SESSIONS_SCHEMA_STATEMENTS, ...API_RATE_LIMIT_SCHEMA_STATEMENTS],
+  32: [
+    ...USER_SESSION_LIFECYCLE_STATEMENTS,
+    `DROP INDEX IF EXISTS idx_user_session_refresh_history_used`,
+    SYSTEM_LOG_PAYLOADS_SCHEMA,
+    SYSTEM_LOG_PAYLOADS_INDEX,
+    // Older capture parts can contain unredacted authentication headers.
+    `DELETE FROM system_log_payload_parts_mb
+      WHERE EXISTS (SELECT 1 FROM app_schema_mb WHERE component = 'users' AND version < 32)`,
+  ],
 };
 let userSchemaReady = false;
 let userSchemaInitialization: Promise<number> | null = null;
@@ -645,12 +670,11 @@ export async function initializeUserSchemaDatabase(db: Database) {
     }
     for (let nextVersion = version + 1; nextVersion <= USER_SCHEMA_VERSION; nextVersion += 1) {
       const statements = USER_SCHEMA_MIGRATIONS[nextVersion] || [];
-      if (statements.length > 0) {
-        await db.batch(statements.map((statement) => db.prepare(statement)));
-      }
-      await db.prepare(
-        "UPDATE app_schema_mb SET version = ?, applied_at = ? WHERE component = 'users'",
-      ).bind(nextVersion, beijingTimestamp()).run();
+      await db.batch([
+        ...statements.map((statement) => db.prepare(statement)),
+        db.prepare("UPDATE app_schema_mb SET version = ?, applied_at = ? WHERE component = 'users' AND version = ?")
+          .bind(nextVersion, beijingTimestamp(), version),
+      ]);
       version = nextVersion;
     }
     return version;

@@ -1,54 +1,63 @@
-package io.github.all2next.vpn.modules.account.data
+﻿package io.github.all2next.vpn.modules.account.data
 
+import io.github.all2next.vpn.core.network.security.SecurityReportRequestTag
 import io.github.all2next.vpn.modules.account.data.model.AccountActionResponse
+import io.github.all2next.vpn.modules.account.data.model.AccountCredentialsRequest
 import io.github.all2next.vpn.modules.account.data.model.AccountDeleteRequest
-import io.github.all2next.vpn.modules.account.data.model.AccountDevicesRequest
 import io.github.all2next.vpn.modules.account.data.model.AccountDevicesResponse
-import io.github.all2next.vpn.modules.account.data.model.AccountLoginRequest
+import io.github.all2next.vpn.modules.account.data.model.AccountLoginResponse
 import io.github.all2next.vpn.modules.account.data.model.AccountProfileUpdateRequest
-import io.github.all2next.vpn.modules.account.data.model.AccountRegisterRequest
-import io.github.all2next.vpn.modules.account.data.model.AccountRegisterResponse
+import io.github.all2next.vpn.modules.account.data.model.AccountResponse
+import io.github.all2next.vpn.modules.account.data.model.AccountSyncRequest
 import io.github.all2next.vpn.modules.account.data.model.AccountVipActivationRequest
+import io.github.all2next.vpn.modules.account.data.model.SessionRefreshRequest
+import io.github.all2next.vpn.modules.account.data.model.SessionRefreshResponse
+import io.github.all2next.vpn.shared.model.BackendAppSettings
+import io.github.all2next.vpn.shared.model.BackendSessionRef
+import retrofit2.Call
 import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.GET
 import retrofit2.http.PATCH
 import retrofit2.http.POST
+import retrofit2.http.Tag
 import retrofit2.http.Url
 
 internal interface AccountApi {
     @POST
-    suspend fun registerAccount(
-        @Url url: String,
-        @Body request: AccountRegisterRequest
-    ): Response<AccountRegisterResponse>
+    suspend fun issueSession(@Url url: String, @Body request: AccountCredentialsRequest): Response<AccountLoginResponse>
 
     @POST
-    suspend fun loginAccount(
+    fun refreshSession(
         @Url url: String,
-        @Body request: AccountLoginRequest
-    ): Response<AccountRegisterResponse>
+        @Body request: SessionRefreshRequest,
+        @Tag reportGuard: SecurityReportRequestTag
+    ): Call<SessionRefreshResponse>
 
-    @POST
+    @POST("api/account/sync")
+    suspend fun syncAccount(@Tag session: BackendSessionRef, @Body request: AccountSyncRequest): Response<AccountResponse>
+
+    @POST("api/account/activate-vip")
     suspend fun activateVip(
-        @Url url: String,
-        @Body request: AccountVipActivationRequest
-    ): Response<AccountRegisterResponse>
+        @Tag session: BackendSessionRef, @Body request: AccountVipActivationRequest
+    ): Response<AccountResponse>
 
-    @POST
+    @POST("api/account/delete")
     suspend fun deleteAccount(
-        @Url url: String,
-        @Body request: AccountDeleteRequest
-    ): AccountActionResponse
+        @Tag session: BackendSessionRef, @Body request: AccountDeleteRequest
+    ): Response<AccountActionResponse>
 
-    @PATCH
+    @PATCH("api/account/profile")
     suspend fun updateAccountProfile(
-        @Url url: String,
-        @Body request: AccountProfileUpdateRequest
-    ): AccountRegisterResponse
+        @Tag session: BackendSessionRef, @Body request: AccountProfileUpdateRequest
+    ): Response<AccountResponse>
 
-    @POST
-    suspend fun getAccountDevices(
-        @Url url: String,
-        @Body request: AccountDevicesRequest
-    ): Response<AccountDevicesResponse>
+    @POST("api/account/devices")
+    suspend fun getAccountDevices(@Tag session: BackendSessionRef): Response<AccountDevicesResponse>
+
+    @POST("api/account/logout")
+    suspend fun logout(@Tag session: BackendSessionRef): Response<AccountActionResponse>
+
+    @GET("api/app/registration")
+    suspend fun registrationSettings(): BackendAppSettings
 }

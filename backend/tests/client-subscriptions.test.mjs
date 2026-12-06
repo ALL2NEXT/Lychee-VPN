@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
-test("客户端按设备获取可用订阅，下载时再次校验完整权限", async (t) => {
+test("客户端按会话获取可用订阅，下载时再次校验完整权限", async (t) => {
   const buildDir = fileURLToPath(new URL("../.wrangler/build/", import.meta.url));
   const assets = readdirSync(buildDir).filter((name) => /\.(html|css|client\.js)$/.test(name));
   const mf = new Miniflare(convertV4MiniflareOptions({
@@ -31,12 +31,13 @@ test("客户端按设备获取可用订阅，下载时再次校验完整权限",
     await subscriptionsDb.batch(statements.map((sql) => subscriptionsDb.prepare(sql)));
   }
 
-  async function call(path, { method = "GET", body, admin = false, status = 200 } = {}) {
+  async function call(path, { method = "GET", body, admin = false, accessToken, status = 200 } = {}) {
     const response = await mf.dispatchFetch("https://worker.test" + path, {
       method,
       headers: {
         ...(body === undefined ? {} : { "content-type": "application/json" }),
         ...(admin ? { authorization: "Bearer local-test-token" } : {}),
+        ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
@@ -66,69 +67,76 @@ test("客户端按设备获取可用订阅，下载时再次校验完整权限",
       { id: "banned", allowedStatuses: ["banned"], subscriptions: [{ id: "99", name: "封禁线路", content }] },
     ],
   };
-  await call("/api/account/register", { method: "POST", body: { deviceId: humanDevice, email: "human@example.com", password: "test-password", appVersion: "1.2.0" } });
-  await call("/api/account/register", { method: "POST", body: { deviceId: robotDevice, email: "robot@example.com", password: "test-password", appVersion: "1.0.0" } });
+  const humanCredentials = { deviceId: humanDevice, email: "human@example.com", password: "test-password", appVersion: "1.2.0" };
+  const { data: humanRegistration } = await call("/api/account/register", { method: "POST", body: humanCredentials });
+  const { data: robotRegistration } = await call("/api/account/register", { method: "POST", body: { deviceId: robotDevice, email: "robot@example.com", password: "test-password", appVersion: "1.0.0" } });
+  let humanToken = humanRegistration.session.accessToken;
+  const robotToken = robotRegistration.session.accessToken;
   const usersDb = await mf.getD1Database("USERS_DB");
   await usersDb.prepare("UPDATE users_mb SET identity_type = 'bot', email = 'robot@example.com', vip_expires_at = ? WHERE id = (SELECT user_id FROM user_devices_mb WHERE device_id = ?)")
     .bind(new Date(Date.now() + 86_400_000).toISOString(), robotDevice).run();
   await call("/local-admin/api/state", { method: "PUT", admin: true, body: state });
-  const list = async (deviceId) => (await call(`/api/client?deviceId=${deviceId}`)).data;
+  const list = async (accessToken) => (await call("/api/client", { accessToken })).data;
 
-  await t.test("设备 ID 必填且必须已注册，查询参数不能伪造权限", async () => {
-    assert.equal((await call("/api/client", { status: 401 })).data.error, "device_id_required");
+  await t.test("会话必填，查询参数不能伪造账号、设备或订阅权限", async () => {
+    assert.equal((await call("/api/client", { status: 401 })).data.error, "access_token_required");
     await call("/api/client?deviceId=invalid", { status: 401 });
-    await call(`/api/client?deviceId=${unregisteredDevice}`, { status: 403 });
-    const result = await call(`/api/client?deviceId=${humanDevice}&identityType=bot&vipActive=true&accountType=formal`);
+    await call(`/api/client?deviceId=${unregisteredDevice}`, { status: 401 });
+    const result = await call(`/api/client?deviceId=${robotDevice}&uid=${robotRegistration.account.uid}&identityType=bot&vipActive=true&accountType=formal`, { accessToken: humanToken });
     assert.deepEqual(result.data.subscriptions.map((source) => source.id), ["11", "44", "55", "88", "89"]);
     assert.equal(result.response.headers.get("cache-control"), "no-store");
   });
 
   await t.test("按真人、机器人、会员及版本筛选，身份和权限规则不下发", async () => {
-    const human = await list(humanDevice);
-    const robot = await list(robotDevice);
+    const human = await list(humanToken);
+    const robot = await list(robotToken);
     assert.deepEqual(human.subscriptions.map((source) => source.id), ["11", "44", "55", "88", "89"]);
     assert.deepEqual(robot.subscriptions.map((source) => source.id), ["22", "33", "44", "88", "89"]);
     for (const result of [human, robot]) {
       for (const source of result.subscriptions) {
         assert.deepEqual(Object.keys(source).sort(), ["enabled", "id", "name", "url"]);
-        const download = await call(new URL(source.url).pathname + `?deviceId=${result === human ? humanDevice : robotDevice}`);
+        const download = await call(new URL(source.url).pathname, { accessToken: result === human ? humanToken : robotToken });
         assert.equal(download.data, content);
       }
       assert.equal(Object.hasOwn(result, "notice"), false);
       assert.equal(Object.hasOwn(result, "appUpdate"), false);
       assert.equal(result.settings.websiteUrl, "https://example.com");
     }
-    await call(`/api/subscription/22?deviceId=${humanDevice}`, { status: 403 });
-    await call(`/api/subscription/11?deviceId=${robotDevice}`, { status: 403 });
+    await call(`/api/subscription/22?deviceId=${robotDevice}`, { accessToken: humanToken, status: 403 });
+    await call(`/api/subscription/11?deviceId=${humanDevice}`, { accessToken: robotToken, status: 403 });
   });
 
   await t.test("设备版本区间包含边界，并排除过低或过高的版本", async () => {
     for (const version of ["1.1.9", "1.2.1"]) {
-      await call("/api/account/sync", { method: "POST", body: { deviceId: humanDevice, appVersion: version } });
-      assert.equal((await list(humanDevice)).subscriptions.some((source) => source.id === "55"), false);
-      await call(`/api/subscription/55?deviceId=${humanDevice}`, { status: 403 });
+      await call("/api/account/sync", { method: "POST", accessToken: humanToken, body: { deviceId: robotDevice, appVersion: version } });
+      assert.equal((await list(humanToken)).subscriptions.some((source) => source.id === "55"), false);
+      await call("/api/subscription/55", { accessToken: humanToken, status: 403 });
     }
-    await call("/api/account/sync", { method: "POST", body: { deviceId: humanDevice, appVersion: "1.2.0" } });
-    assert.equal((await list(humanDevice)).subscriptions.some((source) => source.id === "55"), true);
+    await call("/api/account/sync", { method: "POST", accessToken: humanToken, body: { appVersion: "1.2.0" } });
+    assert.equal((await list(humanToken)).subscriptions.some((source) => source.id === "55"), true);
   });
 
   await t.test("账号或设备封禁后拒绝订阅请求", async () => {
     await usersDb.prepare("INSERT INTO device_bans_mb (device_row_id, source_uid, reason, banned_at) SELECT d.id, u.uid, 'test_device_ban', ? FROM user_devices_mb d JOIN users_mb u ON u.id = d.user_id WHERE d.device_id = ?")
       .bind(new Date().toISOString(), humanDevice).run();
-    await call(`/api/client?deviceId=${humanDevice}`, { status: 403 });
+    assert.equal((await call("/api/client", { accessToken: humanToken, status: 403 })).data.error, "device_banned");
     await usersDb.prepare("UPDATE device_bans_mb SET lifted_at = ? WHERE reason = 'test_device_ban'")
       .bind(new Date().toISOString()).run();
+    assert.equal((await call("/api/client", { accessToken: humanToken, status: 401 })).data.error, "session_revoked");
+    humanToken = (await call("/api/account/login", { method: "POST", body: humanCredentials })).data.session.accessToken;
     await usersDb.prepare("UPDATE users_mb SET status = 'banned' WHERE id = (SELECT user_id FROM user_devices_mb WHERE device_id = ?)").bind(humanDevice).run();
-    await call(`/api/client?deviceId=${humanDevice}`, { status: 403 });
+    assert.equal((await call("/api/client", { accessToken: humanToken, status: 403 })).data.error, "account_banned");
     await usersDb.prepare("UPDATE users_mb SET status = 'active' WHERE id = (SELECT user_id FROM user_devices_mb WHERE device_id = ?)").bind(humanDevice).run();
+    assert.equal((await call("/api/client", { accessToken: humanToken, status: 401 })).data.error, "session_revoked");
+    humanToken = (await call("/api/account/login", { method: "POST", body: humanCredentials })).data.session.accessToken;
   });
 
   await t.test("获取列表后权限被撤销仍拒绝下载，空列表仍返回客户端设置", async () => {
-    assert.ok((await list(humanDevice)).subscriptions.length > 0);
+    assert.ok((await list(humanToken)).subscriptions.length > 0);
     const updated = { ...state, subscriptionGroups: state.subscriptionGroups.map((group) => ({ ...group, allowedIdentityTypes: [] })) };
     await call("/local-admin/api/state", { method: "PUT", admin: true, body: updated });
-    await call(`/api/subscription/11?deviceId=${humanDevice}`, { status: 403 });
-    const empty = await list(humanDevice);
+    await call("/api/subscription/11", { accessToken: humanToken, status: 403 });
+    const empty = await list(humanToken);
     assert.deepEqual(empty.subscriptions, []);
     assert.equal(empty.settings.websiteUrl, "https://example.com");
     assert.equal(Object.hasOwn(empty, "notice"), false);

@@ -5,6 +5,9 @@
   "main": "serverless.js",
   "compatibility_date": "2026-08-14",
   "compatibility_flags": ["nodejs_compat"],
+  "triggers": {
+    "crons": ["0 19 * * *"]
+  },
   "build": {
     "command": "node -e \"import(require('node:fs').existsSync('scripts/build-admin-ui.mjs') ? './scripts/build-admin-ui.mjs' : './backend/scripts/build-admin-ui.mjs').then((build) => build.buildAdminUi())\"",
     "watch_dir": ["admin-ui", "contracts"]

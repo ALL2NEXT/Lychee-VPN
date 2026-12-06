@@ -46,8 +46,10 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
   const deviceB = "b".repeat(64);
   let uidA;
   let uidB;
+  let tokenA;
+  let transferredToken;
 
-  async function call(path, { method = "GET", body, admin = false, status = 200, ip = ip1, extraHeaders = {} } = {}) {
+  async function call(path, { method = "GET", body, admin = false, accessToken, status = 200, ip = ip1, extraHeaders = {} } = {}) {
     const response = await mf.dispatchFetch("https://worker.test" + path, {
       method,
       headers: {
@@ -55,6 +57,7 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
         ...extraHeaders,
         ...(body === undefined ? {} : { "content-type": "application/json" }),
         ...(admin ? { authorization: "Bearer local-test-token" } : {}),
+        ...(accessToken ? { authorization: "Bearer " + accessToken } : {}),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
@@ -109,11 +112,13 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
       method: "PUT", admin: true,
       body: { subscriptionGroups: [{ id: "public", subscriptions: [{ id: "11", content: "vless://id@example.com:443#test" }] }] },
     });
-    uidA = (await call("/api/account/register", { method: "POST", body: { deviceId: deviceA, email: "ip-user@example.com", password: "ip-test-password-123" } })).account.uid;
+    const registered = await call("/api/account/register", { method: "POST", body: { deviceId: deviceA, email: "ip-user@example.com", password: "ip-test-password-123" } });
+    uidA = registered.account.uid;
+    tokenA = registered.session.accessToken;
     uidB = (await call("/api/account/register", { method: "POST", body: { deviceId: deviceB, email: "ip-user-b@example.com", password: "ip-test-password-123" } })).account.uid;
-    await call("/api/client?deviceId=" + deviceA);
-    await call("/api/subscription/11?deviceId=" + deviceA);
-    await call("/api/client?deviceId=" + deviceA, { ip: ip2 });
+    await call("/api/client", { accessToken: tokenA });
+    await call("/api/subscription/11", { accessToken: tokenA });
+    await call("/api/client", { ip: ip2, accessToken: tokenA });
     await eventually(async () => Number((await row(uidA, ip1))?.request_count) === 3 && Boolean(await row(uidA, ip2)) && Boolean(await row(uidB, ip1)));
     await eventually(async () => (await db.prepare(
       "SELECT COUNT(*) AS total FROM system_logs_mb WHERE category = 'request' AND user_uid IN (?, ?)",
@@ -140,7 +145,8 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     assert.equal(logs.total, 4);
     assert.equal(logs.records.length, logs.total);
     assert.ok(logs.records.every(log => log.userUid === uidA && log.deviceId === deviceA));
-    assert.ok(logs.records.every(log => log.identitySource === "device"));
+    assert.equal(logs.records.filter(log => log.identitySource === "session").length, 3);
+    assert.equal(logs.records.find(log => log.path === "/api/account/register").identitySource, "registration");
     // 延迟清理不能导致查询总数与当前显示行数不一致。
     await db.prepare("UPDATE system_logs_mb SET occurred_at = ? WHERE id = ?")
       .bind("2020-01-01T00:00:00+08:00", logs.records[0].id).run();
@@ -153,14 +159,14 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     const credentials = { deviceId: deviceA, email: "ip-user@example.com", password: "ip-test-password-123" };
     await call("/api/account/login", { method: "POST", ip: ip3, body: { ...credentials, deviceId: deviceB, password: "wrong-password" }, status: 401 });
     assert.equal((await links("?ip=" + ip3)).total, 0);
-    await call("/api/account/login", { method: "POST", ip: ip3, body: { ...credentials, deviceId: deviceB } });
+    transferredToken = (await call("/api/account/login", { method: "POST", ip: ip3, body: { ...credentials, deviceId: deviceB } })).session.accessToken;
     await eventually(async () => Number((await row(uidA, ip3))?.login_count) === 1);
     assert.equal(await row(uidB, ip3), null);
     assert.ok(await row(uidB, ip1));
-    await call("/api/client?deviceId=" + deviceB, { ip: ip3 });
+    await call("/api/client", { ip: ip3, accessToken: transferredToken });
     await eventually(async () => Number((await row(uidA, ip3))?.request_count) === 2);
     const spoofIp = "203.0.113.4";
-    await call("/api/client?deviceId=" + deviceA + "&uid=" + uidB, { ip: spoofIp });
+    await call("/api/client?deviceId=" + deviceB + "&uid=" + uidB, { ip: spoofIp, accessToken: tokenA });
     await eventually(async () => Boolean(await row(uidA, spoofIp)));
     assert.equal(await row(uidB, spoofIp), null);
     const historical = await call("/local-admin/api/system-logs?category=request&q=" + uidB, { admin: true });
@@ -178,7 +184,7 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
       categories: { request: false, outbound: false },
     }));
     const independentIp = "203.0.113.5";
-    await call("/api/client?deviceId=" + deviceA, { ip: independentIp });
+    await call("/api/client", { ip: independentIp, accessToken: tokenA });
     await eventually(async () => Boolean(await row(uidA, independentIp)));
     assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM system_logs_mb WHERE ip = ?").bind(independentIp).first()).total, 0);
     const minute = (new Date().getUTCHours() * 60 + new Date().getUTCMinutes() + 480 + 10) % 1440;
@@ -186,11 +192,11 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     await config.put(SYSTEM_LOG_SETTINGS_KEY, JSON.stringify({
       schedule: { enabled: true, startTime: clock(minute), endTime: clock(minute + 1) },
     }));
-    await call("/api/client?deviceId=" + deviceA, { ip: independentIp });
+    await call("/api/client", { ip: independentIp, accessToken: tokenA });
     await eventually(async () => Number((await row(uidA, independentIp))?.request_count) === 2);
     const before = (await links()).total;
     for (const ip of ["invalid", ""]) {
-      await call("/api/client?deviceId=" + deviceA, { ip, extraHeaders: { "X-Forwarded-For": "203.0.113.99" } });
+      await call("/api/client", { ip, accessToken: tokenA, extraHeaders: { "X-Forwarded-For": "203.0.113.99" } });
     }
     assert.equal((await links()).total, before);
     assert.equal((await links("?ip=203.0.113.99")).total, 0);
@@ -198,10 +204,10 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
 
   await t.test("等价 IPv6 地址合并，并发请求不会覆盖累计次数", async () => {
     const ip = "2001:db8::1";
-    await call("/api/client?deviceId=" + deviceA, { ip: "2001:0DB8:0000:0000:0000:0000:0000:0001" });
-    await call("/api/client?deviceId=" + deviceA, { ip });
+    await call("/api/client", { ip: "2001:0DB8:0000:0000:0000:0000:0000:0001", accessToken: tokenA });
+    await call("/api/client", { ip, accessToken: tokenA });
     await eventually(async () => Number((await row(uidA, ip))?.request_count) === 2);
-    await Promise.all(Array.from({ length: 12 }, () => call("/api/client?deviceId=" + deviceA, { ip })));
+    await Promise.all(Array.from({ length: 12 }, () => call("/api/client", { ip, accessToken: tokenA })));
     await eventually(async () => Number((await row(uidA, ip))?.request_count) === 14);
     await eventually(async () => (await db.prepare(
       "SELECT COUNT(*) AS total FROM system_logs_mb WHERE category = 'request' AND user_uid = ? AND ip = ?",
@@ -214,7 +220,7 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
 
   await t.test("异步写入乱序仍保留正确首末时间及最后设备", async () => {
     const user = await db.prepare("SELECT id FROM users_mb WHERE uid = ?").bind(uidB).first();
-    const identity = { userId: user.id, uid: uidB, deviceId: deviceB, source: "device" };
+    const identity = { userId: user.id, uid: uidB, deviceId: deviceB, source: "session" };
     const ip = "203.0.113.6";
     await writeUserIpLink({ USERS_DB: db }, identity, { ip, path: "/api/client", status: 200, occurredAt: "2026-10-01T12:00:00+08:00" });
     await writeUserIpLink({ USERS_DB: db }, { ...identity, deviceId: deviceA }, { ip, path: "/api/client", status: 200, occurredAt: "2026-10-01T11:00:00+08:00" });
@@ -227,7 +233,7 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
 
   await t.test("删除用户后保留历史关联并明确标记为已删除", async () => {
     await call("/api/account/delete", {
-      method: "POST", body: { deviceId: deviceA, uid: uidA, password: "ip-test-password-123" },
+      method: "POST", accessToken: tokenA, body: { password: "ip-test-password-123" },
     });
     const history = await links("?uid=" + uidA);
     assert.ok(history.total >= 2);
@@ -240,7 +246,7 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     t.mock.method(console, "error", message => errors.push(JSON.parse(message)));
     await assert.doesNotReject(writeUserIpLink(
       { USERS_DB: { prepare() { throw new Error("database unavailable"); } } },
-      { userId: 1, uid: uidA, deviceId: deviceA, source: "device" },
+      { userId: 1, uid: uidA, deviceId: deviceA, source: "session" },
       { ip: ip1, path: "/api/client", status: 200, occurredAt: "2026-10-11T12:00:00+08:00" },
     ));
     assert.deepEqual(errors, [{ message: "user_ip_link_write_failed" }]);

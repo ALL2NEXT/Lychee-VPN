@@ -4,6 +4,8 @@
 
 Android 和后端使用 `secure-transport-v1`，通过 RSA-OAEP 封装 AES-256-GCM 双向密钥。运行前配置 `CLIENT_TRANSPORT_PRIVATE_KEY`。[加密通信说明](../android/docs/encrypted-transport.md)
 
+客户端用户通过邮箱和密码取得 Opaque Token，后端使用有状态会话验证受保护请求。[客户端鉴权与 API](docs/client-auth.md)
+
 ## 目录结构
 
 | 目录 | 职责 |
@@ -52,13 +54,13 @@ Authorization: Bearer <ADMIN_TOKEN>
 
 ## 数据库初始化
 
-首次访问 `/health` 或任意账户接口时，Worker 会检查并初始化 D1 schema。当前用户数据库 schema 版本为 `31`。升级至 v28 会删除邮箱为空的游客账号及其流量、IP 和账号关联记录，并保留设备记录和封禁信息；部署前应备份用户数据库。后台账号身份只有真人和机器人，新账号及历史未标记账号默认按真人处理，身份标记不会下发到客户端。
+Worker 首次访问 `/health` 时检查并初始化 D1，Linux 服务在启动时检查 SQLite。当前用户库 schema 版本为 `32`。升级前先备份用户库。v32 使用事务添加会话轮换与撤销触发器，并清除旧版详细报文附件。保留账号、设备、用量和日志元数据。新数据库也可以直接执行同版本的 `schema.sql`。
 
 如果绑定的 D1 已有数据但缺少版本标记，Worker 会拒绝自动覆盖，并返回 `users_db_unversioned_schema_detected`，请先备份并完成迁移。
 
 ## 兼容性说明
 
-`POST /api/account/register` 使用设备信息、邮箱、密码和可选注册码直接创建账号；`POST /api/account/sync` 只同步已登录设备，不创建账号。旧客户端以无凭据的 `/api/account/register` 同步现有正式账号仍受支持，但旧版游客注册和游客绑定注册流程已移除，新用户需要更新客户端。部署时仍指向 `backend/serverless.js`。
+配套 Android 客户端使用 `POST /api/account/register` 或 `/api/account/login` 获取会话，并用 Access Token 调用 `/api/account/sync`。升级安装需要重新登录，旧客户端的设备 ID 同步流程已移除。部署入口为 `backend/serverless.js`。[本地初始化与升级顺序](docs/client-auth.md#本地初始化和部署顺序)
 
 仍运行旧版 schema v25 的独立 Worker 可以在备份后使用 `migrations/users/0028_remove_guests_legacy.sql` 清理游客并禁止再创建空邮箱账号。该脚本保留 v25 版本号，后续升级到当前 Worker 时仍会按序执行正式迁移。
 
@@ -168,6 +170,6 @@ npm run linux:start
 
 新装时将 `vpn-backend.service` 安装到 `/etc/systemd/system/`，创建运行用户和组 `vpn-backend`，并创建权限为 `600` 的 `/etc/vpn-backend/backend.env`。环境文件至少包含 `ADMIN_PATH`、`ADMIN_TOKEN` 和 `CLIENT_TRANSPORT_PRIVATE_KEY`。服务默认将数据存放于 `/var/lib/vpn-backend`。确认数据目录归运行用户所有后，运行 `systemctl enable --now vpn-backend.service`。[systemd 单元模板](deploy/linux/vpn-backend.service)
 
-默认监听地址是 `127.0.0.1:8788`，可配合 [Nginx 模板](deploy/linux/vpn-admin.nginx.conf) 使用。若需要在管理后台保留客户端真实 IP，代理需设置可信的 `CF-Connecting-IP` 请求头。Linux 版会按 Worker 的每日 `19:00 UTC` 定时规则清理系统日志。
+默认监听地址是 `127.0.0.1:8788`。受信任的本机反向代理应覆盖 `CF-Connecting-IP`。对外部直连请求，Linux 使用 TCP 来源 IP。Linux 和 Worker 每日 `19:00 UTC` 清理系统日志和过期鉴权数据。[Nginx 模板](deploy/linux/vpn-admin.nginx.conf)
 
 Linux 版使用 Node.js 内置的 `node:sqlite`，该 API 在 Node.js 文档中仍标记为实验性；升级 Node.js 前应先在备份数据上验证兼容性，参见 [Node.js SQLite 文档](https://nodejs.org/api/sqlite.html)。Cloudflare Worker 的 `serverless.js`、Wrangler 配置和部署方式继续用于原有 Worker 环境。

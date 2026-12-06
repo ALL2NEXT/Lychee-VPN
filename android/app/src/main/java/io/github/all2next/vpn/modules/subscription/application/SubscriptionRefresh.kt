@@ -52,7 +52,7 @@ internal class SubscriptionRefresh(
     private val officialSubscriptionRefresh = OfficialSubscriptionRefresh(
         scope = scope,
         subscriptionDataLoader = subscriptionDataLoader,
-        isOfflineMode = accountManager::isOfflineMode,
+        requestSession = accountManager::requestSession,
         isTesting = { isTesting.value }
     )
     override val refreshingWarehouseGroupIds = combine(
@@ -74,13 +74,14 @@ internal class SubscriptionRefresh(
     }
 
     suspend fun loadStartupDataAfterAuthentication() {
-        if (accountManager.isOfflineMode() || accountManager.currentAccount() == null) return
+        val session = accountManager.requestSession() ?: return
+        if (accountManager.isOfflineMode()) return
         try {
             val autoRefreshOverrides = preferences.autoRefreshOnStartupOverrides.first()
-            if (!officialSubscriptionRefresh.initialize(forceRefresh = true)) {
+            if (!officialSubscriptionRefresh.initialize(forceRefresh = true, session = session)) {
                 scheduleCachedNodeLocations()
             }
-            personal.refreshUserSubscriptionGroupsOnStartup(autoRefreshOverrides)
+            if (session === accountManager.requestSession()) personal.refreshUserSubscriptionGroupsOnStartup(autoRefreshOverrides)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {

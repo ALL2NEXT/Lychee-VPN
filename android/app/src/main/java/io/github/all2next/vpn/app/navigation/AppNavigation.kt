@@ -76,7 +76,7 @@ internal fun AppNavigation(
         )
     }
     val skinSettings by client.settings.skinSettings.collectAsStateWithLifecycle()
-    val backendSettings by client.subscriptions.backendSettings.collectAsStateWithLifecycle()
+    val registrationSettings by client.account.registrationSettings.collectAsStateWithLifecycle()
     val startupAccountAuthenticated by
         client.account.startupAccountAuthenticated.collectAsStateWithLifecycle()
     val isStartupAccountActionInProgress by
@@ -606,7 +606,7 @@ internal fun AppNavigation(
 
                 } else {
                     StartupAccountScreen(
-                        backendSettings = backendSettings,
+                        backendSettings = registrationSettings,
                         isBusy = isStartupAccountActionInProgress,
                         message = accountMessage,
                         onLogin = client.account::loginAtStartup,

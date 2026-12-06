@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Person
@@ -60,6 +61,7 @@ internal fun AccountSettingsOverviewContent(
     account: AccountInfo,
     isSwitchingAccount: Boolean,
     isDeletingAccount: Boolean,
+    isLoggingOut: Boolean,
     canStartDeleteAccount: Boolean,
     onOpenAccountInfo: () -> Unit,
     onOpenVip: () -> Unit,
@@ -70,6 +72,7 @@ internal fun AccountSettingsOverviewContent(
     isCheckingUpdate: Boolean,
     onCheckUpdate: () -> Unit,
     onSwitchAccount: () -> Unit,
+    onLogout: () -> Unit,
     onDeleteAccount: () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -134,15 +137,23 @@ internal fun AccountSettingsOverviewContent(
             icon = Icons.Outlined.Sync,
             title = if (isSwitchingAccount) "正在切换账户…" else "切换账户",
             subtitle = "使用其他已绑定账户登录",
-            enabled = !isSwitchingAccount && !isDeletingAccount,
+            enabled = !isSwitchingAccount && !isDeletingAccount && !isLoggingOut,
             loading = isSwitchingAccount,
             onClick = onSwitchAccount
+        )
+        SettingsOperationRow(
+            icon = Icons.AutoMirrored.Outlined.Logout,
+            title = if (isLoggingOut) "正在退出登录…" else "退出登录",
+            subtitle = "结束当前设备的登录会话",
+            enabled = !isSwitchingAccount && !isDeletingAccount && !isLoggingOut,
+            loading = isLoggingOut,
+            onClick = onLogout
         )
         SettingsOperationRow(
             icon = Icons.Outlined.Delete,
             title = if (isDeletingAccount) "正在注销账户…" else "注销账户并清除数据后退出",
             subtitle = "此操作不可恢复",
-            enabled = canStartDeleteAccount,
+            enabled = canStartDeleteAccount && !isLoggingOut,
             loading = isDeletingAccount,
             danger = true,
             onClick = onDeleteAccount

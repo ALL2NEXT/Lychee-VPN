@@ -8,9 +8,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import io.github.all2next.vpn.modules.connection.traffic.LocalTrafficUsageStore
-import io.github.all2next.vpn.modules.connection.traffic.PendingDailyTrafficRecord
+import io.github.all2next.vpn.modules.account.api.AccountAccess
 import io.github.all2next.vpn.modules.account.api.readAccountIdentity
+import io.github.all2next.vpn.shared.model.BackendSessionRef
 
 /** Uploads persisted traffic without tying the request lifecycle to the VPN service. */
 object TrafficReporter {
@@ -22,26 +22,30 @@ object TrafficReporter {
 
     fun reportPendingAsync(context: Context, reason: String) {
         val appContext = context.applicationContext
+        val account = readAccountIdentity(appContext)
+        val session = account.requestSession() ?: return
+        if (account.isOfflineMode()) return
         reportingScope.launch {
             try {
-                reportPending(appContext)
+                reportPending(appContext, account, session)
             } catch (error: Exception) {
                 Log.w(TAG, "Traffic report attempt failed: reason=$reason", error)
             }
         }
     }
 
-    suspend fun reportPending(context: Context) = reportMutex.withLock {
-        val appContext = context.applicationContext
-        val records = LocalTrafficUsageStore.pending(appContext)
+    private suspend fun reportPending(context: Context, account: AccountAccess, session: BackendSessionRef) = reportMutex.withLock {
+        if (session !== account.requestSession() || account.isOfflineMode()) return
+        val records = LocalTrafficUsageStore.pending(context).filter {
+            it.accountUid == session.uid && it.backendUrl == session.backendUrl
+        }
         if (records.isEmpty()) return
 
-        val account = readAccountIdentity(appContext)
         processPendingTrafficRecords(
             records = records,
             report = { record ->
                 val result = reportTraffic(
-                    account = account,
+                    session = session,
                     // Namespace daily records while keeping the backend idempotency key stable.
                     sessionId = "daily-${record.id}",
                     subscriptionGroupName = "",
@@ -62,7 +66,7 @@ object TrafficReporter {
             },
             acknowledge = { record ->
                 LocalTrafficUsageStore.acknowledge(
-                    context = appContext,
+                    context = context,
                     recordId = record.id,
                     uploadedUploadBytes = record.uploadBytes,
                     uploadedDownloadBytes = record.downloadBytes,

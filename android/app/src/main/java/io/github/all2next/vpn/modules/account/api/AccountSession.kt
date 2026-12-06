@@ -1,6 +1,7 @@
 package io.github.all2next.vpn.modules.account.api
 
 import kotlinx.coroutines.flow.StateFlow
+import io.github.all2next.vpn.shared.model.BackendAppSettings
 
 internal interface AccountSession {
     val accountInfo: StateFlow<AccountInfo?>
@@ -13,6 +14,8 @@ internal interface AccountSession {
     val startupAccountAuthenticated: StateFlow<Boolean>
     val isSwitchingAccount: StateFlow<Boolean>
     val isDeletingAccount: StateFlow<Boolean>
+    val isLoggingOut: StateFlow<Boolean>
+    val registrationSettings: StateFlow<BackendAppSettings>
     val accountMessage: StateFlow<String?>
 
     fun updateNickname(nickname: String)
@@ -26,5 +29,6 @@ internal interface AccountSession {
     fun exitOfflineMode()
     fun clearAccountMessage()
     fun switchAccount(email: String, password: String)
+    fun logout()
     fun deleteAccount(password: String, onDeleted: () -> Unit = {})
 }

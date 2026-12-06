@@ -31,7 +31,8 @@ npx.cmd wrangler secret put CLIENT_TRANSPORT_PRIVATE_KEY
 - AES-256-GCM 使用随机 12 字节 IV 和 16 字节认证标签。请求和响应分别使用 UTF-8 AAD `secure-transport-v1/request` 和 `secure-transport-v1/response`，请求 AAD 追加完整报文头。随机数生成器的个性化参数为 `secure-transport-v1`。
 - 请求二进制格式为 `REQ1 | RSA密文长度(u16大端) | RSA密文(64字节密钥材料) | IV(12) | 密文 | Tag(16)`。
 - 响应二进制格式为 `RES1 | IV(12) | 密文 | Tag(16)`。请求和加密响应的 Content-Type 均为 `application/vnd.secure-transport.v1`。加密响应的外层 HTTP 状态为 200，业务状态码封装在经认证的响应中。
-- 请求明文为 UTF-8 JSON：`{method,path,contentType,body,timestamp}`，`body` 为标准 Base64，`timestamp` 为 Unix 毫秒。响应明文为 `{status,headers,body}`，`headers` 是名称和值的二维数组，`body` 为标准 Base64。
+- 请求明文使用 UTF-8 JSON，字段为 `method`、`path`、`contentType`、`body`、`timestamp` 和可选的 `authorization`。`body` 为标准 Base64，`timestamp` 为 Unix 毫秒。受保护请求在 `authorization` 内使用 `Bearer <accessToken>`。响应明文包含 `status`、`headers` 和 `body`，其中 `headers` 是名称和值的二维数组，`body` 为标准 Base64。
+- 官方 HTTP 客户端先校验会话和目的地，再进行加密。在解密的 401 指明 Access Token 无效或到期时，可刷新一次后重新封包发起原请求。外层请求没有 Authorization，Refresh Token 只出现在刷新请求加密后的正文中。[客户端鉴权](../../backend/docs/client-auth.md)
 - 客户端时间需与服务端相差不超过两分钟。服务端使用 `USERS_DB` 中的 `client_transport_nonces` 表和唯一约束拒绝并发或跨实例重放，自动建表并清理过期记录，不修改账号数据。加密入口不允许访问管理接口或再次进入传输入口。
 - 请求明文上限 1 MiB；响应业务正文上限 16 MiB。客户端拒绝明文响应、认证失败和超限报文；单次 native 会话只允许加密一次、解密一次。公钥轮换使缓存失效时，当前请求会失败，下一次请求重新取公钥。
 

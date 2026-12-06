@@ -72,7 +72,7 @@ export async function observedFetch(
 export function observeRequestUser(
   env: Env,
   identity: Pick<RequestUserIdentity, "userId" | "uid" | "deviceId">,
-  source: RequestUserIdentity["source"] = "device",
+  source: RequestUserIdentity["source"],
 ) {
   env.__requestUserSink?.({
     userId: identity.userId,

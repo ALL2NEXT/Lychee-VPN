@@ -8,24 +8,17 @@ import org.junit.Test
 
 class SubscriptionRequestsTest {
     @Test
-    fun listRequestIncludesEncodedDeviceIdAndRefreshFlag() {
-        val url = backendClientUrl("https://worker.example/", "device +/?", true).toHttpUrl()
+    fun listRequestOnlyIncludesRefreshFlag() {
+        val url = backendClientUrl("https://worker.example/", true).toHttpUrl()
         assertEquals("/api/client", url.encodedPath)
-        assertEquals("device +/?", url.queryParameter("deviceId"))
         assertEquals("1", url.queryParameter("refresh"))
-        assertEquals(listOf("deviceId"), backendClientUrl("https://worker.example", "device").toHttpUrl().queryParameterNames.toList())
+        assertEquals(setOf("refresh"), url.queryParameterNames)
+        assertEquals(emptySet<String>(), backendClientUrl("https://worker.example").toHttpUrl().queryParameterNames)
     }
 
     @Test
-    fun downloadRequestUsesCurrentDeviceAndPreservesOtherParameters() {
-        val url = subscriptionRequestUrl(
-            "https://worker.example/api/subscription/43?deviceId=old&refresh=1",
-            "https://worker.example/", "current"
-        ).toHttpUrl()
-        assertEquals(listOf("current"), url.queryParameterValues("deviceId"))
-        assertEquals("1", url.queryParameter("refresh"))
-        val external = "https://external.example/api/subscription/1"
-        assertEquals(external, subscriptionRequestUrl(external, "https://worker.example", "current"))
+    fun catalogRequestPreservesConfiguredBackendPath() {
+        assertEquals("/base/api/client", backendClientUrl("https://worker.example/base").toHttpUrl().encodedPath)
     }
 
     @Test

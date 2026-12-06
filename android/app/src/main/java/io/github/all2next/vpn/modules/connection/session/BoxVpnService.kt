@@ -12,6 +12,8 @@ import io.github.all2next.vpn.modules.connection.failover.VpnFailoverMonitor
 import io.github.all2next.vpn.modules.connection.failover.resolveFailoverCandidates
 import io.github.all2next.vpn.modules.connection.notification.VpnNotificationFactory
 import io.github.all2next.vpn.modules.connection.traffic.LocalTrafficUsageStore
+import io.github.all2next.vpn.modules.account.api.readAccountIdentity
+import io.github.all2next.vpn.shared.model.BackendSessionRef
 import io.github.all2next.vpn.modules.connection.traffic.TrafficReporter
 import io.github.all2next.vpn.core.platform.security.NativeSecurityDetector
 import io.github.all2next.vpn.shared.model.Node
@@ -127,6 +129,7 @@ class BoxVpnService : VpnService() {
         preserveFailoverState: Boolean = false
     ) {
         val ticket = controller.invalidate()
+        val accountAtStart = readAccountIdentity(applicationContext).requestSession()
         ServiceManager.runtimeMonitor.stop(runtimeOwner)
         operation?.cancel()
         operation = serviceScope.launch {
@@ -189,6 +192,7 @@ class BoxVpnService : VpnService() {
                         ensureActive()
                         if (!controller.isCurrent(ticket)) throw CancellationException()
                         activeNode = node
+                        trafficOwner = accountAtStart
                         uploadTotal = 0
                         downloadTotal = 0
                         persistedUpload = 0
@@ -318,6 +322,7 @@ class BoxVpnService : VpnService() {
             currentNodeName = null
             currentNodeGroupName = null
             activeNode = null
+            trafficOwner = null
             ServiceManager.notifyStateChange(isRunning)
             TrafficReporter.reportPendingAsync(applicationContext, "vpn_disconnect")
         }
@@ -329,13 +334,17 @@ class BoxVpnService : VpnService() {
         downloadTotal = maxOf(downloadTotal, stats.download)
     }
 
+    private var trafficOwner: BackendSessionRef? = null
+
     @Synchronized private fun persistTraffic(force: Boolean) {
         if (!isOfficialSourceNode(activeNode)) return
         val now = System.currentTimeMillis()
         if (!force && now - lastPersistAt < 60_000) return
         val upload = (uploadTotal - persistedUpload).coerceAtLeast(0)
         val download = (downloadTotal - persistedDownload).coerceAtLeast(0)
-        if ((upload == 0L && download == 0L) || LocalTrafficUsageStore.addDelta(applicationContext, now, upload, download)) {
+        if ((upload == 0L && download == 0L) ||
+            LocalTrafficUsageStore.addDelta(applicationContext, now, upload, download, trafficOwner)
+        ) {
             persistedUpload = uploadTotal
             persistedDownload = downloadTotal
             lastPersistAt = now

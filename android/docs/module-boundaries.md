@@ -4,7 +4,7 @@
 
 | 模块 | 所有权 | API 与组装入口 |
 | --- | --- | --- |
-| `account` | 本地账号和设备身份、登录注册、离线模式、账户和会员操作、启动认证状态 | `AccountAccess` 提供经认证请求所需的身份和同步。`AccountSession` 提供账户状态和操作，`AccountSessionCoordinator` 由应用组装。 |
+| `account` | 本地账号资料、设备标识、登录会话、凭证存储和轮换、离线模式、账户和会员操作 | `AccountAccess` 提供请求归属与同步。`AccountSession` 提供账户状态和操作。应用和后台任务共用进程内会话，HTTP 层经 `BackendSessionAccess` 注入凭证。 |
 | `connection` | 前台 VPN 会话、连接与重连动作、故障转移、流量、当前出口探测 | `ConnectionActions` 提供状态和连接操作。`isVpnRunning()` 供进程启动使用。`VpnNotificationDestination` 由应用提供。 |
 | `home` | 首页展示聚合、交互转发、面板和 IP 检测显示偏好 | `HomeViewModel` 和 `MainScreen` 是应用组装的首页入口。`HomeModuleSettings` 供外观页面编辑面板。 |
 | `node` | 节点索引和选择、地区分组、测试与结果、地区查询 | `NodeGroups` 提供分组和节点选择，`NodeSourceSelection` 接收订阅变更，`OfficialNodeInventory` 管理官方节点集合，`ConnectionNodeInventory` 提供启动与备用节点查询，`NodeTests` 提供测试操作和结果。 |
