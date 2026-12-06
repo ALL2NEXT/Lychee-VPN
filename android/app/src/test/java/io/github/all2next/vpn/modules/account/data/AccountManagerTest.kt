@@ -1,23 +1,44 @@
 package io.github.all2next.vpn.modules.account.data
 
 import android.content.Context
+import io.github.all2next.vpn.core.network.auth.BackendAuthException
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.modules.account.api.AccountDeviceInfo
+import io.github.all2next.vpn.modules.account.api.AccountDevicesError
 import io.github.all2next.vpn.modules.account.api.AccountDevicesState
 import io.github.all2next.vpn.modules.account.api.AccountInfo
+import io.github.all2next.vpn.modules.account.data.model.AccountDevicesResponse
+import io.github.all2next.vpn.shared.model.BackendSessionRef
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import java.lang.reflect.InvocationTargetException
+import java.net.SocketTimeoutException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import kotlinx.coroutines.flow.MutableStateFlow
+import retrofit2.Response
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -108,6 +129,159 @@ class AccountManagerTest {
 
         assertEquals(AccountDevicesState(), manager.accountDevices.value)
     }
+
+    @Test
+    fun deviceListFiltersAndSortsRowsWithCurrentDeviceFirst() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(deviceResponse("""
+                {"ok":true,"devices":[
+                    {"id":10,"lastSeenAt":"2026-12-05T00:00:00Z"},
+                    {"id":0},
+                    {"id":12,"lastSeenAt":"2026-12-06T00:00:00Z"},
+                    null,
+                    {"id":11,"isCurrentDevice":true,"lastSeenAt":"2026-12-01T00:00:00Z"},
+                    {"id":12,"lastSeenAt":"2026-12-01T00:00:00Z"}
+                ]}
+            """.trimIndent()))
+            val manager = managerForDevices(server)
+
+            val devices = manager.refreshAccountDevices().getOrThrow()
+
+            assertEquals(listOf(11L, 12L, 10L), devices.map { it.id })
+            assertEquals(listOf(11L), devices.filter { it.isCurrentDevice }.map { it.id })
+            assertEquals(AccountDevicesState(accountUid = "devices-uid", devices = devices, isLoaded = true),
+                manager.accountDevices.value)
+            assertEquals(devices, manager.refreshAccountDevices().getOrThrow())
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    @Test
+    fun deviceListRejectsMissingCurrentDeviceAndKeepsSpecificFailure() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(deviceResponse("""{"ok":true,"devices":[{"id":0,"isCurrentDevice":true},{"id":17}]}"""))
+            val manager = managerForDevices(server)
+
+            val error = manager.refreshAccountDevices().exceptionOrNull() as BackendAuthException
+
+            assertEquals("current_device_missing", error.code)
+            assertEquals(AccountDevicesState(accountUid = "devices-uid", error = AccountDevicesError.CURRENT_DEVICE_MISSING),
+                manager.accountDevices.value)
+        }
+    }
+
+    @Test
+    fun malformedResponsesAndHttpErrorsHaveDistinctDeviceListCategories() = runBlocking {
+        MockWebServer().use { server ->
+            val manager = managerForDevices(server)
+            val failures = listOf(
+                deviceResponse("""{"ok":true,"devices":{}}""") to AccountDevicesError.INVALID_RESPONSE,
+                deviceResponse("""{"ok":true}""") to AccountDevicesError.INVALID_RESPONSE,
+                deviceResponse("""{"error":"access_token_required"}""", 401) to AccountDevicesError.SESSION_REQUIRED,
+                deviceResponse("""{"error":"device_banned"}""", 403) to AccountDevicesError.ACCESS_DENIED,
+                deviceResponse("{}", 503) to AccountDevicesError.REQUEST_FAILED
+            )
+            for ((response, category) in failures) {
+                server.enqueue(response)
+                assertTrue(manager.refreshAccountDevices().isFailure)
+                assertEquals(category, manager.accountDevices.value.error)
+                assertFalse(manager.accountDevices.value.isLoading)
+            }
+        }
+    }
+
+    @Test
+    fun deviceListTypeErrorWithoutAnExceptionMessageStillEndsLoading() = runBlocking {
+        MockWebServer().use { server ->
+            val manager = managerForDevices(server) { api ->
+                object : AccountApi by api {
+                    override suspend fun getAccountDevices(session: BackendSessionRef): Response<AccountDevicesResponse> =
+                        throw ClassCastException()
+                }
+            }
+
+            val error = manager.refreshAccountDevices().exceptionOrNull()
+
+            assertTrue(error is ClassCastException)
+            assertNull(error?.message)
+            assertEquals(AccountDevicesError.INVALID_RESPONSE, manager.accountDevices.value.error)
+            assertFalse(manager.accountDevices.value.isLoading)
+        }
+    }
+
+    @Test
+    fun deviceListTimeoutPublishesErrorAndAllowsRetry() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+            val manager = managerForDevices(server)
+
+            val error = manager.refreshAccountDevices(timeoutMs = 5_000L).exceptionOrNull()
+
+            assertTrue(error is SocketTimeoutException)
+            assertEquals(AccountDevicesError.TIMEOUT, manager.accountDevices.value.error)
+            assertFalse(manager.accountDevices.value.isLoading)
+
+            server.enqueue(deviceResponse(oneCurrentDevice))
+            assertEquals(listOf(17L), manager.refreshAccountDevices(force = true).getOrThrow().map { it.id })
+            assertNull(manager.accountDevices.value.error)
+        }
+    }
+
+    @Test
+    fun cancelledDeviceListReleasesLoadingWithoutReportingAnError() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+            val manager = managerForDevices(server)
+
+            val request = async(start = CoroutineStart.UNDISPATCHED) { manager.refreshAccountDevices() }
+            assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+            assertTrue(manager.accountDevices.value.isLoading)
+            request.cancelAndJoin()
+
+            assertTrue(request.isCancelled)
+            assertEquals(AccountDevicesState(accountUid = "devices-uid"), manager.accountDevices.value)
+        }
+    }
+
+    @Test
+    fun lateDeviceListDoesNotRepopulateStateAfterClearing() = runBlocking {
+        MockWebServer().use { server ->
+            val releaseResponse = CountDownLatch(1)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    if (releaseResponse.await(5, TimeUnit.SECONDS)) deviceResponse(oneCurrentDevice)
+                    else MockResponse().setResponseCode(504)
+            }
+            val manager = managerForDevices(server)
+
+            val request = async(start = CoroutineStart.UNDISPATCHED) { manager.refreshAccountDevices() }
+            try {
+                assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+                manager.clearAccountDevices()
+            } finally {
+                releaseResponse.countDown()
+            }
+
+            val error = request.await().exceptionOrNull() as BackendAuthException
+            assertEquals("account_changed", error.code)
+            assertEquals(AccountDevicesState(), manager.accountDevices.value)
+        }
+    }
+
+    private fun managerForDevices(server: MockWebServer, wrapApi: (AccountApi) -> AccountApi = { it }): AccountManager {
+        preferences.edit().putString("account_id", "devices-uid").putString("account_type", "formal")
+            .putString("account_email", "devices@example.com").commit()
+        val expiry = System.currentTimeMillis() + 60_000L
+        val stored = StoredSession(AppConfig.BACKEND_URL, "devices-uid", "r".repeat(43), expiry, expiry)
+        val api = wrapApi(Retrofit.Builder().baseUrl(server.url("/")).addConverterFactory(GsonConverterFactory.create())
+            .build().create(AccountApi::class.java))
+        return AccountManager(context, MemorySessionStorage(stored)) { api }
+    }
+
+    private fun deviceResponse(body: String, status: Int = 200) = MockResponse().setResponseCode(status)
+        .setHeader("Content-Type", "application/json").setBody(body)
+
+    private val oneCurrentDevice = """{"ok":true,"devices":[{"id":17,"isCurrentDevice":true}]}"""
 
     private fun setCachedDevices(manager: AccountManager, state: AccountDevicesState) {
         val field = AccountManager::class.java.getDeclaredField("_accountDevices")

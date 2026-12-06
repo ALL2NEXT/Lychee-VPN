@@ -89,6 +89,7 @@ internal fun AccountSettingsScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val accountInfo by session.accountInfo.collectAsStateWithLifecycle()
+    val activeSession by session.activeSession.collectAsStateWithLifecycle(initialValue = null)
     val accountDevicesState by session.accountDevices.collectAsStateWithLifecycle()
     val isUpdatingNickname by session.isUpdatingNickname.collectAsStateWithLifecycle()
     val isSyncingAccount by session.isSyncingAccount.collectAsStateWithLifecycle()
@@ -109,6 +110,7 @@ internal fun AccountSettingsScreen(
     var selectedNotification by remember { mutableStateOf<ClientNotification?>(null) }
     var backendUrlDraft by remember { mutableStateOf(AppConfig.BACKEND_URL) }
     val account = accountInfo
+    val deviceSession = activeSession?.takeIf { it.uid == account?.uid }
     var nickname by remember(accountInfo?.uid, accountInfo?.nickname) {
         mutableStateOf(accountInfo?.nickname.orEmpty())
     }
@@ -196,13 +198,19 @@ internal fun AccountSettingsScreen(
         } else {
             if (page == AccountSettingsPage.OVERVIEW) {
                 session.syncAccountOnOverviewEntry()
-                session.refreshAccountDevices(force = false)
-            } else if (page == AccountSettingsPage.DEVICES || page == AccountSettingsPage.DEVICE_INFO) {
-                session.refreshAccountDevices(force = true)
             }
             if (page == AccountSettingsPage.OVERVIEW || page == AccountSettingsPage.NOTIFICATIONS) {
                 notificationCenter.refreshClientNotifications(force = page == AccountSettingsPage.NOTIFICATIONS)
             }
+        }
+    }
+
+    LaunchedEffect(page, deviceSession, offlineModeEnabled, selectedDeviceId) {
+        if (deviceSession == null || offlineModeEnabled) return@LaunchedEffect
+        when (page) {
+            AccountSettingsPage.OVERVIEW -> session.refreshAccountDevices(force = false)
+            AccountSettingsPage.DEVICES, AccountSettingsPage.DEVICE_INFO -> session.refreshAccountDevices(force = true)
+            else -> Unit
         }
     }
 
@@ -264,7 +272,7 @@ internal fun AccountSettingsScreen(
     val isDevicePage = page == AccountSettingsPage.DEVICES || page == AccountSettingsPage.DEVICE_INFO
     val isOverviewPage = page == AccountSettingsPage.OVERVIEW ||
         (offlineModeEnabled && !isAboutPage && !isDevicePage)
-    val visibleDevicesState = accountDevicesState.takeIf { it.accountUid == account?.uid }
+    val visibleDevicesState = accountDevicesState.takeIf { deviceSession != null && it.accountUid == deviceSession.uid }
         ?: AccountDevicesState()
     AppScreenScaffold(
         title = if (isOverviewPage) "我的" else page.title,

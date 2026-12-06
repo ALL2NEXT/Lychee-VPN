@@ -5,7 +5,10 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import io.github.all2next.vpn.core.network.auth.BackendAuthInterceptor
 import io.github.all2next.vpn.core.network.auth.BackendSessionAccess
+import io.github.all2next.vpn.modules.account.api.AccountDeviceInfo
+import io.github.all2next.vpn.modules.account.data.AccountApi
 import io.github.all2next.vpn.shared.model.BackendSessionRef
+import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -16,6 +19,8 @@ import okhttp3.mockwebserver.RecordedRequest
 import okio.ByteString.Companion.toByteString
 import org.junit.Assert.*
 import org.junit.Test
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
 import java.io.IOException
 
 class BackendTransportInterceptorTest {
@@ -85,6 +90,61 @@ class BackendTransportInterceptorTest {
             assertEquals("/api/account/register?deviceId=private-device", plain.get("path").asString)
             assertEquals("POST", plain.get("method").asString)
             assertEquals(1, crypto.closed)
+        }
+    }
+
+    @Test fun retrofitDeviceListUsesSessionTagAndDecodesEncryptedTypedRows() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(key())
+            server.enqueue(encrypted("""
+                {"ok":true,"devices":[
+                    {"id":17,"brand":"Google","model":"Pixel","androidVersion":"16","androidSdk":36,
+                     "appVersion":"4.0.1","lastSeenAt":"2026-12-06T20:10:00+08:00","isCurrentDevice":true},
+                    {"id":18,"isCurrentDevice":false}
+                ]}
+            """.trimIndent()))
+            val base = server.url("/")
+            val backend = base.toString().trimEnd('/')
+            val expectedSession = BackendSessionRef(backend, "fixture-account")
+            val token = "a".repeat(43)
+            val sessions = object : BackendSessionAccess {
+                override fun accessToken(session: BackendSessionRef, rejectedToken: String?): String {
+                    assertSame(expectedSession, session)
+                    assertNull(rejectedToken)
+                    return token
+                }
+                override fun checkCurrent(session: BackendSessionRef) = assertSame(expectedSession, session)
+                override fun invalidate(session: BackendSessionRef, reason: String) = fail("unexpected invalidation")
+                override fun backendChanged() = Unit
+            }
+            val crypto = Crypto()
+            val client = client({ backend }, crypto).newBuilder()
+                .apply { interceptors().add(0, BackendAuthInterceptor(base, { backend }) { sessions }) }
+                .build()
+            val api = Retrofit.Builder().baseUrl(base).client(client)
+                .addConverterFactory(GsonConverterFactory.create()).build().create(AccountApi::class.java)
+
+            val response = api.getAccountDevices(expectedSession)
+
+            assertEquals(200, response.code())
+            assertTrue(response.body()!!.ok)
+            assertEquals(listOf(
+                AccountDeviceInfo(17, "Google", "Pixel", "16", 36, "4.0.1", "2026-12-06T20:10:00+08:00", true),
+                AccountDeviceInfo(id = 18)
+            ), response.body()?.devices)
+            val businessRequest = crypto.plaintexts.single()
+            assertEquals("POST", businessRequest["method"].asString)
+            assertEquals("/api/account/devices", businessRequest["path"].asString)
+            assertEquals("", businessRequest["body"].asString)
+            assertTrue(businessRequest["authorization"].asString == "Bearer $token")
+            val keyRequest = server.takeRequest()
+            val outerRequest = server.takeRequest()
+            assertEquals("/api/transport/key", keyRequest.path)
+            assertEquals("/api/transport", outerRequest.path)
+            assertEquals("application/vnd.secure-transport.v1", outerRequest.getHeader("Content-Type"))
+            assertNull(keyRequest.getHeader("Authorization"))
+            assertNull(outerRequest.getHeader("Authorization"))
+            assertEquals("opaque-request", outerRequest.body.readUtf8())
         }
     }
 

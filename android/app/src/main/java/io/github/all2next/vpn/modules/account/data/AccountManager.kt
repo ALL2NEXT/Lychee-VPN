@@ -3,6 +3,9 @@
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
+import android.util.Log
+import com.google.gson.JsonParseException
+import com.google.gson.stream.MalformedJsonException
 import io.github.all2next.vpn.BuildConfig
 import io.github.all2next.vpn.core.network.NetworkClient
 import io.github.all2next.vpn.core.network.auth.BackendAuthException
@@ -12,6 +15,7 @@ import io.github.all2next.vpn.core.network.security.SecurityReportRequestTag
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.modules.account.api.AccountAccess
 import io.github.all2next.vpn.modules.account.api.AccountDeviceInfo
+import io.github.all2next.vpn.modules.account.api.AccountDevicesError
 import io.github.all2next.vpn.modules.account.api.AccountDevicesState
 import io.github.all2next.vpn.modules.account.api.AccountInfo
 import io.github.all2next.vpn.modules.account.api.AccountTrafficInfo
@@ -32,20 +36,25 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import retrofit2.Response
+import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 
 /** Shares the logged-in session between the activity and process-level tasks. */
 internal class AccountManager(
     context: Context,
-    storage: SessionStorage = SessionStore(context)
+    storage: SessionStorage = SessionStore(context),
+    private val api: () -> AccountApi = { NetworkClient.service(AccountApi::class.java) }
 ) : AccountAccess {
     private val accountPreferences = AccountPreferences(context)
     private val accountDevicesMutex = Mutex()
+    private val accountDevicesLock = Any()
     private val loginMutex = Mutex()
     private val _accountDevices = MutableStateFlow(AccountDevicesState())
     private var lastAccountDevicesFetchAt = 0L
-    @Volatile private var accountDevicesGeneration = 0
+    private var accountDevicesGeneration = 0
 
     private val _accountInfo = MutableStateFlow(accountPreferences.loadPersistedAccount())
     private val sessions = SessionRepository(
@@ -76,46 +85,85 @@ internal class AccountManager(
         force: Boolean = false,
         session: BackendSessionRef? = requestSession()
     ): Result<List<AccountDeviceInfo>> = accountDevicesMutex.withLock {
-        if (isOfflineMode() || session == null || session !== requestSession()) {
-            clearAccountDevices()
-            return@withLock Result.failure(unavailableSession())
-        }
-        val now = System.currentTimeMillis()
-        val cached = _accountDevices.value.takeIf { it.accountUid == session.uid } ?: AccountDevicesState()
-        if (!force && cached.isLoaded && cached.error == null &&
-            now - lastAccountDevicesFetchAt < DEVICE_LIST_OVERVIEW_REFRESH_COOLDOWN_MS
-        ) return@withLock Result.success(cached.devices)
+        if (session == null) return@withLock Result.failure(unavailableSession())
+        val generation = synchronized(accountDevicesLock) {
+            if (isOfflineMode() || session !== requestSession()) {
+                return@withLock Result.failure(unavailableSession())
+            }
+            val cached = _accountDevices.value.takeIf { it.accountUid == session.uid } ?: AccountDevicesState()
+            if (!force && cached.isLoaded && cached.error == null &&
+                System.currentTimeMillis() - lastAccountDevicesFetchAt < DEVICE_LIST_OVERVIEW_REFRESH_COOLDOWN_MS
+            ) return@withLock Result.success(cached.devices)
 
-        _accountDevices.value = cached.copy(accountUid = session.uid, isLoading = true, error = null)
-        val generation = accountDevicesGeneration
+            _accountDevices.value = cached.copy(accountUid = session.uid, isLoading = true, error = null)
+            accountDevicesGeneration
+        }
+        var responseStatus: Int? = null
+        var failure: AccountDevicesError? = null
         try {
-            val response = withTimeout(timeoutMs.coerceIn(5_000L, 60_000L)) { api().getAccountDevices(session) }
-            val body = response.readBody("account_devices_failed")
-            if (!body.ok) throw BackendAuthException("account_devices_failed")
-            val devices = body.devices
+            val response = withTimeoutOrNull(timeoutMs.coerceIn(5_000L, 60_000L)) {
+                api().getAccountDevices(session)
+            } ?: throw SocketTimeoutException("account_devices_timeout")
+            responseStatus = response.code()
+            if (!response.isSuccessful) throw BackendAuthException(response.errorCode() ?: "account_devices_failed")
+            val body = response.body()?.takeIf { it.ok }
+            val devices = (body?.devices ?: throw BackendAuthException("invalid_account_devices_response"))
+                .filterNotNull()
                 .filter { it.id > 0L }
                 .distinctBy { it.id }
                 .sortedWith(compareByDescending<AccountDeviceInfo> { it.isCurrentDevice }
                     .thenByDescending { it.lastSeenAt }.thenByDescending { it.id })
             if (devices.none { it.isCurrentDevice }) throw BackendAuthException("current_device_missing")
             sessions.withCurrent(session) {
-                if (generation != accountDevicesGeneration) throw BackendAuthException("account_changed")
-                _accountDevices.value = AccountDevicesState(accountUid = session.uid, devices = devices, isLoaded = true)
-                lastAccountDevicesFetchAt = System.currentTimeMillis()
+                synchronized(accountDevicesLock) {
+                    if (generation != accountDevicesGeneration) throw BackendAuthException("account_changed")
+                    _accountDevices.value = AccountDevicesState(accountUid = session.uid, devices = devices, isLoaded = true)
+                    lastAccountDevicesFetchAt = System.currentTimeMillis()
+                }
             }
             Result.success(devices)
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Exception) {
-            if (generation == accountDevicesGeneration && session === requestSession()) {
-                _accountDevices.value = _accountDevices.value.copy(
-                    isLoading = false, error = if (error is CancellationException) null else error.message
+            val category = classifyAccountDevicesError(error, responseStatus)
+            failure = category
+            if (error !is BackendAuthException || error.code !in setOf("account_changed", "offline_mode_enabled")) {
+                Log.w(
+                    "AccountManager",
+                    "Device list load failed (category=${category.name}, status=$responseStatus, exception=${error.javaClass.simpleName})"
                 )
             }
-            if (error is CancellationException) throw error
             Result.failure(error)
+        } finally {
+            synchronized(accountDevicesLock) {
+                val state = _accountDevices.value
+                if (generation == accountDevicesGeneration && state.isLoading) {
+                    _accountDevices.value = state.copy(isLoading = false, error = failure)
+                }
+            }
         }
     }
 
-    fun clearAccountDevices() {
+    private fun classifyAccountDevicesError(error: Exception, status: Int?): AccountDevicesError = when (error) {
+        is SocketTimeoutException -> AccountDevicesError.TIMEOUT
+        is JsonParseException, is MalformedJsonException, is ClassCastException -> AccountDevicesError.INVALID_RESPONSE
+        is SessionRefreshException -> when {
+            error.reason == "account_banned" || error.reason == "device_banned" -> AccountDevicesError.ACCESS_DENIED
+            error.terminal -> AccountDevicesError.SESSION_REQUIRED
+            else -> AccountDevicesError.REQUEST_FAILED
+        }
+        is BackendAuthException -> when {
+            error.code == "current_device_missing" -> AccountDevicesError.CURRENT_DEVICE_MISSING
+            error.code == "invalid_account_devices_response" -> AccountDevicesError.INVALID_RESPONSE
+            status == 403 || error.code == "account_banned" || error.code == "device_banned" -> AccountDevicesError.ACCESS_DENIED
+            status == 401 || error.code in DEVICE_LIST_SESSION_ERRORS -> AccountDevicesError.SESSION_REQUIRED
+            else -> AccountDevicesError.REQUEST_FAILED
+        }
+        is IOException -> AccountDevicesError.NETWORK
+        else -> AccountDevicesError.REQUEST_FAILED
+    }
+
+    fun clearAccountDevices() = synchronized(accountDevicesLock) {
         accountDevicesGeneration += 1
         _accountDevices.value = AccountDevicesState()
         lastAccountDevicesFetchAt = 0L
@@ -282,6 +330,10 @@ internal class AccountManager(
 
     companion object {
         private const val DEVICE_LIST_OVERVIEW_REFRESH_COOLDOWN_MS = 60_000L
+        private val DEVICE_LIST_SESSION_ERRORS = setOf(
+            "access_token_required", "invalid_access_token", "access_token_expired", "account_changed", "backend_changed",
+            "session_login_required", "session_storage_unavailable"
+        )
         private val TERMINAL_LOGIN_REASONS = setOf(
             "invalid_refresh_token", "refresh_token_expired", "session_expired", "session_revoked", "account_banned", "device_banned"
         )
@@ -294,7 +346,6 @@ internal class AccountManager(
             }
         }
 
-        private fun api() = NetworkClient.service(AccountApi::class.java)
         private fun backendUrl() = AppConfig.BACKEND_URL.trimEnd('/')
     }
 }

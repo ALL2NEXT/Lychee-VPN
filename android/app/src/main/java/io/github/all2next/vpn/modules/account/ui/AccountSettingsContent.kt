@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.all2next.vpn.modules.account.api.AccountInfo
 import io.github.all2next.vpn.modules.account.api.AccountDeviceInfo
+import io.github.all2next.vpn.modules.account.api.AccountDevicesError
 import io.github.all2next.vpn.modules.account.api.AccountDevicesState
 import io.github.all2next.vpn.modules.account.api.AccountTrafficInfo
 import io.github.all2next.vpn.modules.account.api.AccountTrafficPeriod
@@ -109,8 +110,8 @@ internal fun AccountSettingsOverviewContent(
             title = "已登录设备",
             subtitle = when {
                 account.accountType != "formal" || account.deviceBlocked -> "设备数量暂不可用"
-                accountDevices.error != null -> "设备数量暂不可用"
-                accountDevices.isLoading || !accountDevices.isLoaded -> "正在获取设备数量…"
+                accountDevices.isLoading -> "正在获取设备数量…"
+                accountDevices.error != null || !accountDevices.isLoaded -> "设备数量暂不可用"
                 else -> "${accountDevices.devices.size} 台设备"
             },
             onClick = onOpenDevices
@@ -374,11 +375,7 @@ internal fun AccountDeviceListContent(
             title = "已登录设备加载中…",
             subtitle = "正在读取当前账户设备"
         )
-        state.error != null -> AccountDeviceLoadErrorContent(onRetry)
-        !state.isLoaded -> AccountSettingsLoadingContent(
-            title = "已登录设备加载中…",
-            subtitle = "正在读取当前账户设备"
-        )
+        state.error != null || !state.isLoaded -> AccountDeviceLoadErrorContent(state.error, onRetry)
         else -> {
             val current = state.devices.firstOrNull { it.isCurrentDevice }
             val others = state.devices.filterNot { it.isCurrentDevice }
@@ -423,11 +420,11 @@ internal fun AccountDeviceDetailUnavailableContent(
     onRetry: () -> Unit
 ) {
     when {
-        state.isLoading || !state.isLoaded -> AccountSettingsLoadingContent(
+        state.isLoading -> AccountSettingsLoadingContent(
             title = "设备信息加载中…",
             subtitle = "正在确认设备归属"
         )
-        state.error != null -> AccountDeviceLoadErrorContent(onRetry)
+        state.error != null || !state.isLoaded -> AccountDeviceLoadErrorContent(state.error, onRetry)
         else -> SettingsListRow(
             icon = Icons.Outlined.Info,
             title = "设备信息不可用",
@@ -446,11 +443,20 @@ internal fun AccountDevicesUnavailableContent(message: String) {
 }
 
 @Composable
-private fun AccountDeviceLoadErrorContent(onRetry: () -> Unit) {
+private fun AccountDeviceLoadErrorContent(error: AccountDevicesError?, onRetry: () -> Unit) {
     SettingsListRow(
         icon = Icons.Outlined.Info,
-        title = "设备列表加载失败",
-        subtitle = "请检查网络后重试",
+        title = if (error == null) "设备列表尚未加载" else "设备列表加载失败",
+        subtitle = when (error) {
+            null -> "重试以读取当前账户的设备"
+            AccountDevicesError.TIMEOUT -> "请求设备列表超时，请重试"
+            AccountDevicesError.NETWORK -> "暂时无法连接服务，请检查网络后重试"
+            AccountDevicesError.SESSION_REQUIRED -> "登录会话已失效，请重新登录"
+            AccountDevicesError.ACCESS_DENIED -> "当前账户或设备无权查看设备列表"
+            AccountDevicesError.INVALID_RESPONSE -> "服务返回的设备列表格式异常，请重试"
+            AccountDevicesError.CURRENT_DEVICE_MISSING -> "服务返回的列表缺少当前设备，请重试"
+            AccountDevicesError.REQUEST_FAILED -> "服务暂时无法返回设备列表，请重试"
+        },
         trailingContent = {
             TextButton(onClick = onRetry) { Text("重试") }
         }

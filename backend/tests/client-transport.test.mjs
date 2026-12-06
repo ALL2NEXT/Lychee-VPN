@@ -128,6 +128,48 @@ test("客户端加密传输覆盖账号、查询参数、错误响应和持久�
     session = JSON.parse(refreshed.body).session;
   });
 
+  await t.test("加密设备列表按令牌所属会话识别当前设备", async () => {
+    const secondDeviceId = "b".repeat(64);
+    const login = await seal("/api/account/login", {
+      method: "POST",
+      body: {
+        deviceId: secondDeviceId, email: "transport@example.com", password: "test-password",
+        brand: "Google", model: "Pixel Test", androidVersion: "16", androidSdk: 36, appVersion: "4.0.1",
+      },
+    });
+    const loggedIn = await open(await send(login.packet), login.responseKey);
+    assert.equal(loggedIn.status, 200);
+    const secondSession = JSON.parse(loggedIn.body).session;
+
+    const first = await seal("/api/account/devices", { method: "POST", authorization: bearer() });
+    const firstList = await open(await send(first.packet), first.responseKey);
+    assert.equal(firstList.status, 200);
+    const { ok, devices } = JSON.parse(firstList.body);
+    assert.equal(ok, true);
+    assert.equal(devices.length, 2);
+    assert.deepEqual(devices.map((device) => device.isCurrentDevice), [true, false]);
+    assert.notEqual(devices[0].id, devices[1].id);
+    assert.deepEqual(devices[1], {
+      id: devices[1].id, brand: "Google", model: "Pixel Test", androidVersion: "16", androidSdk: 36,
+      appVersion: "4.0.1", lastSeenAt: devices[1].lastSeenAt, isCurrentDevice: false,
+    });
+    assert.equal(typeof devices[1].id, "number");
+    assert.ok(devices[1].lastSeenAt);
+    assert.equal(firstList.body.includes(deviceId), false);
+    assert.equal(firstList.body.includes(secondDeviceId), false);
+
+    const second = await seal("/api/account/devices", { method: "POST", authorization: `Bearer ${secondSession.accessToken}` });
+    const secondList = await open(await send(second.packet), second.responseKey);
+    assert.equal(secondList.status, 200);
+    assert.deepEqual(JSON.parse(secondList.body).devices.map(({ id, isCurrentDevice }) => [id, isCurrentDevice]),
+      [[devices[1].id, true], [devices[0].id, false]]);
+
+    const unauthenticated = await seal("/api/account/devices", { method: "POST" });
+    const rejected = await open(await send(unauthenticated.packet, mediaType, { authorization: bearer() }), unauthenticated.responseKey);
+    assert.equal(rejected.status, 401);
+    assert.equal(JSON.parse(rejected.body).error, "access_token_required");
+  });
+
   await t.test("业务 400 错误也被加密且保留原状态码和 Content-Type", async () => {
     const sealed = await seal("/api/account/register", { method: "POST", body: {} });
     const result = await open(await send(sealed.packet), sealed.responseKey);

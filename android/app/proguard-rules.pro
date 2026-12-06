@@ -17,6 +17,7 @@
 -keep class io.github.all2next.vpn.modules.settings.update.** { *; }
 -keep class io.github.all2next.vpn.core.database.NodeGroup* { *; }
 -keep class io.github.all2next.vpn.modules.account.api.AccountInfo { *; }
+-keep class io.github.all2next.vpn.modules.account.api.AccountDeviceInfo { *; }
 -keep class io.github.all2next.vpn.modules.account.api.AccountTraffic* { *; }
 -keep class io.github.all2next.vpn.modules.notification.api.ClientNotification { *; }
 -keep class io.github.all2next.vpn.modules.connection.traffic.TrafficReportRequest { *; }

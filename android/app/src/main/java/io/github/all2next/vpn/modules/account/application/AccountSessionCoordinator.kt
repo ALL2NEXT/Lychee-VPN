@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Owns account actions, and startup authentication state. */
@@ -27,6 +29,7 @@ internal class AccountSessionCoordinator(
     private val tag = "AccountSessionCoordinator"
 
     override val accountInfo = accountManager.accountInfo
+    override val activeSession = accountManager.sessionStatus.map { it.ref }.distinctUntilChanged()
     override val accountDevices = accountManager.accountDevices
     private var lastOverviewSyncUid = ""
     private var lastOverviewSyncAt = 0L
@@ -188,21 +191,14 @@ internal class AccountSessionCoordinator(
     }
 
     override fun refreshAccountDevices(force: Boolean) {
-        if (accountManager.isOfflineMode() || accountManager.currentAccount() == null) {
-            accountManager.clearAccountDevices()
-            return
-        }
+        if (accountManager.isOfflineMode() || accountManager.currentAccount() == null) return
         if (accountManager.accountDevices.value.isLoading) return
         scope.launch {
             if (accountManager.accountDevices.value.isLoading) return@launch
             accountManager.refreshAccountDevices(
                 timeoutMs = serviceRequestTimeoutMs.value,
                 force = force
-            ).onFailure { error ->
-                if (error.message != "account_changed" && error.message != "offline_mode_enabled") {
-                    Log.w(tag, "Failed to load account devices", error)
-                }
-            }
+            )
         }
     }
 

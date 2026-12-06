@@ -58,5 +58,5 @@ internal class AccountActionResponse(@SerializedName("ok") val ok: Boolean = fal
 
 internal class AccountDevicesResponse(
     @SerializedName("ok") val ok: Boolean = false,
-    @SerializedName("devices") val devices: List<AccountDeviceInfo> = emptyList()
+    @SerializedName("devices") val devices: List<AccountDeviceInfo?>? = null
 )

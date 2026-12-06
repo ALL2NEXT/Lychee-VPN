@@ -4,7 +4,7 @@ import com.google.gson.annotations.SerializedName
 
 data class AccountDeviceInfo(
     @SerializedName("id")
-    val id: Long,
+    val id: Long = 0L,
 
     @SerializedName("brand")
     val brand: String = "",
@@ -32,6 +32,16 @@ data class AccountDevicesState(
     val accountUid: String? = null,
     val devices: List<AccountDeviceInfo> = emptyList(),
     val isLoading: Boolean = false,
-    val error: String? = null,
+    val error: AccountDevicesError? = null,
     val isLoaded: Boolean = false
 )
+
+enum class AccountDevicesError {
+    TIMEOUT,
+    NETWORK,
+    SESSION_REQUIRED,
+    ACCESS_DENIED,
+    INVALID_RESPONSE,
+    CURRENT_DEVICE_MISSING,
+    REQUEST_FAILED
+}
