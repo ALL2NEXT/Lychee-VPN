@@ -1,62 +1,35 @@
 package io.github.all2next.vpn.modules.account.ui
 
-import android.widget.Toast
+import android.util.Patterns
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CardGiftcard
-import androidx.compose.material.icons.outlined.Email
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.VerifiedUser
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import io.github.all2next.vpn.core.platform.configuration.AppConfig
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import io.github.all2next.vpn.shared.model.BackendAppSettings
+
+private enum class StartupPage { Welcome, Login, Register }
 
 @Composable
 fun StartupAccountScreen(
@@ -67,373 +40,113 @@ fun StartupAccountScreen(
     onRegister: (email: String, password: String, registrationCode: String) -> Unit,
     onOfflineUse: () -> Unit
 ) {
-    var isRegistration by remember { mutableStateOf(false) }
+    var page by rememberSaveable { mutableStateOf(StartupPage.Welcome) }
     var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var confirmPassword by remember { mutableStateOf("") }
-    var registrationCode by remember { mutableStateOf("") }
-    var verificationCode by remember { mutableStateOf("") }
-    var passwordVisible by remember { mutableStateOf(false) }
-    var confirmPasswordVisible by remember { mutableStateOf(false) }
-
-    val context = LocalContext.current
+    var showMessage by rememberSaveable { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val normalizedEmail = email.trim().lowercase()
-    val validEmail = android.util.Patterns.EMAIL_ADDRESS.matcher(normalizedEmail).matches()
-    val validPassword = password.length in 8..128
-    val canSubmit = !isBusy && if (isRegistration) {
-        backendSettings.registrationEnabled &&
-            validEmail &&
-            validPassword &&
-            password == confirmPassword &&
-            (!backendSettings.requireAdminRegistrationCode || registrationCode.isNotBlank())
-    } else {
-        validEmail && validPassword
+    val validEmail = Patterns.EMAIL_ADDRESS.matcher(normalizedEmail).matches()
+
+    fun dismissKeyboard() {
+        focusManager.clearFocus()
+        keyboard?.hide()
     }
 
-    // 注册页可返回登录页；登录页继续拦截系统返回，避免跳过启动认证。
-    BackHandler(enabled = true) {
-        if (isRegistration && !isBusy) isRegistration = false
+    fun navigateTo(destination: StartupPage) {
+        if (isBusy || page == destination) return
+        if (destination == StartupPage.Register && !backendSettings.registrationEnabled) return
+        dismissKeyboard()
+        showMessage = false
+        page = destination
     }
 
-    Surface(
-        modifier = Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .imePadding(),
-        color = MaterialTheme.colorScheme.background
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 20.dp)
-        ) {
-            Column(
+    BackHandler {
+        when (page) {
+            StartupPage.Welcome -> Unit
+            StartupPage.Login -> navigateTo(StartupPage.Welcome)
+            StartupPage.Register -> navigateTo(StartupPage.Login)
+        }
+    }
+
+    val colors = MaterialTheme.colorScheme
+    val darkTheme = isSystemInDarkTheme()
+    val authColors = remember(colors, darkTheme) {
+        val whiteBackground = colors.background == Color.White
+        colors.copy(
+            primary = if (darkTheme) colors.inverseSurface else Color(0xFF151515),
+            onPrimary = if (darkTheme) colors.inverseOnSurface else Color.White,
+            onSurfaceVariant = if (whiteBackground) Color(0xFF777777) else colors.onSurfaceVariant,
+            outlineVariant = if (whiteBackground) Color(0xFFDEDEDE) else colors.outlineVariant
+        )
+    }
+    MaterialTheme(colorScheme = authColors) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            AnimatedContent(
+                targetState = page,
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .fillMaxWidth()
-                    .widthIn(max = 440.dp)
-                    .heightIn(max = maxHeight)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = if (isRegistration) "创建账号" else "欢迎回来",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .clipToBounds(),
+                transitionSpec = {
+                    val direction = if (targetState > initialState) 1 else -1
+                    val enter = fadeIn(tween(220)) + slideInHorizontally(tween(220)) {
+                        direction * it / 12
+                    }
+                    val exit = fadeOut(tween(220)) + slideOutHorizontally(tween(220)) {
+                        -direction * it / 12
+                    }
+                    enter togetherWith exit
+                },
+                label = "Startup account page"
+            ) { visiblePage ->
+                val isCurrentPage = visiblePage == page
+                val enabled = isCurrentPage && !isBusy
+                val pageMessage = message.takeIf { enabled && showMessage }
+                when (visiblePage) {
+                    StartupPage.Welcome -> WelcomeScreen(
+                        enabled = enabled,
+                        onEmailContinue = { navigateTo(StartupPage.Login) },
+                        onOfflineUse = { if (page == StartupPage.Welcome && !isBusy) onOfflineUse() }
                     )
-                    Text(
-                        text = if (isRegistration) {
-                            "注册 ${AppConfig.BRAND_NAME}，开启全新体验"
-                        } else {
-                            "登录 ${AppConfig.BRAND_NAME}，继续你的旅程"
-                        },
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    StartupPage.Login -> LoginScreen(
+                        email = email,
+                        onEmailChange = { email = it },
+                        validEmail = validEmail,
+                        registrationEnabled = backendSettings.registrationEnabled,
+                        enabled = enabled,
+                        isBusy = isCurrentPage && isBusy,
+                        message = pageMessage,
+                        onBack = { navigateTo(StartupPage.Welcome) },
+                        onCreateAccount = { navigateTo(StartupPage.Register) },
+                        onLogin = { password ->
+                            if (page == StartupPage.Login && !isBusy) {
+                                dismissKeyboard()
+                                showMessage = true
+                                onLogin(normalizedEmail, password)
+                            }
+                        }
                     )
-                }
-
-                AuthOutlinedTextField(
-                    value = email,
-                    onValueChange = { email = it.take(254) },
-                    placeholder = "邮箱",
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Outlined.Email,
-                            contentDescription = null
-                        )
-                    },
-                    enabled = !isBusy,
-                    isError = email.isNotBlank() && !validEmail,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
-                )
-
-                if (isRegistration) {
-                    AuthOutlinedTextField(
-                        value = verificationCode,
-                        onValueChange = { verificationCode = it.take(16) },
-                        placeholder = "验证码",
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Outlined.VerifiedUser,
-                                contentDescription = null
-                            )
-                        },
-                        enabled = !isBusy,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        trailingContent = {
-                            TextButton(
-                                onClick = {
-                                    Toast.makeText(context, "获取验证码功能暂未开放", Toast.LENGTH_SHORT).show()
-                                },
-                                enabled = !isBusy
-                            ) {
-                                Text("获取验证码", maxLines = 1)
+                    StartupPage.Register -> RegisterScreen(
+                        email = email,
+                        onEmailChange = { email = it },
+                        validEmail = validEmail,
+                        registrationEnabled = backendSettings.registrationEnabled,
+                        requireAdminRegistrationCode = backendSettings.requireAdminRegistrationCode,
+                        enabled = enabled,
+                        isBusy = isCurrentPage && isBusy,
+                        message = pageMessage,
+                        onBack = { navigateTo(StartupPage.Login) },
+                        onRegister = { password, registrationCode ->
+                            if (page == StartupPage.Register && !isBusy && backendSettings.registrationEnabled) {
+                                dismissKeyboard()
+                                showMessage = true
+                                onRegister(normalizedEmail, password, registrationCode)
                             }
                         }
                     )
                 }
-
-                AuthPasswordField(
-                    value = password,
-                    onValueChange = { password = it.take(128) },
-                    placeholder = "密码",
-                    visible = passwordVisible,
-                    onToggleVisibility = { passwordVisible = !passwordVisible },
-                    enabled = !isBusy,
-                    isError = password.isNotBlank() && !validPassword
-                )
-
-                if (isRegistration) {
-                    AuthPasswordField(
-                        value = confirmPassword,
-                        onValueChange = { confirmPassword = it.take(128) },
-                        placeholder = "确认密码",
-                        visible = confirmPasswordVisible,
-                        onToggleVisibility = { confirmPasswordVisible = !confirmPasswordVisible },
-                        enabled = !isBusy,
-                        isError = confirmPassword.isNotEmpty() && password != confirmPassword
-                    )
-
-                    AuthOutlinedTextField(
-                        value = registrationCode,
-                        onValueChange = { registrationCode = it.take(32) },
-                        placeholder = if (backendSettings.requireAdminRegistrationCode) {
-                            "邀请码（必填）"
-                        } else {
-                            "邀请码（可选）"
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Outlined.CardGiftcard,
-                                contentDescription = null
-                            )
-                        },
-                        enabled = !isBusy && backendSettings.registrationEnabled
-                    )
-                    if (!backendSettings.registrationEnabled) {
-                        Text(
-                            text = "用户注册暂未开放，请使用已有账号登录。",
-                            modifier = Modifier.fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 13.sp
-                        )
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        TextButton(
-                            onClick = {
-                                Toast.makeText(context, "找回密码功能暂未开放", Toast.LENGTH_SHORT).show()
-                            },
-                            enabled = !isBusy
-                        ) {
-                            Text("忘记密码？")
-                        }
-                    }
-                }
-
-                message?.let {
-                    Text(
-                        text = it,
-                        modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.error,
-                        fontSize = 13.sp
-                    )
-                }
-
-                Button(
-                    onClick = {
-                        if (isRegistration) {
-                            onRegister(normalizedEmail, password, registrationCode)
-                        } else {
-                            onLogin(normalizedEmail, password)
-                        }
-                    },
-                    enabled = canSubmit,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(58.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    )
-                ) {
-                    if (isBusy) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.padding(end = 10.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            strokeWidth = 2.dp
-                        )
-                    }
-                    Text(
-                        text = if (isBusy) {
-                            if (isRegistration) "正在注册…" else "正在登录…"
-                        } else if (isRegistration) {
-                            "注册并登录"
-                        } else {
-                            "登录"
-                        },
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                if (!isRegistration) {
-                    OutlinedButton(
-                        onClick = onOfflineUse,
-                        enabled = !isBusy,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(56.dp),
-                        shape = RoundedCornerShape(28.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                    ) {
-                        Text(
-                            text = "仅本地使用（离线模式）",
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 16.sp
-                        )
-                    }
-                    Text(
-                        text = "跳过登录与注册，使用本机保存的数据，不连接 ${AppConfig.BRAND_NAME} 后台。",
-                        modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 13.sp
-                    )
-                }
-
-                AuthModeFooter(
-                    isRegistration = isRegistration,
-                    enabled = !isBusy,
-                    onClick = { isRegistration = !isRegistration }
-                )
             }
-        }
-    }
-}
-
-@Composable
-private fun AuthOutlinedTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-    leadingIcon: (@Composable () -> Unit)?,
-    enabled: Boolean,
-    isError: Boolean = false,
-    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    trailingContent: (@Composable () -> Unit)? = null
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(64.dp),
-        placeholder = { Text(placeholder) },
-        leadingIcon = leadingIcon,
-        trailingIcon = trailingContent,
-        enabled = enabled,
-        isError = isError,
-        singleLine = true,
-        shape = RoundedCornerShape(15.dp),
-        keyboardOptions = keyboardOptions
-    )
-}
-
-@Composable
-private fun AuthPasswordField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-    visible: Boolean,
-    onToggleVisibility: () -> Unit,
-    enabled: Boolean,
-    isError: Boolean
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(64.dp),
-        placeholder = { Text(placeholder) },
-        leadingIcon = {
-            Icon(
-                imageVector = Icons.Outlined.Lock,
-                contentDescription = null
-            )
-        },
-        trailingIcon = {
-            IconButton(onClick = onToggleVisibility, enabled = enabled) {
-                Icon(
-                    imageVector = if (visible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-                    contentDescription = if (visible) "隐藏密码" else "显示密码"
-                )
-            }
-        },
-        enabled = enabled,
-        isError = isError,
-        singleLine = true,
-        shape = RoundedCornerShape(15.dp),
-        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
-    )
-}
-
-@Composable
-private fun AuthModeFooter(
-    isRegistration: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(1.dp)
-                    .background(MaterialTheme.colorScheme.outlineVariant)
-            )
-            Text(
-                text = if (isRegistration) "已有账号？" else "还没有账号？",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 14.sp
-            )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(1.dp)
-                    .background(MaterialTheme.colorScheme.outlineVariant)
-            )
-        }
-        TextButton(onClick = onClick, enabled = enabled) {
-            Text(
-                text = if (isRegistration) "立即登录  →" else "立即注册  →",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium
-            )
         }
     }
 }
