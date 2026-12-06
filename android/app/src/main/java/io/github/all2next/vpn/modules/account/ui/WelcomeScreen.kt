@@ -3,12 +3,12 @@ package io.github.all2next.vpn.modules.account.ui
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -23,9 +23,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -51,17 +52,16 @@ internal fun WelcomeScreen(
         val viewportHeight = maxHeight
         Column(
             modifier = Modifier
-                .widthIn(max = 488.dp)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .heightIn(min = viewportHeight)
-                .padding(horizontal = 24.dp, vertical = 24.dp),
+                .padding(vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(Modifier.weight(1f))
             Text(
                 text = AuthBrandName,
-                modifier = Modifier.semantics { heading() },
+                modifier = Modifier.padding(horizontal = 16.dp).semantics { heading() },
                 style = MaterialTheme.typography.displayMedium.copy(
                     fontSize = 42.sp,
                     lineHeight = 48.sp,
@@ -71,19 +71,21 @@ internal fun WelcomeScreen(
                 color = MaterialTheme.colorScheme.onBackground,
                 textAlign = TextAlign.Center
             )
-            Box(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                WelcomeGrid(Modifier.matchParentSize())
-                Text(
-                    text = "连接，由你掌控。",
-                    modifier = Modifier.fillMaxWidth().padding(top = 52.dp, bottom = 16.dp),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-            }
+            Spacer(Modifier.height(8.dp))
+            WelcomeGrid(Modifier.fillMaxWidth().height(96.dp).clipToBounds())
+            Text(
+                text = "连接，由你掌控。",
+                modifier = Modifier.fillMaxWidth().padding(start = 24.dp, top = 8.dp, end = 24.dp),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
             Spacer(Modifier.weight(1.2f))
             Column(
-                modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
+                modifier = Modifier
+                    .widthIn(max = 488.dp)
+                    .fillMaxWidth()
+                    .padding(start = 24.dp, top = 24.dp, end = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -125,32 +127,24 @@ internal fun WelcomeScreen(
 private fun WelcomeGrid(modifier: Modifier) {
     val lineColor = MaterialTheme.colorScheme.onBackground
     Canvas(modifier) {
-        val farWidth = size.width * 0.48f
-        val nearWidth = size.width
+        val grid = Path()
+        val edgeDrop = 3.dp.toPx()
+        for (row in listOf(0, 5, 11, 19, 30, 45, 65, 90)) {
+            val y = row.dp.toPx()
+            grid.moveTo(0f, y + edgeDrop)
+            grid.quadraticTo(center.x, y, size.width, y + edgeDrop)
+        }
+        val columnSpacing = size.width * (22f / 390f)
+        for (column in -20..20) {
+            val offset = column * columnSpacing
+            grid.moveTo(center.x + offset * 0.55f, 0f)
+            grid.lineTo(center.x + offset * 1.9f, size.height)
+        }
         val fade = Brush.verticalGradient(
-            colors = listOf(lineColor.copy(alpha = 0.12f), lineColor.copy(alpha = 0.05f), Color.Transparent)
+            0f to lineColor.copy(alpha = 0.15f),
+            0.5f to lineColor.copy(alpha = 0.065f),
+            1f to lineColor.copy(alpha = 0f)
         )
-        val strokeWidth = 0.75.dp.toPx()
-        for (column in -7..7) {
-            val x = column / 14f
-            drawLine(
-                brush = fade,
-                start = Offset(center.x + x * farWidth, 0f),
-                end = Offset(center.x + x * nearWidth, size.height),
-                strokeWidth = strokeWidth
-            )
-        }
-        for (row in 1..9) {
-            val progress = row / 9f
-            val depth = progress * progress
-            val y = size.height * depth
-            val halfWidth = (farWidth + (nearWidth - farWidth) * depth) / 2
-            drawLine(
-                brush = fade,
-                start = Offset(center.x - halfWidth, y),
-                end = Offset(center.x + halfWidth, y),
-                strokeWidth = strokeWidth
-            )
-        }
+        drawPath(grid, brush = fade, style = Stroke(width = 0.7.dp.toPx()))
     }
 }

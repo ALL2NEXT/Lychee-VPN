@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.all2next.vpn.R
@@ -40,6 +41,7 @@ internal fun GoogleSignInButton(enabled: Boolean, onClick: () -> Unit) {
         Text(
             text = "使用 Google 继续",
             style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
             textAlign = TextAlign.Center
         )
     }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -33,7 +34,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
 
@@ -45,14 +45,15 @@ internal fun AuthForm(
     subtitle: String,
     backEnabled: Boolean,
     onBack: () -> Unit,
-    titleSpacing: Dp = 28.dp,
-    content: @Composable ColumnScope.() -> Unit
+    fields: @Composable ColumnScope.() -> Unit,
+    actions: @Composable ColumnScope.() -> Unit
 ) {
     BoxWithConstraints(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
-        val topPadding = ((maxHeight - 440.dp) * 0.25f).coerceIn(16.dp, titleSpacing)
+        val topPadding = ((maxHeight - 440.dp) * 0.15f).coerceIn(16.dp, 48.dp)
+        val bottomPadding = ((maxHeight - 440.dp) * 0.2f).coerceIn(24.dp, 64.dp)
         Column(
             modifier = Modifier
                 .widthIn(max = 488.dp)
@@ -60,31 +61,41 @@ internal fun AuthForm(
                 .padding(start = 24.dp, end = 24.dp, top = 8.dp)
         ) {
             AuthBrandHeader(backEnabled, onBack)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(top = topPadding, bottom = 24.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = title,
-                        modifier = Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.headlineLarge
-                    )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                // Fill the measured viewport when possible and let taller forms scroll.
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .heightIn(min = maxHeight)
+                        .padding(top = topPadding, bottom = bottomPadding),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.fillMaxWidth()) {
+                        Text(
+                            text = title,
+                            modifier = Modifier.semantics { heading() },
+                            style = MaterialTheme.typography.headlineLarge
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(28.dp))
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            content = fields
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        content = actions
                     )
                 }
-                Spacer(Modifier.height(28.dp))
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    content = content
-                )
             }
         }
     }
