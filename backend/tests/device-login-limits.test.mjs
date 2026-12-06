@@ -8,6 +8,8 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
 const password = "sample-password-123";
 const device = (value) => createHash("sha256").update(value).digest("hex");
+const offsetIso = (epoch, offsetHours = 8) =>
+  new Date(epoch + offsetHours * 60 * 60 * 1_000).toISOString().replace(/Z$/, `+${String(offsetHours).padStart(2, "0")}:00`);
 
 function dispatcher(fetch, base = "https://test.invalid") {
   let ipNumber = 1;
@@ -119,7 +121,7 @@ test("device login quotas, challenge completion, session lists and admin control
   assert.ok(stillFull.devices.some((entry) => entry.id === secondRow));
   const staleChallengeHash = createHash("sha256").update(stillFull.challengeToken).digest("hex");
   await db.prepare("UPDATE login_device_challenges_mb SET expires_at = ? WHERE challenge_hash = ?")
-    .bind(new Date(Date.now() - 1_000).toISOString(), staleChallengeHash).run();
+    .bind(offsetIso(Date.now() - 60 * 60 * 1_000), staleChallengeHash).run();
   const expiredChallenge = await api.complete(stillFull.challengeToken, [firstDeviceRowId]);
   assert.equal(expiredChallenge.status, 410);
   assert.equal(expiredChallenge.error, "login_challenge_expired");
@@ -163,6 +165,62 @@ test("device login quotas, challenge completion, session lists and admin control
   assert.equal(vipExpired.quota.requiredSignOutCount, 3);
   assert.equal(await db.prepare("SELECT COUNT(*) FROM user_sessions_mb WHERE user_id = ? AND revoked_at IS NULL")
     .bind(vipUserId).first("COUNT(*)"), 5);
+
+  const offsetExpiry = await api.register("offset-expiry@example.test", device("offset-expiry-1"));
+  assert.equal(offsetExpiry.status, 200);
+  await api.login("offset-expiry@example.test", device("offset-expiry-2"));
+  await api.login("offset-expiry@example.test", device("offset-expiry-3"));
+  const offsetSessionId = await db.prepare(`SELECT s.id FROM user_sessions_mb s
+    JOIN user_devices_mb d ON d.id = s.device_row_id WHERE d.device_id = ?`)
+    .bind(device("offset-expiry-2")).first("id");
+  await db.prepare("UPDATE user_sessions_mb SET refresh_expires_at = ?, absolute_expires_at = ? WHERE id = ?")
+    .bind(offsetIso(Date.now() + 7 * 60 * 60 * 1_000), offsetIso(Date.now() + 7 * 60 * 60 * 1_000), offsetSessionId).run();
+  const withinEightHours = await api.login("offset-expiry@example.test", device("offset-expiry-4"));
+  assert.equal(withinEightHours.status, 409);
+  assert.equal(withinEightHours.quota.currentDevices, 3);
+  assert.equal(withinEightHours.quota.requiredSignOutCount, 1);
+  const expiredWithinEightHours = offsetIso(Date.now() - 60 * 60 * 1_000);
+  await db.prepare("UPDATE user_sessions_mb SET refresh_expires_at = ?, absolute_expires_at = ? WHERE id = ?")
+    .bind(expiredWithinEightHours, expiredWithinEightHours, offsetSessionId).run();
+  const afterOffsetExpiry = await api.login("offset-expiry@example.test", device("offset-expiry-4"));
+  assert.equal(afterOffsetExpiry.status, 200);
+  assert.equal((await api.devices(afterOffsetExpiry.session)).quota.currentDevices, 3);
+
+  const challengeRelogin = await api.register("challenge-relogin@example.test", device("challenge-relogin-1"));
+  const challengeReloginUserId = await db.prepare("SELECT id FROM users_mb WHERE uid = ?")
+    .bind(challengeRelogin.account.uid).first("id");
+  await admin(`/users/${challengeRelogin.account.uid}/device-limit`, { method: "PATCH", body: { maxDevices: 1 } });
+  const reloginChallenge = await api.login("challenge-relogin@example.test", device("challenge-relogin-2"));
+  assert.equal(reloginChallenge.status, 409);
+  const reloginDeviceRowId = await db.prepare("SELECT id FROM user_devices_mb WHERE device_id = ?")
+    .bind(device("challenge-relogin-1")).first("id");
+  const duringChallengeLogin = await api.login("challenge-relogin@example.test", device("challenge-relogin-1"));
+  assert.equal(duringChallengeLogin.status, 200);
+  const staleSelection = await api.complete(reloginChallenge.challengeToken, [reloginDeviceRowId]);
+  assert.equal(staleSelection.status, 409);
+  assert.equal(staleSelection.error, "device_limit_reached");
+  assert.notEqual(staleSelection.challengeToken, reloginChallenge.challengeToken);
+  assert.equal((await api.sync(duringChallengeLogin.session)).status, 200);
+  const refreshedSelection = await api.complete(staleSelection.challengeToken, [reloginDeviceRowId]);
+  assert.equal(refreshedSelection.status, 200);
+  assert.equal((await api.sync(duringChallengeLogin.session)).error, "session_revoked");
+  assert.equal(await db.prepare("SELECT max_devices FROM user_device_login_limits_mb WHERE user_id = ?")
+    .bind(challengeReloginUserId).first("max_devices"), 1);
+
+  const changedList = await api.register("challenge-list-change@example.test", device("challenge-list-1"));
+  await admin(`/users/${changedList.account.uid}/device-limit`, { method: "PATCH", body: { maxDevices: 1 } });
+  const listChallenge = await api.login("challenge-list-change@example.test", device("challenge-list-2"));
+  assert.equal(listChallenge.status, 409);
+  const listDeviceRowId = await db.prepare("SELECT id FROM user_devices_mb WHERE device_id = ?")
+    .bind(device("challenge-list-1")).first("id");
+  await call("/api/account/logout", { method: "POST", access: changedList.session.accessToken });
+  const changedSelection = await api.complete(listChallenge.challengeToken, [listDeviceRowId]);
+  assert.equal(changedSelection.status, 409);
+  assert.notEqual(changedSelection.challengeToken, listChallenge.challengeToken);
+  assert.equal(changedSelection.devices.length, 0);
+  assert.equal(changedSelection.quota.requiredSignOutCount, 0);
+  const noLongerNeededSelection = await api.complete(changedSelection.challengeToken, []);
+  assert.equal(noLongerNeededSelection.status, 200);
 
   assert.equal((await call(`/local-admin/api${policyPath}`)).status, 401);
   const changedPolicy = await admin(policyPath, {

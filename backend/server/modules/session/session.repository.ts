@@ -30,6 +30,7 @@ export interface LoginDeviceChallengeRow {
   created_at: string;
   expires_at: string;
   used_at: string | null;
+  session_snapshot: string;
 }
 
 export function insertLoginDeviceChallenge(
@@ -40,23 +41,62 @@ export function insertLoginDeviceChallenge(
   passwordHash: string,
   createdAt: string,
   expiresAt: string,
+  requirePreviousUpdate = false,
+  snapshotAt = createdAt,
 ) {
+  const previousUpdateGuard = requirePreviousUpdate ? "AND changes() > 0" : "";
   return db.prepare(
     `INSERT INTO login_device_challenges_mb
-       (challenge_hash, user_id, device_id, password_hash, created_at, expires_at)
-     SELECT ?, u.id, ?, ?, ?, ? FROM users_mb u
+       (challenge_hash, user_id, device_id, password_hash, created_at, expires_at, session_snapshot)
+     SELECT ?, u.id, ?, ?, ?, ?, COALESCE((
+       SELECT json_group_array(json_object('deviceRowId', d.id, 'sessionId', s.id))
+       FROM user_sessions_mb s JOIN user_devices_mb d ON d.id = s.device_row_id
+       WHERE s.user_id = u.id AND d.user_id = u.id AND s.revoked_at IS NULL
+         AND julianday(s.refresh_expires_at) > julianday(?)
+         AND julianday(s.absolute_expires_at) > julianday(?)
+         AND NOT EXISTS (
+           SELECT 1 FROM device_bans_mb b WHERE b.device_row_id = d.id AND b.lifted_at IS NULL
+         )
+     ), '[]') FROM users_mb u
      WHERE u.id = ? AND u.status = 'active' AND u.password_hash = ?
+       ${previousUpdateGuard}
        AND NOT EXISTS (
          SELECT 1 FROM user_devices_mb d JOIN device_bans_mb b ON b.device_row_id = d.id
          WHERE d.device_id = ? AND b.lifted_at IS NULL
        )
      RETURNING challenge_hash`,
-  ).bind(hash, deviceId, passwordHash, createdAt, expiresAt, userId, passwordHash, deviceId);
+  ).bind(hash, deviceId, passwordHash, createdAt, expiresAt, snapshotAt, snapshotAt,
+    userId, passwordHash, deviceId);
+}
+
+export function invalidateLoginDeviceChallenge(
+  db: Database,
+  hash: string,
+  userId: number,
+  deviceId: string,
+  passwordHash: string,
+  now: string,
+  usedAt: string,
+) {
+  return db.prepare(
+    `UPDATE login_device_challenges_mb SET used_at = ?
+     WHERE challenge_hash = ? AND user_id = ? AND device_id = ? AND password_hash = ?
+       AND used_at IS NULL AND julianday(expires_at) > julianday(?)
+       AND EXISTS (
+         SELECT 1 FROM users_mb u WHERE u.id = login_device_challenges_mb.user_id
+           AND u.status = 'active' AND u.password_hash = login_device_challenges_mb.password_hash
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM user_devices_mb d JOIN device_bans_mb b ON b.device_row_id = d.id
+         WHERE d.device_id = login_device_challenges_mb.device_id AND b.lifted_at IS NULL
+       )
+     RETURNING challenge_hash`,
+  ).bind(usedAt, hash, userId, deviceId, passwordHash, now);
 }
 
 export function findLoginDeviceChallenge(db: Database, hash: string) {
   return db.prepare(
-    `SELECT challenge_hash, user_id, device_id, password_hash, created_at, expires_at, used_at
+    `SELECT challenge_hash, user_id, device_id, password_hash, created_at, expires_at, used_at, session_snapshot
      FROM login_device_challenges_mb WHERE challenge_hash = ?`,
   ).bind(hash).first<LoginDeviceChallengeRow>();
 }
@@ -96,7 +136,8 @@ export async function rotateSession(db: Database, id: string, oldHash: string, n
     `UPDATE user_sessions_mb SET access_token_hash = ?, refresh_token_hash = ?, access_expires_at = ?,
        refresh_expires_at = ?, last_used_at = ?
      WHERE id = ? AND refresh_token_hash = ? AND revoked_at IS NULL
-       AND refresh_expires_at > ? AND absolute_expires_at > ?
+       AND julianday(refresh_expires_at) > julianday(?)
+       AND julianday(absolute_expires_at) > julianday(?)
        AND EXISTS (SELECT 1 FROM users_mb u JOIN user_devices_mb d ON d.user_id = u.id
                    WHERE u.id = user_sessions_mb.user_id AND d.id = user_sessions_mb.device_row_id
                      AND u.status = 'active'
@@ -120,7 +161,7 @@ export function revoke(db: Database, id: string, now: string, reason: string) {
 
 export function touchLastUse(db: Database, id: string, now: string, oldest: string) {
   return db.prepare(
-    "UPDATE user_sessions_mb SET last_used_at = ? WHERE id = ? AND last_used_at <= ? AND revoked_at IS NULL",
+    "UPDATE user_sessions_mb SET last_used_at = ? WHERE id = ? AND julianday(last_used_at) <= julianday(?) AND revoked_at IS NULL",
   ).bind(now, id, oldest).run();
 }
 
@@ -136,9 +177,9 @@ export async function recordRateLimit(db: Database, key: string, start: number, 
 export async function pruneSessions(db: Database, now: number) {
   const timestamp = new Date(now).toISOString();
   await db.batch([
-    db.prepare("DELETE FROM user_sessions_mb WHERE absolute_expires_at <= ? OR refresh_expires_at <= ?")
+    db.prepare("DELETE FROM user_sessions_mb WHERE julianday(absolute_expires_at) IS NULL OR julianday(absolute_expires_at) <= julianday(?) OR julianday(refresh_expires_at) IS NULL OR julianday(refresh_expires_at) <= julianday(?)")
       .bind(timestamp, timestamp),
-    db.prepare("DELETE FROM login_device_challenges_mb WHERE expires_at <= ?").bind(timestamp),
+    db.prepare("DELETE FROM login_device_challenges_mb WHERE julianday(expires_at) IS NULL OR julianday(expires_at) <= julianday(?)").bind(timestamp),
     db.prepare("DELETE FROM api_rate_limits_mb WHERE expires_at <= ?").bind(now),
   ]);
 }

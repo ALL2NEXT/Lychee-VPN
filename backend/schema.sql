@@ -409,6 +409,7 @@ CREATE TABLE login_device_challenges_mb (
     created_at TEXT NOT NULL,
     expires_at TEXT NOT NULL,
     used_at TEXT,
+    session_snapshot TEXT NOT NULL DEFAULT '[]',
     FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE CASCADE
   );
 
@@ -427,4 +428,4 @@ CREATE INDEX idx_api_rate_limits_mb_expiry
     ON api_rate_limits_mb(expires_at);
 
 INSERT INTO app_schema_mb (component, version, applied_at)
-VALUES ('users', 33, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+VALUES ('users', 34, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));

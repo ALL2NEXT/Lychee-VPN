@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +39,11 @@ internal fun LoginDeviceSelectionScreen(
     val required = challenge.quota.requiredSignOutCount.coerceAtLeast(0)
     val maxDevices = challenge.quota.maxDevices?.let { "$it 台" } ?: "不限制"
     val devices = challenge.devices.filter { !it.isCurrentDevice }
+    val availableIds = devices.map { it.id }.toSet()
+    val validSelectedIds = retainAvailableDeviceSelections(selectedIds, availableIds)
+    LaunchedEffect(challenge.challengeToken, availableIds) {
+        selectedIds = retainAvailableDeviceSelections(selectedIds, availableIds)
+    }
 
     Column(
         modifier = Modifier
@@ -60,20 +66,24 @@ internal fun LoginDeviceSelectionScreen(
         devices.forEach { device ->
             LoginDeviceChoiceRow(
                 device = device,
-                selected = device.id in selectedIds,
+                selected = device.id in validSelectedIds,
                 enabled = !isBusy,
                 onClick = {
-                    selectedIds = if (device.id in selectedIds) selectedIds - device.id else selectedIds + device.id
+                    selectedIds = if (device.id in validSelectedIds) {
+                        validSelectedIds - device.id
+                    } else {
+                        validSelectedIds + device.id
+                    }
                 }
             )
         }
         Text(
-            "已选择 ${selectedIds.size} 台 · 至少需要 $required 台",
+            "已选择 ${validSelectedIds.size} 台 · 至少需要 $required 台",
             color = MaterialTheme.colorScheme.primary,
             fontSize = 13.sp
         )
         TextButton(
-            enabled = !isBusy && selectedIds.size >= required,
+            enabled = !isBusy && validSelectedIds.size >= required,
             onClick = { showConfirmation = true }
         ) { Text(if (isBusy) "正在登录…" else "退出所选设备并登录") }
         TextButton(enabled = !isBusy, onClick = onCancel) { Text("取消并返回登录") }
@@ -91,7 +101,7 @@ internal fun LoginDeviceSelectionScreen(
                     enabled = !isBusy,
                     onClick = {
                         showConfirmation = false
-                        onConfirm(selectedIds.toList().sorted())
+                        onConfirm(validSelectedIds.toList().sorted())
                     }
                 ) { Text("确认并登录") }
             },
@@ -101,6 +111,9 @@ internal fun LoginDeviceSelectionScreen(
         )
     }
 }
+
+internal fun retainAvailableDeviceSelections(selectedIds: Set<Long>, availableIds: Set<Long>): Set<Long> =
+    selectedIds.intersect(availableIds)
 
 @Composable
 private fun LoginDeviceChoiceRow(

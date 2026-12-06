@@ -139,7 +139,7 @@ const USER_EMAIL_REQUIRED_TRIGGERS = [
    BEGIN SELECT RAISE(ABORT, 'user_email_required'); END`,
 ];
 
-export const USER_SCHEMA_VERSION = 33;
+export const USER_SCHEMA_VERSION = 34;
 const DEVICE_LOGIN_LIMIT_SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS device_login_policy_mb (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -164,6 +164,7 @@ const DEVICE_LOGIN_LIMIT_SCHEMA_STATEMENTS = [
     created_at TEXT NOT NULL,
     expires_at TEXT NOT NULL,
     used_at TEXT,
+    session_snapshot TEXT NOT NULL DEFAULT '[]',
     FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE CASCADE
   )`,
   `CREATE INDEX IF NOT EXISTS idx_login_device_challenges_expiry_mb
@@ -647,7 +648,24 @@ export const USER_SCHEMA_MIGRATIONS: Record<number, string[]> = {
     `DELETE FROM system_log_payload_parts_mb
       WHERE EXISTS (SELECT 1 FROM app_schema_mb WHERE component = 'users' AND version < 32)`,
   ],
-  33: DEVICE_LOGIN_LIMIT_SCHEMA_STATEMENTS,
+  // v33 保持原始挑战表结构，Session 快照列由 v34 迁移添加。
+  33: [
+    ...DEVICE_LOGIN_LIMIT_SCHEMA_STATEMENTS.slice(0, 3),
+    `CREATE TABLE IF NOT EXISTS login_device_challenges_mb (
+      challenge_hash TEXT PRIMARY KEY CHECK (length(challenge_hash) = 64),
+      user_id INTEGER NOT NULL,
+      device_id TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      used_at TEXT,
+      FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE CASCADE
+    )`,
+    DEVICE_LOGIN_LIMIT_SCHEMA_STATEMENTS[4],
+  ],
+  34: [
+    `ALTER TABLE login_device_challenges_mb ADD COLUMN session_snapshot TEXT NOT NULL DEFAULT '[]'`,
+  ],
 };
 let userSchemaReady = false;
 let userSchemaInitialization: Promise<number> | null = null;

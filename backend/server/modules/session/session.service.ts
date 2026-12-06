@@ -1,12 +1,14 @@
 import type { Env } from "../../infrastructure/runtime/env.ts";
 import type { Database } from "../../infrastructure/storage/contracts.ts";
 import { ensureUserSchema } from "../../infrastructure/storage/user-schema.ts";
+import { isFutureTimestamp } from "../../shared/time.ts";
 import {
   hashSecret, isOpaqueToken, issueOpaqueSecret, issueTokens, LAST_USE_INTERVAL_MS, SESSION_TTL_MS,
   type AuthContext,
 } from "./session.domain.ts";
 import {
-  findLoginDeviceChallenge, findRefreshHistory, findSession, insertLoginDeviceChallenge, pruneSessions,
+  findLoginDeviceChallenge, findRefreshHistory, findSession, insertLoginDeviceChallenge,
+  invalidateLoginDeviceChallenge, pruneSessions,
   recordRateLimit, revoke, rotateSession, sessionInsert, touchLastUse, type SessionRow,
 } from "./session.repository.ts";
 
@@ -40,18 +42,41 @@ export async function prepareLoginDeviceChallenge(
   };
 }
 
+export async function refreshLoginDeviceChallenge(
+  db: Database,
+  previous: NonNullable<Awaited<ReturnType<typeof readLoginDeviceChallenge>>>,
+) {
+  if (previous.used_at) return null;
+  const token = issueOpaqueSecret();
+  const hash = await hashSecret(token);
+  const now = new Date().toISOString();
+  const usedAt = `${now}|${crypto.randomUUID()}`;
+  const [invalidated, inserted] = await db.batch([
+    invalidateLoginDeviceChallenge(
+      db, previous.challenge_hash, Number(previous.user_id), previous.device_id,
+      previous.password_hash, now, usedAt,
+    ),
+    insertLoginDeviceChallenge(
+      db, hash, Number(previous.user_id), previous.device_id, previous.password_hash,
+      previous.created_at, previous.expires_at, true, now,
+    ),
+  ]);
+  if (invalidated.results.length !== 1 || inserted.results.length !== 1) return null;
+  return { token, expiresAt: previous.expires_at };
+}
+
 export async function readLoginDeviceChallenge(db: Database, token: unknown) {
   if (!isOpaqueToken(token)) return null;
   const row = await findLoginDeviceChallenge(db, await hashSecret(token));
   return row;
 }
 
-function sessionError(row: SessionRow, now: string) {
+function sessionError(row: SessionRow, now: number) {
   if (row.bound_user_id !== row.user_id) return "session_revoked";
   if (row.device_banned) return "device_banned";
   if (row.status !== "active") return "account_banned";
   if (row.revoked_at) return "session_revoked";
-  if (row.absolute_expires_at <= now) return "session_expired";
+  if (!isFutureTimestamp(row.absolute_expires_at, now)) return "session_expired";
   return null;
 }
 
@@ -62,13 +87,15 @@ export async function authenticateAccessToken(env: Env, token: string) {
   if (!row) return { error: "invalid_access_token" } as const;
   const now = Date.now();
   const timestamp = new Date(now).toISOString();
-  const error = sessionError(row, timestamp);
+  const error = sessionError(row, now);
   if (error) return { error } as const;
-  if (row.refresh_expires_at <= timestamp) return { error: "session_expired" } as const;
-  if (row.access_expires_at <= timestamp) return { error: "access_token_expired" } as const;
+  if (!isFutureTimestamp(row.refresh_expires_at, now)) return { error: "session_expired" } as const;
+  if (!isFutureTimestamp(row.access_expires_at, now)) return { error: "access_token_expired" } as const;
 
   const oldest = new Date(now - LAST_USE_INTERVAL_MS).toISOString();
-  if (row.last_used_at <= oldest) await touchLastUse(db, row.id, timestamp, oldest);
+  if (!isFutureTimestamp(row.last_used_at, now - LAST_USE_INTERVAL_MS)) {
+    await touchLastUse(db, row.id, timestamp, oldest);
+  }
   const auth: AuthContext = {
     sessionId: row.id, userId: row.user_id, uid: row.uid, deviceRowId: row.device_row_id,
     deviceId: row.device_id, appVersion: row.app_version, identityType: row.identity_type,
@@ -84,10 +111,9 @@ export async function refreshSession(env: Env, token: unknown) {
   const row = await findSession(db, "refresh", hash);
   if (!row) return detectRefreshReplay(db, hash);
   const now = Date.now();
-  const timestamp = new Date(now).toISOString();
-  const error = sessionError(row, timestamp);
+  const error = sessionError(row, now);
   if (error) return { error } as const;
-  if (row.refresh_expires_at <= timestamp) return { error: "refresh_token_expired" } as const;
+  if (!isFutureTimestamp(row.refresh_expires_at, now)) return { error: "refresh_token_expired" } as const;
 
   const issue = await issueTokens(now, row.absolute_expires_at);
   if (await rotateSession(db, row.id, hash, new Date().toISOString(), issue)) {
@@ -96,7 +122,7 @@ export async function refreshSession(env: Env, token: unknown) {
   // Another refresh, a revocation, or a binding change committed first.
   const current = await findSession(db, "refresh", hash);
   if (!current) return detectRefreshReplay(db, hash);
-  return { error: sessionError(current, new Date().toISOString()) ?? "refresh_token_expired" } as const;
+  return { error: sessionError(current, Date.now()) ?? "refresh_token_expired" } as const;
 }
 
 async function detectRefreshReplay(db: Database, hash: string) {

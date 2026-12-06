@@ -2,13 +2,15 @@ import type { Env } from "../../../infrastructure/runtime/env.ts";
 import { observeRequestUser } from "../../../infrastructure/runtime/observability.ts";
 import { ensureUserSchema } from "../../../infrastructure/storage/user-schema.ts";
 import { cleanText } from "../../../shared/values.ts";
+import { isFutureTimestamp } from "../../../shared/time.ts";
 import {
   bindLoginDevice, completeLoginFromDeviceChallenge, listAccountDevices, readDeviceSessions,
   readDeviceStatus, readLoginQuota, revokeOwnDeviceSessions, revokeOwnOtherDeviceSessions,
   syncUserDevice, type DeviceProfile,
 } from "../../device/index.ts";
 import {
-  prepareLoginDeviceChallenge, prepareSessionIssue, readLoginDeviceChallenge, type AuthContext,
+  prepareLoginDeviceChallenge, prepareSessionIssue, readLoginDeviceChallenge, refreshLoginDeviceChallenge,
+  type AuthContext,
 } from "../../session/index.ts";
 import { isFormalAccount, verifyAccountPassword } from "../domain/account.domain.ts";
 import {
@@ -92,8 +94,8 @@ export async function completeLoginWithDeviceSelection(
 ) {
   const db = await ensureUserSchema(env);
   const challenge = await readLoginDeviceChallenge(db, challengeToken);
-  const now = new Date().toISOString();
-  if (!challenge || challenge.used_at || challenge.expires_at <= now) {
+  const now = Date.now();
+  if (!challenge || challenge.used_at || !isFutureTimestamp(challenge.expires_at, now)) {
     return { ok: false, error: "login_challenge_expired" } as const;
   }
   const current = await readLoginCredentialsById(db, Number(challenge.user_id));
@@ -109,10 +111,7 @@ export async function completeLoginWithDeviceSelection(
   const quota = await readLoginQuota(env, userId, challenge.device_id);
   const devices = await readDeviceSessions(env, userId, 0, challenge.device_id);
   const availableIds = new Set(devices.map((device) => device.id));
-  if (
-    selectedDeviceRowIds.length < quota.requiredSignOutCount ||
-    selectedDeviceRowIds.some((deviceRowId) => !availableIds.has(deviceRowId))
-  ) {
+  if (selectedDeviceRowIds.length < quota.requiredSignOutCount) {
     return {
       ok: false,
       error: "device_limit_reached",
@@ -122,8 +121,14 @@ export async function completeLoginWithDeviceSelection(
       devices,
     } as const;
   }
+  if (selectedDeviceRowIds.some((deviceRowId) => !availableIds.has(deviceRowId))) {
+    const refreshed = await refreshLoginDeviceChallenge(db, challenge);
+    if (!refreshed) return { ok: false, error: "login_challenge_expired" } as const;
+    return deviceLimitResponse(env, userId, challenge.device_id, refreshed.token, refreshed.expiresAt);
+  }
 
   const issue = await prepareSessionIssue(db, current.uid, challenge.device_id);
+  const transactionNow = new Date().toISOString();
   const issued = await completeLoginFromDeviceChallenge(db, {
     userId,
     deviceId: challenge.device_id,
@@ -132,11 +137,11 @@ export async function completeLoginWithDeviceSelection(
     sessionInsert: issue.insert,
     challengeHash: challenge.challenge_hash,
     selectedDeviceRowIds,
-    now,
+    now: transactionNow,
   });
   if (!issued) {
     const latest = await readLoginDeviceChallenge(db, challengeToken);
-    if (!latest || latest.used_at || latest.expires_at <= new Date().toISOString()) {
+    if (!latest || latest.used_at || !isFutureTimestamp(latest.expires_at)) {
       return { ok: false, error: "login_challenge_expired" } as const;
     }
     const latestUser = await readLoginCredentialsById(db, userId);
@@ -147,7 +152,9 @@ export async function completeLoginWithDeviceSelection(
     if ((await readDeviceStatus(env, challenge.device_id)).deviceBanned) {
       return { ok: false, error: "device_banned" } as const;
     }
-    return deviceLimitResponse(env, userId, challenge.device_id, String(challengeToken), latest.expires_at);
+    const refreshed = await refreshLoginDeviceChallenge(db, latest);
+    if (!refreshed) return { ok: false, error: "login_challenge_expired" } as const;
+    return deviceLimitResponse(env, userId, challenge.device_id, refreshed.token, refreshed.expiresAt);
   }
   observeRequestUser(env, { userId, uid: current.uid, deviceId: challenge.device_id }, "login");
   return {
