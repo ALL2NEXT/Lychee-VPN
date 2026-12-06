@@ -9,6 +9,7 @@ internal interface AccountSession {
     val accountInfo: StateFlow<AccountInfo?>
     val activeSession: Flow<BackendSessionRef?>
     val accountDevices: StateFlow<AccountDevicesState>
+    val loginChallenge: StateFlow<AccountLoginChallenge?>
     val offlineModeEnabled: StateFlow<Boolean>
     val isActivatingVip: StateFlow<Boolean>
     val isUpdatingNickname: StateFlow<Boolean>
@@ -25,7 +26,11 @@ internal interface AccountSession {
     fun syncCurrentAccount()
     fun syncAccountOnOverviewEntry()
     fun refreshAccountDevices(force: Boolean = false)
+    fun revokeAccountDevice(deviceRowId: Long)
+    fun revokeOtherAccountDevices()
     fun loginAtStartup(email: String, password: String)
+    fun completeLoginDeviceSelection(challengeToken: String, selectedDeviceRowIds: List<Long>)
+    fun cancelLoginDeviceChallenge()
     fun registerAtStartup(email: String, password: String, registrationCode: String)
     fun continueOfflineAtStartup()
     fun exitOfflineMode()

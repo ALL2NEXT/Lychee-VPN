@@ -82,6 +82,7 @@ internal fun AppNavigation(
     val isStartupAccountActionInProgress by
         client.account.isStartupAccountActionInProgress.collectAsStateWithLifecycle()
     val accountMessage by client.account.accountMessage.collectAsStateWithLifecycle()
+    val loginChallenge by client.account.loginChallenge.collectAsStateWithLifecycle()
     AppTheme(skinSettings = skinSettings) {
         Surface(
             modifier = Modifier.fillMaxSize(),
@@ -611,7 +612,10 @@ internal fun AppNavigation(
                         message = accountMessage,
                         onLogin = client.account::loginAtStartup,
                         onRegister = client.account::registerAtStartup,
-                        onOfflineUse = client.account::continueOfflineAtStartup
+                        onOfflineUse = client.account::continueOfflineAtStartup,
+                        loginChallenge = loginChallenge,
+                        onCompleteLoginDeviceSelection = client.account::completeLoginDeviceSelection,
+                        onCancelLoginDeviceChallenge = client.account::cancelLoginDeviceChallenge
                     )
                 }
         }

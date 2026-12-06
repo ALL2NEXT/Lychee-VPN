@@ -6,12 +6,6 @@ interface DeviceFields {
   app_version: string;
 }
 
-export interface AccountDeviceRow extends DeviceFields {
-  id: number;
-  last_seen_at: string | null;
-  is_current_device: number;
-}
-
 export interface DeviceLinkRow extends DeviceFields {
   user_id: number | null;
   user_uid: string;

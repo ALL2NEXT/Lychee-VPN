@@ -10,6 +10,9 @@ let adminUserLoading = false;
 let adminUserBatchBusy = false;
 let adminUserSecuritySource = null;
 let adminUserSecurityIndex = new Map();
+let adminUserDeviceSessionUid = '';
+let adminUserDeviceSessionData = null;
+let adminDeviceLoginPolicyLoading = false;
 const adminUserSelection = new Set();
 const adminUserZeroFilters = {today: false, month: false, total: false};
 const ADMIN_USER_COLUMN_GROUPS = [
@@ -459,10 +462,11 @@ function renderAdminUsers() {
       '<td>' + formatMegabytes(user.totalMb) + '</td>' +
       '<td>' + esc(user.lastReportAt || '暂无') + '</td>' +
       '<td class="user-admin-ip-cell">' + adminUserAssociatedIpCell(user) + '</td>' +
+      '<td><button class="secondary" type="button" data-account-action="open-device-sessions" data-user-uid="' + esc(uid) + '">登录设备</button></td>' +
       '</tr>';
   }).join('');
   host.innerHTML = '<table class="traffic-detail-table user-admin-table" aria-label="用户总表">' +
-    '<thead><tr><th><input class="user-admin-checkbox" id="userAdminSelectAll" type="checkbox" aria-label="全选当前结果" title="全选当前结果" data-account-action="select-all"></th><th>昵称</th><th>邮箱</th><th>UID</th><th>注册时间</th><th>注册 IP</th><th>封禁状态</th><th>风控状态</th><th>会员状态</th><th>VIP 到期时间</th><th>设备信息</th><th>受限设备数</th><th>今日流量</th><th>本月流量</th><th>累计流量</th><th>最后上报</th><th>关联 IP</th></tr></thead>' +
+    '<thead><tr><th><input class="user-admin-checkbox" id="userAdminSelectAll" type="checkbox" aria-label="全选当前结果" title="全选当前结果" data-account-action="select-all"></th><th>昵称</th><th>邮箱</th><th>UID</th><th>注册时间</th><th>注册 IP</th><th>封禁状态</th><th>风控状态</th><th>会员状态</th><th>VIP 到期时间</th><th>设备信息</th><th>受限设备数</th><th>今日流量</th><th>本月流量</th><th>累计流量</th><th>最后上报</th><th>关联 IP</th><th>登录会话</th></tr></thead>' +
     '<tbody>' + rows + '</tbody></table>';
   applyAdminUserColumnVisibility();
   host.querySelectorAll('[data-admin-user-select]').forEach(function(input) {
@@ -496,6 +500,159 @@ function toggleAdminUserZeroFilter(key) {
   if (!Object.prototype.hasOwnProperty.call(adminUserZeroFilters, key)) return;
   adminUserZeroFilters[key] = !adminUserZeroFilters[key];
   renderAdminUsers();
+}
+
+async function readAdminApi(path, options) {
+  const response = await fetch(ADMIN_API_BASE + path, Object.assign({headers: headers()}, options || {}));
+  const data = parseResponseJson(await response.text());
+  if (!response.ok) throw new Error(adminErrorMessage(data.error, '操作失败（HTTP ' + response.status + '）'));
+  return data;
+}
+
+async function loadAdminDeviceLoginPolicy() {
+  if (adminDeviceLoginPolicyLoading) return;
+  adminDeviceLoginPolicyLoading = true;
+  try {
+    const data = await readAdminApi('/device-login-policy');
+    const policy = data.policy || {};
+    const enabled = el('deviceLoginLimitEnabled');
+    const standard = el('deviceLoginStandardLimit');
+    const vip = el('deviceLoginVipLimit');
+    if (enabled) enabled.checked = policy.enabled === true;
+    if (standard) standard.value = String(policy.standardMaxDevices || 3);
+    if (vip) vip.value = String(policy.vipMaxDevices || 5);
+  } catch (error) {
+    show(error.message || '设备登录策略读取失败', true);
+  } finally {
+    adminDeviceLoginPolicyLoading = false;
+  }
+}
+
+async function saveAdminDeviceLoginPolicy() {
+  const standardMaxDevices = Number(value('deviceLoginStandardLimit'));
+  const vipMaxDevices = Number(value('deviceLoginVipLimit'));
+  if (![standardMaxDevices, vipMaxDevices].every(function(count) {
+    return Number.isSafeInteger(count) && count >= 1 && count <= 1000;
+  })) {
+    show('普通用户和 VIP 用户上限都必须是 1 至 1000 的整数', true);
+    return;
+  }
+  try {
+    await readAdminApi('/device-login-policy', {
+      method: 'PATCH',
+      body: JSON.stringify({
+        enabled: Boolean(el('deviceLoginLimitEnabled') && el('deviceLoginLimitEnabled').checked),
+        standardMaxDevices: standardMaxDevices,
+        vipMaxDevices: vipMaxDevices,
+      }),
+    });
+    show('设备登录策略已保存');
+  } catch (error) {
+    show(error.message || '设备登录策略保存失败', true);
+  }
+}
+
+function formatSessionDate(value) {
+  return String(value || '').replace('T', ' ').replace(/(?:Z|[+-]\d{2}:\d{2})$/, '').slice(0, 19) || '暂无';
+}
+
+function renderAdminUserDeviceSessions(data) {
+  const host = el('userAdminDeviceSessionContent');
+  if (!host) return;
+  if (!data) {
+    host.innerHTML = '<p class="user-admin-session-summary">正在读取有效登录会话…</p>';
+    return;
+  }
+  const quota = data.quota || {};
+  const maxDevices = quota.maxDevices == null ? '不限制' : String(quota.maxDevices) + ' 台';
+  const devices = Array.isArray(data.devices) ? data.devices : [];
+  const overrideValue = data.userMaxDevices == null ? '' : String(data.userMaxDevices);
+  const rows = devices.map(function(device) {
+    const name = [device.brand, device.model].filter(Boolean).join(' ') || '未知设备';
+    const version = [device.androidVersion ? 'Android ' + device.androidVersion : '', device.appVersion ? 'App ' + device.appVersion : '']
+      .filter(Boolean).join(' · ') || '暂无版本信息';
+    return '<tr><td>' + esc(name) + '<br><span>' + esc(version) + '</span></td>' +
+      '<td>' + esc(formatSessionDate(device.loginAt)) + '</td>' +
+      '<td>' + esc(formatSessionDate(device.lastActiveAt)) + '</td>' +
+      '<td><button class="danger" type="button" data-account-action="revoke-user-device" data-device-row="' + Number(device.id) + '">撤销会话</button></td></tr>';
+  }).join('');
+  host.innerHTML = '<p class="user-admin-session-summary">当前有效登录设备：' + Number(quota.currentDevices || 0) + ' / ' + maxDevices +
+    (quota.enabled ? '' : '（全局已关闭限制）') + '。覆盖额度：' + (overrideValue || '跟随全局默认') + '</p>' +
+    '<div class="user-admin-session-limit"><label>用户专属上限（1–1000）<input id="userDeviceLimitInput" type="number" min="1" max="1000" value="' + esc(overrideValue) + '" placeholder="全局默认"></label>' +
+    '<button type="button" data-account-action="save-user-device-limit">保存额度</button>' +
+    '<button class="secondary" type="button" data-account-action="reset-user-device-limit">恢复全局默认</button></div>' +
+    '<div class="user-admin-session-actions"><button class="danger" type="button" data-account-action="revoke-user-all-devices">撤销全部设备会话</button></div>' +
+    (rows ? '<div class="traffic-detail-wrap"><table class="user-admin-session-table"><thead><tr><th>设备</th><th>登录时间</th><th>最近活跃</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<p class="user-admin-session-summary">当前没有有效登录设备。</p>');
+}
+
+async function refreshAdminUserDeviceSessions() {
+  if (!adminUserDeviceSessionUid) return;
+  const data = await readAdminApi('/users/' + encodeURIComponent(adminUserDeviceSessionUid) + '/device-sessions');
+  adminUserDeviceSessionData = data;
+  renderAdminUserDeviceSessions(data);
+}
+
+async function openAdminUserDeviceSessions(uid) {
+  adminUserDeviceSessionUid = String(uid || '');
+  adminUserDeviceSessionData = null;
+  const dialog = el('userAdminDeviceSessionDialog');
+  renderAdminUserDeviceSessions(null);
+  if (dialog && typeof dialog.showModal === 'function' && !dialog.open) dialog.showModal();
+  try {
+    await refreshAdminUserDeviceSessions();
+  } catch (error) {
+    const host = el('userAdminDeviceSessionContent');
+    if (host) host.textContent = error.message || '登录设备读取失败';
+  }
+}
+
+async function saveAdminUserDeviceLimit(reset) {
+  if (!adminUserDeviceSessionUid) return;
+  const maxDevices = Number(value('userDeviceLimitInput'));
+  if (!reset && (!Number.isSafeInteger(maxDevices) || maxDevices < 1 || maxDevices > 1000)) {
+    show('用户专属上限必须是 1 至 1000 的整数', true);
+    return;
+  }
+  try {
+    const suffix = '/users/' + encodeURIComponent(adminUserDeviceSessionUid) + '/device-limit';
+    const data = await readAdminApi(suffix, reset
+      ? {method: 'DELETE'}
+      : {method: 'PATCH', body: JSON.stringify({maxDevices: maxDevices})});
+    adminUserDeviceSessionData = data;
+    renderAdminUserDeviceSessions(data);
+    show(reset ? '已恢复全局默认额度' : '用户专属额度已保存');
+  } catch (error) {
+    show(error.message || '用户专属额度保存失败', true);
+  }
+}
+
+async function revokeAdminUserDevice(deviceRowId) {
+  if (!adminUserDeviceSessionUid || !confirm('撤销该设备的登录会话？该设备下一次访问时需要重新登录。')) return;
+  try {
+    await readAdminApi('/users/' + encodeURIComponent(adminUserDeviceSessionUid) + '/device-sessions/' + Number(deviceRowId), {method: 'DELETE'});
+    await refreshAdminUserDeviceSessions();
+    show('设备会话已撤销');
+  } catch (error) {
+    show(error.message || '设备会话撤销失败', true);
+  }
+}
+
+async function revokeAdminUserAllDevices() {
+  if (!adminUserDeviceSessionUid || !confirm('撤销该账户的全部有效设备会话？所有设备都需要重新登录。')) return;
+  try {
+    await readAdminApi('/users/' + encodeURIComponent(adminUserDeviceSessionUid) + '/device-sessions', {method: 'DELETE'});
+    await refreshAdminUserDeviceSessions();
+    show('该账户的设备会话已全部撤销');
+  } catch (error) {
+    show(error.message || '设备会话撤销失败', true);
+  }
+}
+
+function closeAdminUserDeviceSessions() {
+  const dialog = el('userAdminDeviceSessionDialog');
+  if (dialog && dialog.open) dialog.close();
+  adminUserDeviceSessionUid = '';
+  adminUserDeviceSessionData = null;
 }
 
 export async function loadAdminUsers(force) {
@@ -651,6 +808,7 @@ export function isAdminUserBatchBusy() {
 }
 
 export function openAdminUsers() {
+  void loadAdminDeviceLoginPolicy();
   if (!adminUserData && !adminUserLoading) void loadAdminUsers();
 }
 
@@ -661,6 +819,13 @@ export function initializeAdminUsers() {
     'select-all': function(input) { toggleAllAdminUsers(input.checked); },
   });
   bindActions('click', 'data-account-action', {
+    'save-device-policy': saveAdminDeviceLoginPolicy,
+    'open-device-sessions': function(button) { void openAdminUserDeviceSessions(button.dataset.userUid); },
+    'close-device-sessions': closeAdminUserDeviceSessions,
+    'save-user-device-limit': function() { void saveAdminUserDeviceLimit(false); },
+    'reset-user-device-limit': function() { void saveAdminUserDeviceLimit(true); },
+    'revoke-user-device': function(button) { void revokeAdminUserDevice(Number(button.dataset.deviceRow)); },
+    'revoke-user-all-devices': function() { void revokeAdminUserAllDevices(); },
     'zero-today': function() { toggleAdminUserZeroFilter('today'); },
     'zero-month': function() { toggleAdminUserZeroFilter('month'); },
     'zero-total': function() { toggleAdminUserZeroFilter('total'); },

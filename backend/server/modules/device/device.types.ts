@@ -21,6 +21,21 @@ export interface AccountDeviceInfo {
   androidVersion: string;
   androidSdk: number;
   appVersion: string;
+  loginAt: string;
+  lastActiveAt: string;
   lastSeenAt: string;
   isCurrentDevice: boolean;
+}
+
+export interface DeviceLoginPolicy {
+  enabled: boolean;
+  standardMaxDevices: number;
+  vipMaxDevices: number;
+}
+
+export interface DeviceLoginQuota {
+  enabled: boolean;
+  currentDevices: number;
+  maxDevices: number | null;
+  requiredSignOutCount: number;
 }

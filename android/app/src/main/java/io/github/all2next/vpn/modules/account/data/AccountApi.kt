@@ -5,7 +5,9 @@ import io.github.all2next.vpn.modules.account.data.model.AccountActionResponse
 import io.github.all2next.vpn.modules.account.data.model.AccountCredentialsRequest
 import io.github.all2next.vpn.modules.account.data.model.AccountDeleteRequest
 import io.github.all2next.vpn.modules.account.data.model.AccountDevicesResponse
+import io.github.all2next.vpn.modules.account.data.model.AccountDeviceRevokeRequest
 import io.github.all2next.vpn.modules.account.data.model.AccountLoginResponse
+import io.github.all2next.vpn.modules.account.data.model.LoginDeviceSelectionRequest
 import io.github.all2next.vpn.modules.account.data.model.AccountProfileUpdateRequest
 import io.github.all2next.vpn.modules.account.data.model.AccountResponse
 import io.github.all2next.vpn.modules.account.data.model.AccountSyncRequest
@@ -26,6 +28,12 @@ import retrofit2.http.Url
 internal interface AccountApi {
     @POST
     suspend fun issueSession(@Url url: String, @Body request: AccountCredentialsRequest): Response<AccountLoginResponse>
+
+    @POST
+    suspend fun completeLoginChallenge(
+        @Url url: String,
+        @Body request: LoginDeviceSelectionRequest
+    ): Response<AccountLoginResponse>
 
     @POST
     fun refreshSession(
@@ -54,6 +62,15 @@ internal interface AccountApi {
 
     @POST("api/account/devices")
     suspend fun getAccountDevices(@Tag session: BackendSessionRef): Response<AccountDevicesResponse>
+
+    @POST("api/account/devices/revoke")
+    suspend fun revokeAccountDevice(
+        @Tag session: BackendSessionRef,
+        @Body request: AccountDeviceRevokeRequest
+    ): Response<AccountActionResponse>
+
+    @POST("api/account/devices/revoke-others")
+    suspend fun revokeOtherAccountDevices(@Tag session: BackendSessionRef): Response<AccountActionResponse>
 
     @POST("api/account/logout")
     suspend fun logout(@Tag session: BackendSessionRef): Response<AccountActionResponse>

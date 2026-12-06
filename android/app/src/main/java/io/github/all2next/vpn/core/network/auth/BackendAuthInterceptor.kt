@@ -64,7 +64,9 @@ internal class BackendAuthInterceptor(
     }
 
     private companion object {
-        val PUBLIC_POST_PATHS = setOf("/api/account/login", "/api/account/register", "/api/account/refresh")
+        val PUBLIC_POST_PATHS = setOf(
+            "/api/account/login", "/api/account/login/complete", "/api/account/register", "/api/account/refresh"
+        )
         val PUBLIC_GET_PATHS = setOf("/api/app/update", "/api/app/registration", "/api/app/proxy-packages")
     }
 }

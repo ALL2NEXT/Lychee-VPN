@@ -382,7 +382,9 @@ internal fun AccountSettingsScreen(
                     AccountSettingsPage.DEVICES -> AccountDeviceListContent(
                         state = visibleDevicesState,
                         onRetry = { session.refreshAccountDevices(force = true) },
-                        onOpenDevice = { device -> onOpenDevice(device.id) }
+                        onOpenDevice = { device -> onOpenDevice(device.id) },
+                        onRevokeDevice = session::revokeAccountDevice,
+                        onRevokeOthers = session::revokeOtherAccountDevices
                     )
                     AccountSettingsPage.DEVICE_INFO -> {
                         val selectedDevice = visibleDevicesState.devices

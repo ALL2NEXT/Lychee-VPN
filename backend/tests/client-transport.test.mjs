@@ -151,7 +151,8 @@ test("客户端加密传输覆盖账号、查询参数、错误响应和持久�
     assert.notEqual(devices[0].id, devices[1].id);
     assert.deepEqual(devices[1], {
       id: devices[1].id, brand: "Google", model: "Pixel Test", androidVersion: "16", androidSdk: 36,
-      appVersion: "4.0.1", lastSeenAt: devices[1].lastSeenAt, isCurrentDevice: false,
+      appVersion: "4.0.1", loginAt: devices[1].loginAt, lastActiveAt: devices[1].lastActiveAt,
+      lastSeenAt: devices[1].lastSeenAt, isCurrentDevice: false,
     });
     assert.equal(typeof devices[1].id, "number");
     assert.ok(devices[1].lastSeenAt);

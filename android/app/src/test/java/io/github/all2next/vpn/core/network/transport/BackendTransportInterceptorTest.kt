@@ -7,6 +7,7 @@ import io.github.all2next.vpn.core.network.auth.BackendAuthInterceptor
 import io.github.all2next.vpn.core.network.auth.BackendSessionAccess
 import io.github.all2next.vpn.modules.account.api.AccountDeviceInfo
 import io.github.all2next.vpn.modules.account.data.AccountApi
+import io.github.all2next.vpn.modules.account.data.model.LoginDeviceSelectionRequest
 import io.github.all2next.vpn.shared.model.BackendSessionRef
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -16,6 +17,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.RecordedRequest
+import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.toByteString
 import org.junit.Assert.*
 import org.junit.Test
@@ -61,6 +63,44 @@ class BackendTransportInterceptorTest {
             })
             addProperty("body", body.toByteArray().toByteString().base64())
         }.toString())
+
+    @Test fun loginDeviceChallengeCompletionIsUnauthenticatedButStillEncrypted() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(key())
+            server.enqueue(encrypted("{\"ok\":false}"))
+            val base = server.url("/")
+            val backend = base.toString().trimEnd('/')
+            val crypto = Crypto()
+            val client = client({ backend }, crypto).newBuilder()
+                .apply {
+                    interceptors().add(0, BackendAuthInterceptor(base, { backend }) { null })
+                }
+                .build()
+            val api = Retrofit.Builder().baseUrl(base).client(client)
+                .addConverterFactory(GsonConverterFactory.create()).build().create(AccountApi::class.java)
+            val request = LoginDeviceSelectionRequest(
+                challengeToken = "c".repeat(43),
+                selectedDeviceRowIds = listOf(12L),
+                appVersion = "4.1.0",
+                brand = "Google",
+                model = "Pixel",
+                androidVersion = "16",
+                androidSdk = 36
+            )
+
+            val response = api.completeLoginChallenge(backend + "/api/account/login/complete", request)
+
+            assertEquals(200, response.code())
+            assertFalse(response.body()!!.ok)
+            assertEquals("/api/account/login/complete", crypto.plaintexts.single()["path"].asString)
+            val wrappedBody = crypto.plaintexts.single()["body"].asString.decodeBase64()!!.utf8()
+            assertEquals("c".repeat(43), JsonParser.parseString(wrappedBody)
+                .asJsonObject["challengeToken"].asString)
+            assertFalse(crypto.plaintexts.single().has("authorization"))
+            assertNull(server.takeRequest().getHeader("Authorization"))
+            assertNull(server.takeRequest().getHeader("Authorization"))
+        }
+    }
 
     @Test fun queryAndBodyAreWrappedAndAuthenticatedBusinessErrorsAreRestored() {
         MockWebServer().use { server ->

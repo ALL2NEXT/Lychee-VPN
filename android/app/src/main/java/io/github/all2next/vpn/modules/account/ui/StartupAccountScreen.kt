@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,8 +29,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import io.github.all2next.vpn.shared.model.BackendAppSettings
+import io.github.all2next.vpn.modules.account.api.AccountLoginChallenge
 
-private enum class StartupPage { Welcome, Login, Register }
+private enum class StartupPage { Welcome, Login, Register, DeviceLimit }
 
 @Composable
 fun StartupAccountScreen(
@@ -38,7 +40,10 @@ fun StartupAccountScreen(
     message: String?,
     onLogin: (email: String, password: String) -> Unit,
     onRegister: (email: String, password: String, registrationCode: String) -> Unit,
-    onOfflineUse: () -> Unit
+    onOfflineUse: () -> Unit,
+    loginChallenge: AccountLoginChallenge? = null,
+    onCompleteLoginDeviceSelection: (challengeToken: String, selectedDeviceRowIds: List<Long>) -> Unit = { _, _ -> },
+    onCancelLoginDeviceChallenge: () -> Unit = {}
 ) {
     var page by rememberSaveable { mutableStateOf(StartupPage.Welcome) }
     var email by remember { mutableStateOf("") }
@@ -47,6 +52,11 @@ fun StartupAccountScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val normalizedEmail = email.trim().lowercase()
     val validEmail = Patterns.EMAIL_ADDRESS.matcher(normalizedEmail).matches()
+
+    LaunchedEffect(loginChallenge) {
+        if (loginChallenge != null) page = StartupPage.DeviceLimit
+        else if (page == StartupPage.DeviceLimit) page = StartupPage.Login
+    }
 
     fun dismissKeyboard() {
         focusManager.clearFocus()
@@ -66,6 +76,10 @@ fun StartupAccountScreen(
             StartupPage.Welcome -> Unit
             StartupPage.Login -> navigateTo(StartupPage.Welcome)
             StartupPage.Register -> navigateTo(StartupPage.Login)
+            StartupPage.DeviceLimit -> {
+                onCancelLoginDeviceChallenge()
+                navigateTo(StartupPage.Login)
+            }
         }
     }
 
@@ -145,6 +159,27 @@ fun StartupAccountScreen(
                                 onRegister(normalizedEmail, password, registrationCode)
                             }
                         }
+                    )
+                    StartupPage.DeviceLimit -> loginChallenge?.let { challenge ->
+                        LoginDeviceSelectionScreen(
+                            challenge = challenge,
+                            isBusy = isCurrentPage && isBusy,
+                            onConfirm = { ids ->
+                                if (page == StartupPage.DeviceLimit && !isBusy) {
+                                    showMessage = true
+                                    onCompleteLoginDeviceSelection(challenge.challengeToken, ids)
+                                }
+                            },
+                            onCancel = {
+                                onCancelLoginDeviceChallenge()
+                                navigateTo(StartupPage.Login)
+                            }
+                        )
+                    } ?: WelcomeScreen(
+                        enabled = enabled,
+                        message = pageMessage,
+                        onEmailContinue = { navigateTo(StartupPage.Login) },
+                        onOfflineUse = { if (page == StartupPage.Welcome && !isBusy) onOfflineUse() }
                     )
                 }
             }

@@ -383,6 +383,38 @@ CREATE TRIGGER trg_user_sessions_replace_device_mb
        WHERE device_row_id = NEW.device_row_id AND id <> NEW.id AND revoked_at IS NULL;
    END;
 
+CREATE TABLE device_login_policy_mb (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+    standard_max_devices INTEGER NOT NULL DEFAULT 3 CHECK (standard_max_devices BETWEEN 1 AND 1000),
+    vip_max_devices INTEGER NOT NULL DEFAULT 5 CHECK (vip_max_devices BETWEEN 1 AND 1000),
+    updated_at TEXT NOT NULL
+  );
+
+INSERT INTO device_login_policy_mb (id, enabled, standard_max_devices, vip_max_devices, updated_at)
+VALUES (1, 1, 3, 5, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+
+CREATE TABLE user_device_login_limits_mb (
+    user_id INTEGER PRIMARY KEY,
+    max_devices INTEGER NOT NULL CHECK (max_devices BETWEEN 1 AND 1000),
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE CASCADE
+  );
+
+CREATE TABLE login_device_challenges_mb (
+    challenge_hash TEXT PRIMARY KEY CHECK (length(challenge_hash) = 64),
+    user_id INTEGER NOT NULL,
+    device_id TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used_at TEXT,
+    FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE CASCADE
+  );
+
+CREATE INDEX idx_login_device_challenges_expiry_mb
+    ON login_device_challenges_mb(expires_at, used_at);
+
 CREATE TABLE api_rate_limits_mb (
     bucket_key TEXT NOT NULL,
     window_start INTEGER NOT NULL,
@@ -395,4 +427,4 @@ CREATE INDEX idx_api_rate_limits_mb_expiry
     ON api_rate_limits_mb(expires_at);
 
 INSERT INTO app_schema_mb (component, version, applied_at)
-VALUES ('users', 32, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+VALUES ('users', 33, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));

@@ -2,6 +2,7 @@
 
 import com.google.gson.annotations.SerializedName
 import io.github.all2next.vpn.modules.account.api.AccountDeviceInfo
+import io.github.all2next.vpn.modules.account.api.AccountDeviceQuota
 import io.github.all2next.vpn.modules.account.api.AccountInfo
 
 internal class AccountCredentialsRequest(
@@ -26,8 +27,23 @@ internal class AccountSyncRequest(
 
 internal class AccountLoginResponse(
     @SerializedName("ok") val ok: Boolean = false,
+    @SerializedName("error") val error: String? = null,
     @SerializedName("account") val account: AccountInfo? = null,
-    @SerializedName("session") val session: SessionTokens? = null
+    @SerializedName("session") val session: SessionTokens? = null,
+    @SerializedName("challengeToken") val challengeToken: String? = null,
+    @SerializedName("expiresAt") val expiresAt: String? = null,
+    @SerializedName("quota") val quota: AccountDeviceQuota? = null,
+    @SerializedName("devices") val devices: List<AccountDeviceInfo?>? = null
+)
+
+internal class LoginDeviceSelectionRequest(
+    @SerializedName("challengeToken") val challengeToken: String,
+    @SerializedName("selectedDeviceRowIds") val selectedDeviceRowIds: List<Long>,
+    @SerializedName("appVersion") val appVersion: String,
+    @SerializedName("brand") val brand: String,
+    @SerializedName("model") val model: String,
+    @SerializedName("androidVersion") val androidVersion: String,
+    @SerializedName("androidSdk") val androidSdk: Int
 )
 
 internal class SessionRefreshRequest(@SerializedName("refreshToken") val refreshToken: String)
@@ -56,7 +72,10 @@ internal class AccountDeleteRequest(@SerializedName("password") val password: St
 internal class AccountProfileUpdateRequest(@SerializedName("nickname") val nickname: String)
 internal class AccountActionResponse(@SerializedName("ok") val ok: Boolean = false)
 
+internal class AccountDeviceRevokeRequest(@SerializedName("deviceRowId") val deviceRowId: Long)
+
 internal class AccountDevicesResponse(
     @SerializedName("ok") val ok: Boolean = false,
-    @SerializedName("devices") val devices: List<AccountDeviceInfo?>? = null
+    @SerializedName("devices") val devices: List<AccountDeviceInfo?>? = null,
+    @SerializedName("quota") val quota: AccountDeviceQuota? = null
 )

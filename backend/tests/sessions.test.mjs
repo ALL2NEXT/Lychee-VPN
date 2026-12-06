@@ -337,4 +337,55 @@ test("Linux entry on SQLite migrates v31, rotates and revokes sessions, and rate
   const tooMany = await expectError(api.login(), 429, "rate_limited");
   assert.ok(Number(tooMany.headers.get("retry-after")) > 0);
   assert.equal((await call("/api/account/login", { ip: "203.0.113.50", method: "POST", body: credentials })).status, 200);
+
+  await call("/local-admin/api/device-login-policy", { method: "PATCH", admin: true,
+    body: { enabled: true, standardMaxDevices: 1, vipMaxDevices: 5 } });
+  const constrainedLogin = await call("/api/account/login", { ip: "203.0.113.70", method: "POST",
+    body: { ...credentials, deviceId: deviceB } });
+  assert.equal(constrainedLogin.status, 409);
+  assert.equal(constrainedLogin.error, "device_limit_reached");
+  assert.equal(constrainedLogin.quota.requiredSignOutCount, 1);
+  const existingDeviceId = db.prepare("SELECT id FROM user_devices_mb WHERE device_id = ?").get(deviceA).id;
+  const selectedDevice = constrainedLogin.devices.find((entry) => entry.id === existingDeviceId);
+  assert.ok(selectedDevice);
+  const selectedLogin = await call("/api/account/login/complete", { ip: "203.0.113.71", method: "POST",
+    body: { challengeToken: constrainedLogin.challengeToken, selectedDeviceRowIds: [existingDeviceId], model: "SQLite" } });
+  assert.equal(selectedLogin.status, 200);
+  await expectError(api.sync(rotated), 401, "session_revoked");
+  assert.equal((await api.sync(selectedLogin.session)).account.uid, account.uid);
+  await call("/local-admin/api/device-login-policy", { method: "PATCH", admin: true,
+    body: { enabled: true, standardMaxDevices: 2, vipMaxDevices: 5 } });
+  const sqliteConcurrent = await Promise.all([deviceC, hash("sqlite-concurrent-3"), hash("sqlite-concurrent-4"), hash("sqlite-concurrent-5")]
+    .map((deviceId, index) => call("/api/account/login", { ip: `203.0.113.${80 + index}`, method: "POST",
+      body: { ...credentials, deviceId } })));
+  assert.equal(sqliteConcurrent.filter((reply) => reply.status === 200).length, 1);
+  assert.equal(sqliteConcurrent.filter((reply) => reply.status === 409).length, 3);
+  const sqliteUserId = db.prepare("SELECT id FROM users_mb WHERE uid = ?").get(account.uid).id;
+  const sqliteDeviceCount = db.prepare(`SELECT COUNT(DISTINCT s.device_row_id) AS n
+    FROM user_sessions_mb s JOIN user_devices_mb d ON d.id = s.device_row_id
+    WHERE s.user_id = ? AND d.user_id = ? AND s.revoked_at IS NULL
+      AND s.refresh_expires_at > ? AND s.absolute_expires_at > ?`).get(
+    sqliteUserId, sqliteUserId, new Date().toISOString(), new Date().toISOString(),
+  ).n;
+  assert.equal(sqliteDeviceCount, 2);
+
+  await call(`/local-admin/api/users/${account.uid}/device-limit`, { method: "PATCH", admin: true,
+    body: { maxDevices: 1 } });
+  const sqliteChallenge = await call("/api/account/login", { ip: "203.0.113.89", method: "POST",
+    body: { ...credentials, deviceId: hash("sqlite-challenge-new") } });
+  assert.equal(sqliteChallenge.status, 409);
+  const selectedIds = sqliteChallenge.devices.slice(0, sqliteChallenge.quota.requiredSignOutCount)
+    .map((entry) => entry.id);
+  const challengeReplies = await Promise.all([0, 1].map((index) => call("/api/account/login/complete", {
+    ip: `203.0.113.${90 + index}`, method: "POST",
+    body: { challengeToken: sqliteChallenge.challengeToken, selectedDeviceRowIds: selectedIds },
+  })));
+  assert.deepEqual(challengeReplies.map((reply) => reply.status).sort(), [200, 410]);
+  const finalSqliteDeviceCount = db.prepare(`SELECT COUNT(DISTINCT s.device_row_id) AS n
+    FROM user_sessions_mb s JOIN user_devices_mb d ON d.id = s.device_row_id
+    WHERE s.user_id = ? AND d.user_id = ? AND s.revoked_at IS NULL
+      AND s.refresh_expires_at > ? AND s.absolute_expires_at > ?`).get(
+    sqliteUserId, sqliteUserId, new Date().toISOString(), new Date().toISOString(),
+  ).n;
+  assert.equal(finalSqliteDeviceCount, 1);
 });

@@ -358,8 +358,12 @@ internal fun TrafficDetailContent(account: AccountInfo) {
 internal fun AccountDeviceListContent(
     state: AccountDevicesState,
     onRetry: () -> Unit,
-    onOpenDevice: (AccountDeviceInfo) -> Unit
+    onOpenDevice: (AccountDeviceInfo) -> Unit,
+    onRevokeDevice: (Long) -> Unit = {},
+    onRevokeOthers: () -> Unit = {}
 ) {
+    var pendingRevokeDeviceId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var confirmRevokeOthers by rememberSaveable { mutableStateOf(false) }
     when {
         state.isLoading -> AccountSettingsLoadingContent(
             title = "已登录设备加载中…",
@@ -370,9 +374,19 @@ internal fun AccountDeviceListContent(
             val current = state.devices.firstOrNull { it.isCurrentDevice }
             val others = state.devices.filterNot { it.isCurrentDevice }
             Column {
+                val quota = state.quota
+                SettingsListRow(
+                    icon = Icons.Outlined.VerifiedUser,
+                    title = "登录设备额度",
+                    subtitle = when {
+                        quota == null -> "当前 ${state.devices.size} 台设备"
+                        quota.maxDevices == null -> "当前 ${quota.currentDevices} 台有效登录设备 · 不限制数量"
+                        else -> "当前 ${quota.currentDevices} / ${quota.maxDevices} 台有效登录设备"
+                    }
+                )
                 SettingsListSectionHeader("当前设备")
                 if (current != null) {
-                    AccountDeviceRow(current, onOpenDevice)
+                    AccountDeviceRow(current, onOpenDevice, state.isMutating, {})
                 } else {
                     SettingsListRow(
                         icon = Icons.Outlined.Info,
@@ -383,24 +397,90 @@ internal fun AccountDeviceListContent(
                 }
                 if (others.isNotEmpty()) {
                     SettingsListSectionHeader("其他设备")
-                    others.forEach { device -> AccountDeviceRow(device, onOpenDevice) }
+                    others.forEach { device ->
+                        AccountDeviceRow(device, onOpenDevice, state.isMutating) {
+                            pendingRevokeDeviceId = device.id
+                        }
+                    }
+                    SettingsOperationRow(
+                        icon = Icons.AutoMirrored.Outlined.Logout,
+                        title = "退出所有其他设备",
+                        subtitle = "撤销其他设备的登录会话",
+                        enabled = !state.isMutating,
+                        loading = state.isMutating,
+                        danger = true,
+                        onClick = { confirmRevokeOthers = true }
+                    )
                 }
             }
         }
+    }
+    pendingRevokeDeviceId?.let { deviceId ->
+        AppAlertDialog(
+            onDismissRequest = { pendingRevokeDeviceId = null },
+            title = { Text("退出这台设备？") },
+            text = { Text("该设备的登录会话将被撤销，下次访问时需要重新登录。") },
+            confirmButton = {
+                TextButton(
+                    enabled = !state.isMutating,
+                    onClick = {
+                        pendingRevokeDeviceId = null
+                        onRevokeDevice(deviceId)
+                    }
+                ) { Text("退出设备") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRevokeDeviceId = null }) { Text("取消") }
+            }
+        )
+    }
+    if (confirmRevokeOthers) {
+        AppAlertDialog(
+            onDismissRequest = { confirmRevokeOthers = false },
+            title = { Text("退出所有其他设备？") },
+            text = { Text("所有其他设备都需要重新登录。本操作不会立即切断已有 VPN 连接。") },
+            confirmButton = {
+                TextButton(
+                    enabled = !state.isMutating,
+                    onClick = {
+                        confirmRevokeOthers = false
+                        onRevokeOthers()
+                    }
+                ) { Text("确认退出") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRevokeOthers = false }) { Text("取消") }
+            }
+        )
     }
 }
 
 @Composable
 private fun AccountDeviceRow(
     device: AccountDeviceInfo,
-    onOpenDevice: (AccountDeviceInfo) -> Unit
+    onOpenDevice: (AccountDeviceInfo) -> Unit,
+    isMutating: Boolean,
+    onRevoke: () -> Unit
 ) {
     val androidVersion = device.androidVersion.displayOrUnknown()
     SettingsListRow(
         icon = Icons.Outlined.PhoneAndroid,
         title = "${device.brand.displayOrUnknown()} · ${device.model.displayOrUnknown()}",
         subtitle = if (device.isCurrentDevice) "$androidVersion · 本机" else androidVersion,
-        onClick = { onOpenDevice(device) }
+        onClick = { onOpenDevice(device) },
+        trailingContent = {
+            Column(horizontalAlignment = Alignment.End) {
+                formattedAccountTimestamp(device.loginAt)?.let {
+                    Text("登录 $it", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                }
+                formattedAccountTimestamp(device.lastActiveAt)?.let {
+                    Text("活跃 $it", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                }
+                if (!device.isCurrentDevice) {
+                    TextButton(enabled = !isMutating, onClick = onRevoke) { Text("退出") }
+                }
+            }
+        }
     )
 }
 

@@ -4,6 +4,7 @@ import android.content.Context
 import io.github.all2next.vpn.core.network.auth.BackendAuthException
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.modules.account.api.AccountDeviceInfo
+import io.github.all2next.vpn.modules.account.api.AccountDeviceQuota
 import io.github.all2next.vpn.modules.account.api.AccountDevicesError
 import io.github.all2next.vpn.modules.account.api.AccountDevicesState
 import io.github.all2next.vpn.modules.account.api.AccountInfo
@@ -134,7 +135,7 @@ class AccountManagerTest {
     fun deviceListFiltersAndSortsRowsWithCurrentDeviceFirst() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(deviceResponse("""
-                {"ok":true,"devices":[
+                {"ok":true,"quota":{"enabled":true,"currentDevices":3,"maxDevices":3,"requiredSignOutCount":0},"devices":[
                     {"id":10,"lastSeenAt":"2026-12-05T00:00:00Z"},
                     {"id":0},
                     {"id":12,"lastSeenAt":"2026-12-06T00:00:00Z"},
@@ -149,7 +150,10 @@ class AccountManagerTest {
 
             assertEquals(listOf(11L, 12L, 10L), devices.map { it.id })
             assertEquals(listOf(11L), devices.filter { it.isCurrentDevice }.map { it.id })
-            assertEquals(AccountDevicesState(accountUid = "devices-uid", devices = devices, isLoaded = true),
+            assertEquals(AccountDevicesState(
+                accountUid = "devices-uid", devices = devices,
+                quota = AccountDeviceQuota(enabled = true, currentDevices = 3, maxDevices = 3), isLoaded = true
+            ),
                 manager.accountDevices.value)
             assertEquals(devices, manager.refreshAccountDevices().getOrThrow())
             assertEquals(1, server.requestCount)
@@ -281,7 +285,7 @@ class AccountManagerTest {
     private fun deviceResponse(body: String, status: Int = 200) = MockResponse().setResponseCode(status)
         .setHeader("Content-Type", "application/json").setBody(body)
 
-    private val oneCurrentDevice = """{"ok":true,"devices":[{"id":17,"isCurrentDevice":true}]}"""
+    private val oneCurrentDevice = """{"ok":true,"quota":{"enabled":true,"currentDevices":1,"maxDevices":3,"requiredSignOutCount":0},"devices":[{"id":17,"isCurrentDevice":true}]}"""
 
     private fun setCachedDevices(manager: AccountManager, state: AccountDevicesState) {
         val field = AccountManager::class.java.getDeclaredField("_accountDevices")

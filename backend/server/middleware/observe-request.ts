@@ -40,7 +40,9 @@ function withoutCredentials(url: string) {
 
 function omitHttpBody(path: string) {
   return AUTH_ENTRY_LIMITS.has(path) || path.startsWith("/api/subscription/") || new Set([
-    "/api/account/bind", "/api/account/logout", "/api/account/delete", "/api/account/devices", "/api/account/activate-vip",
+    "/api/account/bind", "/api/account/logout", "/api/account/delete", "/api/account/devices",
+    "/api/account/login/complete", "/api/account/devices/revoke", "/api/account/devices/revoke-others",
+    "/api/account/activate-vip",
   ]).has(path);
 }
 

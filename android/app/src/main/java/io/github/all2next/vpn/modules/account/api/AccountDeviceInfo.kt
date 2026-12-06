@@ -25,13 +25,35 @@ data class AccountDeviceInfo(
     val lastSeenAt: String = "",
 
     @SerializedName("isCurrentDevice")
-    val isCurrentDevice: Boolean = false
+    val isCurrentDevice: Boolean = false,
+
+    @SerializedName("loginAt")
+    val loginAt: String = "",
+
+    @SerializedName("lastActiveAt")
+    val lastActiveAt: String = ""
+)
+
+data class AccountDeviceQuota(
+    @SerializedName("enabled") val enabled: Boolean = true,
+    @SerializedName("currentDevices") val currentDevices: Int = 0,
+    @SerializedName("maxDevices") val maxDevices: Int? = null,
+    @SerializedName("requiredSignOutCount") val requiredSignOutCount: Int = 0
+)
+
+data class AccountLoginChallenge(
+    val challengeToken: String,
+    val expiresAt: String,
+    val quota: AccountDeviceQuota,
+    val devices: List<AccountDeviceInfo>
 )
 
 data class AccountDevicesState(
     val accountUid: String? = null,
     val devices: List<AccountDeviceInfo> = emptyList(),
+    val quota: AccountDeviceQuota? = null,
     val isLoading: Boolean = false,
+    val isMutating: Boolean = false,
     val error: AccountDevicesError? = null,
     val isLoaded: Boolean = false
 )

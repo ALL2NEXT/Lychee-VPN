@@ -187,6 +187,11 @@ export function readLoginCredentials(db: Database, email: string) {
     .bind(email).first<Pick<UserRow, "id" | "uid" | "status" | "email" | "password_hash">>();
 }
 
+export function readLoginCredentialsById(db: Database, userId: number) {
+  return db.prepare("SELECT id, uid, status, email, password_hash FROM users_mb WHERE id = ?")
+    .bind(userId).first<Pick<UserRow, "id" | "uid" | "status" | "email" | "password_hash">>();
+}
+
 export function readStoredPassword(db: Database, userId: number) {
   return db.prepare("SELECT email, password_hash FROM users_mb WHERE id = ?")
     .bind(userId).first<Pick<UserRow, "email" | "password_hash">>();

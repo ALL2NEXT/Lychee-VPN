@@ -139,7 +139,36 @@ const USER_EMAIL_REQUIRED_TRIGGERS = [
    BEGIN SELECT RAISE(ABORT, 'user_email_required'); END`,
 ];
 
-export const USER_SCHEMA_VERSION = 32;
+export const USER_SCHEMA_VERSION = 33;
+const DEVICE_LOGIN_LIMIT_SCHEMA_STATEMENTS = [
+  `CREATE TABLE IF NOT EXISTS device_login_policy_mb (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+    standard_max_devices INTEGER NOT NULL DEFAULT 3 CHECK (standard_max_devices BETWEEN 1 AND 1000),
+    vip_max_devices INTEGER NOT NULL DEFAULT 5 CHECK (vip_max_devices BETWEEN 1 AND 1000),
+    updated_at TEXT NOT NULL
+  )`,
+  `INSERT OR IGNORE INTO device_login_policy_mb (id, enabled, standard_max_devices, vip_max_devices, updated_at)
+    VALUES (1, 1, 3, 5, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`,
+  `CREATE TABLE IF NOT EXISTS user_device_login_limits_mb (
+    user_id INTEGER PRIMARY KEY,
+    max_devices INTEGER NOT NULL CHECK (max_devices BETWEEN 1 AND 1000),
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE CASCADE
+  )`,
+  `CREATE TABLE IF NOT EXISTS login_device_challenges_mb (
+    challenge_hash TEXT PRIMARY KEY CHECK (length(challenge_hash) = 64),
+    user_id INTEGER NOT NULL,
+    device_id TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used_at TEXT,
+    FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE CASCADE
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_login_device_challenges_expiry_mb
+    ON login_device_challenges_mb(expires_at, used_at)`,
+];
 const USER_SESSIONS_SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS user_sessions_mb (
     id TEXT PRIMARY KEY,
@@ -379,6 +408,7 @@ export const USER_SCHEMA_STATEMENTS = [
   ...USER_SESSIONS_SCHEMA_STATEMENTS,
   ...USER_SESSION_LIFECYCLE_STATEMENTS,
   ...API_RATE_LIMIT_SCHEMA_STATEMENTS,
+  ...DEVICE_LOGIN_LIMIT_SCHEMA_STATEMENTS,
   `INSERT OR IGNORE INTO app_schema_mb (component, version, applied_at)
     VALUES ('users', ${USER_SCHEMA_VERSION}, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`,
 ];
@@ -617,6 +647,7 @@ export const USER_SCHEMA_MIGRATIONS: Record<number, string[]> = {
     `DELETE FROM system_log_payload_parts_mb
       WHERE EXISTS (SELECT 1 FROM app_schema_mb WHERE component = 'users' AND version < 32)`,
   ],
+  33: DEVICE_LOGIN_LIMIT_SCHEMA_STATEMENTS,
 };
 let userSchemaReady = false;
 let userSchemaInitialization: Promise<number> | null = null;

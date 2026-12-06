@@ -18,6 +18,21 @@
      .user-admin-sidebar, .user-admin-workspace { min-width: 0; }
      .user-admin-sidebar { display: grid; align-content: start; gap: 12px; }
      .user-admin-control-panel { min-width: 0; padding: 14px; background: #f8fafd; border: 1px solid #dadce0; border-radius: 10px; }
+     .user-admin-device-policy { margin-bottom: 12px; }
+     .user-admin-device-policy-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 10px 16px; }
+     .user-admin-device-policy-controls > label:not(.user-admin-filter-option) { display: grid; gap: 5px; color: #526078; font-size: 13px; }
+     .user-admin-device-policy-controls input[type="number"] { width: 100px; min-height: 36px; padding: 6px 8px; }
+     .user-admin-device-policy-controls button { margin: 0; }
+     .user-admin-session-content { display: grid; gap: 12px; }
+     .user-admin-session-summary { margin: 0; padding: 10px; border-radius: 8px; color: #526078; background: #f1f5fa; }
+     .user-admin-session-limit { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; padding: 12px; border: 1px solid #d7e0ea; border-radius: 8px; }
+     .user-admin-session-limit label { display: grid; gap: 5px; color: #526078; font-size: 13px; }
+     .user-admin-session-limit input { width: 120px; padding: 7px 8px; }
+     .user-admin-session-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+     .user-admin-session-table th, .user-admin-session-table td { padding: 8px; border-bottom: 1px solid #e4e9f0; text-align: left; vertical-align: top; white-space: normal; }
+     .user-admin-session-table th { color: #5f6368; }
+     .user-admin-session-table button { margin: 0; white-space: nowrap; }
+     .user-admin-session-actions { display: flex; justify-content: flex-end; }
      .user-admin-control-panel h3 { margin: 0 0 10px; color: #202124; font-size: 15px; }
      .user-admin-filter-controls { display: grid; gap: 14px; }
      .user-admin-filter-field { display: grid; gap: 6px; min-width: 0; margin: 0; color: #5f6368; font-size: 13px; font-weight: 600; }

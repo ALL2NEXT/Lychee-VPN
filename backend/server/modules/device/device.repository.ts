@@ -1,8 +1,6 @@
 import type { Database, PreparedStatement } from "../../infrastructure/storage/contracts.ts";
-import { cleanText } from "../../shared/values.ts";
-import { normalizeAndroidSdk } from "./device.domain.ts";
-import type { AccountDeviceRow } from "./device.rows.ts";
-import type { AccountDeviceInfo, NormalizedDeviceProfile } from "./device.types.ts";
+import type { NormalizedDeviceProfile } from "./device.types.ts";
+import { loginCapacityAllowsSql } from "./device-login.repository.ts";
 
 export async function readDeviceBindingStatus(db: Database, deviceId: string) {
   const row = await db.prepare(
@@ -22,71 +20,59 @@ export async function readDeviceBindingStatus(db: Database, deviceId: string) {
   };
 }
 
-export async function readAccountDevices(
-  db: Database,
-  userId: number,
-  currentDeviceRowId: number,
-): Promise<AccountDeviceInfo[]> {
-  const result = await db.prepare(
-    `SELECT
-       d.id,
-       d.brand,
-       d.model,
-       d.android_version,
-       d.android_sdk,
-       d.app_version,
-       d.last_seen_at,
-       CASE WHEN d.id = ? THEN 1 ELSE 0 END AS is_current_device
-     FROM user_devices_mb d
-     JOIN users_mb u ON u.id = d.user_id
-     WHERE d.user_id = ?
-       AND u.status = 'active'
-       AND u.email IS NOT NULL AND trim(u.email) <> ''
-       AND NOT EXISTS (
-         SELECT 1 FROM device_bans_mb b
-         WHERE b.device_row_id = d.id AND b.lifted_at IS NULL
-       )
-     ORDER BY is_current_device DESC, d.last_seen_at DESC, d.id DESC`,
-  ).bind(currentDeviceRowId, userId).all<AccountDeviceRow>();
-
-  return result.results.map((row) => ({
-    id: Number(row.id),
-    brand: cleanText(row.brand),
-    model: cleanText(row.model),
-    androidVersion: cleanText(row.android_version),
-    androidSdk: normalizeAndroidSdk(row.android_sdk),
-    appVersion: cleanText(row.app_version),
-    lastSeenAt: cleanText(row.last_seen_at),
-    isCurrentDevice: Number(row.is_current_device) === 1,
-  }));
-}
-
 export async function writeLoginBinding(
   db: Database, userId: number, deviceId: string, profile: NormalizedDeviceProfile,
   now: string, verifiedPasswordHash: string, sessionInsert: PreparedStatement,
+  options: {
+    beforeStatements?: PreparedStatement[];
+    challengeGuard?: { hash: string; usedAt: string };
+  } = {},
 ) {
   const { brand, model, androidVersion, androidSdk, appVersion } = profile;
-  const [, , issued] = await db.batch<{ user_id: number }>([
-    db.prepare(
-      `INSERT INTO user_devices_mb
+  const challengeGuardSql = options.challengeGuard
+    ? `AND EXISTS (
+         SELECT 1 FROM login_device_challenges_mb c
+         WHERE c.challenge_hash = ? AND c.used_at = ? AND c.user_id = users_mb.id AND c.device_id = ?
+       )`
+    : "";
+  const challengeValues = options.challengeGuard
+    ? [options.challengeGuard.hash, options.challengeGuard.usedAt, deviceId]
+    : [];
+  const bindDevice = db.prepare(
+    `INSERT INTO user_devices_mb
        (user_id, device_id, brand, model, android_version, android_sdk, app_version, created_at, last_seen_at)
-       SELECT id, ?, ?, ?, ?, ?, ?, ?, ? FROM users_mb WHERE id = ? AND status = 'active' AND password_hash = ?
-       ON CONFLICT(device_id) DO UPDATE SET
-         user_id = excluded.user_id,
-         brand = COALESCE(NULLIF(excluded.brand, ''), brand),
-         model = COALESCE(NULLIF(excluded.model, ''), model),
-         android_version = COALESCE(NULLIF(excluded.android_version, ''), android_version),
-         android_sdk = COALESCE(NULLIF(excluded.android_sdk, 0), android_sdk),
-         app_version = COALESCE(NULLIF(excluded.app_version, ''), app_version),
-         last_seen_at = excluded.last_seen_at
-       WHERE NOT EXISTS (
-         SELECT 1 FROM device_bans_mb b WHERE b.device_row_id = user_devices_mb.id AND b.lifted_at IS NULL
-       )`,
-    ).bind(deviceId, brand, model, androidVersion, androidSdk, appVersion, now, now, userId, verifiedPasswordHash),
+     SELECT id, ?, ?, ?, ?, ?, ?, ?, ? FROM users_mb
+     WHERE id = ? AND status = 'active' AND password_hash = ?
+       AND NOT EXISTS (
+         SELECT 1 FROM user_devices_mb target JOIN device_bans_mb b ON b.device_row_id = target.id
+         WHERE target.device_id = ? AND b.lifted_at IS NULL
+       )
+       AND ${loginCapacityAllowsSql()}
+       ${challengeGuardSql}
+     ON CONFLICT(device_id) DO UPDATE SET
+       user_id = excluded.user_id,
+       brand = COALESCE(NULLIF(excluded.brand, ''), brand),
+       model = COALESCE(NULLIF(excluded.model, ''), model),
+       android_version = COALESCE(NULLIF(excluded.android_version, ''), android_version),
+       android_sdk = COALESCE(NULLIF(excluded.android_sdk, 0), android_sdk),
+       app_version = COALESCE(NULLIF(excluded.app_version, ''), app_version),
+       last_seen_at = excluded.last_seen_at
+     WHERE NOT EXISTS (
+       SELECT 1 FROM device_bans_mb b WHERE b.device_row_id = user_devices_mb.id AND b.lifted_at IS NULL
+     )`,
+  ).bind(
+    deviceId, brand, model, androidVersion, androidSdk, appVersion, now, now,
+    userId, verifiedPasswordHash, deviceId,
+    deviceId, now, now, now, now, now,
+    ...challengeValues,
+  );
+  const results = await db.batch<{ user_id: number }>([
+    ...(options.beforeStatements || []),
+    bindDevice,
     recordDeviceLink(db, userId, deviceId, now),
     sessionInsert,
   ]);
-  return issued.results.length === 1;
+  return results.at(-1)?.results.length === 1;
 }
 
 export async function updateBoundDevice(

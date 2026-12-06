@@ -4,6 +4,7 @@ const PUBLIC_GET_PATHS = new Set([
 
 export const AUTH_ENTRY_LIMITS = new Map([
   ["/api/account/login", 20],
+  ["/api/account/login/complete", 20],
   ["/api/account/register", 10],
   ["/api/account/refresh", 90],
 ]);

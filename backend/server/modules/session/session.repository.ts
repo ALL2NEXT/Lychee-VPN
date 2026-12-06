@@ -22,7 +22,46 @@ export interface SessionRow {
   device_banned: number;
 }
 
-// Append to the batch that binds this device. A failed binding must not issue a session.
+export interface LoginDeviceChallengeRow {
+  challenge_hash: string;
+  user_id: number;
+  device_id: string;
+  password_hash: string;
+  created_at: string;
+  expires_at: string;
+  used_at: string | null;
+}
+
+export function insertLoginDeviceChallenge(
+  db: Database,
+  hash: string,
+  userId: number,
+  deviceId: string,
+  passwordHash: string,
+  createdAt: string,
+  expiresAt: string,
+) {
+  return db.prepare(
+    `INSERT INTO login_device_challenges_mb
+       (challenge_hash, user_id, device_id, password_hash, created_at, expires_at)
+     SELECT ?, u.id, ?, ?, ?, ? FROM users_mb u
+     WHERE u.id = ? AND u.status = 'active' AND u.password_hash = ?
+       AND NOT EXISTS (
+         SELECT 1 FROM user_devices_mb d JOIN device_bans_mb b ON b.device_row_id = d.id
+         WHERE d.device_id = ? AND b.lifted_at IS NULL
+       )
+     RETURNING challenge_hash`,
+  ).bind(hash, deviceId, passwordHash, createdAt, expiresAt, userId, passwordHash, deviceId);
+}
+
+export function findLoginDeviceChallenge(db: Database, hash: string) {
+  return db.prepare(
+    `SELECT challenge_hash, user_id, device_id, password_hash, created_at, expires_at, used_at
+     FROM login_device_challenges_mb WHERE challenge_hash = ?`,
+  ).bind(hash).first<LoginDeviceChallengeRow>();
+}
+
+// 与设备绑定一起加入数据库批次；绑定失败时不得签发 Session。
 export function sessionInsert(db: Database, id: string, uid: string, deviceId: string, now: string, issue: IssuedTokens) {
   return db.prepare(
     `INSERT INTO user_sessions_mb (id, user_id, device_row_id, access_token_hash, refresh_token_hash,
@@ -99,6 +138,7 @@ export async function pruneSessions(db: Database, now: number) {
   await db.batch([
     db.prepare("DELETE FROM user_sessions_mb WHERE absolute_expires_at <= ? OR refresh_expires_at <= ?")
       .bind(timestamp, timestamp),
+    db.prepare("DELETE FROM login_device_challenges_mb WHERE expires_at <= ?").bind(timestamp),
     db.prepare("DELETE FROM api_rate_limits_mb WHERE expires_at <= ?").bind(now),
   ]);
 }

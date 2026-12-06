@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import com.google.gson.Gson
 import com.google.gson.JsonParseException
 import com.google.gson.stream.MalformedJsonException
 import io.github.all2next.vpn.BuildConfig
@@ -15,16 +16,21 @@ import io.github.all2next.vpn.core.network.security.SecurityReportRequestTag
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.modules.account.api.AccountAccess
 import io.github.all2next.vpn.modules.account.api.AccountDeviceInfo
+import io.github.all2next.vpn.modules.account.api.AccountDeviceQuota
 import io.github.all2next.vpn.modules.account.api.AccountDevicesError
 import io.github.all2next.vpn.modules.account.api.AccountDevicesState
 import io.github.all2next.vpn.modules.account.api.AccountInfo
+import io.github.all2next.vpn.modules.account.api.AccountLoginChallenge
 import io.github.all2next.vpn.modules.account.api.AccountTrafficInfo
 import io.github.all2next.vpn.modules.account.data.model.AccountCredentialsRequest
+import io.github.all2next.vpn.modules.account.data.model.AccountDeviceRevokeRequest
 import io.github.all2next.vpn.modules.account.data.model.AccountDeleteRequest
+import io.github.all2next.vpn.modules.account.data.model.AccountLoginResponse
 import io.github.all2next.vpn.modules.account.data.model.AccountProfileUpdateRequest
 import io.github.all2next.vpn.modules.account.data.model.AccountResponse
 import io.github.all2next.vpn.modules.account.data.model.AccountSyncRequest
 import io.github.all2next.vpn.modules.account.data.model.AccountVipActivationRequest
+import io.github.all2next.vpn.modules.account.data.model.LoginDeviceSelectionRequest
 import io.github.all2next.vpn.modules.account.data.model.SessionRefreshRequest
 import io.github.all2next.vpn.modules.account.data.model.SessionTokens
 import io.github.all2next.vpn.shared.model.BackendSessionRef
@@ -42,6 +48,8 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 
+internal class DeviceLoginLimitException(val challenge: AccountLoginChallenge) : IOException("device_limit_reached")
+
 /** Shares the logged-in session between the activity and process-level tasks. */
 internal class AccountManager(
     context: Context,
@@ -53,6 +61,7 @@ internal class AccountManager(
     private val accountDevicesLock = Any()
     private val loginMutex = Mutex()
     private val _accountDevices = MutableStateFlow(AccountDevicesState())
+    private val _loginChallenge = MutableStateFlow<AccountLoginChallenge?>(null)
     private var lastAccountDevicesFetchAt = 0L
     private var accountDevicesGeneration = 0
 
@@ -64,6 +73,7 @@ internal class AccountManager(
     val sessionStatus = sessions.state
     val accountInfo = _accountInfo.asStateFlow()
     val accountDevices = _accountDevices.asStateFlow()
+    val loginChallenge = _loginChallenge.asStateFlow()
     override fun requestSession(): BackendSessionRef? = sessionStatus.value.ref?.takeIf { it.backendUrl == backendUrl() }
     override fun currentAccount(): AccountInfo? = _accountInfo.value?.takeIf { it.uid == requestSession()?.uid }
 
@@ -114,10 +124,13 @@ internal class AccountManager(
                 .sortedWith(compareByDescending<AccountDeviceInfo> { it.isCurrentDevice }
                     .thenByDescending { it.lastSeenAt }.thenByDescending { it.id })
             if (devices.none { it.isCurrentDevice }) throw BackendAuthException("current_device_missing")
+            val quota = body?.quota ?: throw BackendAuthException("invalid_account_devices_response")
             sessions.withCurrent(session) {
                 synchronized(accountDevicesLock) {
                     if (generation != accountDevicesGeneration) throw BackendAuthException("account_changed")
-                    _accountDevices.value = AccountDevicesState(accountUid = session.uid, devices = devices, isLoaded = true)
+                    _accountDevices.value = AccountDevicesState(
+                        accountUid = session.uid, devices = devices, quota = quota, isLoaded = true
+                    )
                     lastAccountDevicesFetchAt = System.currentTimeMillis()
                 }
             }
@@ -167,6 +180,45 @@ internal class AccountManager(
         accountDevicesGeneration += 1
         _accountDevices.value = AccountDevicesState()
         lastAccountDevicesFetchAt = 0L
+    }
+
+    suspend fun revokeAccountDevice(
+        deviceRowId: Long,
+        timeoutMs: Long = 15_000L,
+        session: BackendSessionRef? = requestSession()
+    ): Result<Unit> = revokeDeviceSessions(timeoutMs, session) { ref ->
+        api().revokeAccountDevice(ref, AccountDeviceRevokeRequest(deviceRowId))
+    }
+
+    suspend fun revokeOtherAccountDevices(
+        timeoutMs: Long = 15_000L,
+        session: BackendSessionRef? = requestSession()
+    ): Result<Unit> = revokeDeviceSessions(timeoutMs, session) { ref ->
+        api().revokeOtherAccountDevices(ref)
+    }
+
+    private suspend fun revokeDeviceSessions(
+        timeoutMs: Long,
+        session: BackendSessionRef?,
+        request: suspend (BackendSessionRef) -> Response<io.github.all2next.vpn.modules.account.data.model.AccountActionResponse>
+    ): Result<Unit> {
+        if (session == null) return Result.failure(unavailableSession())
+        synchronized(accountDevicesLock) {
+            _accountDevices.value = _accountDevices.value.copy(isMutating = true)
+        }
+        return try {
+            runCatching {
+                val response = withTimeout(timeoutMs.coerceIn(5_000L, 30_000L)) { request(session) }
+                    .readBody("account_device_revoke_failed")
+                if (!response.ok) throw BackendAuthException("account_device_revoke_failed")
+                refreshAccountDevices(timeoutMs = timeoutMs, force = true, session = session)
+                Unit
+            }
+        } finally {
+            synchronized(accountDevicesLock) {
+                _accountDevices.value = _accountDevices.value.copy(isMutating = false)
+            }
+        }
     }
 
     private fun deviceProfile() = AccountSyncRequest(
@@ -219,10 +271,55 @@ internal class AccountManager(
         email, password, registrationCode.trim().uppercase().replace("-", "").replace(" ", ""), timeoutMs
     )
 
+    suspend fun completeLoginDeviceSelection(
+        challengeToken: String,
+        selectedDeviceRowIds: List<Long>,
+        timeoutMs: Long = 15_000L
+    ): Result<AccountInfo> = loginMutex.withLock {
+        val challenge = _loginChallenge.value
+        if (challenge == null || challenge.challengeToken != challengeToken) {
+            return@withLock Result.failure(BackendAuthException("login_challenge_expired"))
+        }
+        if (selectedDeviceRowIds.size > 10_000 || selectedDeviceRowIds.any { it < 1L } ||
+            selectedDeviceRowIds.toSet().size != selectedDeviceRowIds.size
+        ) return@withLock Result.failure(BackendAuthException("invalid_login_challenge_request"))
+        if (isOfflineMode()) return@withLock Result.failure(unavailableSession())
+        val backend = backendUrl()
+        val profile = deviceProfile()
+        val request = LoginDeviceSelectionRequest(
+            challengeToken, selectedDeviceRowIds, profile.appVersion, profile.brand,
+            profile.model, profile.androidVersion, profile.androidSdk
+        )
+        runCatching {
+            val response = withTimeout(timeoutMs.coerceIn(5_000L, 30_000L)) {
+                api().completeLoginChallenge(backend + "/api/account/login/complete", request)
+            }
+            if (!response.isSuccessful) throw loginResponseFailure(response, "account_login_failed")
+            val payload = response.body()?.takeIf { it.ok }
+                ?: throw BackendAuthException("account_login_failed")
+            val account = payload.account?.takeIf { it.uid.isNotBlank() }
+                ?: throw BackendAuthException("account_login_failed")
+            val tokens = payload.session ?: throw BackendAuthException("invalid_session_response")
+            withContext(Dispatchers.IO) {
+                sessions.install(backend, account.uid, tokens) {
+                    _loginChallenge.value = null
+                    clearAccountDevices()
+                    persistAccount(account)
+                }
+            }
+            account
+        }
+    }
+
+    fun clearLoginDeviceChallenge() {
+        _loginChallenge.value = null
+    }
+
     private suspend fun issueSession(
         email: String, password: String, registrationCode: String?, timeoutMs: Long
     ): Result<AccountInfo> = loginMutex.withLock {
         if (isOfflineMode()) return@withLock Result.failure(unavailableSession())
+        if (registrationCode == null) _loginChallenge.value = null
         val normalizedEmail = email.trim().lowercase()
         if (!android.util.Patterns.EMAIL_ADDRESS.matcher(normalizedEmail).matches()) {
             return@withLock Result.failure(IllegalArgumentException("invalid_email"))
@@ -239,18 +336,42 @@ internal class AccountManager(
         runCatching {
             val response = withTimeout(timeoutMs.coerceIn(5_000L, 30_000L)) {
                 api().issueSession(backend + endpoint, request)
-            }.readBody(errorCode)
-            val account = response.account?.takeIf { response.ok && it.uid.isNotBlank() }
+            }
+            if (!response.isSuccessful) throw loginResponseFailure(response, errorCode)
+            val payload = response.body()?.takeIf { it.ok }
                 ?: throw BackendAuthException(errorCode)
-            val tokens = response.session ?: throw BackendAuthException("invalid_session_response")
+            val account = payload.account?.takeIf { it.uid.isNotBlank() }
+                ?: throw BackendAuthException(errorCode)
+            val tokens = payload.session ?: throw BackendAuthException("invalid_session_response")
             withContext(Dispatchers.IO) {
                 sessions.install(backend, account.uid, tokens) {
+                    _loginChallenge.value = null
                     clearAccountDevices()
                     persistAccount(account)
                 }
             }
             account
         }
+    }
+
+    private fun loginResponseFailure(response: Response<AccountLoginResponse>, fallback: String): IOException {
+        val raw = response.errorBody()?.use { it.string() }.orEmpty()
+        val code = backendErrorCode(raw) ?: fallback
+        if (code == "device_limit_reached") {
+            val payload = runCatching { Gson().fromJson(raw, AccountLoginResponse::class.java) }.getOrNull()
+            val token = payload?.challengeToken?.takeIf { it.matches(Regex("^[A-Za-z0-9_-]{43}$")) }
+            val expiresAt = payload?.expiresAt?.takeIf { it.isNotBlank() }
+            val quota = payload?.quota
+            val devices = payload?.devices?.filterNotNull()?.filter { it.id > 0L }
+            if (token != null && expiresAt != null && quota != null && devices != null) {
+                val challenge = AccountLoginChallenge(token, expiresAt, quota, devices)
+                _loginChallenge.value = challenge
+                return DeviceLoginLimitException(challenge)
+            }
+            return BackendAuthException("invalid_login_challenge_response")
+        }
+        if (code == "login_challenge_expired") _loginChallenge.value = null
+        return BackendAuthException(code)
     }
 
     private fun refreshTokens(ref: BackendSessionRef, refreshToken: String): SessionTokens {
@@ -325,6 +446,7 @@ internal class AccountManager(
         sessions.clear(ref)
         accountPreferences.clearAccount()
         _accountInfo.value = null
+        _loginChallenge.value = null
         clearAccountDevices()
     }
 

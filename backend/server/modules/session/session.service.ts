@@ -1,11 +1,16 @@
 import type { Env } from "../../infrastructure/runtime/env.ts";
 import type { Database } from "../../infrastructure/storage/contracts.ts";
 import { ensureUserSchema } from "../../infrastructure/storage/user-schema.ts";
-import { hashSecret, isOpaqueToken, issueTokens, LAST_USE_INTERVAL_MS, SESSION_TTL_MS, type AuthContext } from "./session.domain.ts";
 import {
-  findRefreshHistory, findSession, pruneSessions, recordRateLimit, revoke, rotateSession, sessionInsert,
-  touchLastUse, type SessionRow,
+  hashSecret, isOpaqueToken, issueOpaqueSecret, issueTokens, LAST_USE_INTERVAL_MS, SESSION_TTL_MS,
+  type AuthContext,
+} from "./session.domain.ts";
+import {
+  findLoginDeviceChallenge, findRefreshHistory, findSession, insertLoginDeviceChallenge, pruneSessions,
+  recordRateLimit, revoke, rotateSession, sessionInsert, touchLastUse, type SessionRow,
 } from "./session.repository.ts";
+
+export const LOGIN_DEVICE_CHALLENGE_TTL_MS = 5 * 60 * 1_000;
 
 export async function prepareSessionIssue(db: Database, uid: string, deviceId: string) {
   const now = Date.now();
@@ -14,6 +19,31 @@ export async function prepareSessionIssue(db: Database, uid: string, deviceId: s
     tokens: issue.tokens,
     insert: sessionInsert(db, crypto.randomUUID(), uid, deviceId, new Date(now).toISOString(), issue),
   };
+}
+
+export async function prepareLoginDeviceChallenge(
+  db: Database,
+  userId: number,
+  deviceId: string,
+  passwordHash: string,
+  now = Date.now(),
+) {
+  const token = issueOpaqueSecret();
+  const hash = await hashSecret(token);
+  const createdAt = new Date(now).toISOString();
+  const expiresAt = new Date(now + LOGIN_DEVICE_CHALLENGE_TTL_MS).toISOString();
+  return {
+    token,
+    hash,
+    expiresAt,
+    insert: insertLoginDeviceChallenge(db, hash, userId, deviceId, passwordHash, createdAt, expiresAt),
+  };
+}
+
+export async function readLoginDeviceChallenge(db: Database, token: unknown) {
+  if (!isOpaqueToken(token)) return null;
+  const row = await findLoginDeviceChallenge(db, await hashSecret(token));
+  return row;
 }
 
 function sessionError(row: SessionRow, now: string) {
@@ -34,6 +64,7 @@ export async function authenticateAccessToken(env: Env, token: string) {
   const timestamp = new Date(now).toISOString();
   const error = sessionError(row, timestamp);
   if (error) return { error } as const;
+  if (row.refresh_expires_at <= timestamp) return { error: "session_expired" } as const;
   if (row.access_expires_at <= timestamp) return { error: "access_token_expired" } as const;
 
   const oldest = new Date(now - LAST_USE_INTERVAL_MS).toISOString();

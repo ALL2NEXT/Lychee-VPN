@@ -6,6 +6,7 @@ import io.github.all2next.vpn.modules.account.api.AccountInfo
 import io.github.all2next.vpn.shared.model.BackendAppSettings
 import io.github.all2next.vpn.shared.model.VpnState
 import io.github.all2next.vpn.modules.account.data.AccountManager
+import io.github.all2next.vpn.modules.account.data.DeviceLoginLimitException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +32,7 @@ internal class AccountSessionCoordinator(
     override val accountInfo = accountManager.accountInfo
     override val activeSession = accountManager.sessionStatus.map { it.ref }.distinctUntilChanged()
     override val accountDevices = accountManager.accountDevices
+    override val loginChallenge = accountManager.loginChallenge
     private var lastOverviewSyncUid = ""
     private var lastOverviewSyncAt = 0L
     private val _offlineModeEnabled = MutableStateFlow(accountManager.isOfflineMode())
@@ -209,6 +211,43 @@ internal class AccountSessionCoordinator(
         }
     }
 
+    override fun completeLoginDeviceSelection(challengeToken: String, selectedDeviceRowIds: List<Long>) {
+        runStartupAccountAction {
+            accountManager.completeLoginDeviceSelection(
+                challengeToken = challengeToken,
+                selectedDeviceRowIds = selectedDeviceRowIds,
+                timeoutMs = serviceRequestTimeoutMs.value
+            ).getOrThrow()
+        }
+    }
+
+    override fun cancelLoginDeviceChallenge() {
+        accountManager.clearLoginDeviceChallenge()
+        _accountMessage.value = "已取消设备选择，请重新登录"
+    }
+
+    override fun revokeAccountDevice(deviceRowId: Long) {
+        if (accountManager.isOfflineMode()) return
+        scope.launch {
+            _accountMessage.value = null
+            accountManager.revokeAccountDevice(deviceRowId, serviceRequestTimeoutMs.value).fold(
+                onSuccess = { _accountMessage.value = "已撤销该设备的登录会话" },
+                onFailure = { _accountMessage.value = accountActionErrorMessage(it) }
+            )
+        }
+    }
+
+    override fun revokeOtherAccountDevices() {
+        if (accountManager.isOfflineMode()) return
+        scope.launch {
+            _accountMessage.value = null
+            accountManager.revokeOtherAccountDevices(serviceRequestTimeoutMs.value).fold(
+                onSuccess = { _accountMessage.value = "已退出所有其他设备" },
+                onFailure = { _accountMessage.value = accountActionErrorMessage(it) }
+            )
+        }
+    }
+
     override fun registerAtStartup(
         email: String,
         password: String,
@@ -258,7 +297,7 @@ internal class AccountSessionCoordinator(
                 throw cancelled
             } catch (error: Exception) {
                 Log.w(tag, "Startup account action failed: ${error.javaClass.simpleName}")
-                _accountMessage.value = startupAccountErrorMessage(error)
+                _accountMessage.value = if (error is DeviceLoginLimitException) null else startupAccountErrorMessage(error)
             } finally {
                 _isStartupAccountActionInProgress.value = false
             }
@@ -319,6 +358,7 @@ internal class AccountSessionCoordinator(
     }
 
     private fun startupAccountErrorMessage(error: Throwable): String = when (error.message) {
+        "login_challenge_expired" -> "设备选择已过期，请重新输入账号密码登录"
         "invalid_email" -> "邮箱格式无效"
         "invalid_password" -> "密码长度需在 8～128 个字符之间"
         "device_banned" -> "当前设备已被封禁"
