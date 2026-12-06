@@ -60,7 +60,6 @@ import io.github.all2next.vpn.shared.util.TrafficUsageFormatter
 @Composable
 internal fun AccountSettingsOverviewContent(
     account: AccountInfo,
-    isSwitchingAccount: Boolean,
     isDeletingAccount: Boolean,
     isLoggingOut: Boolean,
     canStartDeleteAccount: Boolean,
@@ -72,7 +71,6 @@ internal fun AccountSettingsOverviewContent(
     onAbout: () -> Unit,
     isCheckingUpdate: Boolean,
     onCheckUpdate: () -> Unit,
-    onSwitchAccount: () -> Unit,
     onLogout: () -> Unit,
     onDeleteAccount: () -> Unit
 ) {
@@ -135,18 +133,10 @@ internal fun AccountSettingsOverviewContent(
 
         SettingsGroupLabel(title = "账户操作")
         SettingsOperationRow(
-            icon = Icons.Outlined.Sync,
-            title = if (isSwitchingAccount) "正在切换账户…" else "切换账户",
-            subtitle = "使用其他已绑定账户登录",
-            enabled = !isSwitchingAccount && !isDeletingAccount && !isLoggingOut,
-            loading = isSwitchingAccount,
-            onClick = onSwitchAccount
-        )
-        SettingsOperationRow(
             icon = Icons.AutoMirrored.Outlined.Logout,
             title = if (isLoggingOut) "正在退出登录…" else "退出登录",
             subtitle = "结束当前设备的登录会话",
-            enabled = !isSwitchingAccount && !isDeletingAccount && !isLoggingOut,
+            enabled = !isDeletingAccount && !isLoggingOut,
             loading = isLoggingOut,
             onClick = onLogout
         )

@@ -15,7 +15,6 @@ internal interface AccountSession {
     val isSyncingAccount: StateFlow<Boolean>
     val isStartupAccountActionInProgress: StateFlow<Boolean>
     val startupAccountAuthenticated: StateFlow<Boolean>
-    val isSwitchingAccount: StateFlow<Boolean>
     val isDeletingAccount: StateFlow<Boolean>
     val isLoggingOut: StateFlow<Boolean>
     val registrationSettings: StateFlow<BackendAppSettings>
@@ -31,7 +30,6 @@ internal interface AccountSession {
     fun continueOfflineAtStartup()
     fun exitOfflineMode()
     fun clearAccountMessage()
-    fun switchAccount(email: String, password: String)
     fun logout()
     fun deleteAccount(password: String, onDeleted: () -> Unit = {})
 }

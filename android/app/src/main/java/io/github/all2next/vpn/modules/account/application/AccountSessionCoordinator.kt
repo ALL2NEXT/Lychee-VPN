@@ -47,8 +47,6 @@ internal class AccountSessionCoordinator(
         accountManager.requestSession() != null || accountManager.isOfflineMode()
     )
     override val startupAccountAuthenticated = _startupAccountAuthenticated.asStateFlow()
-    private val _isSwitchingAccount = MutableStateFlow(false)
-    override val isSwitchingAccount = _isSwitchingAccount.asStateFlow()
     private val _isDeletingAccount = MutableStateFlow(false)
     override val isDeletingAccount = _isDeletingAccount.asStateFlow()
     private val _isLoggingOut = MutableStateFlow(false)
@@ -101,7 +99,7 @@ internal class AccountSessionCoordinator(
     override fun activateVipCard(code: String) {
         if (
             _isActivatingVip.value || _isSyncingAccount.value || _isUpdatingNickname.value ||
-            _isSwitchingAccount.value || _isDeletingAccount.value || _isLoggingOut.value
+            _isDeletingAccount.value || _isLoggingOut.value
         ) return
         scope.launch {
             _isActivatingVip.value = true
@@ -127,7 +125,6 @@ internal class AccountSessionCoordinator(
         if (
             _isSyncingAccount.value ||
             _isUpdatingNickname.value ||
-            _isSwitchingAccount.value ||
             _isDeletingAccount.value ||
             _isActivatingVip.value || _isLoggingOut.value
         ) return
@@ -155,7 +152,7 @@ internal class AccountSessionCoordinator(
         val current = accountManager.currentAccount() ?: return
         if (accountManager.isOfflineMode() || _isSyncingAccount.value ||
             _isUpdatingNickname.value ||
-            _isSwitchingAccount.value || _isDeletingAccount.value || _isActivatingVip.value
+            _isDeletingAccount.value || _isActivatingVip.value
         ) return
 
         val now = System.currentTimeMillis()
@@ -272,44 +269,8 @@ internal class AccountSessionCoordinator(
         _accountMessage.value = null
     }
 
-    override fun switchAccount(email: String, password: String) {
-        if (_isSwitchingAccount.value || _isDeletingAccount.value || _isActivatingVip.value || _isLoggingOut.value) return
-        if (vpnState.value != VpnState.DISCONNECTED) {
-            _accountMessage.value = "请先断开 VPN，再切换账户"
-            return
-        }
-        scope.launch {
-            _isSwitchingAccount.value = true
-            _accountMessage.value = null
-            accountManager.clearAccountDevices()
-            try {
-                val result = accountManager.loginAccount(
-                    email = email,
-                    password = password,
-                    timeoutMs = serviceRequestTimeoutMs.value
-                )
-                result.onFailure { error ->
-                    Log.w(tag, "Failed to switch account: ${error.javaClass.simpleName}")
-                    _accountMessage.value = accountActionErrorMessage(error)
-                    refreshAccountDevices(force = true)
-                }
-                if (result.isSuccess) {
-
-                    val refreshed = refreshSubscriptions(true)
-                    _accountMessage.value = if (refreshed) {
-                        "账户切换成功"
-                    } else {
-                        "账户切换成功，但订阅线路刷新失败"
-                    }
-                }
-            } finally {
-                _isSwitchingAccount.value = false
-            }
-        }
-    }
-
     override fun logout() {
-        if (_isLoggingOut.value || _isSwitchingAccount.value || _isDeletingAccount.value) return
+        if (_isLoggingOut.value || _isDeletingAccount.value) return
         scope.launch {
             _isLoggingOut.value = true
             _accountMessage.value = null
@@ -325,7 +286,7 @@ internal class AccountSessionCoordinator(
     }
 
     override fun deleteAccount(password: String, onDeleted: () -> Unit) {
-        if (_isDeletingAccount.value || _isSwitchingAccount.value || _isActivatingVip.value || _isLoggingOut.value) return
+        if (_isDeletingAccount.value || _isActivatingVip.value || _isLoggingOut.value) return
         if (vpnState.value != VpnState.DISCONNECTED) {
             _accountMessage.value = "请先断开 VPN，再注销账户"
             return

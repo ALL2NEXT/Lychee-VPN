@@ -94,7 +94,6 @@ internal fun AccountSettingsScreen(
     val isUpdatingNickname by session.isUpdatingNickname.collectAsStateWithLifecycle()
     val isSyncingAccount by session.isSyncingAccount.collectAsStateWithLifecycle()
     val isActivatingVip by session.isActivatingVip.collectAsStateWithLifecycle()
-    val isSwitchingAccount by session.isSwitchingAccount.collectAsStateWithLifecycle()
     val isDeletingAccount by session.isDeletingAccount.collectAsStateWithLifecycle()
     val isLoggingOut by session.isLoggingOut.collectAsStateWithLifecycle()
     val accountMessage by session.accountMessage.collectAsStateWithLifecycle()
@@ -115,11 +114,8 @@ internal fun AccountSettingsScreen(
         mutableStateOf(accountInfo?.nickname.orEmpty())
     }
     var vipCode by remember(accountInfo?.uid) { mutableStateOf("") }
-    var switchEmail by remember(accountInfo?.uid) { mutableStateOf("") }
-    var switchPassword by remember(accountInfo?.uid) { mutableStateOf("") }
     var deletePassword by remember(accountInfo?.uid) { mutableStateOf("") }
     var showNicknameDialog by remember(accountInfo?.uid) { mutableStateOf(false) }
-    var showSwitchDialog by remember(accountInfo?.uid) { mutableStateOf(false) }
     var showDeleteConfirmation by remember(accountInfo?.uid) { mutableStateOf(false) }
 
     val onCheckUpdate: () -> Unit = {
@@ -180,11 +176,8 @@ internal fun AccountSettingsScreen(
 
     LaunchedEffect(accountInfo?.uid, accountInfo?.email) {
         selectedNotification = null
-        switchEmail = ""
-        switchPassword = ""
         deletePassword = ""
         showNicknameDialog = false
-        showSwitchDialog = false
         showDeleteConfirmation = false
     }
 
@@ -255,19 +248,10 @@ internal fun AccountSettingsScreen(
         !isActivatingVip &&
         !isSyncingAccount &&
         !isUpdatingNickname &&
-        !isSwitchingAccount &&
-        !isDeletingAccount
-    val canSwitchAccount = account != null &&
-        account.accountType != "banned" &&
-        !account.deviceBlocked &&
-        android.util.Patterns.EMAIL_ADDRESS.matcher(switchEmail.trim()).matches() &&
-        switchPassword.length in 8..128 &&
-        !isSwitchingAccount &&
         !isDeletingAccount
     val canStartDeleteAccount = account != null &&
         account.accountType != "banned" &&
-        !isDeletingAccount &&
-        !isSwitchingAccount
+        !isDeletingAccount
     val isAboutPage = page == AccountSettingsPage.ABOUT
     val isDevicePage = page == AccountSettingsPage.DEVICES || page == AccountSettingsPage.DEVICE_INFO
     val isOverviewPage = page == AccountSettingsPage.OVERVIEW ||
@@ -362,7 +346,6 @@ internal fun AccountSettingsScreen(
                 when (page) {
                     AccountSettingsPage.OVERVIEW -> AccountSettingsOverviewContent(
                         account = account,
-                        isSwitchingAccount = isSwitchingAccount,
                         isDeletingAccount = isDeletingAccount,
                         isLoggingOut = isLoggingOut,
                         canStartDeleteAccount = canStartDeleteAccount,
@@ -374,11 +357,6 @@ internal fun AccountSettingsScreen(
                         onAbout = { onOpenPage(AccountSettingsPage.ABOUT) },
                         isCheckingUpdate = isCheckingUpdate,
                         onCheckUpdate = onCheckUpdate,
-                        onSwitchAccount = {
-                            switchEmail = ""
-                            switchPassword = ""
-                            showSwitchDialog = true
-                        },
                         onLogout = session::logout,
                         onDeleteAccount = { showDeleteConfirmation = true }
                     )
@@ -534,56 +512,6 @@ internal fun AccountSettingsScreen(
                 TextButton(
                     onClick = { showNicknameDialog = false },
                     enabled = !isUpdatingNickname
-                ) {
-                    Text("取消")
-                }
-            }
-        )
-    }
-
-    if (showSwitchDialog && account != null) {
-        AppAlertDialog(
-            onDismissRequest = { if (!isSwitchingAccount) showSwitchDialog = false },
-            title = { Text("切换账户") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("请输入已绑定账户的邮箱和密码。")
-                    OutlinedTextField(
-                        value = switchEmail,
-                        onValueChange = { switchEmail = it },
-                        label = { Text("账户邮箱") },
-                        singleLine = true,
-                        enabled = !isSwitchingAccount,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = switchPassword,
-                        onValueChange = { if (it.length <= 128) switchPassword = it },
-                        label = { Text("账户密码") },
-                        singleLine = true,
-                        enabled = !isSwitchingAccount,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = canSwitchAccount,
-                    onClick = {
-                        showSwitchDialog = false
-                        session.switchAccount(switchEmail.trim(), switchPassword)
-                    }
-                ) {
-                    Text(if (isSwitchingAccount) "切换中…" else "确认切换")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    enabled = !isSwitchingAccount,
-                    onClick = { showSwitchDialog = false }
                 ) {
                     Text("取消")
                 }
