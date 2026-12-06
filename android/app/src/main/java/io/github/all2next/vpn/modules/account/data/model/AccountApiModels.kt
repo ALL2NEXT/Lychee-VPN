@@ -2,6 +2,7 @@ package io.github.all2next.vpn.modules.account.data.model
 
 import com.google.gson.annotations.SerializedName
 import io.github.all2next.vpn.modules.account.api.AccountInfo
+import io.github.all2next.vpn.modules.account.api.AccountDeviceInfo
 
 data class AccountRegisterRequest(
     @SerializedName("deviceId")
@@ -102,4 +103,20 @@ data class AccountProfileUpdateRequest(
 
     @SerializedName("nickname")
     val nickname: String
+)
+
+data class AccountDevicesRequest(
+    @SerializedName("deviceId")
+    val deviceId: String
+)
+
+data class AccountDevicesResponse(
+    @SerializedName("ok")
+    val ok: Boolean = false,
+
+    @SerializedName("devices")
+    val devices: List<AccountDeviceInfo> = emptyList(),
+
+    @SerializedName("error")
+    val error: String? = null
 )

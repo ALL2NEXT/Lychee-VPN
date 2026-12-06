@@ -2,8 +2,8 @@ import type { Database } from "../../infrastructure/storage/contracts.ts";
 import { normalizeStoredUid } from "../../shared/identifiers.ts";
 import { cleanText } from "../../shared/values.ts";
 import { normalizeAndroidSdk, normalizeDeviceId } from "./device.domain.ts";
-import type { DeviceContextRow } from "./device.rows.ts";
-import type { NormalizedDeviceProfile } from "./device.types.ts";
+import type { AccountDeviceRow, DeviceContextRow } from "./device.rows.ts";
+import type { AccountDeviceInfo, NormalizedDeviceProfile } from "./device.types.ts";
 
 export async function readDeviceContextFromDb(db: Database, deviceId: string) {
   const row = await db.prepare(
@@ -49,6 +49,45 @@ export async function readDeviceContextFromDb(db: Database, deviceId: string) {
     androidSdk: normalizeAndroidSdk(row.android_sdk),
     appVersion: cleanText(row.app_version),
   };
+}
+
+export async function readAccountDevices(
+  db: Database,
+  userId: number,
+  currentDeviceId: string,
+): Promise<AccountDeviceInfo[]> {
+  const result = await db.prepare(
+    `SELECT
+       d.id,
+       d.brand,
+       d.model,
+       d.android_version,
+       d.android_sdk,
+       d.app_version,
+       d.last_seen_at,
+       CASE WHEN d.device_id = ? THEN 1 ELSE 0 END AS is_current_device
+     FROM user_devices_mb d
+     JOIN users_mb u ON u.id = d.user_id
+     WHERE d.user_id = ?
+       AND u.status = 'active'
+       AND u.email IS NOT NULL AND trim(u.email) <> ''
+       AND NOT EXISTS (
+         SELECT 1 FROM device_bans_mb b
+         WHERE b.device_row_id = d.id AND b.lifted_at IS NULL
+       )
+     ORDER BY is_current_device DESC, d.last_seen_at DESC, d.id DESC`,
+  ).bind(currentDeviceId, userId).all<AccountDeviceRow>();
+
+  return result.results.map((row) => ({
+    id: Number(row.id),
+    brand: cleanText(row.brand),
+    model: cleanText(row.model),
+    androidVersion: cleanText(row.android_version),
+    androidSdk: normalizeAndroidSdk(row.android_sdk),
+    appVersion: cleanText(row.app_version),
+    lastSeenAt: cleanText(row.last_seen_at),
+    isCurrentDevice: Number(row.is_current_device) === 1,
+  }));
 }
 
 export function readBindingAccount(db: Database, userId: number) {

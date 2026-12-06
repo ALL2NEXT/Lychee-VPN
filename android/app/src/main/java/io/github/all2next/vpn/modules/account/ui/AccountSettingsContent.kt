@@ -46,6 +46,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.all2next.vpn.modules.account.api.AccountInfo
+import io.github.all2next.vpn.modules.account.api.AccountDeviceInfo
+import io.github.all2next.vpn.modules.account.api.AccountDevicesState
 import io.github.all2next.vpn.modules.account.api.AccountTrafficInfo
 import io.github.all2next.vpn.modules.account.api.AccountTrafficPeriod
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
@@ -62,7 +64,8 @@ internal fun AccountSettingsOverviewContent(
     onOpenAccountInfo: () -> Unit,
     onOpenVip: () -> Unit,
     onOpenTraffic: () -> Unit,
-    onOpenClientInfo: () -> Unit,
+    accountDevices: AccountDevicesState,
+    onOpenDevices: () -> Unit,
     onAbout: () -> Unit,
     isCheckingUpdate: Boolean,
     onCheckUpdate: () -> Unit,
@@ -100,9 +103,14 @@ internal fun AccountSettingsOverviewContent(
         SettingsGroupLabel(title = "设备")
         SettingsLinkRow(
             icon = Icons.Outlined.PhoneAndroid,
-            title = "客户端信息",
-            subtitle = "${account.brand.displayOrUnknown()} · Android ${account.androidVersion.displayOrUnknown()}",
-            onClick = onOpenClientInfo
+            title = "已登录设备",
+            subtitle = when {
+                account.accountType != "formal" || account.deviceBlocked -> "设备数量暂不可用"
+                accountDevices.error != null -> "设备数量暂不可用"
+                accountDevices.isLoading || !accountDevices.isLoaded -> "正在获取设备数量…"
+                else -> "${accountDevices.devices.size} 台设备"
+            },
+            onClick = onOpenDevices
         )
 
         SettingsGroupLabel(title = "帮助与支持")
@@ -186,7 +194,10 @@ internal fun OfflineAccountSettingsOverviewContent(
 }
 
 @Composable
-internal fun AccountSettingsLoadingContent() {
+internal fun AccountSettingsLoadingContent(
+    title: String = "账户信息同步中…",
+    subtitle: String = "正在读取账户状态"
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -203,13 +214,13 @@ internal fun AccountSettingsLoadingContent() {
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Text(
-                text = "账户信息同步中…",
+                text = title,
                 color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Medium
             )
             Text(
-                text = "正在读取账户状态",
+                text = subtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp
             )
@@ -342,34 +353,128 @@ internal fun TrafficDetailContent(account: AccountInfo) {
 }
 
 @Composable
-internal fun ClientInfoDetailContent(account: AccountInfo) {
+internal fun AccountDeviceListContent(
+    state: AccountDevicesState,
+    onRetry: () -> Unit,
+    onOpenDevice: (AccountDeviceInfo) -> Unit
+) {
+    when {
+        state.isLoading -> AccountSettingsLoadingContent(
+            title = "已登录设备加载中…",
+            subtitle = "正在读取当前账户设备"
+        )
+        state.error != null -> AccountDeviceLoadErrorContent(onRetry)
+        !state.isLoaded -> AccountSettingsLoadingContent(
+            title = "已登录设备加载中…",
+            subtitle = "正在读取当前账户设备"
+        )
+        else -> {
+            val current = state.devices.firstOrNull { it.isCurrentDevice }
+            val others = state.devices.filterNot { it.isCurrentDevice }
+            Column {
+                SettingsListSectionHeader("当前设备")
+                if (current != null) {
+                    AccountDeviceRow(current, onOpenDevice)
+                } else {
+                    SettingsListRow(
+                        icon = Icons.Outlined.Info,
+                        title = "当前设备信息不可用",
+                        subtitle = "请重新加载设备列表",
+                        onClick = onRetry
+                    )
+                }
+                if (others.isNotEmpty()) {
+                    SettingsListSectionHeader("其他设备")
+                    others.forEach { device -> AccountDeviceRow(device, onOpenDevice) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountDeviceRow(
+    device: AccountDeviceInfo,
+    onOpenDevice: (AccountDeviceInfo) -> Unit
+) {
+    val androidVersion = device.androidVersion.displayOrUnknown()
+    SettingsListRow(
+        icon = Icons.Outlined.PhoneAndroid,
+        title = "${device.brand.displayOrUnknown()} · ${device.model.displayOrUnknown()}",
+        subtitle = if (device.isCurrentDevice) "$androidVersion · 本机" else androidVersion,
+        onClick = { onOpenDevice(device) }
+    )
+}
+
+@Composable
+internal fun AccountDeviceDetailUnavailableContent(
+    state: AccountDevicesState,
+    onRetry: () -> Unit
+) {
+    when {
+        state.isLoading || !state.isLoaded -> AccountSettingsLoadingContent(
+            title = "设备信息加载中…",
+            subtitle = "正在确认设备归属"
+        )
+        state.error != null -> AccountDeviceLoadErrorContent(onRetry)
+        else -> SettingsListRow(
+            icon = Icons.Outlined.Info,
+            title = "设备信息不可用",
+            subtitle = "该设备已不属于当前账户或已解除绑定"
+        )
+    }
+}
+
+@Composable
+internal fun AccountDevicesUnavailableContent(message: String) {
+    SettingsListRow(
+        icon = Icons.Outlined.Info,
+        title = "无法查看已登录设备",
+        subtitle = message
+    )
+}
+
+@Composable
+private fun AccountDeviceLoadErrorContent(onRetry: () -> Unit) {
+    SettingsListRow(
+        icon = Icons.Outlined.Info,
+        title = "设备列表加载失败",
+        subtitle = "请检查网络后重试",
+        trailingContent = {
+            TextButton(onClick = onRetry) { Text("重试") }
+        }
+    )
+}
+
+@Composable
+internal fun ClientInfoDetailContent(device: AccountDeviceInfo) {
     Column {
         SettingsListSectionHeader("设备")
         SettingsListRow(
             icon = Icons.Outlined.PhoneAndroid,
             title = "设备厂商",
-            subtitle = account.brand.displayOrUnknown()
+            subtitle = device.brand.displayOrUnknown()
         )
         SettingsListRow(
             icon = Icons.Outlined.PhoneAndroid,
             title = "设备型号",
-            subtitle = account.model.displayOrUnknown()
+            subtitle = device.model.displayOrUnknown()
         )
         SettingsListSectionHeader("版本")
         SettingsListRow(
             icon = Icons.Outlined.Memory,
             title = "Android 版本",
-            subtitle = account.androidVersion.displayOrUnknown()
+            subtitle = device.androidVersion.displayOrUnknown()
         )
         SettingsListRow(
             icon = Icons.Outlined.Memory,
             title = "Android SDK",
-            subtitle = account.androidSdk.takeIf { it > 0 }?.toString() ?: "未登记"
+            subtitle = device.androidSdk.takeIf { it > 0 }?.toString() ?: "未登记"
         )
         SettingsListRow(
             icon = Icons.Outlined.Info,
             title = "App 版本",
-            subtitle = account.appVersion.displayOrUnknown()
+            subtitle = device.appVersion.displayOrUnknown()
         )
     }
 }

@@ -45,6 +45,7 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
 
   const deviceId = "a".repeat(64);
   const secondDeviceId = "b".repeat(64);
+  const thirdDeviceId = "e".repeat(64);
   const source = "vless://id@example.com:443#test";
   let uid;
 
@@ -101,11 +102,95 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     await call("/api/account/login", { method: "POST", body: { ...credentials, deviceId: secondDeviceId, password: "wrong-password" }, status: 401 });
     const loggedIn = await call("/api/account/login", { method: "POST", body: { ...credentials, appVersion: "", deviceId: secondDeviceId } });
     assert.equal(loggedIn.data.account.uid, uid);
+    const listed = (await call("/api/account/devices", {
+      method: "POST", body: { deviceId, uid: "caller-controlled-uid" },
+    })).data;
+    assert.equal(listed.ok, true);
+    assert.equal(listed.devices.length, 2);
+    assert.equal(listed.devices[0].isCurrentDevice, true);
+    assert.equal(listed.devices[1].isCurrentDevice, false);
+    assert.equal(listed.devices[0].brand, "Test");
+    assert.equal(listed.devices[0].model, "Phone");
+    assert.equal(typeof listed.devices[0].lastSeenAt, "string");
+    assert.equal(typeof listed.devices[0].id, "number");
+    assert.equal(Object.hasOwn(listed.devices[0], "deviceId"), false);
+    assert.equal(JSON.stringify(listed).includes(deviceId), false);
+    assert.equal(JSON.stringify(listed).includes(secondDeviceId), false);
+    await call("/api/account/devices", {
+      method: "POST", body: { deviceId: "c".repeat(64), uid }, status: 403,
+    });
     const client = (await call(`/api/client?deviceId=${deviceId}`)).data;
     assert.equal(Object.hasOwn(client.subscriptions[0], "encrypted"), false);
     const subscription = await call(`/api/subscription/1?deviceId=${deviceId}`);
     assert.equal(subscription.data, source);
     await call(`/api/subscription/1?deviceId=${secondDeviceId}`, { status: 403 });
+  });
+
+  await t.test("设备列表排除封禁和转移到账户外的设备", async () => {
+    const db = await mf.getD1Database("USERS_DB");
+    const secondRow = await db.prepare("SELECT id FROM user_devices_mb WHERE device_id = ?")
+      .bind(secondDeviceId).first();
+    await db.prepare(`INSERT INTO device_bans_mb
+      (device_row_id, source_uid, reason, banned_at, lifted_at)
+      VALUES (?, 'test', 'test_ban', '2026-01-01', NULL)`).bind(secondRow.id).run();
+    let devices = (await call("/api/account/devices", {
+      method: "POST", body: { deviceId },
+    })).data.devices;
+    assert.equal(devices.length, 1);
+    assert.equal(devices[0].isCurrentDevice, true);
+    await db.prepare("UPDATE device_bans_mb SET lifted_at = '2026-01-02' WHERE source_uid = 'test'").run();
+
+    const codes = (await call("/local-admin/api/registration-codes", {
+      method: "POST", admin: true, body: { count: 1 },
+    })).data.codes;
+    const secondAccount = (await call("/api/account/register", {
+      method: "POST",
+      body: {
+        deviceId: thirdDeviceId,
+        email: "second@example.com",
+        password: "another-password-123",
+        registrationCode: codes[0],
+        brand: "Pixel",
+        model: "Pixel Test",
+        androidVersion: "16",
+        androidSdk: 36,
+        appVersion: "2.0.2",
+      },
+    })).data.account;
+
+    await call("/api/account/login", {
+      method: "POST",
+      body: {
+        deviceId: secondDeviceId,
+        email: "second@example.com",
+        password: "another-password-123",
+        brand: "Samsung",
+        model: "Galaxy Test",
+        androidVersion: "15",
+        androidSdk: 35,
+        appVersion: "2.0.2",
+      },
+    });
+    devices = (await call("/api/account/devices", {
+      method: "POST", body: { deviceId, uid: secondAccount.uid },
+    })).data.devices;
+    assert.equal(devices.length, 1);
+    assert.equal(devices[0].isCurrentDevice, true);
+
+    const newOwnerDevices = (await call("/api/account/devices", {
+      method: "POST", body: { deviceId: thirdDeviceId, uid },
+    })).data.devices;
+    assert.equal(newOwnerDevices.length, 2);
+    assert.equal(newOwnerDevices[0].isCurrentDevice, true);
+    assert.equal(newOwnerDevices[0].brand, "Pixel");
+    assert.equal(newOwnerDevices[1].isCurrentDevice, false);
+    assert.equal(newOwnerDevices[1].brand, "Samsung");
+    assert.equal(JSON.stringify(newOwnerDevices).includes(deviceId), false);
+    assert.equal(JSON.stringify(newOwnerDevices).includes(secondDeviceId), false);
+    await call("/api/account/delete", {
+      method: "POST",
+      body: { deviceId: thirdDeviceId, uid: secondAccount.uid, password: "another-password-123" },
+    });
   });
 
   await t.test("单次注册码并发使用时只创建一个账号", async () => {
@@ -135,6 +220,7 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     await call("/api/account/login", { method: "POST", status: 401, body: {
       deviceId, email: "user@example.com", password,
     } });
+    await call("/api/account/devices", { method: "POST", body: { deviceId } });
     let captures = [];
     for (let attempt = 0; attempt < 50 && !captures.length; attempt += 1) {
       captures = (await db.prepare(
@@ -144,6 +230,10 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     }
     assert.ok(captures.length > 0);
     assert.equal(captures.some((row) => row.content.includes(password)), false);
+    const deviceCaptures = await db.prepare(
+      "SELECT p.content FROM system_log_payload_parts_mb p JOIN system_logs_mb l ON l.request_id = p.request_id WHERE l.path = '/api/account/devices' ORDER BY l.id DESC",
+    ).all();
+    assert.equal(deviceCaptures.results.some((row) => row.content.includes(deviceId)), false);
     await kv.delete(SYSTEM_LOG_SETTINGS_KEY);
   });
 

@@ -2,7 +2,7 @@ import type { Env } from "../../../infrastructure/runtime/env.ts";
 import { observeRequestUser } from "../../../infrastructure/runtime/observability.ts";
 import { ensureUserSchema } from "../../../infrastructure/storage/user-schema.ts";
 import { cleanText } from "../../../shared/values.ts";
-import { attachDeviceToUser, readDeviceContext, resolveDeviceIdentity, type DeviceProfile } from "../../device/index.ts";
+import { attachDeviceToUser, listAccountDevices, readDeviceContext, resolveDeviceIdentity, type DeviceProfile } from "../../device/index.ts";
 import { isFormalAccount, verifyAccountPassword } from "../domain/account.domain.ts";
 import {
   deleteUser, publicAccount, readLoginCredentials, readStoredPassword, readUser, readUserWithTraffic, updateNickname,
@@ -50,4 +50,20 @@ export async function updateOwnProfile(env: Env, deviceId: string, nickname: str
   const db = await ensureUserSchema(env);
   if (!await updateNickname(db, identity.userId, nickname)) return { ok: false, error: "account_not_found" } as const;
   return { ok: true, account: publicAccount(await readUserWithTraffic(env, identity.userId)) } as const;
+}
+
+export async function listOwnAccountDevices(env: Env, deviceId: string) {
+  // deviceId is the existing client identity credential. Resolve ownership from
+  // its active binding; never accept a caller-supplied UID or device selector.
+  const identity = await readDeviceContext(env, deviceId);
+  if (!identity || !identity.registered || identity.deviceBanned ||
+      identity.userStatus !== "active" || identity.userId <= 0) {
+    return { ok: false, error: "account_access_denied" } as const;
+  }
+
+  const devices = await listAccountDevices(env, identity.userId, identity.deviceId);
+  if (!devices.some((device) => device.isCurrentDevice)) {
+    return { ok: false, error: "account_access_denied" } as const;
+  }
+  return { ok: true, devices } as const;
 }

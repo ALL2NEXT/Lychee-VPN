@@ -1,7 +1,7 @@
 {
   "$schema": "https://developers.cloudflare.com/workers/wrangler/config-schema.json",
   // 现有 Worker 的部署名称。
-  "name": "chimera-tiered",
+  "name": "lychee-backend",
   "main": "serverless.js",
   "compatibility_date": "2026-08-14",
   "compatibility_flags": ["nodejs_compat"],
@@ -21,6 +21,9 @@
   "triggers": {
     "crons": ["0 19 * * *"]
   },
+  "vars": {
+    "SERVICE_NAME": "vpn-backend"
+  },
   "rules": [
     {
       "type": "Text",
@@ -31,20 +34,14 @@
   "kv_namespaces": [
     {
       "binding": "CONFIG",
-      "id": "5be0aaedd6334c4ba8e5dbebac724e8e"
+      "id": "48a7d790b3ee4941a424443f74043dda"
     }
   ],
   "d1_databases": [
     {
       "binding": "USERS_DB",
-      "database_name": "chimera-tiered-users",
-      "database_id": "17e35fe6-9b3e-4c1e-95d8-bec4210639a2"
-    },
-    {
-      "binding": "SUBSCRIPTIONS_DB",
-      "database_name": "chimera-tiered-subscriptions",
-      "database_id": "889f260a-21a2-48e2-8bc7-82cb57039b9f",
-      "migrations_dir": "migrations/subscriptions"
+      "database_name": "lychee-backend-users",
+      "database_id": "44d4ac07-d0d3-410b-b73c-af48460ebc8b"
     }
   ],
   "observability": {

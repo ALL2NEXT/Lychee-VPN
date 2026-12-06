@@ -57,6 +57,7 @@ async function captureRequest(
   const path = new URL(request.url).pathname.replace(/\/+$/, "");
   const containsAccountCredentials = [
     "/api/account/register", "/api/account/bind", "/api/account/login", "/api/account/delete",
+    "/api/account/devices",
   ].includes(path);
   return {
     method: request.method,

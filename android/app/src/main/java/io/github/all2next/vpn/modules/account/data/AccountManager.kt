@@ -3,11 +3,14 @@ package io.github.all2next.vpn.modules.account.data
 import android.content.Context
 import android.os.Build
 import io.github.all2next.vpn.modules.account.api.AccountAccess
+import io.github.all2next.vpn.modules.account.api.AccountDeviceInfo
+import io.github.all2next.vpn.modules.account.api.AccountDevicesState
 import io.github.all2next.vpn.BuildConfig
 import io.github.all2next.vpn.core.network.NetworkClient
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.modules.account.data.model.AccountActionResponse
 import io.github.all2next.vpn.modules.account.data.model.AccountDeleteRequest
+import io.github.all2next.vpn.modules.account.data.model.AccountDevicesRequest
 import io.github.all2next.vpn.modules.account.api.AccountInfo
 import io.github.all2next.vpn.modules.account.data.model.AccountLoginRequest
 import io.github.all2next.vpn.modules.account.data.model.AccountProfileUpdateRequest
@@ -17,6 +20,9 @@ import io.github.all2next.vpn.modules.account.api.AccountTrafficInfo
 import io.github.all2next.vpn.modules.account.data.model.AccountVipActivationRequest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import retrofit2.Response
@@ -27,14 +33,22 @@ internal class AccountManager(
     private val onAccountPersisted: () -> Unit = {}
 ) : AccountAccess {
     private val accountPreferences = AccountPreferences(context)
+    private val accountDevicesMutex = Mutex()
+    private val _accountDevices = MutableStateFlow(AccountDevicesState())
+    private var lastAccountDevicesFetchAt = 0L
+    private var accountDevicesGeneration = 0
 
     private val _accountInfo = MutableStateFlow(accountPreferences.loadPersistedAccount())
     val accountInfo = _accountInfo.asStateFlow()
+    val accountDevices = _accountDevices.asStateFlow()
     override fun currentAccount(): AccountInfo? = _accountInfo.value
 
     override fun isOfflineMode(): Boolean = accountPreferences.isOfflineMode()
 
-    fun setOfflineMode(enabled: Boolean) = accountPreferences.setOfflineMode(enabled)
+    fun setOfflineMode(enabled: Boolean) {
+        accountPreferences.setOfflineMode(enabled)
+        if (enabled) clearAccountDevices()
+    }
 
     override fun accountId(): String = accountPreferences.deviceKey()
 
@@ -51,6 +65,111 @@ internal class AccountManager(
             }
             readAccountResponse(response, "account_sync_failed").also(::persistAccount)
         }
+    }
+
+    suspend fun refreshAccountDevices(
+        timeoutMs: Long = 25_000L,
+        force: Boolean = false
+    ): Result<List<AccountDeviceInfo>> = accountDevicesMutex.withLock {
+        val account = currentAccount()
+        if (isOfflineMode()) {
+            clearAccountDevices()
+            return@withLock Result.failure(IllegalStateException("offline_mode_enabled"))
+        }
+        if (account == null) {
+            clearAccountDevices()
+            return@withLock Result.failure(IllegalStateException("account_not_synced"))
+        }
+        if (account.accountType != "formal" || account.deviceBlocked) {
+            clearAccountDevices()
+            return@withLock Result.failure(IllegalStateException("account_access_denied"))
+        }
+        if (AppConfig.BACKEND_URL.isBlank()) {
+            _accountDevices.value = _accountDevices.value.copy(
+                accountUid = account.uid,
+                isLoading = false,
+                error = "backend_url_missing"
+            )
+            return@withLock Result.failure(IllegalStateException("backend_url_missing"))
+        }
+
+        val now = System.currentTimeMillis()
+        val cached = _accountDevices.value.takeIf { it.accountUid == account.uid }
+            ?: AccountDevicesState()
+        if (!force && cached.accountUid == account.uid && cached.isLoaded && cached.error == null &&
+            now - lastAccountDevicesFetchAt < DEVICE_LIST_OVERVIEW_REFRESH_COOLDOWN_MS
+        ) {
+            return@withLock Result.success(cached.devices)
+        }
+
+        _accountDevices.value = cached.copy(
+            accountUid = account.uid,
+            isLoading = true,
+            error = null
+        )
+        val requestGeneration = accountDevicesGeneration
+        try {
+            val response = withTimeout(timeoutMs.coerceIn(5000L, 60000L)) {
+                NetworkClient.service(AccountApi::class.java).getAccountDevices(
+                    accountEndpoint("/api/account/devices"),
+                    AccountDevicesRequest(deviceId = accountId())
+                )
+            }
+            if (!response.isSuccessful) {
+                val errorBody = response.errorBody()?.string().orEmpty()
+                val errorCode = runCatching { JSONObject(errorBody).optString("error") }.getOrDefault("")
+                throw IllegalStateException(errorCode.ifBlank { "account_devices_failed" })
+            }
+            val result = response.body()
+            if (result?.ok != true) {
+                throw IllegalStateException(result?.error ?: "account_devices_failed")
+            }
+            if (requestGeneration != accountDevicesGeneration || isOfflineMode() ||
+                currentAccount()?.uid != account.uid
+            ) {
+                return@withLock Result.failure(IllegalStateException("account_changed"))
+            }
+            val devices = result.devices
+                .filter { it.id > 0L }
+                .distinctBy { it.id }
+                .sortedWith(
+                    compareByDescending<AccountDeviceInfo> { it.isCurrentDevice }
+                        .thenByDescending { it.lastSeenAt }
+                        .thenByDescending { it.id }
+                )
+            if (devices.none { it.isCurrentDevice }) {
+                throw IllegalStateException("current_device_missing")
+            }
+            _accountDevices.value = AccountDevicesState(
+                accountUid = account.uid,
+                devices = devices,
+                isLoaded = true
+            )
+            lastAccountDevicesFetchAt = System.currentTimeMillis()
+            Result.success(devices)
+        } catch (cancelled: CancellationException) {
+            if (requestGeneration == accountDevicesGeneration && currentAccount()?.uid == account.uid) {
+                _accountDevices.value = _accountDevices.value.copy(isLoading = false)
+            }
+            throw cancelled
+        } catch (error: Exception) {
+            if (requestGeneration == accountDevicesGeneration && !isOfflineMode() &&
+                currentAccount()?.uid == account.uid
+            ) {
+                _accountDevices.value = _accountDevices.value.copy(
+                    accountUid = account.uid,
+                    isLoading = false,
+                    error = error.message ?: "account_devices_failed"
+                )
+            }
+            Result.failure(error)
+        }
+    }
+
+    fun clearAccountDevices() {
+        accountDevicesGeneration += 1
+        _accountDevices.value = AccountDevicesState()
+        lastAccountDevicesFetchAt = 0L
     }
 
     private fun accountRequest(
@@ -231,6 +350,9 @@ internal class AccountManager(
         val normalized = account.copy(
             accountType = if (account.deviceBlocked) "banned" else account.accountType
         )
+        if (_accountInfo.value?.uid != normalized.uid || normalized.accountType != "formal" || normalized.deviceBlocked) {
+            clearAccountDevices()
+        }
         val traffic = normalized.traffic ?: AccountTrafficInfo()
         _accountInfo.value = normalized
         accountPreferences.storeAccount(normalized, traffic)
@@ -240,5 +362,10 @@ internal class AccountManager(
     private fun clearLocalAccount() {
         accountPreferences.clearAccount()
         _accountInfo.value = null
+        clearAccountDevices()
+    }
+
+    private companion object {
+        const val DEVICE_LIST_OVERVIEW_REFRESH_COOLDOWN_MS = 60_000L
     }
 }

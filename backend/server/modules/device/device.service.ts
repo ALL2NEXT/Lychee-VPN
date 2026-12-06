@@ -5,12 +5,20 @@ import { ensureUserSchema } from "../../infrastructure/storage/user-schema.ts";
 import { beijingTimestamp } from "../../shared/time.ts";
 import { cleanText } from "../../shared/values.ts";
 import { normalizeDeviceId, normalizeDeviceProfile } from "./device.domain.ts";
-import { readBindingAccount, readDeviceContextFromDb, writeDeviceBinding } from "./device.repository.ts";
-import type { DeviceProfile } from "./device.types.ts";
+import { readAccountDevices, readBindingAccount, readDeviceContextFromDb, writeDeviceBinding } from "./device.repository.ts";
+import type { AccountDeviceInfo, DeviceProfile } from "./device.types.ts";
 
 export async function readDeviceContext(env: Env, value: unknown) {
   const deviceId = normalizeDeviceId(value);
   return deviceId ? readDeviceContextFromDb(await ensureUserSchema(env), deviceId) : null;
+}
+
+export async function listAccountDevices(
+  env: Env,
+  userId: number,
+  currentDeviceId: string,
+): Promise<AccountDeviceInfo[]> {
+  return readAccountDevices(await ensureUserSchema(env), userId, currentDeviceId);
 }
 
 export async function resolveDeviceIdentity(env: Env, value: unknown) {

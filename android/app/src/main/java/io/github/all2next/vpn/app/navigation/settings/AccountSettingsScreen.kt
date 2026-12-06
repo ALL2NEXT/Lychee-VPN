@@ -1,6 +1,7 @@
 package io.github.all2next.vpn.app.navigation.settings
 
 import io.github.all2next.vpn.modules.account.api.AccountSession
+import io.github.all2next.vpn.modules.account.api.AccountDevicesState
 import io.github.all2next.vpn.modules.account.ui.*
 import io.github.all2next.vpn.modules.notification.api.Notifications
 import io.github.all2next.vpn.modules.settings.update.checkForAppUpdate
@@ -65,7 +66,8 @@ enum class AccountSettingsPage(val routeKey: String, val title: String) {
     ACCOUNT_INFO("account", "账户信息"),
     VIP("vip", "VIP 会员"),
     TRAFFIC("traffic", "流量信息"),
-    CLIENT_INFO("client", "客户端信息"),
+    DEVICES("devices", "已登录设备"),
+    DEVICE_INFO("device", "设备详情"),
     NOTIFICATIONS("notifications", "通知"),
     ABOUT("about", "关于")
 }
@@ -80,11 +82,14 @@ internal fun AccountSettingsScreen(
     onBack: () -> Unit,
     onAccountDeleted: () -> Unit,
     page: AccountSettingsPage = AccountSettingsPage.OVERVIEW,
-    onOpenPage: (AccountSettingsPage) -> Unit = {}
+    onOpenPage: (AccountSettingsPage) -> Unit = {},
+    onOpenDevice: (Long) -> Unit = {},
+    selectedDeviceId: Long? = null
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val accountInfo by session.accountInfo.collectAsStateWithLifecycle()
+    val accountDevicesState by session.accountDevices.collectAsStateWithLifecycle()
     val isUpdatingNickname by session.isUpdatingNickname.collectAsStateWithLifecycle()
     val isSyncingAccount by session.isSyncingAccount.collectAsStateWithLifecycle()
     val isActivatingVip by session.isActivatingVip.collectAsStateWithLifecycle()
@@ -184,12 +189,15 @@ internal fun AccountSettingsScreen(
         vipCode = ""
     }
 
-    LaunchedEffect(page, accountInfo?.uid, offlineModeEnabled) {
+    LaunchedEffect(page, accountInfo?.uid, offlineModeEnabled, selectedDeviceId) {
         if (offlineModeEnabled || accountInfo == null) {
             notificationCenter.clearClientNotifications()
         } else {
             if (page == AccountSettingsPage.OVERVIEW) {
                 session.syncAccountOnOverviewEntry()
+                session.refreshAccountDevices(force = false)
+            } else if (page == AccountSettingsPage.DEVICES || page == AccountSettingsPage.DEVICE_INFO) {
+                session.refreshAccountDevices(force = true)
             }
             if (page == AccountSettingsPage.OVERVIEW || page == AccountSettingsPage.NOTIFICATIONS) {
                 notificationCenter.refreshClientNotifications(force = page == AccountSettingsPage.NOTIFICATIONS)
@@ -199,7 +207,8 @@ internal fun AccountSettingsScreen(
 
     DisposableEffect(lifecycleOwner, page, accountInfo?.uid, offlineModeEnabled) {
         if (offlineModeEnabled || accountInfo == null ||
-            (page != AccountSettingsPage.OVERVIEW && page != AccountSettingsPage.NOTIFICATIONS)
+            (page != AccountSettingsPage.OVERVIEW && page != AccountSettingsPage.NOTIFICATIONS &&
+                page != AccountSettingsPage.DEVICES && page != AccountSettingsPage.DEVICE_INFO)
         ) {
             onDispose { }
         } else {
@@ -208,7 +217,14 @@ internal fun AccountSettingsScreen(
                     if (page == AccountSettingsPage.OVERVIEW) {
                         session.syncAccountOnOverviewEntry()
                     }
-                    notificationCenter.refreshClientNotifications()
+                    if (page == AccountSettingsPage.OVERVIEW) {
+                        session.refreshAccountDevices(force = false)
+                    } else if (page == AccountSettingsPage.DEVICES || page == AccountSettingsPage.DEVICE_INFO) {
+                        session.refreshAccountDevices(force = true)
+                    }
+                    if (page == AccountSettingsPage.OVERVIEW || page == AccountSettingsPage.NOTIFICATIONS) {
+                        notificationCenter.refreshClientNotifications()
+                    }
                 }
             }
             lifecycleOwner.lifecycle.addObserver(observer)
@@ -244,7 +260,11 @@ internal fun AccountSettingsScreen(
         !isDeletingAccount &&
         !isSwitchingAccount
     val isAboutPage = page == AccountSettingsPage.ABOUT
-    val isOverviewPage = page == AccountSettingsPage.OVERVIEW || (offlineModeEnabled && !isAboutPage)
+    val isDevicePage = page == AccountSettingsPage.DEVICES || page == AccountSettingsPage.DEVICE_INFO
+    val isOverviewPage = page == AccountSettingsPage.OVERVIEW ||
+        (offlineModeEnabled && !isAboutPage && !isDevicePage)
+    val visibleDevicesState = accountDevicesState.takeIf { it.accountUid == account?.uid }
+        ?: AccountDevicesState()
     AppScreenScaffold(
         title = if (isOverviewPage) "我的" else page.title,
         titleFontSize = if (isOverviewPage) 30.sp else 20.sp,
@@ -313,6 +333,13 @@ internal fun AccountSettingsScreen(
                         showBackendDialog = true
                     }
                 )
+            } else if (isDevicePage && (
+                    offlineModeEnabled || account == null || account.accountType != "formal" || account.deviceBlocked
+                )
+            ) {
+                AccountDevicesUnavailableContent(
+                    if (offlineModeEnabled) "离线模式下无法读取账户设备" else "当前账户不可用，请重新登录后重试"
+                )
             } else if (offlineModeEnabled) {
                 OfflineAccountSettingsOverviewContent(
                     onSwitchToOnline = session::exitOfflineMode,
@@ -332,7 +359,8 @@ internal fun AccountSettingsScreen(
                         onOpenAccountInfo = { onOpenPage(AccountSettingsPage.ACCOUNT_INFO) },
                         onOpenVip = { onOpenPage(AccountSettingsPage.VIP) },
                         onOpenTraffic = { onOpenPage(AccountSettingsPage.TRAFFIC) },
-                        onOpenClientInfo = { onOpenPage(AccountSettingsPage.CLIENT_INFO) },
+                        accountDevices = visibleDevicesState,
+                        onOpenDevices = { onOpenPage(AccountSettingsPage.DEVICES) },
                         onAbout = { onOpenPage(AccountSettingsPage.ABOUT) },
                         isCheckingUpdate = isCheckingUpdate,
                         onCheckUpdate = onCheckUpdate,
@@ -362,7 +390,25 @@ internal fun AccountSettingsScreen(
                         onActivate = { session.activateVipCard(normalizedVipCode) }
                     )
                     AccountSettingsPage.TRAFFIC -> TrafficDetailContent(account = account)
-                    AccountSettingsPage.CLIENT_INFO -> ClientInfoDetailContent(account = account)
+                    AccountSettingsPage.DEVICES -> AccountDeviceListContent(
+                        state = visibleDevicesState,
+                        onRetry = { session.refreshAccountDevices(force = true) },
+                        onOpenDevice = { device -> onOpenDevice(device.id) }
+                    )
+                    AccountSettingsPage.DEVICE_INFO -> {
+                        val selectedDevice = visibleDevicesState.devices
+                            .firstOrNull { it.id == selectedDeviceId }
+                        if (selectedDevice != null && visibleDevicesState.isLoaded &&
+                            !visibleDevicesState.isLoading && visibleDevicesState.error == null
+                        ) {
+                            ClientInfoDetailContent(device = selectedDevice)
+                        } else {
+                            AccountDeviceDetailUnavailableContent(
+                                state = visibleDevicesState,
+                                onRetry = { session.refreshAccountDevices(force = true) }
+                            )
+                        }
+                    }
                     AccountSettingsPage.NOTIFICATIONS -> NotificationCenterContent(
                         notifications = notifications,
                         unreadCount = notificationUnreadCount,

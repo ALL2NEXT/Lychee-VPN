@@ -2,6 +2,8 @@ package io.github.all2next.vpn.modules.account.data
 
 import io.github.all2next.vpn.modules.account.data.model.AccountActionResponse
 import io.github.all2next.vpn.modules.account.data.model.AccountDeleteRequest
+import io.github.all2next.vpn.modules.account.data.model.AccountDevicesRequest
+import io.github.all2next.vpn.modules.account.data.model.AccountDevicesResponse
 import io.github.all2next.vpn.modules.account.data.model.AccountLoginRequest
 import io.github.all2next.vpn.modules.account.data.model.AccountProfileUpdateRequest
 import io.github.all2next.vpn.modules.account.data.model.AccountRegisterRequest
@@ -43,4 +45,10 @@ internal interface AccountApi {
         @Url url: String,
         @Body request: AccountProfileUpdateRequest
     ): AccountRegisterResponse
+
+    @POST
+    suspend fun getAccountDevices(
+        @Url url: String,
+        @Body request: AccountDevicesRequest
+    ): Response<AccountDevicesResponse>
 }

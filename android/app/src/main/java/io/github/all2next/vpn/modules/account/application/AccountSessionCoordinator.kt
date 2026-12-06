@@ -25,6 +25,7 @@ internal class AccountSessionCoordinator(
     private val tag = "AccountSessionCoordinator"
 
     override val accountInfo = accountManager.accountInfo
+    override val accountDevices = accountManager.accountDevices
     private var lastOverviewSyncUid = ""
     private var lastOverviewSyncAt = 0L
     private val _offlineModeEnabled = MutableStateFlow(accountManager.isOfflineMode())
@@ -161,6 +162,25 @@ internal class AccountSessionCoordinator(
         }
     }
 
+    override fun refreshAccountDevices(force: Boolean) {
+        if (accountManager.isOfflineMode() || accountManager.currentAccount() == null) {
+            accountManager.clearAccountDevices()
+            return
+        }
+        if (accountManager.accountDevices.value.isLoading) return
+        scope.launch {
+            if (accountManager.accountDevices.value.isLoading) return@launch
+            accountManager.refreshAccountDevices(
+                timeoutMs = serviceRequestTimeoutMs.value,
+                force = force
+            ).onFailure { error ->
+                if (error.message != "account_changed" && error.message != "offline_mode_enabled") {
+                    Log.w(tag, "Failed to load account devices", error)
+                }
+            }
+        }
+    }
+
     override fun loginAtStartup(email: String, password: String) {
         runStartupAccountAction {
             accountManager.loginAccount(
@@ -198,6 +218,7 @@ internal class AccountSessionCoordinator(
     override fun exitOfflineMode() {
         if (!accountManager.isOfflineMode()) return
         accountManager.setOfflineMode(false)
+        accountManager.clearAccountDevices()
         _offlineModeEnabled.value = false
         _startupAccountAuthenticated.value = false
     }
@@ -236,6 +257,7 @@ internal class AccountSessionCoordinator(
         scope.launch {
             _isSwitchingAccount.value = true
             _accountMessage.value = null
+            accountManager.clearAccountDevices()
             try {
                 val result = accountManager.loginAccount(
                     email = email,
@@ -245,6 +267,7 @@ internal class AccountSessionCoordinator(
                 result.onFailure { error ->
                     Log.w(tag, "Failed to switch account", error)
                     _accountMessage.value = accountActionErrorMessage(error)
+                    refreshAccountDevices(force = true)
                 }
                 if (result.isSuccess) {
 
@@ -270,6 +293,7 @@ internal class AccountSessionCoordinator(
         scope.launch {
             _isDeletingAccount.value = true
             _accountMessage.value = null
+            accountManager.clearAccountDevices()
             try {
                 val result = accountManager.deleteAccount(
                     password = password,
@@ -278,6 +302,7 @@ internal class AccountSessionCoordinator(
                 result.onFailure { error ->
                     Log.w(tag, "Failed to delete account", error)
                     _accountMessage.value = accountActionErrorMessage(error)
+                    refreshAccountDevices(force = true)
                 }
                 if (result.isSuccess) {
                     runCatching { clearLocalData() }

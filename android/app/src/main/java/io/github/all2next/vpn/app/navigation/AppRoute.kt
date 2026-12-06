@@ -14,6 +14,7 @@ object AppRoute {
     const val ROUTING_ASSETS = "routing_assets"
     const val SPEED_TEST_SETTINGS = "speed_test_settings"
     const val ACCOUNT_SETTINGS_DETAIL = "account_settings_detail/{page}"
+    const val ACCOUNT_DEVICE_DETAIL = "account_device_detail/{deviceId}"
     const val SKIN = "skin"
     const val QR_SCANNER = "qr_scanner"
 
@@ -22,4 +23,6 @@ object AppRoute {
     fun coreRouting(mode: String): String = "core_routing/$mode"
 
     fun accountSettingsDetail(page: String): String = "account_settings_detail/$page"
+
+    fun accountDeviceDetail(deviceId: Long): String = "account_device_detail/$deviceId"
 }

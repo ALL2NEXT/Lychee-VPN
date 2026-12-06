@@ -4,7 +4,7 @@ import { json } from "../../../infrastructure/http/responses.ts";
 import { normalizeUid } from "../../../shared/identifiers.ts";
 import { normalizeDeviceId } from "../../device/index.ts";
 import { normalizeAccountEmail, normalizeAccountPassword, normalizeNickname } from "../domain/account.domain.ts";
-import { deleteOwnAccount, loginAccount, updateOwnProfile } from "../application/account.service.ts";
+import { deleteOwnAccount, listOwnAccountDevices, loginAccount, updateOwnProfile } from "../application/account.service.ts";
 
 export async function handleAccountLogin(request: Request, env: Env) {
   const body = await readJsonObject(request);
@@ -33,4 +33,13 @@ export async function handleAccountProfile(request: Request, env: Env) {
   const body = await readJsonObject(request);
   const result = await updateOwnProfile(env, normalizeDeviceId(body.deviceId), normalizeNickname(body.nickname));
   return json(result, result.ok ? 200 : result.error === "invalid_profile" ? 400 : 404);
+}
+
+export async function handleAccountDevices(request: Request, env: Env) {
+  const body = await readJsonObject(request);
+  const deviceId = normalizeDeviceId(body.deviceId);
+  if (!deviceId) return json({ ok: false, error: "device_id_required" }, 400);
+
+  const result = await listOwnAccountDevices(env, deviceId);
+  return json(result, result.ok ? 200 : 403);
 }

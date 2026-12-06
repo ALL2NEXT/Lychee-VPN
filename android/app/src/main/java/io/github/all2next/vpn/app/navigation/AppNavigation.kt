@@ -554,9 +554,13 @@ internal fun AppNavigation(
 
                     composable(AppRoute.ACCOUNT_SETTINGS_DETAIL) { backStackEntry ->
                         val pageKey = backStackEntry.arguments?.getString("page")
-                        val page = AccountSettingsPage.values()
-                            .firstOrNull { it.routeKey == pageKey }
-                            ?: AccountSettingsPage.ACCOUNT_INFO
+                        val page = if (pageKey == "client") {
+                            AccountSettingsPage.DEVICES
+                        } else {
+                            AccountSettingsPage.values()
+                                .firstOrNull { it.routeKey == pageKey }
+                                ?: AccountSettingsPage.ACCOUNT_INFO
+                        }
                         AccountSettingsScreen(
                             session = client.account,
                             notificationCenter = client.notifications,
@@ -565,7 +569,28 @@ internal fun AppNavigation(
                             refreshNodes = { client.subscriptions.refreshNodes() },
                             onBack = { navController.popBackStack() },
                             onAccountDeleted = { activity.finishAndRemoveTask() },
-                            page = page
+                            page = page,
+                            onOpenPage = { selectedPage ->
+                                navigateTo(AppRoute.accountSettingsDetail(selectedPage.routeKey))
+                            },
+                            onOpenDevice = { deviceId ->
+                                navigateTo(AppRoute.accountDeviceDetail(deviceId))
+                            }
+                        )
+                    }
+
+                    composable(AppRoute.ACCOUNT_DEVICE_DETAIL) { backStackEntry ->
+                        val selectedDeviceId = backStackEntry.arguments?.getString("deviceId")?.toLongOrNull()
+                        AccountSettingsScreen(
+                            session = client.account,
+                            notificationCenter = client.notifications,
+                            updateBackendUrl = client.settings::updateBackendUrl,
+                            backendSettingsFlow = client.subscriptions.backendSettings,
+                            refreshNodes = { client.subscriptions.refreshNodes() },
+                            onBack = { navController.popBackStack() },
+                            onAccountDeleted = { activity.finishAndRemoveTask() },
+                            page = AccountSettingsPage.DEVICE_INFO,
+                            selectedDeviceId = selectedDeviceId
                         )
                     }
 

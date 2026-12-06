@@ -1,6 +1,8 @@
 package io.github.all2next.vpn.modules.account.data
 
 import android.content.Context
+import io.github.all2next.vpn.modules.account.api.AccountDeviceInfo
+import io.github.all2next.vpn.modules.account.api.AccountDevicesState
 import io.github.all2next.vpn.modules.account.api.AccountInfo
 import java.lang.reflect.InvocationTargetException
 import org.junit.After
@@ -14,6 +16,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import kotlinx.coroutines.flow.MutableStateFlow
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -70,5 +73,39 @@ class AccountManagerTest {
             .commit()
 
         assertEquals("registered-uid", AccountManager(context).currentAccount()?.uid)
+    }
+
+    @Test
+    fun deviceListCacheIsClearedForOfflineModeAndAccountChanges() {
+        preferences.edit()
+            .putString("account_id", "first-uid")
+            .putString("account_type", "formal")
+            .putString("account_email", "first@example.com")
+            .commit()
+        val manager = AccountManager(context)
+        val cached = AccountDevicesState(
+            accountUid = "first-uid",
+            devices = listOf(AccountDeviceInfo(id = 7L, brand = "Test", model = "Phone")),
+            isLoaded = true
+        )
+        setCachedDevices(manager, cached)
+
+        manager.setOfflineMode(true)
+        assertEquals(AccountDevicesState(), manager.accountDevices.value)
+
+        manager.setOfflineMode(false)
+        setCachedDevices(manager, cached)
+        val persist = AccountManager::class.java.getDeclaredMethod("persistAccount", AccountInfo::class.java)
+        persist.isAccessible = true
+        persist.invoke(manager, AccountInfo(uid = "second-uid", email = "second@example.com"))
+
+        assertEquals(AccountDevicesState(), manager.accountDevices.value)
+    }
+
+    private fun setCachedDevices(manager: AccountManager, state: AccountDevicesState) {
+        val field = AccountManager::class.java.getDeclaredField("_accountDevices")
+        field.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        (field.get(manager) as MutableStateFlow<AccountDevicesState>).value = state
     }
 }
