@@ -12,14 +12,11 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material.icons.outlined.VpnKey
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.all2next.vpn.BuildConfig
 import io.github.all2next.vpn.core.engine.CoreBackends
@@ -53,12 +50,6 @@ internal fun CoreSettingsScreen(
                 .verticalScroll(rememberScrollState())
         ) {
             SettingsListSectionHeader("按协议选择核心")
-            Text(
-                text = "可为支持的协议选择核心。自动模式优先使用 sing-box，根据节点兼容性选择核心。XHTTP、VLESS encryption 等扩展会使用 Xray，不支持的扩展参数会在连接前提示。",
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 13.sp
-            )
             ProtocolCoreSettings.DISPLAY_PROTOCOLS.forEach { nodeType ->
                 ProtocolCoreListRow(
                     nodeType = nodeType,

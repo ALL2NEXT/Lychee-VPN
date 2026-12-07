@@ -8,7 +8,7 @@ enum class ProxyCore(val displayName: String) {
 
 /** 策略按节点选择运行核心；ProxyCore 始终表示实际运行的核心。 */
 enum class CoreSelectionMode(val displayName: String, val core: ProxyCore? = null) {
-    AUTO("自动"),
+    AUTO("自动选择"),
     SING_BOX("sing-box", ProxyCore.SING_BOX),
     XRAY("Xray", ProxyCore.XRAY)
 }

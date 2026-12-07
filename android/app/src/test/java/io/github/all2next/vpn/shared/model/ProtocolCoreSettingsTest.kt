@@ -9,6 +9,7 @@ class ProtocolCoreSettingsTest {
     fun dualCoreProtocolsDefaultToAutoAndSingleCoreProtocolsKeepTheirCore() {
         val settings = ProtocolCoreSettings()
 
+        assertEquals("自动选择", CoreSelectionMode.AUTO.displayName)
         ProtocolCoreSettings.DUAL_CORE_PROTOCOLS.forEach { nodeType ->
             assertEquals(CoreSelectionMode.AUTO, settings.selectionModeFor(nodeType))
         }
