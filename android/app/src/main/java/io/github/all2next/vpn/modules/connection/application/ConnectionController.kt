@@ -27,6 +27,7 @@ import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.NodeType
+import io.github.all2next.vpn.shared.model.CoreSelectionMode
 import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
 import io.github.all2next.vpn.shared.model.ProxyCore
 import io.github.all2next.vpn.shared.model.ProxyMode
@@ -133,10 +134,10 @@ internal class ConnectionController(
 
     override fun adaptHysteriaBandwidth() = hysteriaBandwidthAdaptation.start()
 
-    override fun setProtocolCore(nodeType: NodeType, core: ProxyCore) {
-        if (protocolCoreSettings.value.coreFor(nodeType) == core) return
+    override fun setProtocolCore(nodeType: NodeType, mode: CoreSelectionMode) {
+        if (protocolCoreSettings.value.selectionModeFor(nodeType) == mode) return
         scope.launch {
-            engine.setProtocolCore(nodeType, core)
+            engine.setProtocolCore(nodeType, mode)
             restartVpnIfNeeded()
         }
     }
@@ -159,7 +160,9 @@ internal class ConnectionController(
 
     suspend fun isNodeCoreConfigCompatible(node: Node): Boolean {
         return try {
-            val backend = io.github.all2next.vpn.core.engine.CoreBackends.registry.resolve(protocolCoreSettings.value.coreFor(node.type), node)
+            val backend = io.github.all2next.vpn.core.engine.CoreBackends.registry.resolve(
+                protocolCoreSettings.value.selectionModeFor(node.type), node
+            )
             backend.prepare(context, io.github.all2next.vpn.core.engine.CoreRequest(node, 10808))
             true
         } catch (cancelled: kotlinx.coroutines.CancellationException) {

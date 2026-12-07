@@ -22,7 +22,7 @@ import okhttp3.Request
 import okhttp3.Call
 import java.util.concurrent.ConcurrentHashMap
 import io.github.all2next.vpn.shared.model.Node
-import io.github.all2next.vpn.shared.model.ProxyCore
+import io.github.all2next.vpn.shared.model.CoreSelectionMode
 
 /** 通过临时节点代理，以多条独立连接在固定计时窗口内统计下载流量。 */
 internal class NodeDownloadBandwidthTester(private val context: Context) {
@@ -39,14 +39,14 @@ internal class NodeDownloadBandwidthTester(private val context: Context) {
         durationMs: Long,
         hysteriaUpMbps: Int,
         hysteriaDownMbps: Int,
-        core: ProxyCore
+        selectionMode: CoreSelectionMode
     ): Float = withContext(Dispatchers.IO) {
         val session = NodeTestProxyManager.createSession(
             context,
             node,
             hysteriaUpMbps,
             hysteriaDownMbps,
-            core
+            selectionMode
         )
         if (!session.start()) return@withContext 0f
 

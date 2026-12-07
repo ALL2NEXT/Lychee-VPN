@@ -8,9 +8,9 @@ import io.github.all2next.vpn.shared.model.NodeDisplaySettings
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
 import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
-import io.github.all2next.vpn.shared.model.ProxyCore
+import io.github.all2next.vpn.shared.model.CoreSelectionMode
 
-/** 生成“协议+安全层+传输方式+核心”节点标签，存在的层级始终完整展示。 */
+/** 生成“协议+安全层+传输方式+核心选择策略”节点标签，存在的层级始终完整展示。 */
 internal fun Node.protocolDisplayLabel(
     settings: NodeDisplaySettings = NodeDisplaySettings(),
     coreSettings: ProtocolCoreSettings = ProtocolCoreSettings()
@@ -24,11 +24,11 @@ internal fun Node.protocolDisplayLabel(
         protocol.takeIf { settings.showProtocol },
         layers.security?.takeIf { settings.showSecurity },
         layers.transport?.takeIf { settings.showTransport },
-        coreSettings.coreFor(type).displayLabel().takeIf { settings.showCore }
+        coreSettings.selectionModeFor(type).displayLabel().takeIf { settings.showCore }
     ).joinToString("+")
 }
 
-/** 按节点标签设置生成节点列表中的协议、安全层、传输方式和核心标签。 */
+/** 按节点标签设置生成节点列表中的协议、安全层、传输方式和核心选择策略标签。 */
 internal fun Node.nodeListProtocolLabel(
     settings: NodeDisplaySettings = NodeDisplaySettings(),
     coreSettings: ProtocolCoreSettings = ProtocolCoreSettings()
@@ -43,7 +43,7 @@ internal fun Node.nodeListProtocolLabel(
         protocol.takeIf { settings.showProtocol }?.let(::add)
         layers.transport?.takeIf { settings.showTransport }?.let(::add)
         layers.security?.takeIf { settings.showSecurity }?.let(::add)
-        coreSettings.coreFor(type).displayLabel().takeIf { settings.showCore }?.let(::add)
+        coreSettings.selectionModeFor(type).displayLabel().takeIf { settings.showCore }?.let(::add)
     }.joinToString(" / ")
 }
 
@@ -92,9 +92,10 @@ private fun displayLayers(type: NodeType, rawLink: String): DisplayLayers = when
     NodeType.UNKNOWN -> DisplayLayers()
 }
 
-private fun ProxyCore.displayLabel(): String = when (this) {
-    ProxyCore.SING_BOX -> "sing-box"
-    ProxyCore.XRAY -> "xray"
+private fun CoreSelectionMode.displayLabel(): String = when (this) {
+    CoreSelectionMode.AUTO -> "auto"
+    CoreSelectionMode.SING_BOX -> "sing-box"
+    CoreSelectionMode.XRAY -> "xray"
 }
 
 private data class DisplayLayers(

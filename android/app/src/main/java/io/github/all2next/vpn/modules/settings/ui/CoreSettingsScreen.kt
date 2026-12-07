@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.all2next.vpn.BuildConfig
 import io.github.all2next.vpn.core.engine.CoreBackends
 import io.github.all2next.vpn.shared.model.NodeType
+import io.github.all2next.vpn.shared.model.CoreSelectionMode
 import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
 import io.github.all2next.vpn.shared.model.ProxyCore
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
@@ -35,7 +36,7 @@ import kotlinx.coroutines.flow.StateFlow
 @Composable
 internal fun CoreSettingsScreen(
     coreSettingsFlow: StateFlow<ProtocolCoreSettings>,
-    onCoreChanged: (NodeType, ProxyCore) -> Unit,
+    onCoreChanged: (NodeType, CoreSelectionMode) -> Unit,
     vpnInboundContent: @Composable () -> Unit,
     onBack: () -> Unit
 ) {
@@ -53,7 +54,7 @@ internal fun CoreSettingsScreen(
         ) {
             SettingsListSectionHeader("按协议选择核心")
             Text(
-                text = "可为支持的协议选择 sing-box 或 Xray。VLESS、VMess 和 Cloudflare WARP MASQUE 默认使用 Xray；XHTTP、VLESS encryption 等扩展会使用 Xray，不支持的扩展参数会在连接前提示。",
+                text = "可为支持的协议选择核心。自动模式优先使用 sing-box，根据节点兼容性选择核心。XHTTP、VLESS encryption 等扩展会使用 Xray，不支持的扩展参数会在连接前提示。",
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp
@@ -61,9 +62,9 @@ internal fun CoreSettingsScreen(
             ProtocolCoreSettings.DISPLAY_PROTOCOLS.forEach { nodeType ->
                 ProtocolCoreListRow(
                     nodeType = nodeType,
-                    selectedCore = protocolCoreSettings.coreFor(nodeType),
+                    selectedMode = protocolCoreSettings.selectionModeFor(nodeType),
                     availableCores = CoreBackends.registry.availableFor(nodeType),
-                    onSelected = { core -> onCoreChanged(nodeType, core) }
+                    onSelected = { mode -> onCoreChanged(nodeType, mode) }
                 )
             }
 
@@ -88,14 +89,14 @@ internal fun CoreSettingsScreen(
 @Composable
 private fun ProtocolCoreListRow(
     nodeType: NodeType,
-    selectedCore: ProxyCore,
+    selectedMode: CoreSelectionMode,
     availableCores: List<ProxyCore>,
-    onSelected: (ProxyCore) -> Unit
+    onSelected: (CoreSelectionMode) -> Unit
 ) {
     val subtitle = when {
         availableCores.isEmpty() -> "当前版本没有可用核心"
         availableCores.size == 1 -> "仅支持 ${availableCores.single().displayName}"
-        else -> "当前使用 ${selectedCore.displayName} · 点击切换"
+        else -> "当前模式 ${selectedMode.displayName} · 点击切换"
     }
 
     if (availableCores.size > 1) {
@@ -103,9 +104,11 @@ private fun ProtocolCoreListRow(
             icon = nodeType.settingsIcon(),
             title = nodeType.displayName(),
             subtitle = subtitle,
-            options = availableCores,
-            selected = selectedCore,
-            optionLabel = ProxyCore::displayName,
+            options = CoreSelectionMode.entries.filter { mode ->
+                mode == CoreSelectionMode.AUTO || mode.core?.let(availableCores::contains) == true
+            },
+            selected = selectedMode,
+            optionLabel = CoreSelectionMode::displayName,
             onSelected = onSelected
         )
     } else {

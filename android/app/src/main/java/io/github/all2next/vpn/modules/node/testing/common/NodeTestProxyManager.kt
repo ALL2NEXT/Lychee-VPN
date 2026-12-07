@@ -8,6 +8,7 @@ import kotlinx.coroutines.*
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.core.engine.*
 import io.github.all2next.vpn.shared.model.Node
+import io.github.all2next.vpn.shared.model.CoreSelectionMode
 import io.github.all2next.vpn.shared.model.ProxyCore
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -18,7 +19,7 @@ object NodeTestProxyManager {
         private val node: Node,
         private val hysteriaUpMbps: Int,
         private val hysteriaDownMbps: Int,
-        private val core: ProxyCore
+        private val selectionMode: CoreSelectionMode
     ) {
         private val reservation = PortReservation()
         // 显式保留完整端点，确保测速请求和内核实际监听地址始终一致。
@@ -32,7 +33,7 @@ object NodeTestProxyManager {
         suspend fun start(): Boolean {
             if (stopped.get() || !starting.compareAndSet(false, true)) return false
             return try {
-                val backend = CoreBackends.registry.resolve(core, node)
+                val backend = CoreBackends.registry.resolve(selectionMode, node)
                 val request = CoreRequest(node, endpoint, hysteriaUpMbps = hysteriaUpMbps, hysteriaDownMbps = hysteriaDownMbps)
                 val prepared = backend.prepare(context, request)
                 currentCoroutineContext().ensureActive()
@@ -51,7 +52,7 @@ object NodeTestProxyManager {
                 stop()
                 throw cancelled
             } catch (error: Exception) {
-                Log.w("NodeTestProxyManager", "Probe startup failed: " + core + "/" + error.javaClass.simpleName)
+                Log.w("NodeTestProxyManager", "Probe startup failed: " + selectionMode + "/" + error.javaClass.simpleName)
                 stop()
                 false
             }
@@ -74,6 +75,9 @@ object NodeTestProxyManager {
         node: Node,
         hysteriaUpMbps: Int = AppConfig.HYSTERIA_UP_MBPS,
         hysteriaDownMbps: Int = AppConfig.HYSTERIA_DOWN_MBPS,
-        core: ProxyCore = ProxyCore.SING_BOX
-    ) = Session(context.applicationContext, node, hysteriaUpMbps, hysteriaDownMbps, core)
+        selectionMode: CoreSelectionMode = CoreSelectionMode.SING_BOX
+    ) = Session(context.applicationContext, node, hysteriaUpMbps, hysteriaDownMbps, selectionMode)
+
+    fun selectedCore(selectionMode: CoreSelectionMode, node: Node): ProxyCore =
+        CoreBackends.registry.selectedCore(selectionMode, node)
 }

@@ -238,6 +238,6 @@ internal class NodeTesting(
             durationMs,
             hysteriaUpMbps.value,
             hysteriaDownMbps.value,
-            protocolCoreSettings.value.coreFor(node.type)
+            protocolCoreSettings.value.selectionModeFor(node.type)
         )
 }

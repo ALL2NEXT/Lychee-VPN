@@ -2,21 +2,20 @@ package io.github.all2next.vpn.shared.model
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProtocolCoreSettingsTest {
     @Test
-    fun defaultsVlessVmessAndMasqueToXray() {
+    fun dualCoreProtocolsDefaultToAutoAndSingleCoreProtocolsKeepTheirCore() {
         val settings = ProtocolCoreSettings()
 
-        ProtocolCoreSettings.DISPLAY_PROTOCOLS.forEach { nodeType ->
-            val expected = when (nodeType) {
-                NodeType.VLESS, NodeType.VMESS, NodeType.MASQUE -> ProxyCore.XRAY
-                else -> ProxyCore.SING_BOX
-            }
-            assertEquals(expected, settings.coreFor(nodeType))
+        ProtocolCoreSettings.DUAL_CORE_PROTOCOLS.forEach { nodeType ->
+            assertEquals(CoreSelectionMode.AUTO, settings.selectionModeFor(nodeType))
         }
+        assertEquals(CoreSelectionMode.XRAY, settings.selectionModeFor(NodeType.MASQUE))
+        assertEquals(CoreSelectionMode.SING_BOX, settings.selectionModeFor(NodeType.ANYTLS))
+        assertEquals(CoreSelectionMode.SING_BOX, settings.selectionModeFor(NodeType.TUIC))
+        assertEquals(CoreSelectionMode.SING_BOX, settings.selectionModeFor(NodeType.NAIVE))
     }
 
     @Test
@@ -46,16 +45,16 @@ class ProtocolCoreSettingsTest {
     fun explicitAssignmentsOverrideProtocolDefaults() {
         val settings = ProtocolCoreSettings(
             assignments = mapOf(
-                NodeType.VLESS to ProxyCore.SING_BOX,
-                NodeType.VMESS to ProxyCore.SING_BOX,
-                NodeType.HYSTERIA2 to ProxyCore.XRAY
+                NodeType.VLESS to CoreSelectionMode.XRAY,
+                NodeType.VMESS to CoreSelectionMode.SING_BOX,
+                NodeType.HYSTERIA2 to CoreSelectionMode.XRAY
             )
         )
 
-        assertFalse(settings.usesXray(NodeType.VLESS))
-        assertFalse(settings.usesXray(NodeType.VMESS))
-        assertTrue(settings.usesXray(NodeType.HYSTERIA2))
-        assertTrue(settings.usesXray(NodeType.MASQUE))
-        assertFalse(settings.usesXray(NodeType.ANYTLS))
+        assertEquals(CoreSelectionMode.XRAY, settings.selectionModeFor(NodeType.VLESS))
+        assertEquals(CoreSelectionMode.SING_BOX, settings.selectionModeFor(NodeType.VMESS))
+        assertEquals(CoreSelectionMode.XRAY, settings.selectionModeFor(NodeType.HYSTERIA2))
+        assertEquals(CoreSelectionMode.XRAY, settings.selectionModeFor(NodeType.MASQUE))
+        assertEquals(CoreSelectionMode.SING_BOX, settings.selectionModeFor(NodeType.ANYTLS))
     }
 }

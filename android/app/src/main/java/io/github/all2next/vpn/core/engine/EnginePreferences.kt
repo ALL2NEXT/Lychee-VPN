@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import io.github.all2next.vpn.core.datastore.settingsDataStore
 import io.github.all2next.vpn.shared.model.NodeType
+import io.github.all2next.vpn.shared.model.CoreSelectionMode
 import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
 import io.github.all2next.vpn.shared.model.ProxyCore
 import io.github.all2next.vpn.shared.model.VpnInboundMode
@@ -54,12 +55,16 @@ internal class EnginePreferences(
     fun decodeProtocolCoreSettings(snapshot: Preferences): ProtocolCoreSettings =
         decodeProtocolCoreSettings(snapshot[CORE_ASSIGNMENTS])
 
-    suspend fun setProtocolCore(nodeType: NodeType, core: ProxyCore) {
-        require(core in io.github.all2next.vpn.core.engine.CoreBackends.registry.availableFor(nodeType))
+    suspend fun setProtocolCore(nodeType: NodeType, mode: CoreSelectionMode) {
+        val availableCores = CoreBackends.registry.availableFor(nodeType)
+        require(
+            if (mode == CoreSelectionMode.AUTO) availableCores.size > 1
+            else mode.core?.let(availableCores::contains) == true
+        )
         store.edit { preferences ->
             val current = decodeProtocolCoreSettings(preferences[CORE_ASSIGNMENTS])
                 .assignments.toMutableMap()
-            current[nodeType] = core
+            current[nodeType] = mode
             preferences[CORE_ASSIGNMENTS] = current.mapTo(mutableSetOf()) { (type, selected) ->
                 "${type.protocol}=${selected.name}"
             }
@@ -71,7 +76,8 @@ internal class EnginePreferences(
             val pair = entry.split('=', limit = 2)
             if (pair.size != 2) return@mapNotNull null
             val type = NodeType.entries.firstOrNull { it.protocol == pair[0] } ?: return@mapNotNull null
-            val selected = runCatching { ProxyCore.valueOf(pair[1]) }.getOrNull() ?: return@mapNotNull null
+            val selected = runCatching { CoreSelectionMode.valueOf(pair[1]) }.getOrNull()
+                ?: return@mapNotNull null
             type to selected
         }.toMap()
         return ProtocolCoreSettings(assignments = assignments)

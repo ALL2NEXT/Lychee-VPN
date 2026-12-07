@@ -6,19 +6,24 @@ enum class ProxyCore(val displayName: String) {
     XRAY("Xray")
 }
 
+/** 策略按节点选择运行核心；ProxyCore 始终表示实际运行的核心。 */
+enum class CoreSelectionMode(val displayName: String, val core: ProxyCore? = null) {
+    AUTO("自动"),
+    SING_BOX("sing-box", ProxyCore.SING_BOX),
+    XRAY("Xray", ProxyCore.XRAY)
+}
+
 /**
  * 按协议保存核心选择。
  */
 data class ProtocolCoreSettings(
-    val assignments: Map<NodeType, ProxyCore> = emptyMap()
+    val assignments: Map<NodeType, CoreSelectionMode> = emptyMap()
 ) {
-    fun coreFor(type: NodeType): ProxyCore =
-        assignments[type] ?: when (type) {
-            NodeType.VLESS, NodeType.VMESS, NodeType.MASQUE -> ProxyCore.XRAY
-            else -> ProxyCore.SING_BOX
-        }
-
-    fun usesXray(type: NodeType): Boolean = coreFor(type) == ProxyCore.XRAY
+    fun selectionModeFor(type: NodeType): CoreSelectionMode = assignments[type] ?: when {
+        type in DUAL_CORE_PROTOCOLS -> CoreSelectionMode.AUTO
+        type == NodeType.MASQUE -> CoreSelectionMode.XRAY
+        else -> CoreSelectionMode.SING_BOX
+    }
 
     companion object {
         /** 核心选择器中展示的真实节点协议；UNKNOWN 仅用于解析失败时兜底。 */
@@ -37,5 +42,10 @@ data class ProtocolCoreSettings(
             NodeType.SOCKS,
             NodeType.HTTP
         )
+
+        /** sing-box 与 Xray 当前同时声明支持的协议。 */
+        val DUAL_CORE_PROTOCOLS: List<NodeType> = XRAY_CAPABLE_PROTOCOLS.filterNot {
+            it == NodeType.MASQUE
+        }
     }
 }

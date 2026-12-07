@@ -19,7 +19,8 @@ import java.util.Collections
 internal object UrlTestManager {
     data class StartResult(val nodes: List<Node>)
     private data class Batch(
-        val context: Context, val nodes: Map<String, Node>, val settings: ProtocolCoreSettings,
+        val context: Context, val nodes: Map<String, Node>, val selectedCores: Map<String, ProxyCore>,
+        val settings: ProtocolCoreSettings,
         val up: Int, val down: Int, val singBox: SingBoxUrlTestBatch?, val xray: XrayUrlTestBatch?
     )
     private val mutex = Mutex()
@@ -38,8 +39,15 @@ internal object UrlTestManager {
         if (nodes.isEmpty()) return@withLock null
         check(batch == null) { "A native probe batch is already running" }
         val appContext = context.applicationContext
+        val selectedCores = nodes.mapNotNull { node ->
+            runCatching {
+                node.id to NodeTestProxyManager.selectedCore(
+                    protocolCoreSettings.selectionModeFor(node.type), node
+                )
+            }.getOrNull()
+        }.toMap()
         val singBoxNodes = nodes.filter {
-            protocolCoreSettings.coreFor(it.type) == ProxyCore.SING_BOX
+            selectedCores[it.id] == ProxyCore.SING_BOX
         }
         val singBox = if (singBoxNodes.isEmpty()) null else runCatching {
             SingBoxUrlTestBatch(appContext, singBoxNodes, hysteriaUpMbps, hysteriaDownMbps).start()
@@ -50,7 +58,7 @@ internal object UrlTestManager {
             Log.i(TAG, "共享 sing-box URL Test 已启动：nodes=${singBoxNodes.size}")
         }
         val xrayNodes = nodes.filter {
-            protocolCoreSettings.coreFor(it.type) == ProxyCore.XRAY
+            selectedCores[it.id] == ProxyCore.XRAY
         }
         val xray = if (xrayNodes.isEmpty()) null else runCatching {
             XrayUrlTestBatch(appContext, xrayNodes, hysteriaUpMbps, hysteriaDownMbps).start()
@@ -61,7 +69,7 @@ internal object UrlTestManager {
             Log.i(TAG, "共享 Xray URL Test 已启动：nodes=${xrayNodes.size}")
         }
         batch = Batch(
-            appContext, nodes.associateBy { it.id }, protocolCoreSettings,
+            appContext, nodes.associateBy { it.id }, selectedCores, protocolCoreSettings,
             hysteriaUpMbps, hysteriaDownMbps, singBox, xray
         )
         StartResult(nodes)
@@ -75,20 +83,22 @@ internal object UrlTestManager {
     ): UrlProbeResult? = withContext(Dispatchers.IO) {
         val active = batch ?: return@withContext null
         if (node.id !in active.nodes) return@withContext UrlProbeResult(-2, false)
-        when (active.settings.coreFor(node.type)) {
+        when (active.selectedCores[node.id]) {
             ProxyCore.SING_BOX -> active.singBox?.let {
                 return@withContext it.testNode(node, url, warmupTimeoutMs, measurementTimeoutMs)
             }
             ProxyCore.XRAY -> active.xray?.let {
                 return@withContext it.testNode(node, url, warmupTimeoutMs, measurementTimeoutMs)
             }
+            null -> Unit
         }
 
         perNodeRuntimePermits.withPermit {
             var session: NodeTestProxyManager.Session? = null
             try {
                 val created = NodeTestProxyManager.createSession(
-                    active.context, node, active.up, active.down, active.settings.coreFor(node.type)
+                    active.context, node, active.up, active.down,
+                    active.settings.selectionModeFor(node.type)
                 )
                 session = created
                 mutex.withLock {

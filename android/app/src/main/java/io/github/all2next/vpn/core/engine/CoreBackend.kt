@@ -6,6 +6,7 @@ import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
+import io.github.all2next.vpn.shared.model.CoreSelectionMode
 import io.github.all2next.vpn.shared.model.ProxyCore
 import io.github.all2next.vpn.shared.model.VpnInboundMode
 import io.github.all2next.vpn.core.engine.VpnRuntimeSettings
@@ -122,6 +123,25 @@ internal class CoreRegistry(backends: List<CoreBackend>) {
 
     fun backend(id: ProxyCore): CoreBackend = entries[id]
         ?: error("${id.displayName} 内核尚未安装")
+
+    fun selectedCore(mode: CoreSelectionMode, node: Node): ProxyCore = when (mode) {
+        CoreSelectionMode.AUTO -> when {
+            entries[ProxyCore.SING_BOX]?.supports(node) == true -> ProxyCore.SING_BOX
+            entries[ProxyCore.XRAY]?.supports(node) == true -> ProxyCore.XRAY
+            else -> {
+                val available = entries[ProxyCore.SING_BOX]?.id
+                    ?: entries[ProxyCore.XRAY]?.id
+                    ?: error("没有可用的核心")
+                resolve(available, node)
+                available
+            }
+        }
+        CoreSelectionMode.SING_BOX -> ProxyCore.SING_BOX
+        CoreSelectionMode.XRAY -> ProxyCore.XRAY
+    }
+
+    fun resolve(mode: CoreSelectionMode, node: Node): CoreBackend =
+        resolve(selectedCore(mode, node), node)
 
     fun availableFor(type: NodeType): List<ProxyCore> = entries.values
         .filter { type in it.capabilities.protocols }.map { it.id }

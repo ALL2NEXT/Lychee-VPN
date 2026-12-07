@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.2.0 — AUTO 核心选择
+
+- 双核心协议默认使用 AUTO，按节点兼容性优先选择 sing-box，并在不兼容时选择 Xray；保留手动核心选择和旧设置读取。
+- VPN、节点测速、带宽测试及解锁检测按节点使用相同的核心选择策略；故障转移仍限制在同一实际核心。
+
 ## 4.1.3 — Xray 核心升级
 
 - 将 Android Xray 核心升级至官方 v26.11.9（`676eaf66f8f05d4d558ee7a74b4736623d3feeb9`），同步上游依赖、MPTCP 默认关闭修复及 Android packed relocations；迁移 DNS 规则、直连域名策略和 WebSocket Host 至新版配置语法并保持原行为。

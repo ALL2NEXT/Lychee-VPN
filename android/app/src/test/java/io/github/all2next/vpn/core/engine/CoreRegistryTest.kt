@@ -2,6 +2,7 @@ package io.github.all2next.vpn.core.engine
 
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
+import io.github.all2next.vpn.shared.model.CoreSelectionMode
 import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
 import io.github.all2next.vpn.shared.model.ProxyCore
 import android.content.Context
@@ -14,9 +15,12 @@ import io.github.all2next.vpn.core.platform.vpn.TunProvider
 class CoreRegistryTest {
     private class Backend(
         override val id: ProxyCore,
-        protocols: Set<NodeType>
+        protocols: Set<NodeType>,
+        private val nodeSupport: (Node) -> Boolean = { true }
     ) : CoreBackend {
         override val capabilities = CoreCapabilities(protocols)
+        override fun supports(node: Node): Boolean =
+            node.type in capabilities.protocols && nodeSupport(node)
         override suspend fun prepare(context: Context, request: CoreRequest): PreparedCore = error("unused")
         override suspend fun start(context: Context, scope: CoroutineScope, prepared: PreparedCore,
             tunProvider: TunProvider?, onFailure: (String) -> Unit): CoreSession = error("unused")
@@ -36,13 +40,47 @@ class CoreRegistryTest {
     @Test fun assignmentsAllowExplicitCoreSelection() {
         val settings = ProtocolCoreSettings(
             assignments = mapOf(
-                NodeType.VLESS to ProxyCore.XRAY,
-                NodeType.TROJAN to ProxyCore.XRAY
+                NodeType.VLESS to CoreSelectionMode.XRAY,
+                NodeType.TROJAN to CoreSelectionMode.XRAY
             )
         )
-        assertEquals(ProxyCore.XRAY, settings.coreFor(NodeType.VLESS))
-        assertEquals(ProxyCore.XRAY, settings.coreFor(NodeType.TROJAN))
-        assertEquals(ProxyCore.SING_BOX, settings.coreFor(NodeType.TUIC))
+        assertEquals(CoreSelectionMode.XRAY, settings.selectionModeFor(NodeType.VLESS))
+        assertEquals(CoreSelectionMode.XRAY, settings.selectionModeFor(NodeType.TROJAN))
+        assertEquals(CoreSelectionMode.SING_BOX, settings.selectionModeFor(NodeType.TUIC))
+    }
+
+    @Test fun autoPrefersSingBoxWhenBothBackendsSupportNode() {
+        val singBox = Backend(ProxyCore.SING_BOX, setOf(NodeType.VLESS))
+        val xray = Backend(ProxyCore.XRAY, setOf(NodeType.VLESS))
+        val registry = CoreRegistry(listOf(singBox, xray))
+        val node = Node("both", "node", NodeType.VLESS, "example.com", 443, "")
+
+        assertSame(singBox, registry.resolve(CoreSelectionMode.AUTO, node))
+    }
+
+    @Test fun autoChoosesPerNodeAndFallsBackToXrayOnlyWhenSingBoxDoesNotSupportIt() {
+        val singBox = Backend(ProxyCore.SING_BOX, setOf(NodeType.VLESS)) { it.id != "xray-only" }
+        val xray = Backend(ProxyCore.XRAY, setOf(NodeType.VLESS))
+        val registry = CoreRegistry(listOf(singBox, xray))
+        val both = Node("both", "both", NodeType.VLESS, "example.com", 443, "")
+        val xrayOnly = Node("xray-only", "xray", NodeType.VLESS, "example.com", 443, "")
+
+        assertEquals(ProxyCore.SING_BOX, registry.resolve(CoreSelectionMode.AUTO, both).id)
+        assertEquals(ProxyCore.XRAY, registry.resolve(CoreSelectionMode.AUTO, xrayOnly).id)
+    }
+
+    @Test fun explicitCoreDoesNotFallbackToTheOtherBackend() {
+        val singBox = Backend(ProxyCore.SING_BOX, setOf(NodeType.VLESS)) { it.id != "xray-only" }
+        val xray = Backend(ProxyCore.XRAY, setOf(NodeType.VLESS))
+        val registry = CoreRegistry(listOf(singBox, xray))
+        val node = Node("xray-only", "xray", NodeType.VLESS, "example.com", 443, "")
+
+        try {
+            registry.resolve(CoreSelectionMode.SING_BOX, node)
+            fail("Manual sing-box selection must keep its compatibility error")
+        } catch (error: IllegalArgumentException) {
+            assertTrue(error.message!!.contains("sing-box"))
+        }
     }
 
     @Test fun everyBackendMustExposeTheHevSocksInbound() {

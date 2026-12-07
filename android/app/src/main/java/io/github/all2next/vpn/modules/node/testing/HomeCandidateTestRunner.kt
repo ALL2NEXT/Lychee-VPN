@@ -131,7 +131,7 @@ internal class HomeCandidateTestRunner(
                             node = node,
                             hysteriaUpMbps = hysteriaUpMbps.value,
                             hysteriaDownMbps = hysteriaDownMbps.value,
-                            core = protocolCoreSettings.value.coreFor(node.type)
+                            selectionMode = protocolCoreSettings.value.selectionModeFor(node.type)
                         )
                         proxySession = session
                         val started = withTimeoutOrNull(PRE_VPN_TEST_SESSION_START_TIMEOUT_MS) {

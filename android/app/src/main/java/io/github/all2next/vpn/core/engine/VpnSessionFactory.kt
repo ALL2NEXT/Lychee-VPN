@@ -28,12 +28,14 @@ internal class VpnSessionFactory(
         settings: VpnRuntimeSettings,
         failoverNodes: List<Node> = emptyList()
     ): PreparedVpnSession = withContext(Dispatchers.IO) {
-        val backend = registry.resolve(settings.protocolCoreSettings.coreFor(node.type), node)
+        val backend = registry.resolve(settings.protocolCoreSettings.selectionModeFor(node.type), node)
         val outboundNodes = (listOf(node) + failoverNodes)
             .distinctBy(Node::id)
             .filter { candidate ->
-                settings.protocolCoreSettings.coreFor(candidate.type) == backend.id &&
-                    backend.supports(candidate)
+                runCatching {
+                    registry.resolve(settings.protocolCoreSettings.selectionModeFor(candidate.type), candidate)
+                        .id == backend.id
+                }.getOrDefault(false)
             }
         val reservations = mutableListOf(PortReservation())
         try {
