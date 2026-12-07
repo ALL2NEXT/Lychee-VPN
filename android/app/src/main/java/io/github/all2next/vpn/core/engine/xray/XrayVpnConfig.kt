@@ -143,11 +143,9 @@ internal object XrayVpnConfig {
             val strategy = ipFamilySettings.xrayTargetStrategy()
             base.getAsJsonArray("outbounds").forEach { element ->
                 val outbound = element.asJsonObject
-                if (outbound.get("protocol").asString == "freedom") {
-                    outbound.add("settings", JsonObject().apply { addProperty("targetStrategy", strategy) })
-                } else if (
-                    outbound.get("tag")?.asString == "proxy" ||
-                    outbound.get("tag")?.asString?.startsWith(FAILOVER_OUTBOUND_PREFIX) == true
+                val tag = outbound.get("tag")?.asString
+                if (outbound.get("protocol").asString == "freedom" ||
+                    tag == "proxy" || tag?.startsWith(FAILOVER_OUTBOUND_PREFIX) == true
                 ) {
                     val stream = outbound.getAsJsonObject("streamSettings") ?: JsonObject().also {
                         outbound.add("streamSettings", it)
@@ -160,7 +158,13 @@ internal object XrayVpnConfig {
                 addProperty("protocol", "dns")
                 addProperty("tag", "dns-out")
                 add("settings", JsonObject().apply {
-                    addProperty("nonIPQuery", "skip")
+                    add("rules", JsonArray().apply {
+                        add(JsonObject().apply {
+                            addProperty("action", "hijack")
+                            addProperty("qType", "1,28")
+                        })
+                        add(JsonObject().apply { addProperty("action", "direct") })
+                    })
                     addProperty("network", "tcp")
                     addProperty("address", AppConfig.VPN_DNS_PRIMARY)
                     addProperty("port", 53)

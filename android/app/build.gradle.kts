@@ -115,7 +115,7 @@ val singBoxCoreVersion = "1.14.8"
 val xraySourceDir = rootProject.file("../core/xray-core")
 val xrayRunnerDir = rootProject.file("native/xray-runner")
 val generatedXrayJniDir = layout.buildDirectory.dir("generated/xray/jniLibs")
-val xrayCoreVersion = "26.10.21"
+val xrayCoreVersion = "26.11.9"
 val hevSourceDir = rootProject.file("../hev-socks5-tunnel")
 val hevRunnerDir = rootProject.file("native/hev-runner")
 val generatedHevJniDir = layout.buildDirectory.dir("generated/hev/jniLibs")
@@ -272,6 +272,7 @@ val buildXrayCore = tasks.register<NativeBinaryBuildTask>("buildXrayCore") {
         exclude("build/**")
         exclude("release/**")
     })
+    inputs.property("xrayCoreVersion", xrayCoreVersion)
     inputs.files(fileTree(xrayRunnerDir) { exclude("*.exe") })
     inputs.files(fileTree(coreTunFdDir))
     inputs.property("ndkVersion", singBoxNdkVersion)
@@ -329,7 +330,7 @@ val buildXrayCore = tasks.register<NativeBinaryBuildTask>("buildXrayCore") {
                     "-trimpath",
                     "-buildvcs=false",
                     "-buildmode=pie",
-                    "-ldflags=-s -w -buildid= -checklinkname=0",
+                    "-ldflags=-s -w -buildid= -checklinkname=0 -extldflags=-Wl,--pack-dyn-relocs=android",
                     "-o",
                     output.absolutePath,
                     "."

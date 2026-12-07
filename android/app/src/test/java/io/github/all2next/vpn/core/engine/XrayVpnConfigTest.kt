@@ -21,6 +21,7 @@ import com.google.gson.JsonParser
 import org.junit.Assert.*
 import org.junit.Test
 import io.github.all2next.vpn.core.engine.xray.XrayVpnConfig
+import io.github.all2next.vpn.core.engine.xray.XrayConfigGenerator
 
 import io.github.all2next.vpn.core.engine.VpnRuntimeSettings
 import java.io.File
@@ -50,9 +51,17 @@ class XrayVpnConfigTest {
         assertEquals("proxy", result.getAsJsonArray("outbounds")[0].asJsonObject.get("tag").asString)
         assertFalse(rules.any { it.asJsonObject.has("network") })
         val dns = result.getAsJsonArray("outbounds").first { it.asJsonObject.get("tag").asString == "dns-out" }.asJsonObject
-        assertEquals("skip", dns.getAsJsonObject("settings").get("nonIPQuery").asString)
+        val dnsSettings = dns.getAsJsonObject("settings")
+        assertFalse(dnsSettings.has("nonIPQuery"))
+        val dnsRules = dnsSettings.getAsJsonArray("rules")
+        assertEquals("hijack", dnsRules[0].asJsonObject.get("action").asString)
+        assertEquals("1,28", dnsRules[0].asJsonObject.get("qType").asString)
+        assertEquals("direct", dnsRules[1].asJsonObject.get("action").asString)
         assertEquals("proxy", dns.getAsJsonObject("streamSettings").getAsJsonObject("sockopt").get("dialerProxy").asString)
         assertNotEquals("172.19.0.2", dns.getAsJsonObject("settings").get("address").asString)
+        val direct = result.getAsJsonArray("outbounds").first { it.asJsonObject.get("tag").asString == "direct" }.asJsonObject
+        assertFalse(direct.getAsJsonObject("settings")?.has("targetStrategy") == true)
+        assertTrue(direct.getAsJsonObject("streamSettings").getAsJsonObject("sockopt").has("domainStrategy"))
         assertFalse(result.toString().contains("bridge"))
     }
 
@@ -105,6 +114,21 @@ class XrayVpnConfigTest {
         val result = JsonParser.parseString(XrayVpnConfig.compose(base(), CoreRequest(node, 20800))).asJsonObject
         assertEquals(1, result.getAsJsonArray("inbounds").size())
         assertFalse(result.has("dns"))
+    }
+
+    @Test fun websocketHostUsesTheDedicatedXraySetting() {
+        val websocketNode = Node(
+            "websocket", "WebSocket", NodeType.VLESS, "server.example", 443,
+            "vless://00000000-0000-0000-0000-000000000001@server.example:443?type=ws&host=edge.example.com&path=%2Fws#WebSocket"
+        )
+        val result = JsonParser.parseString(
+            XrayConfigGenerator().generateTestConfig(websocketNode, 20800)
+        ).asJsonObject
+        val websocket = result.getAsJsonArray("outbounds")[0].asJsonObject
+            .getAsJsonObject("streamSettings").getAsJsonObject("wsSettings")
+
+        assertEquals("edge.example.com", websocket.get("host").asString)
+        assertFalse(websocket.has("headers"))
     }
 
     @Test fun batchUrlTestMapsEachSocksInboundToItsOwnOutbound() {

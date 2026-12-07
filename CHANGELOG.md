@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.1.3 — Xray 核心升级
+
+- 将 Android Xray 核心升级至官方 v26.11.9（`676eaf66f8f05d4d558ee7a74b4736623d3feeb9`），同步上游依赖、MPTCP 默认关闭修复及 Android packed relocations；迁移 DNS 规则、直连域名策略和 WebSocket Host 至新版配置语法并保持原行为。
+
 ## 4.1.2 — sing-box 核心升级
 
 - 将 Android sing-box 核心升级至官方 v1.14.8（`b5576563db0e9cd475f2140d40c269e99dab0085`），同步依赖更新及上游修复。

@@ -659,7 +659,7 @@ class XrayConfigGenerator {
             "tcp" -> settings.add("tcpSettings", createTcpSettings(headerType, host, path))
             "ws" -> settings.add("wsSettings", JsonObject().apply {
                 addProperty("path", path)
-                if (host.isNotBlank()) add("headers", JsonObject().apply { addProperty("Host", host) })
+                if (host.isNotBlank()) addProperty("host", host)
                 queryParamFirst(uri, "ed", "maxEarlyData", "max_early_data")
                     ?.toIntOrNull()?.takeIf { it > 0 }?.let { addProperty("maxEarlyData", it) }
                 queryParamFirst(uri, "eh", "earlyDataHeaderName", "early_data_header_name")
@@ -709,9 +709,7 @@ class XrayConfigGenerator {
             "tcp" -> settings.add("tcpSettings", createTcpSettings(headerType, host, path))
             "ws" -> settings.add("wsSettings", JsonObject().apply {
                 addProperty("path", path)
-                hostValues.firstOrNull()?.let { value ->
-                    add("headers", JsonObject().apply { addProperty("Host", value) })
-                }
+                hostValues.firstOrNull()?.let { addProperty("host", it) }
                 (parseJsonInt(vmess.get("ed")) ?: parseJsonInt(vmess.get("maxEarlyData")))
                     ?.takeIf { it > 0 }?.let { addProperty("maxEarlyData", it) }
                 (parseJsonString(vmess.get("eh")) ?: parseJsonString(vmess.get("earlyDataHeaderName")))
