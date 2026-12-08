@@ -1,9 +1,47 @@
 import { show } from "../shared/components/status.client.js";
 import { openAdminUsers } from "../modules/account/index.client.js";
-import { openAdminDevices } from "../modules/device/index.client.js";
+import { openVipCodes } from "../modules/membership/index.client.js";
 import { loadClientSecurityReports } from "../modules/security/index.client.js";
 import { loadSystemLogRecordingSettings, openSystemLogs } from "../modules/system-log/index.client.js";
 import { refreshCurrentAdminPanel, setAdminPanelAutoRefresh, syncAdminPanelAutoRefresh } from "./panel-refresh.client.js";
+
+const ADMIN_NAV_EXPANDED_KEY = 'admin.navigation-expanded.v1';
+let expandedAdminNavGroups = new Set(['dashboard']);
+
+function navigationGroups() {
+  return Array.from(document.querySelectorAll('.nav-group'));
+}
+
+function setNavigationGroupExpanded(group, expanded) {
+  const parent = group.querySelector('.nav-parent');
+  const submenu = group.querySelector('.nav-submenu');
+  if (parent) parent.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+  if (submenu) submenu.hidden = !expanded;
+}
+
+function applyNavigationExpandedGroups() {
+  navigationGroups().forEach(function(group) {
+    setNavigationGroupExpanded(group, expandedAdminNavGroups.has(group.dataset.navGroup));
+  });
+}
+
+function persistNavigationExpandedGroups() {
+  try {
+    window.localStorage.setItem(ADMIN_NAV_EXPANDED_KEY, JSON.stringify(Array.from(expandedAdminNavGroups)));
+  } catch (_) {}
+}
+
+function readNavigationExpandedGroups() {
+  try {
+    const stored = window.localStorage.getItem(ADMIN_NAV_EXPANDED_KEY);
+    if (stored == null) return new Set(['dashboard']);
+    const values = JSON.parse(stored);
+    const validNames = new Set(navigationGroups().map(function(group) { return group.dataset.navGroup; }));
+    return new Set(Array.isArray(values) ? values.filter(function(name) { return validNames.has(name); }) : []);
+  } catch (_) {
+    return new Set(['dashboard']);
+  }
+}
 
 export function activateTab(name) {
   const tab = document.querySelector('.tab-button[data-tab="' + name + '"]');
@@ -16,29 +54,34 @@ export function activateTab(name) {
     button.classList.toggle('active', active);
     button.setAttribute('aria-selected', active ? 'true' : 'false');
   });
-  document.querySelectorAll('.nav-group').forEach(function(group) {
-    const isChildTab = Array.from(group.querySelectorAll('.tab-button[data-tab]')).some(function(button) {
+
+  let activeGroupFound = false;
+  navigationGroups().forEach(function(group) {
+    const containsActiveTab = Array.from(group.querySelectorAll('.tab-button[data-tab]')).some(function(button) {
       return button.dataset.tab === name;
     });
-    if (!isChildTab) return;
-    const parent = group.querySelector('.nav-parent');
-    const submenu = group.querySelector('.nav-submenu');
-    group.classList.add('expanded');
-    if (parent) parent.setAttribute('aria-expanded', 'true');
-    if (submenu) submenu.hidden = false;
+    if (containsActiveTab) {
+      expandedAdminNavGroups.add(group.dataset.navGroup);
+      activeGroupFound = true;
+    }
   });
+  if (activeGroupFound) persistNavigationExpandedGroups();
+  applyNavigationExpandedGroups();
+
   document.querySelectorAll('.tab-panel').forEach(function(panel) {
     panel.classList.toggle('active', panel.dataset.panel === name);
   });
   syncAdminPanelAutoRefresh(name);
   if (name === 'users') openAdminUsers();
-  if (name === 'device-management') openAdminDevices();
+  if (name === 'vip-codes') openVipCodes();
   if (name === 'system-logs') openSystemLogs();
   if (name === 'environment-anomalies') void loadClientSecurityReports();
   if (name === 'system-log-settings') void loadSystemLogRecordingSettings();
 }
 
 export function initializeNavigation() {
+  expandedAdminNavGroups = readNavigationExpandedGroups();
+  applyNavigationExpandedGroups();
   document.getElementById('dashboardRefreshButton').addEventListener('click', function() {
     void refreshCurrentAdminPanel(false);
   });
@@ -51,13 +94,15 @@ export function initializeNavigation() {
       window.scrollTo({top: 0, behavior: 'auto'});
     };
   });
-  document.querySelectorAll('.nav-parent').forEach(function(button) {
+  navigationGroups().forEach(function(group) {
+    const button = group.querySelector('.nav-parent');
+    if (!button) return;
     button.onclick = function() {
-      const group = button.closest('.nav-group');
-      const submenu = group && group.querySelector('.nav-submenu');
       const expanded = button.getAttribute('aria-expanded') === 'true';
-      button.setAttribute('aria-expanded', expanded ? 'false' : 'true');
-      if (submenu) submenu.hidden = expanded;
+      if (expanded) expandedAdminNavGroups.delete(group.dataset.navGroup);
+      else expandedAdminNavGroups.add(group.dataset.navGroup);
+      setNavigationGroupExpanded(group, !expanded);
+      persistNavigationExpandedGroups();
     };
   });
 }

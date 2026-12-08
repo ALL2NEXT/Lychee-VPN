@@ -10,6 +10,10 @@ const { outputFiles: [testBundle] } = await build({
     contents: `
       export { initializeAdminUsers, loadAdminUsers, resetAdminUsers } from "./admin-ui/modules/account/index.client.js";
       export { initializeSettingsDrafts, fillState, clearSavedSettings, hasUnsavedAdminChanges } from "./admin-ui/app/settings.client.js";
+      export { initializeAdminDevices, isAdminDeviceManagementOpen, loadAdminDevices, openAdminDevices } from "./admin-ui/modules/device/index.client.js";
+      export { initializeVipCodes, loadVipCodes, openVipCodes } from "./admin-ui/modules/membership/index.client.js";
+      export { activateTab, initializeNavigation } from "./admin-ui/app/navigation.client.js";
+      export { setAdminToken } from "./admin-ui/core/session/admin-session.client.js";
     `,
     resolveDir: fileURLToPath(new URL('../', import.meta.url)),
   },
@@ -27,10 +31,16 @@ function element() {
   return {
     value: '', checked: false, disabled: false, textContent: '', innerHTML: '',
     children: [], dataset: {}, listeners: {}, open: false, style: {},
-    classList: { toggle(name, enabled) { if (enabled) classes.add(name); else classes.delete(name); } },
+    classList: {
+      toggle(name, enabled) { if (enabled) classes.add(name); else classes.delete(name); },
+      contains(name) { return classes.has(name); },
+    },
+    attributes: {},
     querySelector() { return null; }, querySelectorAll() { return []; },
     addEventListener(type, handler) { this.listeners[type] = handler; },
-    setAttribute() {}, focus() {},
+    setAttribute(name, value) { this.attributes[name] = String(value); },
+    getAttribute(name) { return this.attributes[name] ?? null; },
+    removeAttribute(name) { delete this.attributes[name]; }, focus() {},
     showModal() { this.open = true; }, close() { this.open = false; },
   };
 }
@@ -56,11 +66,29 @@ function harness(t) {
   const timers = new Map();
   let timerId = 0;
   const serverUsers = [{uid: 'a', nickname: 'Alice', accountType: 'formal', email: 'alice@example.test'}, {uid: 'b', nickname: 'Bob', accountType: 'banned', email: 'bob@example.test'}];
+  const serverSecurityAccounts = [{uid: 'a', devices: [{deviceId: 'device-linked-a', brand: 'Fixture', model: 'Phone', current: true, blocked: false}]}];
+  const serverDevices = [
+    {deviceId: 'device-linked-a', currentUid: 'a', currentAccountStatus: 'active', linkedUids: ['a', 'b'], historicalAccountCount: 2, activeBans: ['security:client_security_report'], activeBanCount: 1, blocked: true, brand: 'Fixture', model: 'Phone', androidVersion: '15', androidSdk: 35, appVersion: '1.0.0', createdAt: '2026-01-01', lastSeenAt: '2026-01-02'},
+    {deviceId: 'device-orphan', currentUid: null, currentAccountStatus: null, linkedUids: [], historicalAccountCount: 0, activeBans: [], activeBanCount: 0, brand: 'Fixture', model: 'Tablet', androidVersion: '14', androidSdk: 34, appVersion: '0.9.0', createdAt: '2025-01-01', lastSeenAt: '2025-01-02'},
+    {deviceId: 'device-banned', currentUid: 'b', currentAccountStatus: 'banned', linkedUids: ['b'], historicalAccountCount: 1, activeBans: ['admin:admin_device_ban'], activeBanCount: 1, blocked: true, brand: 'Fixture', model: 'Watch', androidVersion: '13', androidSdk: 33, appVersion: '0.8.0', createdAt: '2024-01-01', lastSeenAt: '2024-01-02'},
+  ];
+  const deviceOperations = [];
+  const vipCodes = [{code: 'fixture-vip-code', used: false, durationDays: 30, createdAt: '2026-01-01'}];
   const filterState = {enabled: false, status: 'active'};
   async function requestHandler(url, options) {
     if (url.endsWith('/state')) return {state: JSON.parse(options.body)};
-    if (url.endsWith('/security/accounts')) return {accounts: []};
+    if (url.endsWith('/security/accounts')) return {accounts: serverSecurityAccounts};
     if (url.endsWith('/users')) return {users: serverUsers};
+    if (url.endsWith('/devices?limit=1000')) return {devices: serverDevices};
+    if (url.endsWith('/devices/batch') && options.method === 'PATCH') {
+      const payload = JSON.parse(options.body);
+      deviceOperations.push(payload);
+      return {changedDeviceCount: payload.deviceIds.length};
+    }
+    if (url.endsWith('/vip-codes?limit=200')) return {codes: vipCodes};
+    if (url.endsWith('/vip-codes') && options.method === 'POST') {
+      return {codes: [{code: 'fixture-issued-vip-code', ...JSON.parse(options.body)}]};
+    }
     if (url.endsWith('/users/batch') && options.method === 'DELETE') {
       const { uids } = JSON.parse(options.body);
       for (let i = serverUsers.length - 1; i >= 0; i--) if (uids.includes(serverUsers[i].uid)) serverUsers.splice(i, 1);
@@ -93,7 +121,7 @@ function harness(t) {
         documentEvents.set(type, listeners);
       },
     },
-    window: {location: {origin: 'https://worker.test'}, addEventListener(type, handler) { windowEvents.set(type, handler); }},
+    window: {location: {origin: 'https://worker.test'}, localStorage: {getItem() { return null; }, setItem() {}}, addEventListener(type, handler) { windowEvents.set(type, handler); }},
     fetch: async (url, options = {}) => {
       calls.push({url, ...options});
       const data = await requestHandler(url, options);
@@ -104,11 +132,21 @@ function harness(t) {
   vm.runInContext(testBundle.text.replaceAll('__ADMIN_BASE_PATH__', '/local-admin'), context);
   const modules = context.modules;
   modules.initializeAdminUsers();
+  modules.initializeAdminDevices();
+  modules.initializeVipCodes();
   modules.initializeSettingsDrafts();
   modules.fillState({subscriptionGroups: [], settings: {}});
   t.after(() => modules.clearSavedSettings());
   return {
-    get, panels, calls, windowEvents, modules, filterState,
+    get, panels, calls, windowEvents, modules, filterState, deviceOperations,
+    dispatchAction(type, attribute, action, dataset = {}, checked = false) {
+      const actionElement = {
+        dataset, checked,
+        getAttribute(name) { return name === attribute ? action : null; },
+      };
+      dispatch(type, {closest(selector) { return selector === '[' + attribute + ']' ? actionElement : null; }});
+      return actionElement;
+    },
     changeUserFilter() {
       const control = { getAttribute: () => 'render' };
       dispatch('change', { closest: selector => selector === '[data-account-action]' ? control : null });
@@ -126,6 +164,231 @@ function harness(t) {
     },
   };
 }
+
+function extractNavigationGroup(nav, name) {
+  const marker = '<div class="nav-group" data-nav-group="' + name + '">';
+  const start = nav.indexOf(marker);
+  assert.notEqual(start, -1, 'missing navigation group: ' + name);
+  const contentStart = start + marker.length;
+  const divTags = /<\/?div\b[^>]*>/g;
+  divTags.lastIndex = contentStart;
+  let depth = 1;
+  let match;
+  while ((match = divTags.exec(nav))) {
+    if (match[0].startsWith('</')) depth -= 1;
+    else depth += 1;
+    if (depth === 0) return nav.slice(contentStart, match.index);
+  }
+  assert.fail('unterminated navigation group: ' + name);
+}
+
+function navigationHarness(savedGroups) {
+  const localStorage = new Map([['admin.navigation-expanded.v1', JSON.stringify(savedGroups)]]);
+  const groupDefinitions = {
+    dashboard: ['user-trends', 'traffic-trends', 'profile-ratio'],
+    'user-management': ['users', 'registration-control', 'vip-codes'],
+    'client-management': ['notifications', 'update-management', 'about-page'],
+    'security-center': ['environment-anomalies'],
+    'system-logs': ['system-logs', 'system-log-settings'],
+  };
+  const labels = {
+    'user-trends': '用户趋势', 'traffic-trends': '流量趋势', 'profile-ratio': '占比画像',
+    users: '用户总表', 'registration-control': '注册管理', 'vip-codes': 'VIP 卡密',
+    subscriptions: '订阅管理', notifications: '通知管理', 'update-management': '版本更新',
+    'about-page': '关于页', 'environment-anomalies': '环境异常', 'system-logs': '网络日志',
+    'system-log-settings': '记录控制',
+  };
+  const tabs = new Map(Object.keys(labels).map(name => {
+    const tab = element();
+    tab.dataset.tab = name;
+    tab.textContent = labels[name];
+    return [name, tab];
+  }));
+  const groups = Object.entries(groupDefinitions).map(([name, children]) => {
+    const group = element();
+    group.dataset.navGroup = name;
+    const parent = element();
+    const submenu = element();
+    group.querySelector = selector => selector === '.nav-parent' ? parent : selector === '.nav-submenu' ? submenu : null;
+    group.querySelectorAll = selector => selector === '.tab-button[data-tab]' ? children.map(child => tabs.get(child)) : [];
+    return group;
+  });
+  const single = element();
+  single.dataset.tab = 'subscriptions';
+  single.textContent = labels.subscriptions;
+  tabs.set('subscriptions', single);
+  const panels = Array.from(tabs.keys(), name => {
+    const panel = element();
+    panel.dataset.panel = name;
+    return panel;
+  });
+  const elements = new Map();
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, element());
+    return elements.get(id);
+  };
+  const bodyClasses = new Set();
+  const context = vm.createContext({
+    document: {
+      body: {classList: {toggle(name, enabled) { if (enabled) bodyClasses.add(name); else bodyClasses.delete(name); }}},
+      getElementById: get,
+      querySelector(selector) {
+        const tabName = selector.match(/^\.tab-button\[data-tab="([^"]+)"\]$/)?.[1];
+        return tabName ? tabs.get(tabName) || null : null;
+      },
+      querySelectorAll(selector) {
+        if (selector === '.nav-group') return groups;
+        if (selector === '.tab-button[data-tab]') return [...tabs.values()];
+        if (selector === '.tab-panel') return panels;
+        return [];
+      },
+    },
+    window: {
+      localStorage: {
+        getItem(key) { return localStorage.has(key) ? localStorage.get(key) : null; },
+        setItem(key, value) { localStorage.set(key, value); },
+      },
+      scrollTo() {},
+    },
+    setInterval() { return 1; },
+    clearInterval() {},
+  });
+  vm.runInContext(testBundle.text.replaceAll('__ADMIN_BASE_PATH__', '/local-admin'), context);
+  return {groups, tabs, panels, bodyClasses, localStorage, title: get('dashboardTitle'), modules: context.modules};
+}
+
+test('后台菜单层级、页面注册和设备弹窗符合目标结构', () => {
+  const moduleRoot = new URL('../admin-ui/modules/', import.meta.url);
+  const document = readFileSync(new URL('../admin-ui/layout/document.html', import.meta.url), 'utf8');
+  const nav = document.match(/<nav class="tab-nav"[\s\S]*?<\/nav>/)?.[0] || '';
+  const groupNames = Array.from(nav.matchAll(/data-nav-group="([^"]+)"/g), match => match[1]);
+  assert.deepEqual(groupNames, ['dashboard', 'user-management', 'client-management', 'security-center', 'system-logs']);
+  const expectedGroups = {
+    dashboard: ['user-trends', 'traffic-trends', 'profile-ratio'],
+    'user-management': ['users', 'registration-control', 'vip-codes'],
+    'client-management': ['notifications', 'update-management', 'about-page'],
+    'security-center': ['environment-anomalies'],
+    'system-logs': ['system-logs', 'system-log-settings'],
+  };
+  for (const [name, expected] of Object.entries(expectedGroups)) {
+    const group = extractNavigationGroup(nav, name);
+    assert.deepEqual(Array.from(group.matchAll(/data-tab="([^"]+)"/g), match => match[1]), expected);
+  }
+  const tabIds = Array.from(nav.matchAll(/data-tab="([^"]+)"/g), match => match[1]);
+  assert.deepEqual(tabIds, [
+    'user-trends', 'traffic-trends', 'profile-ratio', 'users', 'registration-control', 'vip-codes',
+    'subscriptions', 'notifications', 'update-management', 'about-page', 'environment-anomalies',
+    'system-logs', 'system-log-settings',
+  ]);
+  assert.match(nav, /class="tab-button nav-single"[^>]*data-tab="subscriptions"[^>]*>[\s\S]*?<span>订阅管理<\/span>/);
+  assert.match(nav, /客户端管理/);
+  assert.match(document, /data-session-action="logout">退出登录/);
+  assert.doesNotMatch(nav, /data-tab="device-management"/);
+
+  const pageFiles = readdirSync(moduleRoot, {recursive: true})
+    .filter(path => path.endsWith('.html') && path !== 'device/device-management-dialog.html');
+  const html = pageFiles.map(path => {
+    let content = readFileSync(new URL(path.replaceAll('\\', '/'), moduleRoot), 'utf8');
+    if (path === 'account/users.html') {
+      const dialog = readFileSync(new URL('device/device-management-dialog.html', moduleRoot), 'utf8');
+      content = content.replace('<!-- __DEVICE_MANAGEMENT_DIALOG__ -->', () => dialog);
+    }
+    return content;
+  }).join('');
+  const fullDocument = document.replace('<!-- __ADMIN_PANELS__ -->', () => html);
+  const panelIds = Array.from(fullDocument.matchAll(/data-panel="([^"]+)"/g), match => match[1]);
+  assert.deepEqual([...new Set(panelIds)].sort(), [...tabIds].sort());
+  assert.doesNotMatch(fullDocument, /data-panel="device-management"/);
+  assert.equal((fullDocument.match(/id="adminDeviceManagementDialog"/g) || []).length, 1);
+
+  const registration = readFileSync(new URL('registration/registration-control.html', moduleRoot), 'utf8');
+  const vipCodes = readFileSync(new URL('membership/vip-codes.html', moduleRoot), 'utf8');
+  assert.doesNotMatch(registration, /vipCodesTable|vipCodeCount|membership-action/);
+  assert.match(vipCodes, /data-panel="vip-codes"/);
+  assert.match(vipCodes, /vipCodesTable/);
+});
+
+test('导航保留多个展开分组、按页面展开当前分组并更新选中项和标题', () => {
+  const h = navigationHarness(['dashboard', 'system-logs']);
+  h.modules.initializeNavigation();
+  assert.equal(h.groups.find(group => group.dataset.navGroup === 'dashboard').querySelector('.nav-submenu').hidden, false);
+  assert.equal(h.groups.find(group => group.dataset.navGroup === 'system-logs').querySelector('.nav-submenu').hidden, false);
+  const userGroup = h.groups.find(group => group.dataset.navGroup === 'user-management');
+  userGroup.querySelector('.nav-parent').onclick();
+  assert.equal(userGroup.querySelector('.nav-submenu').hidden, false);
+  assert.deepEqual(JSON.parse(h.localStorage.get('admin.navigation-expanded.v1')).sort(), ['dashboard', 'system-logs', 'user-management']);
+
+  h.modules.activateTab('vip-codes');
+  assert.equal(h.tabs.get('vip-codes').getAttribute('aria-selected'), 'true');
+  assert.equal(h.title.textContent, 'VIP 卡密');
+  assert.equal(h.panels.find(panel => panel.dataset.panel === 'vip-codes').classList.contains('active'), true);
+  assert.equal(userGroup.querySelector('.nav-submenu').hidden, false);
+  h.modules.activateTab('subscriptions');
+  assert.equal(h.tabs.get('subscriptions').getAttribute('aria-selected'), 'true');
+  assert.equal(h.title.textContent, '订阅管理');
+  assert.equal(h.bodyClasses.has('subscriptions-fullscreen'), true);
+  assert.equal(userGroup.querySelector('.nav-submenu').hidden, false);
+});
+
+test('用户总表可按关联设备 ID 搜索账户，跨账户设备弹窗支持单台和批量封禁及解封', async () => {
+  const h = harness({after() {}});
+  assert.equal(await h.modules.loadAdminUsers(), true);
+  h.get('userAdminSearch').value = 'device-linked-a';
+  h.changeUserFilter();
+  assert.match(h.get('userAdminTable').innerHTML, /data-admin-user-row="a"/);
+  assert.doesNotMatch(h.get('userAdminTable').innerHTML, /data-admin-user-row="b"/);
+
+  h.dispatchAction('click', 'data-device-action', 'open');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.modules.isAdminDeviceManagementOpen(), true);
+  assert.match(h.get('adminDevicesTable').innerHTML, /device-linked-a/);
+  assert.match(h.get('adminDevicesTable').innerHTML, /device-orphan/);
+  assert.match(h.get('adminDevicesTable').innerHTML, /data-device-action="ban-device" data-device-id="device-linked-a"/);
+  assert.match(h.get('adminDevicesTable').innerHTML, /data-device-action="unban-device" data-device-id="device-banned"/);
+  assert.match(h.get('adminDevicesTable').innerHTML, /a、b/);
+
+  h.get('adminDeviceSearch').value = 'device-orphan';
+  h.dispatchAction('input', 'data-device-action', 'render');
+  assert.match(h.get('adminDevicesTable').innerHTML, /device-orphan/);
+  assert.doesNotMatch(h.get('adminDevicesTable').innerHTML, /device-linked-a/);
+  h.get('adminDeviceSearch').value = '';
+  h.dispatchAction('change', 'data-device-action', 'select-all', {}, true);
+  h.dispatchAction('click', 'data-device-action', 'ban');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(h.deviceOperations.at(-1).deviceIds.sort(), ['device-banned', 'device-linked-a', 'device-orphan']);
+  assert.equal(h.deviceOperations.at(-1).action, 'ban');
+  h.dispatchAction('change', 'data-device-action', 'select-all', {}, true);
+  h.dispatchAction('click', 'data-device-action', 'unban');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(h.deviceOperations.at(-1).deviceIds.sort(), ['device-banned', 'device-linked-a', 'device-orphan']);
+  assert.equal(h.deviceOperations.at(-1).action, 'unban');
+  h.dispatchAction('click', 'data-device-action', 'ban-device', {deviceId: 'device-orphan'});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(h.deviceOperations.at(-1).deviceIds, ['device-orphan']);
+  assert.equal(h.deviceOperations.at(-1).action, 'ban');
+  h.dispatchAction('click', 'data-device-action', 'unban-device', {deviceId: 'device-banned'});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(h.deviceOperations.at(-1).deviceIds, ['device-banned']);
+  assert.equal(h.deviceOperations.at(-1).action, 'unban');
+});
+
+test('VIP 卡密独立加载、发放和供手动刷新使用', async () => {
+  const h = harness({after() {}});
+  h.modules.setAdminToken('fixture-admin-session');
+  h.modules.openVipCodes();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(h.get('vipCodesTable').innerHTML, /fixture-vip-code/);
+  const listCalls = h.calls.filter(call => call.url.endsWith('/vip-codes?limit=200'));
+  assert.equal(listCalls.length, 1);
+
+  h.get('vipCodeCount').value = '2';
+  h.get('vipCodeDurationDays').value = '45';
+  h.dispatchAction('click', 'data-membership-action', 'issue');
+  await new Promise(resolve => setImmediate(resolve));
+  const issue = h.calls.find(call => call.url.endsWith('/vip-codes') && call.method === 'POST');
+  assert.deepEqual(JSON.parse(issue.body), {count: 2, durationDays: 45});
+  assert.equal(h.calls.filter(call => call.url.endsWith('/vip-codes?limit=200')).length, 2);
+});
 
 test('注册状态筛选已移除，封禁状态筛选仍可用', async t => {
   const h = harness(t);
@@ -150,7 +413,7 @@ test('注册状态筛选已移除，封禁状态筛选仍可用', async t => {
   assert.doesNotMatch(h.get('userAdminTable').innerHTML, /data-admin-user-row="b"/);
 });
 
-test('保存关于页时保留未提交的更新管理草稿', async t => {
+test('保存关于页时保留未提交的版本更新草稿', async t => {
   const h = harness(t);
   for (const panel of h.panels.values()) assert.equal(panel.dataset.settingsDirty, 'false');
   h.get('websiteUrl').value = 'https://example.test';

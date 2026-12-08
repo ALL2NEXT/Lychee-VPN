@@ -1,8 +1,9 @@
 import { hasAdminSession } from "../core/session/admin-session.client.js";
 import { show } from "../shared/components/status.client.js";
 import { isAdminUserBatchBusy, loadAdminUsers } from "../modules/account/index.client.js";
-import { isAdminDeviceBatchBusy, loadAdminDevices } from "../modules/device/index.client.js";
+import { isAdminDeviceBatchBusy, isAdminDeviceManagementOpen, loadAdminDevices } from "../modules/device/index.client.js";
 import { loadDashboard, refreshTrafficChart } from "../modules/dashboard/index.client.js";
+import { loadVipCodes } from "../modules/membership/index.client.js";
 import { loadAdminNotifications } from "../modules/notification/index.client.js";
 import { loadClientSecurityReports } from "../modules/security/index.client.js";
 import { isSubscriptionRefreshInFlight } from "../modules/subscription/index.client.js";
@@ -27,6 +28,11 @@ function currentAdminPanelName() {
   const panel = document.querySelector('.tab-panel.active[data-panel]');
   return panel ? panel.dataset.panel : '';
 }
+async function refreshAdminUsersPanel() {
+  if (!isAdminDeviceManagementOpen()) return loadAdminUsers(true);
+  const refreshed = await Promise.all([loadAdminUsers(true), loadAdminDevices(true)]);
+  return refreshed.every(Boolean);
+}
 function adminPanelRefreshBlockReason(panelName) {
   if (isSettingsRefreshBlocked(panelName)) {
     return '当前模块有未保存修改或正在保存，请稍后刷新';
@@ -34,7 +40,7 @@ function adminPanelRefreshBlockReason(panelName) {
   if (panelName === 'users' && isAdminUserBatchBusy()) {
     return '账户批量操作进行中，请稍后再刷新';
   }
-  if (panelName === 'device-management' && isAdminDeviceBatchBusy()) {
+  if (isAdminDeviceManagementOpen() && isAdminDeviceBatchBusy()) {
     return '设备批量操作进行中，请稍后再刷新';
   }
   const notificationEditor = document.getElementById('notificationEditor');
@@ -54,9 +60,9 @@ export async function refreshCurrentAdminPanel(automatic) {
     'user-trends': function() { return loadDashboard(); },
     'traffic-trends': function() { return refreshTrafficChart(); },
     'profile-ratio': function() { return loadDashboard(); },
-    'users': function() { return loadAdminUsers(true); },
-    'device-management': function() { return loadAdminDevices(true); },
+    'users': refreshAdminUsersPanel,
     'registration-control': function() { return refreshAdminSettingsPanel('registration-control'); },
+    'vip-codes': function() { return loadVipCodes(); },
     'subscriptions': function() { return refreshAdminSettingsPanel('subscriptions'); },
     'about-page': function() { return refreshAdminSettingsPanel('about-page'); },
     'update-management': function() { return refreshAdminSettingsPanel('update-management'); },

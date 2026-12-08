@@ -237,7 +237,7 @@
     .settings-save-bar { background: rgb(255 255 255 / 96%); border-color: var(--line); border-radius: 14px; box-shadow: 0 -4px 16px rgb(60 64 67 / 8%); backdrop-filter: blur(8px); }
     #status { color: var(--green); background: var(--surface); }
     #status:not(:empty) { padding-right: 32px; padding-left: 32px; border-bottom-color: var(--line); }
-    .source-settings-dialog, .subscription-permissions-dialog, .subscription-editor, .user-admin-column-dialog{
+    .source-settings-dialog, .subscription-permissions-dialog, .subscription-editor, .user-admin-column-dialog, .admin-device-management-dialog{
       color: var(--ink); background: var(--surface); border-color: var(--line); box-shadow: 0 8px 28px rgb(60 64 67 / 20%);
     }
     .user-admin-column-group { border-color: var(--line); background: var(--surface); }
@@ -249,7 +249,7 @@
     .user-admin-separation-note, .admin-device-account-status { color: var(--ink-muted); }
 
     .source-settings-dialog::backdrop, .subscription-permissions-dialog::backdrop,
-    .subscription-editor::backdrop, .user-admin-column-dialog::backdrop { background: rgb(32 33 36 / 48%); }
+    .subscription-editor::backdrop, .user-admin-column-dialog::backdrop, .admin-device-management-dialog::backdrop { background: rgb(32 33 36 / 48%); }
 
     .source-settings-dialog-header, .source-settings-dialog-actions { border-color: var(--line); }
     .source-settings-dialog-header h3, .user-admin-column-dialog-header h3{ color: var(--ink); }
@@ -294,8 +294,9 @@
     /* 关于页链接使用两列，给长网址留出可读空间。 */
     .about-links-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
-    /* 注册控制和关于页的白色内容区增加内边距，给表单与说明留出呼吸空间。 */
+    /* 注册管理和关于页的白色内容区增加内边距，给表单与说明留出呼吸空间。 */
     .tab-panel[data-panel="registration-control"] .settings-section,
+    .tab-panel[data-panel="vip-codes"] .settings-section,
     .tab-panel[data-panel="about-page"] .settings-section,
     .tab-panel[data-panel="update-management"] .settings-section {
       padding: clamp(16px, 2vw, 24px);

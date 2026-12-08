@@ -2,7 +2,6 @@ import { ADMIN_STATE_URL, headers, parseResponseJson, adminErrorMessage } from "
 import { show } from "../shared/components/status.client.js";
 import { fillAboutSettings, fillAppUpdateSettings, readAboutSettings, readAppUpdateSettings } from "../modules/configuration/index.client.js";
 import { fillRegistrationSettings, loadRegistrationCodes, readRegistrationSettings } from "../modules/registration/index.client.js";
-import { loadVipCodes } from "../modules/membership/index.client.js";
 import {
   loadSubscriptionTraffic, readSubscriptionGroups, renderSubscriptionGroups, setSavedSubscriptionGroups,
   updateSourceRowsMeta, validateSubscriptionGroupVersions,
@@ -259,7 +258,6 @@ export function fillState(state, section) {
     if (!section || section === 'registration-control') {
       fillRegistrationSettings(settings);
       loadRegistrationCodes();
-      loadVipCodes();
     }
   } finally {
     settingsFilling = false;

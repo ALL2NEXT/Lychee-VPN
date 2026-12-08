@@ -29,7 +29,7 @@ function renderVipCodes(codes) {
 
 export async function loadVipCodes() {
   const host = el('vipCodesTable');
-  if (!host || !hasAdminSession()) return;
+  if (!host || !hasAdminSession()) return false;
   try {
     const response = await fetch(ADMIN_API_BASE + '/vip-codes?limit=200', {
       headers: headers(),
@@ -38,9 +38,15 @@ export async function loadVipCodes() {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || ('HTTP ' + response.status));
     renderVipCodes(data.codes);
+    return true;
   } catch (error) {
     host.innerHTML = '<div class="error-state">VIP 卡密读取失败</div>';
+    return false;
   }
+}
+
+export function openVipCodes() {
+  void loadVipCodes();
 }
 
 async function issueVipCodes() {

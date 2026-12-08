@@ -70,6 +70,7 @@
      .admin-device-id { max-width: 320px; white-space: normal !important; overflow-wrap: anywhere; }
      .admin-device-id code, .admin-device-linked-uids { white-space: normal; overflow-wrap: anywhere; word-break: break-all; }
      .admin-device-account-status { color: #718099; font-size: 12px; }
+     .admin-device-row-actions button { margin: 0; padding: 7px 9px; }
      .user-admin-operations-panel { margin: 0; }
      .user-admin-operations-heading { display: grid; gap: 10px; margin-bottom: 12px; }
      .user-admin-operations-heading > div:first-child { display: grid; gap: 4px; }
@@ -102,7 +103,13 @@
      .user-admin-zero-filter.active { color: #174ea6; border-color: #1a73e8; background: #e6f4ea; }
 
      .user-admin-column-dialog { width: min(760px, calc(100vw - 32px)); max-width: none; max-height: calc(100vh - 48px); margin: auto; overflow: auto; padding: 22px; border: 1px solid #dadce0; border-radius: 14px; color: #202124; background: #ffffff; box-shadow: 0 20px 70px rgba(0, 0, 0, .45); }
+     .admin-device-management-dialog { box-sizing: border-box; width: min(1480px, calc(100vw - 48px)); max-width: none; max-height: calc(100dvh - 48px); margin: auto; overflow: hidden; padding: 22px; border: 1px solid #dadce0; border-radius: 14px; color: #202124; background: #ffffff; box-shadow: 0 20px 70px rgba(0, 0, 0, .45); }
+     .admin-device-management-dialog .user-admin-column-dialog-header { align-items: flex-start; margin-bottom: 12px; }
+     .admin-device-management-dialog .user-admin-column-dialog-header > div { min-width: 0; }
+     .admin-device-management-description { margin: 5px 0 0; font-size: 13px; }
+     .admin-device-management-dialog .traffic-detail-wrap { max-height: min(62vh, 680px); }
      .user-admin-column-dialog::backdrop { background: rgba(2, 6, 23, .62); }
+     .admin-device-management-dialog::backdrop { background: rgba(2, 6, 23, .62); }
      .user-admin-column-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
      .user-admin-column-dialog-header h3 { margin: 0; color: #202124; }
      .user-admin-column-dialog-header button, .user-admin-column-dialog-actions button { margin: 0; }

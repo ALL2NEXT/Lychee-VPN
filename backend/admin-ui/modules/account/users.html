@@ -26,7 +26,7 @@
           <div class="user-admin-filter-controls">
             <label class="user-admin-filter-field">
               <span>关键词</span>
-              <input id="userAdminSearch" type="search" placeholder="搜索 UID、昵称、邮箱、品牌或型号" data-account-action="render">
+              <input id="userAdminSearch" type="search" placeholder="搜索 UID、昵称、邮箱、设备 ID、品牌或型号" data-account-action="render">
             </label>
             <fieldset class="user-admin-filter-section">
               <legend>封禁状态</legend>
@@ -95,6 +95,7 @@
               <span id="userAdminSelectionCount" class="security-selection-count">已选择 0 个用户</span>
             </div>
             <div class="user-admin-header-actions">
+              <button class="secondary" type="button" data-device-action="open">跨账户设备管理</button>
               <button class="secondary" type="button" data-account-action="show-columns">列显示</button>
               <button class="secondary" type="button" data-account-action="export">导出当前结果</button>
             </div>
@@ -105,7 +106,7 @@
             <button id="userAdminBatchUnban" class="secondary" type="button" disabled data-account-action="unban">解封账户</button>
             <button id="userAdminBatchDelete" class="danger" type="button" disabled data-account-action="delete">删除账户</button>
           </div>
-          <p class="user-admin-separation-note">设备封禁请前往“设备管理”单独操作。</p>
+          <p class="user-admin-separation-note">账户封禁只影响账户；设备封禁请在跨账户设备管理中单独操作。</p>
         </section>
       </aside>
     </div>
@@ -128,4 +129,5 @@
       </div>
       <div id="userAdminDeviceSessionContent" class="user-admin-session-content"></div>
     </dialog>
+    <!-- __DEVICE_MANAGEMENT_DIALOG__ -->
   </section>

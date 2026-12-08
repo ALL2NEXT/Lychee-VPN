@@ -272,7 +272,7 @@ function syncAdminUserFilterControls() {
 function adminUserList() {
   const users = adminUserData && Array.isArray(adminUserData.users)
     ? adminUserData.users : [];
-  const search = String(value('userAdminSearch') || '').toLowerCase();
+  const search = String(value('userAdminSearch') || '').trim().toLowerCase();
   const statusFilters = selectedAdminUserFilters('status');
   const identityFilters = selectedAdminUserFilters('identity');
   const membershipFilters = selectedAdminUserFilters('membership');
@@ -282,7 +282,9 @@ function adminUserList() {
   const filtered = users.filter(function(user) {
     const identityType = user.identityType === 'bot' ? 'bot' : 'human';
     const deviceSearch = adminUserDevices(user).map(function(device) {
-      return [device.deviceId, device.brand, device.model, device.androidVersion, device.androidSdk, device.appVersion].join(' ');
+      return [device.deviceId, device.brand, device.model, device.androidVersion, device.androidSdk,
+        device.appVersion, device.current ? '当前设备 current' : '历史设备 historical',
+        device.blocked ? '设备封禁 blocked' : '设备正常', device.firstBoundAt, device.lastBoundAt, device.lastSeenAt].join(' ');
     }).join(' ');
     const searchable = [user.uid, user.nickname, user.email, user.brand, user.model,
       user.androidVersion, user.appVersion, user.registrationIp, user.accountType, identityType, deviceSearch,

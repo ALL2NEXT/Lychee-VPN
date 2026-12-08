@@ -1,1 +1,1 @@
-export { initializeVipCodes, loadVipCodes } from "./vip-codes.client.js";
+export { initializeVipCodes, loadVipCodes, openVipCodes } from "./vip-codes.client.js";
