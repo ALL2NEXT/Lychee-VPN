@@ -18,11 +18,6 @@
      .user-admin-sidebar, .user-admin-workspace { min-width: 0; }
      .user-admin-sidebar { display: grid; align-content: start; gap: 12px; }
      .user-admin-control-panel { min-width: 0; padding: 14px; background: #f8fafd; border: 1px solid #dadce0; border-radius: 10px; }
-     .user-admin-device-policy { margin-bottom: 12px; }
-     .user-admin-device-policy-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 10px 16px; }
-     .user-admin-device-policy-controls > label:not(.user-admin-filter-option) { display: grid; gap: 5px; color: #526078; font-size: 13px; }
-     .user-admin-device-policy-controls input[type="number"] { width: 100px; min-height: 36px; padding: 6px 8px; }
-     .user-admin-device-policy-controls button { margin: 0; }
      .user-admin-session-content { display: grid; gap: 12px; }
      .user-admin-session-summary { margin: 0; padding: 10px; border-radius: 8px; color: #526078; background: #f1f5fa; }
      .user-admin-session-limit { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; padding: 12px; border: 1px solid #d7e0ea; border-radius: 8px; }

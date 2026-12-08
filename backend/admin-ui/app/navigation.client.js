@@ -1,5 +1,5 @@
 import { show } from "../shared/components/status.client.js";
-import { openAdminUsers } from "../modules/account/index.client.js";
+import { openAdminDeviceLoginPolicy, openAdminUsers } from "../modules/account/index.client.js";
 import { loadAdminDevices } from "../modules/device/index.client.js";
 import { openVipCodes } from "../modules/membership/index.client.js";
 import { loadClientSecurityReports } from "../modules/security/index.client.js";
@@ -77,6 +77,7 @@ export function activateTab(name) {
     openAdminUsers();
     void loadAdminDevices();
   }
+  if (name === 'login-policy') openAdminDeviceLoginPolicy();
   if (name === 'vip-codes') openVipCodes();
   if (name === 'system-logs') openSystemLogs();
   if (name === 'environment-anomalies') void loadClientSecurityReports();

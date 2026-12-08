@@ -1,6 +1,6 @@
 import { hasAdminSession } from "../core/session/admin-session.client.js";
 import { show } from "../shared/components/status.client.js";
-import { isAdminUserBatchBusy, loadAdminUsers } from "../modules/account/index.client.js";
+import { isAdminUserBatchBusy, loadAdminDeviceLoginPolicy, loadAdminUsers } from "../modules/account/index.client.js";
 import { isAdminDeviceBatchBusy, loadAdminDevices } from "../modules/device/index.client.js";
 import { loadDashboard, refreshTrafficChart } from "../modules/dashboard/index.client.js";
 import { loadVipCodes } from "../modules/membership/index.client.js";
@@ -61,6 +61,7 @@ export async function refreshCurrentAdminPanel(automatic) {
     'profile-ratio': function() { return loadDashboard(); },
     'users': refreshAdminUsersPanel,
     'registration-control': function() { return refreshAdminSettingsPanel('registration-control'); },
+    'login-policy': function() { return loadAdminDeviceLoginPolicy(); },
     'vip-codes': function() { return loadVipCodes(); },
     'subscriptions': function() { return refreshAdminSettingsPanel('subscriptions'); },
     'about-page': function() { return refreshAdminSettingsPanel('about-page'); },

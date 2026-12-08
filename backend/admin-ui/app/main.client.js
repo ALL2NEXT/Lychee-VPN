@@ -1,4 +1,4 @@
-import { initializeAdminUsers, loadAdminUsers } from "../modules/account/index.client.js";
+import { initializeAdminDeviceLoginPolicy, initializeAdminUsers, loadAdminUsers } from "../modules/account/index.client.js";
 import {
   apiStatisticsCatalog, initializeApiStatistics, loadApiStatistics, loadApiStatisticsIfMissing, renderApiStatistics,
 } from "../modules/analytics/index.client.js";
@@ -24,6 +24,7 @@ initializeSystemLogs({
 });
 initializeApiStatistics();
 initializeAdminUsers();
+initializeAdminDeviceLoginPolicy();
 initializeAdminDevices({refreshAccounts: function() { return loadAdminUsers(true); }});
 initializeDashboard();
 initializeSubscriptionManager(function() { markSettingsDirty('subscriptions'); });

@@ -12,7 +12,6 @@ let adminUserSecuritySource = null;
 let adminUserSecurityIndex = new Map();
 let adminUserDeviceSessionUid = '';
 let adminUserDeviceSessionData = null;
-let adminDeviceLoginPolicyLoading = false;
 const adminUserSelection = new Set();
 const adminUserZeroFilters = {today: false, month: false, total: false};
 const ADMIN_USER_COLUMN_GROUPS = [
@@ -505,49 +504,6 @@ async function readAdminApi(path, options) {
   return data;
 }
 
-async function loadAdminDeviceLoginPolicy() {
-  if (adminDeviceLoginPolicyLoading) return;
-  adminDeviceLoginPolicyLoading = true;
-  try {
-    const data = await readAdminApi('/device-login-policy');
-    const policy = data.policy || {};
-    const enabled = el('deviceLoginLimitEnabled');
-    const standard = el('deviceLoginStandardLimit');
-    const vip = el('deviceLoginVipLimit');
-    if (enabled) enabled.checked = policy.enabled === true;
-    if (standard) standard.value = String(policy.standardMaxDevices || 3);
-    if (vip) vip.value = String(policy.vipMaxDevices || 5);
-  } catch (error) {
-    show(error.message || '设备登录策略读取失败', true);
-  } finally {
-    adminDeviceLoginPolicyLoading = false;
-  }
-}
-
-async function saveAdminDeviceLoginPolicy() {
-  const standardMaxDevices = Number(value('deviceLoginStandardLimit'));
-  const vipMaxDevices = Number(value('deviceLoginVipLimit'));
-  if (![standardMaxDevices, vipMaxDevices].every(function(count) {
-    return Number.isSafeInteger(count) && count >= 1 && count <= 1000;
-  })) {
-    show('普通用户和 VIP 用户上限都必须是 1 至 1000 的整数', true);
-    return;
-  }
-  try {
-    await readAdminApi('/device-login-policy', {
-      method: 'PATCH',
-      body: JSON.stringify({
-        enabled: Boolean(el('deviceLoginLimitEnabled') && el('deviceLoginLimitEnabled').checked),
-        standardMaxDevices: standardMaxDevices,
-        vipMaxDevices: vipMaxDevices,
-      }),
-    });
-    show('设备登录策略已保存');
-  } catch (error) {
-    show(error.message || '设备登录策略保存失败', true);
-  }
-}
-
 function formatSessionDate(value) {
   return String(value || '').replace('T', ' ').replace(/(?:Z|[+-]\d{2}:\d{2})$/, '').slice(0, 19) || '暂无';
 }
@@ -804,7 +760,6 @@ export function isAdminUserBatchBusy() {
 }
 
 export function openAdminUsers() {
-  void loadAdminDeviceLoginPolicy();
   if (!adminUserData && !adminUserLoading) void loadAdminUsers();
 }
 
@@ -815,7 +770,6 @@ export function initializeAdminUsers() {
     'select-all': function(input) { toggleAllAdminUsers(input.checked); },
   });
   bindActions('click', 'data-account-action', {
-    'save-device-policy': saveAdminDeviceLoginPolicy,
     'open-device-sessions': function(button) { void openAdminUserDeviceSessions(button.dataset.userUid); },
     'close-device-sessions': closeAdminUserDeviceSessions,
     'save-user-device-limit': function() { void saveAdminUserDeviceLimit(false); },

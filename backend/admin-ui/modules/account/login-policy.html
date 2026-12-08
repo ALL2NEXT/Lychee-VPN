@@ -1,0 +1,16 @@
+  <section class="card tab-panel" role="tabpanel" data-panel="login-policy">
+    <section class="user-admin-control-panel account-login-policy" aria-labelledby="deviceLoginPolicyTitle">
+      <div class="user-admin-operations-heading">
+        <div>
+          <h3 id="deviceLoginPolicyTitle">登录策略</h3>
+          <span class="user-admin-separation-note">限制有效登录会话的设备数；已有会话会保留，超额后需用户自行选择退出设备。</span>
+        </div>
+        <div class="user-admin-device-policy-controls">
+          <label class="user-admin-filter-option"><input id="deviceLoginLimitEnabled" type="checkbox">启用设备数量限制</label>
+          <label>普通用户上限 <input id="deviceLoginStandardLimit" type="number" min="1" max="1000" value="3"> 台</label>
+          <label>VIP 用户上限 <input id="deviceLoginVipLimit" type="number" min="1" max="1000" value="5"> 台</label>
+          <button type="button" data-login-policy-action="save">保存策略</button>
+        </div>
+      </div>
+    </section>
+  </section>

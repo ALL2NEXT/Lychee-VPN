@@ -3,7 +3,7 @@ import { setAdminToken } from "../core/session/admin-session.client.js";
 import { show } from "../shared/components/status.client.js";
 import { el } from "../shared/util/dom.client.js";
 import { bindActions } from "../shared/util/actions.client.js";
-import { isAdminUserBatchBusy, resetAdminUsers } from "../modules/account/index.client.js";
+import { isAdminUserBatchBusy, resetAdminDeviceLoginPolicy, resetAdminUsers } from "../modules/account/index.client.js";
 import { resetApiStatistics } from "../modules/analytics/index.client.js";
 import { loadDashboard } from "../modules/dashboard/index.client.js";
 import { isAdminDeviceBatchBusy, resetAdminDevices } from "../modules/device/index.client.js";
@@ -83,6 +83,7 @@ export function initializeAdminSession() {
     setAdminToken('');
     clearSavedSettings();
     resetAdminUsers();
+    resetAdminDeviceLoginPolicy();
     resetAdminDevices();
     resetAdminNotifications();
     stopAdminPanelAutoRefresh();
