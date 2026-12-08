@@ -1,4 +1,4 @@
-import type { RequestUserIdentity, SystemLogDraft } from "../../shared/observability.ts";
+import type { RequestUserIdentity, SystemLogDraft, SystemLogRecordingSettings } from "../../shared/observability.ts";
 import type { ConfigStore, Database } from "../storage/contracts.ts";
 
 // Bindings can be absent in local tools; services retain their runtime checks.
@@ -12,6 +12,8 @@ export interface Env {
   /** Base64 PKCS#8 RSA private key; provision as a secret, never in the APK. */
   CLIENT_TRANSPORT_PRIVATE_KEY?: string;
   __systemLogSink?: (entry: SystemLogDraft) => void;
+  __systemLogTaskSink?: (task: Promise<unknown>) => void;
+  __systemLogRecordingSettings?: SystemLogRecordingSettings;
   __requestUserSink?: (identity: RequestUserIdentity) => void;
 }
 

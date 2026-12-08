@@ -29,4 +29,5 @@ export interface ConfigStore {
     expirationTtl?: number;
   }): Promise<void>;
   delete(key: string): Promise<void>;
+  listKeys?(prefix: string): Promise<string[]>;
 }

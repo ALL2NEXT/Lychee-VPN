@@ -5,6 +5,7 @@
         <button id="systemLogSettingsTabSources" class="system-log-settings-tab active" type="button" role="tab" aria-selected="true" aria-controls="systemLogSettingsPanelSources" tabindex="0" data-system-log-settings-tab="sources">来源控制</button>
         <button id="systemLogSettingsTabSchedule" class="system-log-settings-tab" type="button" role="tab" aria-selected="false" aria-controls="systemLogSettingsPanelSchedule" tabindex="-1" data-system-log-settings-tab="schedule">时间控制</button>
         <button id="systemLogSettingsTabDetails" class="system-log-settings-tab" type="button" role="tab" aria-selected="false" aria-controls="systemLogSettingsPanelDetails" tabindex="-1" data-system-log-settings-tab="details">入站详细内容</button>
+        <button id="systemLogSettingsTabOutboundDetails" class="system-log-settings-tab" type="button" role="tab" aria-selected="false" aria-controls="systemLogSettingsPanelOutboundDetails" tabindex="-1" data-system-log-settings-tab="outbound-details">出站详细内容</button>
         <button id="systemLogSettingsTabConfigured" class="system-log-settings-tab" type="button" role="tab" aria-selected="false" aria-controls="systemLogSettingsPanelConfigured" tabindex="-1" data-system-log-settings-tab="configured">已预设端点</button>
         <button id="systemLogSettingsTabUnconfigured" class="system-log-settings-tab" type="button" role="tab" aria-selected="false" aria-controls="systemLogSettingsPanelUnconfigured" tabindex="-1" data-system-log-settings-tab="unconfigured">未预设端点</button>
       </div>
@@ -33,11 +34,22 @@
       <section id="systemLogSettingsPanelDetails" class="system-log-settings-panel" role="tabpanel" aria-labelledby="systemLogSettingsTabDetails" data-system-log-settings-panel="details" tabindex="0" hidden>
         <div class="system-log-settings-content">
           <fieldset class="system-log-detail-settings" aria-label="入站详细内容">
-            <div class="system-log-detail-option"><span><strong>完整 URL</strong></span><label class="system-log-record-toggle" title="记录完整 URL"><input type="checkbox" data-system-log-detail="requestUrl" disabled aria-label="记录完整 URL"><i aria-hidden="true"></i></label></div>
-            <div class="system-log-detail-option"><span><strong>请求头</strong></span><label class="system-log-record-toggle" title="记录请求头"><input type="checkbox" data-system-log-detail="requestHeaders" disabled aria-label="记录请求头"><i aria-hidden="true"></i></label></div>
-            <div class="system-log-detail-option"><span><strong>请求体</strong></span><label class="system-log-record-toggle" title="记录请求体"><input type="checkbox" data-system-log-detail="requestBody" disabled aria-label="记录请求体"><i aria-hidden="true"></i></label></div>
-            <div class="system-log-detail-option"><span><strong>响应头</strong></span><label class="system-log-record-toggle" title="记录响应头"><input type="checkbox" data-system-log-detail="responseHeaders" disabled aria-label="记录响应头"><i aria-hidden="true"></i></label></div>
-            <div class="system-log-detail-option"><span><strong>响应体</strong></span><label class="system-log-record-toggle" title="记录响应体"><input type="checkbox" data-system-log-detail="responseBody" disabled aria-label="记录响应体"><i aria-hidden="true"></i></label></div>
+            <div class="system-log-detail-option"><span><strong>完整 URL</strong></span><label class="system-log-record-toggle" title="记录完整 URL"><input type="checkbox" data-system-log-detail="requestUrl" data-system-log-detail-category="request" disabled aria-label="记录入站完整 URL"><i aria-hidden="true"></i></label></div>
+            <div class="system-log-detail-option"><span><strong>请求头</strong></span><label class="system-log-record-toggle" title="记录请求头"><input type="checkbox" data-system-log-detail="requestHeaders" data-system-log-detail-category="request" disabled aria-label="记录入站请求头"><i aria-hidden="true"></i></label></div>
+            <div class="system-log-detail-option"><span><strong>请求体</strong></span><label class="system-log-record-toggle" title="记录请求体"><input type="checkbox" data-system-log-detail="requestBody" data-system-log-detail-category="request" disabled aria-label="记录入站请求体"><i aria-hidden="true"></i></label></div>
+            <div class="system-log-detail-option"><span><strong>响应头</strong></span><label class="system-log-record-toggle" title="记录响应头"><input type="checkbox" data-system-log-detail="responseHeaders" data-system-log-detail-category="request" disabled aria-label="记录入站响应头"><i aria-hidden="true"></i></label></div>
+            <div class="system-log-detail-option"><span><strong>响应体</strong></span><label class="system-log-record-toggle" title="记录响应体"><input type="checkbox" data-system-log-detail="responseBody" data-system-log-detail-category="request" disabled aria-label="记录入站响应体"><i aria-hidden="true"></i></label></div>
+          </fieldset>
+        </div>
+      </section>
+      <section id="systemLogSettingsPanelOutboundDetails" class="system-log-settings-panel" role="tabpanel" aria-labelledby="systemLogSettingsTabOutboundDetails" data-system-log-settings-panel="outbound-details" tabindex="0" hidden>
+        <div class="system-log-settings-content">
+          <fieldset class="system-log-detail-settings" aria-label="出站详细内容">
+            <div class="system-log-detail-option"><span><strong>完整 URL</strong></span><label class="system-log-record-toggle" title="记录完整 URL"><input type="checkbox" data-system-log-detail="requestUrl" data-system-log-detail-category="outbound" disabled aria-label="记录出站完整 URL"><i aria-hidden="true"></i></label></div>
+            <div class="system-log-detail-option"><span><strong>请求头</strong></span><label class="system-log-record-toggle" title="记录请求头"><input type="checkbox" data-system-log-detail="requestHeaders" data-system-log-detail-category="outbound" disabled aria-label="记录出站请求头"><i aria-hidden="true"></i></label></div>
+            <div class="system-log-detail-option"><span><strong>请求体</strong></span><label class="system-log-record-toggle" title="记录请求体"><input type="checkbox" data-system-log-detail="requestBody" data-system-log-detail-category="outbound" disabled aria-label="记录出站请求体"><i aria-hidden="true"></i></label></div>
+            <div class="system-log-detail-option"><span><strong>响应头</strong></span><label class="system-log-record-toggle" title="记录响应头"><input type="checkbox" data-system-log-detail="responseHeaders" data-system-log-detail-category="outbound" disabled aria-label="记录出站响应头"><i aria-hidden="true"></i></label></div>
+            <div class="system-log-detail-option"><span><strong>响应体</strong></span><label class="system-log-record-toggle" title="记录响应体"><input type="checkbox" data-system-log-detail="responseBody" data-system-log-detail-category="outbound" disabled aria-label="记录出站响应体"><i aria-hidden="true"></i></label></div>
           </fieldset>
         </div>
       </section>

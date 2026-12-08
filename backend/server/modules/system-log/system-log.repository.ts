@@ -14,8 +14,10 @@ function normalizeDraft(entry: SystemLogDraft) {
   return {
     occurredAt: truncate(entry.occurredAt || beijingTimestamp(), 40),
     category: entry.category,
+    logId: truncate(entry.logId || crypto.randomUUID(), 96),
     requestId: truncate(entry.requestId, 96),
     actor: truncate(entry.actor, 64),
+    host: truncate(entry.host, 255),
     method: truncate(entry.method, 16).toUpperCase(),
     path: truncate(entry.path, 300),
     status: Number.isInteger(entry.status) ? Number(entry.status) : null,
@@ -48,19 +50,19 @@ function splitPayload(serialized: string) {
 
 async function writeSystemLogPayload(
   db: Database,
-  requestId: string,
+  logId: string,
   occurredAt: string,
   capture: SystemLogHttpCapture,
 ) {
-  const id = truncate(requestId, 96);
+  const id = truncate(logId, 96);
   if (!id) return;
   const parts = splitPayload(JSON.stringify(capture));
-  await db.prepare("DELETE FROM system_log_payload_parts_mb WHERE request_id = ?").bind(id).run();
+  await db.prepare("DELETE FROM system_log_payload_parts_mb WHERE log_id = ?").bind(id).run();
   for (let start = 0; start < parts.length; start += 2) {
     const statements = parts.slice(start, start + 2).map((content, index) =>
       db.prepare(
         `INSERT INTO system_log_payload_parts_mb (
-          request_id, occurred_at, part_index, part_count, content
+          log_id, occurred_at, part_index, part_count, content
         ) VALUES (?, ?, ?, ?, ?)`,
       ).bind(id, occurredAt, start + index, parts.length, content));
     await db.batch(statements);
@@ -68,37 +70,37 @@ async function writeSystemLogPayload(
 }
 
 export async function insertSystemLogEntries(db: Database, entries: SystemLogDraft[]) {
-  const statements = entries.map((entry) => {
-    const value = normalizeDraft(entry);
+  const normalized = entries.map((entry) => ({ entry, value: normalizeDraft(entry) }));
+  const statements = normalized.map(({ value }) => {
     return db.prepare(
       `INSERT INTO system_logs_mb (
-        occurred_at, category, request_id, actor, method, path,
+        log_id, host, occurred_at, category, request_id, actor, method, path,
         status, duration_ms, ip, user_agent, message, details,
         user_uid, device_id, identity_source
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
-      value.occurredAt, value.category, value.requestId, value.actor,
+      value.logId, value.host, value.occurredAt, value.category, value.requestId, value.actor,
       value.method, value.path, value.status, value.durationMs,
       value.ip, value.userAgent, value.message, value.details,
       value.userUid, value.deviceId, value.identitySource,
     );
   });
   await db.batch(statements);
-  for (const entry of entries) {
-    if (entry.category === "request" && entry.capture) {
-      await writeSystemLogPayload(db, entry.requestId || "", entry.occurredAt || beijingTimestamp(), entry.capture);
+  for (const { entry, value } of normalized) {
+    if (entry.capture) {
+      await writeSystemLogPayload(db, value.logId, value.occurredAt, entry.capture);
     }
   }
 }
 
-export async function readSystemLogPayload(env: Env, requestId: unknown) {
-  const id = truncate(requestId, 96);
+export async function readSystemLogPayload(env: Env, logId: unknown) {
+  const id = truncate(logId, 96);
   if (!id) return { ok: true, payload: null as SystemLogHttpCapture | null };
   const db = await ensureUserSchema(env);
   const result = await db.prepare(
     `SELECT part_index, part_count, content
      FROM system_log_payload_parts_mb
-     WHERE request_id = ?
+     WHERE log_id = ?
      ORDER BY part_index ASC`,
   ).bind(id).all<{ part_index: number; part_count: number; content: string }>();
   const rows = result.results || [];
@@ -243,7 +245,7 @@ export async function readSystemLogs(
     db.prepare(`SELECT COUNT(*) AS total FROM system_logs_mb ${where}`)
       .bind(...bindings).first<{ total: number }>(),
     db.prepare(
-      `SELECT id, occurred_at, category, request_id, actor, method, path,
+      `SELECT id, log_id, host, occurred_at, category, request_id, actor, method, path,
         status, duration_ms, ip, user_agent, message, details, user_uid, device_id, identity_source
        FROM system_logs_mb ${where}
        ORDER BY occurred_at DESC, id DESC LIMIT ? OFFSET ?`,
@@ -252,6 +254,8 @@ export async function readSystemLogs(
   ]);
   const records: SystemLogRecord[] = (rows.results || []).map((row) => ({
     id: Number(row.id),
+    logId: String(row.log_id || ""),
+    host: String(row.host || ""),
     occurredAt: String(row.occurred_at || ""),
     category: row.category as SystemLogCategory,
     requestId: String(row.request_id || ""),
@@ -304,31 +308,15 @@ export async function deleteSystemLogs(env: Env, rawIds: unknown) {
   const ids = [...new Set(rawIds as number[])];
   const placeholders = ids.map(() => "?").join(", ");
   const db = await ensureUserSchema(env);
-  const relatedLogs = await db.prepare(
-    `SELECT DISTINCT request_id FROM system_logs_mb
-     WHERE id IN (${placeholders}) AND request_id <> ''`,
-  ).bind(...ids).all<{ request_id: string }>();
-  const requestIds = [...new Set((relatedLogs.results || [])
-    .map((row) => String(row.request_id || ""))
-    .filter(Boolean))];
-
   const statements = [
+    db.prepare(
+      `DELETE FROM system_log_payload_parts_mb
+       WHERE log_id IN (SELECT log_id FROM system_logs_mb WHERE id IN (${placeholders}))`,
+    ).bind(...ids),
     db.prepare(`DELETE FROM system_logs_mb WHERE id IN (${placeholders})`).bind(...ids),
   ];
-  if (requestIds.length > 0) {
-    const requestPlaceholders = requestIds.map(() => "?").join(", ");
-    // 只清理本次删除涉及、且已经没有关联日志的载荷，避免全表扫描。
-    statements.push(db.prepare(
-      `DELETE FROM system_log_payload_parts_mb
-       WHERE request_id IN (${requestPlaceholders})
-         AND NOT EXISTS (
-           SELECT 1 FROM system_logs_mb
-           WHERE system_logs_mb.request_id = system_log_payload_parts_mb.request_id
-         )`,
-    ).bind(...requestIds));
-  }
   const results = await db.batch(statements);
-  return Number(results[0]?.meta?.changes) || 0;
+  return Number(results[1]?.meta?.changes) || 0;
 }
 
 export async function deleteAllSystemLogs(env: Env) {

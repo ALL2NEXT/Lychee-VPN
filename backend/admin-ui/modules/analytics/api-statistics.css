@@ -25,3 +25,4 @@
      .api-statistics-endpoint-count { color: #718096; font-size: 12px; font-variant-numeric: tabular-nums; }
      .api-statistics-endpoint-state { padding: 14px 8px; color: #718096; font-size: 12px; line-height: 1.45; }
      .api-statistics-endpoint-state.error { color: #bd2028; }
+     .api-statistics-endpoint-section-title { padding: 12px 8px 4px; color: #526171; font-size: 12px; font-weight: 700; }

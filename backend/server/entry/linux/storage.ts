@@ -128,6 +128,7 @@ class SqliteConfigStore implements ConfigStore {
   private readonly readStatement: SqliteStatement;
   private readonly writeStatement: SqliteStatement;
   private readonly deleteStatement: SqliteStatement;
+  private readonly listStatement: SqliteStatement;
 
   constructor(database: DatabaseSync) {
     database.exec(`
@@ -145,6 +146,9 @@ class SqliteConfigStore implements ConfigStore {
        ON CONFLICT(key) DO UPDATE SET value = excluded.value, expires_at = excluded.expires_at`,
     );
     this.deleteStatement = database.prepare("DELETE FROM linux_config_kv WHERE key = ?");
+    this.listStatement = database.prepare(
+      "SELECT key FROM linux_config_kv WHERE substr(key, 1, length(?)) = ? ORDER BY key",
+    );
   }
 
   get(key: string): Promise<string | null>;
@@ -172,6 +176,10 @@ class SqliteConfigStore implements ConfigStore {
 
   async delete(key: string) {
     this.deleteStatement.run(key);
+  }
+
+  async listKeys(prefix: string) {
+    return (this.listStatement.all(prefix, prefix) as { key: string }[]).map((row) => row.key);
   }
 }
 

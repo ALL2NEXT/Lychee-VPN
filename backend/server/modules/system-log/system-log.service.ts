@@ -5,14 +5,13 @@ import type { SystemLogDraft } from "../../shared/observability.ts";
 import { isSystemLogEntryRecordingEnabled } from "./system-log-settings.domain.ts";
 import { readSystemLogRecordingSettings } from "./system-log-settings.repository.ts";
 import { insertSystemLogEntries } from "./system-log.repository.ts";
-import type { SystemLogRecordingSettings } from "./system-log.types.ts";
 
 export { deleteAllSystemLogs, deleteSystemLogs, pruneSystemLogs, readSystemLogPayload, readSystemLogs } from "./system-log.repository.ts";
 
-export async function writeSystemLogs(env: Env, entries: SystemLogDraft[], recordingSettings?: SystemLogRecordingSettings) {
+export async function writeSystemLogs(env: Env, entries: SystemLogDraft[]) {
   if (!entries.length || !env.USERS_DB) return;
   try {
-    const settings = recordingSettings || await readSystemLogRecordingSettings(env);
+    const settings = await readSystemLogRecordingSettings(env);
     const enabledEntries = entries.filter((entry) => isSystemLogEntryRecordingEnabled(settings, entry));
     if (enabledEntries.length) await insertSystemLogEntries(await ensureUserSchema(env), enabledEntries);
   } catch (error) {

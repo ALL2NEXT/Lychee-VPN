@@ -1,5 +1,5 @@
 import type { Env } from "../../../infrastructure/runtime/env.ts";
-import { observedFetch } from "../../../infrastructure/runtime/observability.ts";
+import { observedFetch } from "../../system-log/index.ts";
 import { decodeExternalSubscriptionContent } from "../format/content.ts";
 import { normalizeRemoteUrl } from "../format/index.ts";
 import { decodeBase64, encodeBase64 } from "../format/text.ts";

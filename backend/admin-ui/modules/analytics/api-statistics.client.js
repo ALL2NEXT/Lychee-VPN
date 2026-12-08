@@ -90,9 +90,9 @@ function apiStatisticsPathSpecificity(path) {
   }, 0);
 }
 
-function apiStatisticsEndpointIsEnabled(endpointPath) {
+function apiStatisticsEndpointIsEnabled(category, endpointPath) {
   const endpointRecording = getSystemLogRecordingState().settings?.endpointRecording || {};
-  return endpointRecording[endpointPath] !== false;
+  return endpointRecording[category + ':' + endpointPath] !== false;
 }
 
 function apiStatisticsApplyCounts(loggedEndpoints) {
@@ -144,14 +144,16 @@ function apiStatisticsBuildTree(endpoints) {
   return root;
 }
 
-function apiStatisticsRouteMarkup(route) {
+function apiStatisticsRouteMarkup(route, category) {
   const displayPath = route.displayPath || route.path;
-  const endpointPath = String(route.path || '/');
-  const checked = apiStatisticsEndpointIsEnabled(endpointPath);
+  const rawPath = String(route.path || '/');
+  const endpointPath = category === 'outbound' ? rawPath.replace(/^\//, '') : rawPath;
+  const ruleKey = category + ':' + endpointPath;
+  const checked = apiStatisticsEndpointIsEnabled(category, endpointPath);
   const { settings, loading } = getSystemLogRecordingState();
   const disabled = !settings || loading;
   return '<div class="api-statistics-endpoint-item"><span class="api-statistics-endpoint-icon" aria-hidden="true">&#x25c9;</span><span class="api-statistics-endpoint-path" title="' + esc(endpointPath) + '">' + esc(displayPath) + '</span><span class="api-statistics-endpoint-count">' +
-    route.requestCount.toLocaleString() + '</span><label class="system-log-record-toggle" title="记录此端点"><input type="checkbox" data-system-log-endpoint="' + esc(endpointPath) + '" aria-label="记录端点 ' + esc(endpointPath) + '"' + (checked ? ' checked' : '') + (disabled ? ' disabled' : '') + '><i aria-hidden="true"></i></label></div>';
+    route.requestCount.toLocaleString() + '</span><label class="system-log-record-toggle" title="记录此端点"><input type="checkbox" data-system-log-endpoint="' + esc(ruleKey) + '" aria-label="记录端点 ' + esc(ruleKey) + '"' + (checked ? ' checked' : '') + (disabled ? ' disabled' : '') + '><i aria-hidden="true"></i></label></div>';
 }
 
 function apiStatisticsEntriesMarkup(node, category) {
@@ -164,7 +166,7 @@ function apiStatisticsEntriesMarkup(node, category) {
       const parentPath = node.path === '/' ? '' : node.path;
       const displayPath = route.path.slice(parentPath.length) || '/';
       const displayRoute = Object.assign({}, route, {displayPath: displayPath});
-      entries.push({kind: 'route', count: route.requestCount, name: displayPath, markup: apiStatisticsRouteMarkup(displayRoute)});
+      entries.push({kind: 'route', count: route.requestCount, name: displayPath, markup: apiStatisticsRouteMarkup(displayRoute, category)});
     });
   });
   entries.sort(function(left, right) {
@@ -198,25 +200,43 @@ export function renderApiStatistics() {
     return [endpoint.path, endpoint];
   }));
   const endpointRecording = getSystemLogRecordingState().settings?.endpointRecording || {};
-  Object.keys(endpointRecording).forEach(function(path) {
-    if (endpointRecording[path] === false && !configuredPaths.includes(path) && !unconfigured.has(path)) {
+  const outbound = new Map((Array.isArray(groups.outbound) ? groups.outbound : []).map(function(endpoint) {
+    return [endpoint.path, endpoint];
+  }));
+  Object.keys(endpointRecording).forEach(function(ruleKey) {
+    const separator = ruleKey.indexOf(':');
+    const category = separator > 0 ? ruleKey.slice(0, separator) : 'request';
+    const path = separator > 0 ? ruleKey.slice(separator + 1) : ruleKey;
+    if (endpointRecording[ruleKey] !== false) return;
+    if (category === 'outbound') {
+      if (!outbound.has(path)) outbound.set(path, {path: path, requestCount: 0});
+    } else if (!configuredPaths.includes(path) && !unconfigured.has(path)) {
       const configuredPattern = configuredPaths.map(apiStatisticsMatchPattern).some(function(pattern) { return pattern.test(path); });
       if (!configuredPattern) unconfigured.set(path, {path: path, requestCount: 0});
     }
   });
-  [
-    {category: 'request', key: 'catalog', listId: 'apiStatisticsConfiguredList'},
-    {category: 'unconfigured', key: 'unconfigured', listId: 'apiStatisticsUnconfiguredList', rows: Array.from(unconfigured.values())},
-  ].forEach(function(item) {
-    const list = el(item.listId);
-    const rows = item.rows || (Array.isArray(groups[item.key]) ? groups[item.key] : []);
-    if (!list) return;
-    if (!rows.length) {
-      list.innerHTML = '<div class="api-statistics-endpoint-state">\u6682\u65e0\u6570\u636e</div>';
-    } else {
-      list.innerHTML = apiStatisticsFolderMarkup(apiStatisticsBuildTree(rows), true, item.category);
+
+  const configuredList = el('apiStatisticsConfiguredList');
+  const configured = Array.isArray(groups.catalog) ? groups.catalog : [];
+  if (configuredList) configuredList.innerHTML = configured.length
+    ? apiStatisticsFolderMarkup(apiStatisticsBuildTree(configured), true, 'request')
+    : '<div class="api-statistics-endpoint-state">\u6682\u65e0\u6570\u636e</div>';
+
+  const unconfiguredList = el('apiStatisticsUnconfiguredList');
+  if (unconfiguredList) {
+    const sections = [];
+    const requestRows = Array.from(unconfigured.values());
+    const outboundRows = Array.from(outbound.values());
+    if (requestRows.length) {
+      sections.push('<div class="api-statistics-endpoint-section-title">\u672a\u9884\u8bbe\u5165\u7ad9\u7aef\u70b9</div>' +
+        apiStatisticsFolderMarkup(apiStatisticsBuildTree(requestRows), true, 'request'));
     }
-  });
+    if (outboundRows.length) {
+      sections.push('<div class="api-statistics-endpoint-section-title">\u51fa\u7ad9\u76ee\u6807</div>' +
+        apiStatisticsFolderMarkup(apiStatisticsBuildTree(outboundRows), true, 'outbound'));
+    }
+    unconfiguredList.innerHTML = sections.join('') || '<div class="api-statistics-endpoint-state">\u6682\u65e0\u6570\u636e</div>';
+  }
 }
 
 export async function loadApiStatistics(force) {
@@ -246,7 +266,9 @@ export async function loadApiStatistics(force) {
     const loggedEndpoints = groups && Array.isArray(groups.request)
       ? groups.request
       : Array.isArray(data.endpoints) ? data.endpoints : [];
-    apiStatisticsData = apiStatisticsApplyCounts(loggedEndpoints);
+    apiStatisticsData = Object.assign(apiStatisticsApplyCounts(loggedEndpoints), {
+      outbound: groups && Array.isArray(groups.outbound) ? groups.outbound : [],
+    });
     renderApiStatistics();
     return true;
   } catch (error) {

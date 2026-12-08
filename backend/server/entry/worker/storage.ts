@@ -78,6 +78,17 @@ class CloudflareConfigStore implements ConfigStore {
   delete(key: string) {
     return this.namespace.delete(key);
   }
+
+  async listKeys(prefix: string) {
+    const keys: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await this.namespace.list({ prefix, cursor, limit: 1000 });
+      keys.push(...page.keys.map((key) => key.name));
+      cursor = page.list_complete ? undefined : page.cursor;
+    } while (cursor);
+    return keys;
+  }
 }
 
 export interface WorkerBindings extends Partial<CloudflareBindings> {

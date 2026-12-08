@@ -193,6 +193,8 @@ ON user_usage_mb(usage_day, user_id);
 
 CREATE TABLE system_logs_mb (
   id INTEGER PRIMARY KEY,
+  log_id TEXT NOT NULL DEFAULT '',
+  host TEXT NOT NULL DEFAULT '',
   occurred_at TEXT NOT NULL,
   category TEXT NOT NULL CHECK (category IN ('request', 'outbound')),
   request_id TEXT NOT NULL DEFAULT '',
@@ -219,13 +221,16 @@ ON system_logs_mb(category, occurred_at DESC, id DESC);
 CREATE INDEX idx_system_logs_mb_request_id
 ON system_logs_mb(request_id);
 
+CREATE UNIQUE INDEX idx_system_logs_mb_log_id
+ON system_logs_mb(log_id);
+
 CREATE TABLE system_log_payload_parts_mb (
-  request_id TEXT NOT NULL,
+  log_id TEXT NOT NULL,
   occurred_at TEXT NOT NULL,
   part_index INTEGER NOT NULL CHECK (part_index >= 0),
   part_count INTEGER NOT NULL CHECK (part_count > 0),
   content TEXT NOT NULL,
-  PRIMARY KEY (request_id, part_index)
+  PRIMARY KEY (log_id, part_index)
 );
 
 CREATE INDEX idx_system_log_payload_parts_occurred_mb

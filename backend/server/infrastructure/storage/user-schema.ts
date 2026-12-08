@@ -49,6 +49,14 @@ const VIP_ACTIVATION_CODE_SCHEMA = `CREATE TABLE IF NOT EXISTS vip_activation_co
 const VIP_ACTIVATION_CODE_INDEX = `CREATE INDEX IF NOT EXISTS idx_vip_activation_codes_mb_status
   ON vip_activation_codes_mb(used_at, created_at DESC, id DESC)`;
 const SYSTEM_LOG_PAYLOADS_SCHEMA = `CREATE TABLE IF NOT EXISTS system_log_payload_parts_mb (
+  log_id TEXT NOT NULL,
+  occurred_at TEXT NOT NULL,
+  part_index INTEGER NOT NULL CHECK (part_index >= 0),
+  part_count INTEGER NOT NULL CHECK (part_count > 0),
+  content TEXT NOT NULL,
+  PRIMARY KEY (log_id, part_index)
+)`;
+const SYSTEM_LOG_PAYLOADS_SCHEMA_LEGACY = `CREATE TABLE IF NOT EXISTS system_log_payload_parts_mb (
   request_id TEXT NOT NULL,
   occurred_at TEXT NOT NULL,
   part_index INTEGER NOT NULL CHECK (part_index >= 0),
@@ -84,6 +92,8 @@ const SYSTEM_LOG_USER_INDEX = `CREATE INDEX IF NOT EXISTS idx_system_logs_mb_use
   ON system_logs_mb(user_uid, occurred_at DESC, id DESC) WHERE user_uid <> ''`;
 const SYSTEM_LOG_REQUEST_INDEX = `CREATE INDEX IF NOT EXISTS idx_system_logs_mb_request_id
   ON system_logs_mb(request_id)`;
+const SYSTEM_LOG_LOG_ID_INDEX = `CREATE UNIQUE INDEX IF NOT EXISTS idx_system_logs_mb_log_id
+  ON system_logs_mb(log_id)`;
 const SYSTEM_LOG_IP_INDEX = `CREATE INDEX IF NOT EXISTS idx_system_logs_mb_ip_occurred
   ON system_logs_mb(ip, occurred_at DESC)
   WHERE category = 'request' AND user_uid <> '' AND device_id <> ''`;
@@ -139,7 +149,7 @@ const USER_EMAIL_REQUIRED_TRIGGERS = [
    BEGIN SELECT RAISE(ABORT, 'user_email_required'); END`,
 ];
 
-export const USER_SCHEMA_VERSION = 34;
+export const USER_SCHEMA_VERSION = 35;
 const DEVICE_LOGIN_LIMIT_SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS device_login_policy_mb (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -377,6 +387,8 @@ export const USER_SCHEMA_STATEMENTS = [
     ON user_usage_mb(usage_day, user_id)`,
   `CREATE TABLE IF NOT EXISTS system_logs_mb (
     id INTEGER PRIMARY KEY,
+    log_id TEXT NOT NULL DEFAULT '',
+    host TEXT NOT NULL DEFAULT '',
     occurred_at TEXT NOT NULL,
     category TEXT NOT NULL CHECK (category IN ('request', 'outbound')),
     request_id TEXT NOT NULL DEFAULT '',
@@ -398,6 +410,7 @@ export const USER_SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_system_logs_mb_category_occurred
     ON system_logs_mb(category, occurred_at DESC, id DESC)`,
   SYSTEM_LOG_REQUEST_INDEX,
+  SYSTEM_LOG_LOG_ID_INDEX,
   SYSTEM_LOG_PAYLOADS_SCHEMA,
   SYSTEM_LOG_PAYLOADS_INDEX,
   SYSTEM_LOG_USER_INDEX,
@@ -578,7 +591,7 @@ export const USER_SCHEMA_MIGRATIONS: Record<number, string[]> = {
       ON registration_codes_mb(use_count, max_uses, created_at DESC, id DESC)`,
   ],
   16: [
-    SYSTEM_LOG_PAYLOADS_SCHEMA,
+    SYSTEM_LOG_PAYLOADS_SCHEMA_LEGACY,
     SYSTEM_LOG_PAYLOADS_INDEX,
   ],
   17: [
@@ -642,7 +655,7 @@ export const USER_SCHEMA_MIGRATIONS: Record<number, string[]> = {
   32: [
     ...USER_SESSION_LIFECYCLE_STATEMENTS,
     `DROP INDEX IF EXISTS idx_user_session_refresh_history_used`,
-    SYSTEM_LOG_PAYLOADS_SCHEMA,
+    SYSTEM_LOG_PAYLOADS_SCHEMA_LEGACY,
     SYSTEM_LOG_PAYLOADS_INDEX,
     // Older capture parts can contain unredacted authentication headers.
     `DELETE FROM system_log_payload_parts_mb
@@ -665,6 +678,15 @@ export const USER_SCHEMA_MIGRATIONS: Record<number, string[]> = {
   ],
   34: [
     `ALTER TABLE login_device_challenges_mb ADD COLUMN session_snapshot TEXT NOT NULL DEFAULT '[]'`,
+  ],
+  35: [
+    `ALTER TABLE system_logs_mb ADD COLUMN log_id TEXT NOT NULL DEFAULT ''`,
+    `UPDATE system_logs_mb SET log_id = 'legacy-' || id WHERE log_id = ''`,
+    `ALTER TABLE system_logs_mb ADD COLUMN host TEXT NOT NULL DEFAULT ''`,
+    SYSTEM_LOG_LOG_ID_INDEX,
+    // 旧详情按共享 request_id 关联，无法安全区分同一请求下的多条日志。
+    `DELETE FROM system_log_payload_parts_mb`,
+    `ALTER TABLE system_log_payload_parts_mb RENAME COLUMN request_id TO log_id`,
   ],
 };
 let userSchemaReady = false;

@@ -149,7 +149,9 @@ function renderSystemLogs() {
       const status = record.status == null ? '-' : String(record.status);
       const duration = record.durationMs == null ? '-' : Number(record.durationMs).toLocaleString() + ' ms';
       const method = String(record.method || '-').toUpperCase();
-      const path = String(record.path || record.message || '-');
+      const path = record.category === 'request' && record.host
+        ? String(record.host) + String(record.path || '')
+        : String(record.path || record.message || '-');
       const selected = systemLogDetailRecord && systemLogDetailRecord.id === record.id;
       return '<tr class="' + (selected ? 'selected' : '') + '">' +
         '<td class="system-log-select-cell"><input type="checkbox" class="system-logs-select-checkbox" data-system-log-select-id="' + Number(record.id) + '" aria-label="选择网络日志 ' + Number(record.id) + '"></td>' +
@@ -270,7 +272,8 @@ function renderSystemLogRecordingSettings() {
   });
   document.querySelectorAll('[data-system-log-detail]').forEach(function(input) {
     const detail = input.dataset.systemLogDetail;
-    input.checked = systemLogRecordingSettings.details[detail] === true;
+    const category = input.dataset.systemLogDetailCategory || 'request';
+    input.checked = systemLogRecordingSettings.details[category][detail] === true;
     input.disabled = false;
   });
   const schedule = systemLogRecordingSettings.schedule || {enabled: false, startTime: '00:00', endTime: '23:59'};
@@ -368,15 +371,16 @@ async function updateSystemLogRecordingSetting(input) {
 async function updateSystemLogDetailSetting(input) {
   if (!systemLogRecordingSettings) return;
   const detail = input.dataset.systemLogDetail;
+  const category = input.dataset.systemLogDetailCategory || 'request';
   if (!detail) return;
-  const previous = systemLogRecordingSettings.details[detail] === true;
+  const previous = systemLogRecordingSettings.details[category][detail] === true;
   const enabled = input.checked;
   disableSystemLogSettingControls(true);
   try {
     const response = await fetch(ADMIN_API_BASE + '/system-log-settings', {
       method: 'PUT',
       headers: headers(),
-      body: JSON.stringify({detail: detail, enabled: enabled}),
+      body: JSON.stringify({detail: detail, category: category, enabled: enabled}),
       cache: 'no-store'
     });
     const responseText = await response.text();
@@ -388,27 +392,19 @@ async function updateSystemLogDetailSetting(input) {
     renderSystemLogRecordingSettings();
     show(enabled ? '已开启该项详细记录' : '已关闭该项详细记录');
   } catch (error) {
-    systemLogRecordingSettings.details[detail] = previous;
+    systemLogRecordingSettings.details[category][detail] = previous;
     renderSystemLogRecordingSettings();
     show(error.message || '详细记录设置保存失败', true);
   }
 }
 
-function systemLogEndpointRecordingSnapshot() {
-  const endpointRecording = Object.assign({}, systemLogRecordingSettings.endpointRecording || {});
-  statistics.catalog().forEach(function(endpoint) {
-    if (!Object.prototype.hasOwnProperty.call(endpointRecording, endpoint.path)) endpointRecording[endpoint.path] = true;
-  });
-  return endpointRecording;
-}
-
-async function saveSystemLogEndpointRecording(endpointRecording, enabled) {
+async function saveSystemLogEndpointRecording(endpointRule, enabled) {
   disableSystemLogSettingControls(true);
   try {
     const response = await fetch(ADMIN_API_BASE + '/system-log-settings', {
       method: 'PUT',
       headers: headers(),
-      body: JSON.stringify({endpointRecording: endpointRecording}),
+      body: JSON.stringify({endpointRule: endpointRule, enabled: enabled}),
       cache: 'no-store'
     });
     const responseText = await response.text();
@@ -429,9 +425,7 @@ export async function updateSystemLogEndpointSetting(input) {
   if (!systemLogRecordingSettings) return;
   const endpointPath = input.dataset.systemLogEndpoint;
   if (!endpointPath) return;
-  const endpointRecording = systemLogEndpointRecordingSnapshot();
-  endpointRecording[endpointPath] = input.checked;
-  await saveSystemLogEndpointRecording(endpointRecording, input.checked);
+  await saveSystemLogEndpointRecording(endpointPath, input.checked);
 }
 
 async function updateSystemLogRecordingSchedule() {
@@ -638,7 +632,7 @@ function openSystemLogDetailsById(id) {
   systemLogDetailTab = 'basic';
   systemLogPayload = null;
   systemLogPayloadError = '';
-  systemLogPayloadLoading = Boolean(record.requestId);
+  systemLogPayloadLoading = Boolean(record.logId);
   const drawer = el('systemLogDetailDrawer');
   drawer.hidden = false;
   drawer.setAttribute('aria-hidden', 'false');
@@ -647,7 +641,7 @@ function openSystemLogDetailsById(id) {
   });
   renderSystemLogDetails();
   renderSystemLogs();
-  if (systemLogPayloadLoading) loadSystemLogPayload(record.requestId);
+  if (systemLogPayloadLoading) loadSystemLogPayload(record.logId);
 }
 
 function closeSystemLogDetails() {
@@ -662,10 +656,10 @@ function closeSystemLogDetails() {
   renderSystemLogs();
 }
 
-async function loadSystemLogPayload(requestId) {
-  const requestedId = String(requestId || '');
+async function loadSystemLogPayload(logId) {
+  const requestedId = String(logId || '');
   try {
-    const query = new URLSearchParams({requestId: requestedId});
+    const query = new URLSearchParams({logId: requestedId});
     const response = await fetch(ADMIN_API_BASE + '/system-logs/payload?' + query.toString(), {
       method: 'GET',
       headers: headers(),
@@ -676,15 +670,15 @@ async function loadSystemLogPayload(requestId) {
     if (!response.ok || data.ok === false) {
       throw new Error(adminErrorMessage(data.error, '请求与响应详情读取失败'));
     }
-    if (systemLogDetailRecord && systemLogDetailRecord.requestId === requestedId) {
+    if (systemLogDetailRecord && systemLogDetailRecord.logId === requestedId) {
       systemLogPayload = data.payload || null;
     }
   } catch (error) {
-    if (systemLogDetailRecord && systemLogDetailRecord.requestId === requestedId) {
+    if (systemLogDetailRecord && systemLogDetailRecord.logId === requestedId) {
       systemLogPayloadError = error.message || '请求与响应详情读取失败';
     }
   } finally {
-    if (systemLogDetailRecord && systemLogDetailRecord.requestId === requestedId) {
+    if (systemLogDetailRecord && systemLogDetailRecord.logId === requestedId) {
       systemLogPayloadLoading = false;
       renderSystemLogDetails();
     }
@@ -710,6 +704,10 @@ function systemLogPayloadText(kind) {
   if (kind === 'request') {
     lines.push(String(message.method || '-') + ' ' + String(message.url || '(URL 未记录)'));
   } else {
+    if (message.available === false) {
+      lines.push('HTTP 响应不可用：' + String(message.reason || '请求未收到响应'));
+      return lines.join('\n');
+    }
     lines.push('HTTP ' + String(message.status || '-') + ' ' + String(message.statusText || ''));
   }
   lines.push('', 'Headers:');
@@ -721,9 +719,14 @@ function systemLogPayloadText(kind) {
   } else {
     lines.push('(未记录)');
   }
+  if (message.headersTruncated) lines.push(kind === 'request' ? '(请求头已截断)' : '(响应头已截断)');
   lines.push('');
   if (message.body) {
-    lines.push('Body (' + String(message.body.contentType || 'unknown content type') + '; ' + String(message.body.encoding || 'utf-8') + '):', String(message.body.data || ''));
+    if (message.body.available === false) {
+      lines.push('Body: (不可用：' + String(message.body.reason || '运行环境无法读取') + ')');
+    } else {
+      lines.push('Body (' + String(message.body.contentType || 'unknown content type') + '; ' + String(message.body.encoding || 'utf-8') + (message.body.truncated ? '; 已截断' : '') + '):', String(message.body.data || ''));
+    }
   } else {
     lines.push('Body: (未记录)');
   }
@@ -747,6 +750,9 @@ function renderSystemLogDetails() {
   if (detail === 'basic') {
     content.innerHTML = '<div class="system-log-detail-fields">' +
       systemLogDetailField('类型', systemLogCategoryName(record.category)) +
+      systemLogDetailField('日志 ID', record.logId, record.logId) +
+      systemLogDetailField('请求域名', record.host) +
+      systemLogDetailField('请求目标', (record.method || '-') + ' ' + (record.path || '-')) +
       systemLogDetailField('用户 UID', record.userUid, record.userUid) +
       systemLogDetailField('设备 ID', record.deviceId, record.deviceId) +
       systemLogDetailField('身份来源', ({ login: '密码登录', session: '登录会话', registration: '注册', device: '设备关联' })[record.identitySource] || '-') +

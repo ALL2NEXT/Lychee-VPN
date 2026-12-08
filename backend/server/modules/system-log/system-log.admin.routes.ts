@@ -24,7 +24,7 @@ export async function handleAdminAccess(path: string, request: Request, env: Env
 
   if (path === "/api/system-logs/payload" && request.method === "GET") {
     const url = new URL(request.url);
-    return json(await readSystemLogPayload(env, url.searchParams.get("requestId")));
+    return json(await readSystemLogPayload(env, url.searchParams.get("logId")));
   }
 
   if (path === "/api/system-logs" && request.method === "GET") {

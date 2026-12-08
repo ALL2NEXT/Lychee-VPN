@@ -260,6 +260,8 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
     const rotated = (await api.refresh(signedIn)).session;
     await call("/api/account/sync?accessToken=fixture-query-secret", { method: "POST", access: rotated.accessToken,
       body: { appVersion: "4.0.0", extra: { password: "nested-fixture-secret" } } });
+    await call("/api/account/sync", { method: "POST", access: rotated.accessToken,
+      body: { appVersion: "4.0.0", extra: { password: "nested-fixture-secret" } } });
     let captured = "";
     for (let i = 0; i < 100; i++) {
       const parts = (await db.prepare("SELECT content FROM system_log_payload_parts_mb").all()).results;
@@ -312,6 +314,10 @@ test("Linux entry on SQLite migrates v31, rotates and revokes sessions, and rate
     DROP TRIGGER trg_user_sessions_replace_device_mb;
     DROP INDEX idx_user_sessions_mb_refresh_expiry;
     ALTER TABLE login_device_challenges_mb DROP COLUMN session_snapshot;
+    DROP INDEX idx_system_logs_mb_log_id;
+    ALTER TABLE system_logs_mb DROP COLUMN log_id;
+    ALTER TABLE system_logs_mb DROP COLUMN host;
+    ALTER TABLE system_log_payload_parts_mb RENAME COLUMN log_id TO request_id;
     UPDATE app_schema_mb SET version = 31 WHERE component = 'users';
     INSERT INTO system_log_payload_parts_mb VALUES ('old', '2026-01-01', 0, 1, 'old raw capture');`);
   await buildLinux(directory);

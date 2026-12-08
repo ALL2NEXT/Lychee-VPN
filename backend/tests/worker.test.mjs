@@ -232,14 +232,14 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     let captures = [];
     for (let attempt = 0; attempt < 50 && !captures.length; attempt += 1) {
       captures = (await db.prepare(
-        "SELECT p.content FROM system_log_payload_parts_mb p JOIN system_logs_mb l ON l.request_id = p.request_id WHERE l.path = '/api/account/login' ORDER BY l.id DESC",
+        "SELECT p.content FROM system_log_payload_parts_mb p JOIN system_logs_mb l ON l.log_id = p.log_id WHERE l.path = '/api/account/login' ORDER BY l.id DESC",
       ).all()).results;
       if (!captures.length) await new Promise((resolve) => setTimeout(resolve, 20));
     }
     assert.ok(captures.length > 0);
     assert.equal(captures.some((row) => row.content.includes(password)), false);
     const deviceCaptures = await db.prepare(
-      "SELECT p.content FROM system_log_payload_parts_mb p JOIN system_logs_mb l ON l.request_id = p.request_id WHERE l.path = '/api/account/devices' ORDER BY l.id DESC",
+      "SELECT p.content FROM system_log_payload_parts_mb p JOIN system_logs_mb l ON l.log_id = p.log_id WHERE l.path = '/api/account/devices' ORDER BY l.id DESC",
     ).all();
     assert.equal(deviceCaptures.results.some((row) => row.content.includes(deviceId)), false);
     await kv.delete(SYSTEM_LOG_SETTINGS_KEY);
