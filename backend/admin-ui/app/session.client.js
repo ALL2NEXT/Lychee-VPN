@@ -6,7 +6,7 @@ import { bindActions } from "../shared/util/actions.client.js";
 import { isAdminUserBatchBusy, resetAdminUsers } from "../modules/account/index.client.js";
 import { resetApiStatistics } from "../modules/analytics/index.client.js";
 import { loadDashboard } from "../modules/dashboard/index.client.js";
-import { isAdminDeviceBatchBusy, resetAdminDeviceManagement } from "../modules/device/index.client.js";
+import { isAdminDeviceBatchBusy, resetAdminDevices } from "../modules/device/index.client.js";
 import { resetAdminNotifications } from "../modules/notification/index.client.js";
 import { resetSystemLogs } from "../modules/system-log/index.client.js";
 import { activateTab } from "./navigation.client.js";
@@ -83,7 +83,7 @@ export function initializeAdminSession() {
     setAdminToken('');
     clearSavedSettings();
     resetAdminUsers();
-    resetAdminDeviceManagement();
+    resetAdminDevices();
     resetAdminNotifications();
     stopAdminPanelAutoRefresh();
     resetSystemLogs();

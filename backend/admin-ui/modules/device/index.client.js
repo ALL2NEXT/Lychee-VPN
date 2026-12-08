@@ -1,4 +1,3 @@
 export {
-  initializeAdminDevices, isAdminDeviceBatchBusy, isAdminDeviceManagementOpen, loadAdminDevices,
-  openAdminDevices, resetAdminDeviceManagement,
+  initializeAdminDevices, isAdminDeviceBatchBusy, loadAdminDevices, resetAdminDevices,
 } from "./device-management.client.js";

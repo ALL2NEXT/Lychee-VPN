@@ -237,19 +237,17 @@
     .settings-save-bar { background: rgb(255 255 255 / 96%); border-color: var(--line); border-radius: 14px; box-shadow: 0 -4px 16px rgb(60 64 67 / 8%); backdrop-filter: blur(8px); }
     #status { color: var(--green); background: var(--surface); }
     #status:not(:empty) { padding-right: 32px; padding-left: 32px; border-bottom-color: var(--line); }
-    .source-settings-dialog, .subscription-permissions-dialog, .subscription-editor, .user-admin-column-dialog, .admin-device-management-dialog{
+    .source-settings-dialog, .subscription-permissions-dialog, .subscription-editor, .user-admin-column-dialog{
       color: var(--ink); background: var(--surface); border-color: var(--line); box-shadow: 0 8px 28px rgb(60 64 67 / 20%);
     }
     .user-admin-column-group { border-color: var(--line); background: var(--surface); }
     .user-admin-column-group legend, .user-admin-column-master-option,
     .user-admin-column-option, .user-admin-column-dialog-description { color: var(--ink-muted); }
     .user-admin-column-master-option { border-bottom-color: var(--line); }
-    .user-admin-device-toolbar { border-color: var(--line); background: var(--surface-soft); }
-    .user-admin-device-search, .user-admin-device-select-all,
-    .user-admin-separation-note, .admin-device-account-status { color: var(--ink-muted); }
+    .user-admin-separation-note { color: var(--ink-muted); }
 
     .source-settings-dialog::backdrop, .subscription-permissions-dialog::backdrop,
-    .subscription-editor::backdrop, .user-admin-column-dialog::backdrop, .admin-device-management-dialog::backdrop { background: rgb(32 33 36 / 48%); }
+    .subscription-editor::backdrop, .user-admin-column-dialog::backdrop { background: rgb(32 33 36 / 48%); }
 
     .source-settings-dialog-header, .source-settings-dialog-actions { border-color: var(--line); }
     .source-settings-dialog-header h3, .user-admin-column-dialog-header h3{ color: var(--ink); }

@@ -1,5 +1,6 @@
 import { show } from "../shared/components/status.client.js";
 import { openAdminUsers } from "../modules/account/index.client.js";
+import { loadAdminDevices } from "../modules/device/index.client.js";
 import { openVipCodes } from "../modules/membership/index.client.js";
 import { loadClientSecurityReports } from "../modules/security/index.client.js";
 import { loadSystemLogRecordingSettings, openSystemLogs } from "../modules/system-log/index.client.js";
@@ -72,7 +73,10 @@ export function activateTab(name) {
     panel.classList.toggle('active', panel.dataset.panel === name);
   });
   syncAdminPanelAutoRefresh(name);
-  if (name === 'users') openAdminUsers();
+  if (name === 'users') {
+    openAdminUsers();
+    void loadAdminDevices();
+  }
   if (name === 'vip-codes') openVipCodes();
   if (name === 'system-logs') openSystemLogs();
   if (name === 'environment-anomalies') void loadClientSecurityReports();

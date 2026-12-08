@@ -2,7 +2,6 @@ import userTrendsPanel from "../modules/dashboard/user-trends.html";
 import trafficTrendsPanel from "../modules/dashboard/traffic-trends.html";
 import profileRatioPanel from "../modules/dashboard/profile-ratio.html";
 import usersPanel from "../modules/account/users.html";
-import devicesDialog from "../modules/device/device-management-dialog.html";
 import securityPanel from "../modules/security/environment-anomalies.html";
 import subscriptionsPanel from "../modules/subscription/subscriptions.html";
 import notificationsPanel from "../modules/notification/notifications.html";
@@ -19,7 +18,7 @@ export const adminPanels = [
   userTrendsPanel,
   trafficTrendsPanel,
   profileRatioPanel,
-  usersPanel.replace("<!-- __DEVICE_MANAGEMENT_DIALOG__ -->", () => devicesDialog),
+  usersPanel,
   securityPanel,
   subscriptionsPanel,
   notificationsPanel,

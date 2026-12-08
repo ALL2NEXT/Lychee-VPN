@@ -341,25 +341,18 @@ function adminUserDeviceCell(user) {
     const name = [device.brand, device.model].filter(Boolean).join(' ') || '未登记设备';
     const relation = device.current ? '当前设备' : '历史设备';
     const blocked = device.blocked ? ' · 设备封禁' : '';
+    const deviceId = String(device.deviceId || '');
     const software = [
       device.androidVersion ? 'Android ' + device.androidVersion : '',
       Number(device.androidSdk) > 0 ? 'SDK ' + device.androidSdk : '',
       device.appVersion ? 'App ' + device.appVersion : '',
     ].filter(Boolean).join(' · ') || '暂无软件版本信息';
-    return '<div class="user-admin-device-detail"><strong>' + esc(name) + '</strong> · ' + esc(relation + blocked) +
-      '<br><span>设备 ID：' + esc(device.deviceId || '暂无') + ' · ' + esc(software) + '</span></div>';
+    return '<label class="user-admin-device-detail"><input class="user-admin-checkbox" type="checkbox" data-device-action="select-device" data-device-id="' +
+      esc(deviceId) + '" aria-label="选择设备 ' + esc(name) + '"><span><strong>' + esc(name) + '</strong> · ' + esc(relation + blocked) +
+      '<br><span>设备 ID：' + esc(deviceId || '暂无') + ' · ' + esc(software) + '</span></span></label>';
   }).join('');
-  const summaryDevice = displayDevices.find(function(device) { return device.current; }) || displayDevices[0];
-  const summaryName = [summaryDevice.brand, summaryDevice.model].filter(Boolean).join(' ') || '未登记设备';
-  const summarySoftware = [
-    summaryDevice.androidVersion ? 'Android ' + summaryDevice.androidVersion : '',
-    Number(summaryDevice.androidSdk) > 0 ? 'SDK ' + summaryDevice.androidSdk : '',
-    summaryDevice.appVersion ? 'App ' + summaryDevice.appVersion : '',
-  ].filter(Boolean).join(' · ');
-  const summaryDeviceInfo = ' · ' + (summaryDevice.current ? '当前：' : '最近：') + esc(summaryName) +
-    (summarySoftware ? ' · ' + esc(summarySoftware) : '');
-  return '<details><summary>' + deviceCount + ' 台设备' + summaryDeviceInfo +
-    (bannedCount ? ' · ' + bannedCount + ' 台受限' : '') + '</summary>' + detailRows + '</details>';
+  return '<div class="user-admin-device-list"><div class="user-admin-device-count">' + deviceCount + ' 台设备' +
+    (bannedCount ? ' · ' + bannedCount + ' 台受限' : '') + '</div>' + detailRows + '</div>';
 }
 
 function adminUserAssociatedIpCell(user) {
@@ -470,6 +463,7 @@ function renderAdminUsers() {
   host.innerHTML = '<table class="traffic-detail-table user-admin-table" aria-label="用户总表">' +
     '<thead><tr><th><input class="user-admin-checkbox" id="userAdminSelectAll" type="checkbox" aria-label="全选当前结果" title="全选当前结果" data-account-action="select-all"></th><th>昵称</th><th>邮箱</th><th>UID</th><th>注册时间</th><th>注册 IP</th><th>封禁状态</th><th>风控状态</th><th>会员状态</th><th>VIP 到期时间</th><th>设备信息</th><th>受限设备数</th><th>今日流量</th><th>本月流量</th><th>累计流量</th><th>最后上报</th><th>关联 IP</th><th>登录会话</th></tr></thead>' +
     '<tbody>' + rows + '</tbody></table>';
+  document.dispatchEvent(new Event('admin-user-table-rendered'));
   applyAdminUserColumnVisibility();
   host.querySelectorAll('[data-admin-user-select]').forEach(function(input) {
     input.addEventListener('change', function() {

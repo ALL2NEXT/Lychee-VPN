@@ -56,21 +56,6 @@
      .user-admin-zero-filter { width: 100%; min-height: 36px; padding: 7px 9px; text-align: left; }
      .user-admin-summary { margin: 0; padding: 10px 11px; border-radius: 9px; color: #526078; background: #f1f5fa; font-size: 13px; line-height: 1.55; }
      .user-admin-separation-note { margin: 9px 0 0; color: #718099; font-size: 12px; line-height: 1.45; }
-     .user-admin-device-toolbar { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, auto); align-items: end; gap: 12px; margin: 14px 0 12px; padding: 14px; border: 1px solid #dfe6ee; border-radius: 10px; background: #f8fafd; }
-     .user-admin-device-search { display: grid; gap: 6px; min-width: 0; color: #5f6368; font-size: 13px; font-weight: 600; }
-     .user-admin-device-search input { width: 100%; min-width: 0; }
-     .user-admin-device-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
-     .user-admin-device-actions button { margin: 0; white-space: nowrap; }
-     .user-admin-device-select-all { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: #526078; font-size: 13px; white-space: nowrap; }
-     .user-admin-device-select-all input { margin: 0; }
-     .user-admin-device-toolbar .user-admin-summary { grid-column: 1 / -1; }
-     .admin-device-table { width: max-content; min-width: 100%; }
-     .admin-device-table th:first-child, .admin-device-table td:first-child { width: 38px; min-width: 38px; text-align: center; }
-     .admin-device-table .user-admin-checkbox { width: auto; min-width: 0; margin: 0; padding: 0; }
-     .admin-device-id { max-width: 320px; white-space: normal !important; overflow-wrap: anywhere; }
-     .admin-device-id code, .admin-device-linked-uids { white-space: normal; overflow-wrap: anywhere; word-break: break-all; }
-     .admin-device-account-status { color: #718099; font-size: 12px; }
-     .admin-device-row-actions button { margin: 0; padding: 7px 9px; }
      .user-admin-operations-panel { margin: 0; }
      .user-admin-operations-heading { display: grid; gap: 10px; margin-bottom: 12px; }
      .user-admin-operations-heading > div:first-child { display: grid; gap: 4px; }
@@ -80,16 +65,30 @@
      .user-admin-operation-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
      .user-admin-operation-controls button { width: 100%; min-width: 0; margin: 0; white-space: normal; }
      .user-admin-operation-controls #userAdminBatchDelete { grid-column: 1 / -1; }
+     .user-admin-device-operations { display: grid; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid #d7e0ea; }
+     .user-admin-device-operations-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #526078; font-size: 13px; }
+     .user-admin-device-operations-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+     .user-admin-device-operations-buttons button { width: 100%; min-width: 0; margin: 0; padding: 7px 8px; white-space: normal; }
+     .user-admin-unlinked-devices { min-width: 0; padding: 8px; border: 1px solid #d7e0ea; border-radius: 8px; background: #ffffff; }
+     .user-admin-unlinked-devices summary { color: #526078; font-size: 12px; font-weight: 600; cursor: pointer; }
+     .user-admin-unlinked-devices .user-admin-filter-field { margin-top: 8px; }
+     .user-admin-unlinked-device-list { display: grid; gap: 6px; max-height: 260px; margin-top: 8px; overflow: auto; }
+     .user-admin-unlinked-device { display: flex; align-items: flex-start; gap: 7px; padding: 7px; border-radius: 6px; color: #526078; background: #f8fafd; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+     .user-admin-unlinked-device > input { flex: 0 0 16px; margin-top: 2px; }
+     .user-admin-unlinked-device > span { min-width: 0; }
      .user-admin-workspace > .traffic-detail-wrap { min-width: 0; }
      .user-admin-table .user-admin-nickname { width: 150px; }
      .user-admin-table .user-admin-actions { display: flex; gap: 6px; align-items: center; }
      .user-admin-table .user-admin-actions button { margin: 0; padding: 7px 9px; white-space: nowrap; }
      .user-admin-table tr.banned td { background: #fce8e6; }
-     .user-admin-table .user-admin-device-cell { min-width: 260px; white-space: normal; }
+     .user-admin-table .user-admin-device-cell { min-width: 280px; white-space: normal; }
      .user-admin-table .user-admin-registration-time { min-width: 150px; white-space: nowrap; }
      .user-admin-table .user-admin-registration-ip { min-width: 130px; }
-     .user-admin-device-cell summary { color: #5f6368; cursor: pointer; white-space: normal; overflow-wrap: anywhere; }
-     .user-admin-device-detail { margin-top: 6px; padding: 6px 8px; color: #5f6368; background: #f8fafd; border-radius: 6px; line-height: 1.45; overflow-wrap: anywhere; }
+     .user-admin-device-list { display: grid; gap: 5px; min-width: 260px; white-space: normal; }
+     .user-admin-device-count { color: #5f6368; font-size: 12px; }
+     .user-admin-device-detail { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 6px 8px; color: #5f6368; background: #f8fafd; border-radius: 6px; line-height: 1.45; overflow-wrap: anywhere; }
+     .user-admin-device-detail > input { flex: 0 0 16px; width: 16px; min-width: 16px; margin: 2px 0 0; padding: 0; }
+     .user-admin-device-detail > span { min-width: 0; }
      .user-admin-device-detail span { color: #5f6368; font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
      .user-admin-device-empty { color: #5f6368; }
      .user-admin-table .user-admin-ip-cell { min-width: 180px; white-space: normal; }
@@ -103,13 +102,7 @@
      .user-admin-zero-filter.active { color: #174ea6; border-color: #1a73e8; background: #e6f4ea; }
 
      .user-admin-column-dialog { width: min(760px, calc(100vw - 32px)); max-width: none; max-height: calc(100vh - 48px); margin: auto; overflow: auto; padding: 22px; border: 1px solid #dadce0; border-radius: 14px; color: #202124; background: #ffffff; box-shadow: 0 20px 70px rgba(0, 0, 0, .45); }
-     .admin-device-management-dialog { box-sizing: border-box; width: min(1480px, calc(100vw - 48px)); max-width: none; max-height: calc(100dvh - 48px); margin: auto; overflow: hidden; padding: 22px; border: 1px solid #dadce0; border-radius: 14px; color: #202124; background: #ffffff; box-shadow: 0 20px 70px rgba(0, 0, 0, .45); }
-     .admin-device-management-dialog .user-admin-column-dialog-header { align-items: flex-start; margin-bottom: 12px; }
-     .admin-device-management-dialog .user-admin-column-dialog-header > div { min-width: 0; }
-     .admin-device-management-description { margin: 5px 0 0; font-size: 13px; }
-     .admin-device-management-dialog .traffic-detail-wrap { max-height: min(62vh, 680px); }
      .user-admin-column-dialog::backdrop { background: rgba(2, 6, 23, .62); }
-     .admin-device-management-dialog::backdrop { background: rgba(2, 6, 23, .62); }
      .user-admin-column-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
      .user-admin-column-dialog-header h3 { margin: 0; color: #202124; }
      .user-admin-column-dialog-header button, .user-admin-column-dialog-actions button { margin: 0; }

@@ -95,7 +95,6 @@
               <span id="userAdminSelectionCount" class="security-selection-count">已选择 0 个用户</span>
             </div>
             <div class="user-admin-header-actions">
-              <button class="secondary" type="button" data-device-action="open">跨账户设备管理</button>
               <button class="secondary" type="button" data-account-action="show-columns">列显示</button>
               <button class="secondary" type="button" data-account-action="export">导出当前结果</button>
             </div>
@@ -106,7 +105,29 @@
             <button id="userAdminBatchUnban" class="secondary" type="button" disabled data-account-action="unban">解封账户</button>
             <button id="userAdminBatchDelete" class="danger" type="button" disabled data-account-action="delete">删除账户</button>
           </div>
-          <p class="user-admin-separation-note">账户封禁只影响账户；设备封禁请在跨账户设备管理中单独操作。</p>
+          <div class="user-admin-device-operations">
+            <div class="user-admin-device-operations-heading">
+              <strong>设备管理</strong>
+              <span id="adminDeviceSelectionCount" class="security-selection-count">已选择 0 台设备</span>
+            </div>
+            <div class="user-admin-device-operations-buttons">
+              <button id="adminDeviceSelectVisible" class="secondary" type="button" disabled data-device-action="select-visible">选择当前列表设备</button>
+              <button id="adminDeviceClearSelection" class="secondary" type="button" disabled data-device-action="clear-selection">清空设备选择</button>
+              <button id="adminDeviceBatchBan" class="danger" type="button" disabled data-device-action="ban">封禁所选设备</button>
+              <button id="adminDeviceBatchUnban" class="secondary" type="button" disabled data-device-action="unban">解封所选设备</button>
+            </div>
+            <details class="user-admin-unlinked-devices">
+              <summary>无当前账户的设备 <span id="adminUnlinkedDeviceCount">0</span></summary>
+              <label class="user-admin-filter-field">
+                <span>搜索设备 ID、历史账户 UID 或型号</span>
+                <input id="adminDeviceSearch" type="search" placeholder="搜索无当前账户的设备" data-device-action="render-unlinked">
+              </label>
+              <div id="adminUnlinkedDevices" class="user-admin-unlinked-device-list">
+                <div class="loading-state">读取设备数据中</div>
+              </div>
+            </details>
+          </div>
+          <p class="user-admin-separation-note">账户封禁只影响账户；设备封禁只影响设备，两者互不替代。解除管理封禁不会解除其他来源的设备封禁。</p>
         </section>
       </aside>
     </div>
@@ -129,5 +150,4 @@
       </div>
       <div id="userAdminDeviceSessionContent" class="user-admin-session-content"></div>
     </dialog>
-    <!-- __DEVICE_MANAGEMENT_DIALOG__ -->
   </section>

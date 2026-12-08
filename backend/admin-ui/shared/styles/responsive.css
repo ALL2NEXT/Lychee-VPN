@@ -30,13 +30,7 @@
       .dashboard-title-row h2 { flex: 1 1 100%; }
       .settings-save-toolbar { flex: 1 1 100%; gap: 8px 14px; }
       .user-admin-filter-panel { padding: 14px; }
-      .user-admin-device-toolbar { grid-template-columns: minmax(0, 1fr); align-items: stretch; padding: 12px; }
-      .user-admin-device-actions { justify-content: flex-start; }
-      .user-admin-device-actions button { flex: 1 1 130px; }
-      .user-admin-device-toolbar .user-admin-summary { grid-column: auto; }
       .user-admin-column-dialog { width: calc(100vw - 24px); max-height: calc(100vh - 24px); padding: 16px; }
-      .admin-device-management-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); padding: 12px; }
-      .admin-device-management-dialog .traffic-detail-wrap { max-height: 58dvh; }
       .user-admin-column-groups, .user-admin-column-options { grid-template-columns: minmax(0, 1fr); }
       .registration-code-issue-row { grid-template-columns: repeat(2, minmax(110px, 150px)); }
       .registration-code-issue-row > button { grid-column: 1 / -1; justify-self: start; }

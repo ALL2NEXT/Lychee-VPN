@@ -1,7 +1,7 @@
 import { hasAdminSession } from "../core/session/admin-session.client.js";
 import { show } from "../shared/components/status.client.js";
 import { isAdminUserBatchBusy, loadAdminUsers } from "../modules/account/index.client.js";
-import { isAdminDeviceBatchBusy, isAdminDeviceManagementOpen, loadAdminDevices } from "../modules/device/index.client.js";
+import { isAdminDeviceBatchBusy, loadAdminDevices } from "../modules/device/index.client.js";
 import { loadDashboard, refreshTrafficChart } from "../modules/dashboard/index.client.js";
 import { loadVipCodes } from "../modules/membership/index.client.js";
 import { loadAdminNotifications } from "../modules/notification/index.client.js";
@@ -29,7 +29,6 @@ function currentAdminPanelName() {
   return panel ? panel.dataset.panel : '';
 }
 async function refreshAdminUsersPanel() {
-  if (!isAdminDeviceManagementOpen()) return loadAdminUsers(true);
   const refreshed = await Promise.all([loadAdminUsers(true), loadAdminDevices(true)]);
   return refreshed.every(Boolean);
 }
@@ -40,7 +39,7 @@ function adminPanelRefreshBlockReason(panelName) {
   if (panelName === 'users' && isAdminUserBatchBusy()) {
     return '账户批量操作进行中，请稍后再刷新';
   }
-  if (isAdminDeviceManagementOpen() && isAdminDeviceBatchBusy()) {
+  if (panelName === 'users' && isAdminDeviceBatchBusy()) {
     return '设备批量操作进行中，请稍后再刷新';
   }
   const notificationEditor = document.getElementById('notificationEditor');

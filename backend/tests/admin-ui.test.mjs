@@ -10,7 +10,7 @@ const { outputFiles: [testBundle] } = await build({
     contents: `
       export { initializeAdminUsers, loadAdminUsers, resetAdminUsers } from "./admin-ui/modules/account/index.client.js";
       export { initializeSettingsDrafts, fillState, clearSavedSettings, hasUnsavedAdminChanges } from "./admin-ui/app/settings.client.js";
-      export { initializeAdminDevices, isAdminDeviceManagementOpen, loadAdminDevices, openAdminDevices } from "./admin-ui/modules/device/index.client.js";
+      export { initializeAdminDevices, isAdminDeviceBatchBusy, loadAdminDevices, resetAdminDevices } from "./admin-ui/modules/device/index.client.js";
       export { initializeVipCodes, loadVipCodes, openVipCodes } from "./admin-ui/modules/membership/index.client.js";
       export { activateTab, initializeNavigation } from "./admin-ui/app/navigation.client.js";
       export { setAdminToken } from "./admin-ui/core/session/admin-session.client.js";
@@ -66,7 +66,10 @@ function harness(t) {
   const timers = new Map();
   let timerId = 0;
   const serverUsers = [{uid: 'a', nickname: 'Alice', accountType: 'formal', email: 'alice@example.test'}, {uid: 'b', nickname: 'Bob', accountType: 'banned', email: 'bob@example.test'}];
-  const serverSecurityAccounts = [{uid: 'a', devices: [{deviceId: 'device-linked-a', brand: 'Fixture', model: 'Phone', current: true, blocked: false}]}];
+  const serverSecurityAccounts = [
+    {uid: 'a', devices: [{deviceId: 'device-linked-a', brand: 'Fixture', model: 'Phone', current: true, blocked: false}]},
+    {uid: 'b', devices: [{deviceId: 'device-banned', brand: 'Fixture', model: 'Watch', current: true, blocked: true}]},
+  ];
   const serverDevices = [
     {deviceId: 'device-linked-a', currentUid: 'a', currentAccountStatus: 'active', linkedUids: ['a', 'b'], historicalAccountCount: 2, activeBans: ['security:client_security_report'], activeBanCount: 1, blocked: true, brand: 'Fixture', model: 'Phone', androidVersion: '15', androidSdk: 35, appVersion: '1.0.0', createdAt: '2026-01-01', lastSeenAt: '2026-01-02'},
     {deviceId: 'device-orphan', currentUid: null, currentAccountStatus: null, linkedUids: [], historicalAccountCount: 0, activeBans: [], activeBanCount: 0, brand: 'Fixture', model: 'Tablet', androidVersion: '14', androidSdk: 34, appVersion: '0.9.0', createdAt: '2025-01-01', lastSeenAt: '2025-01-02'},
@@ -120,7 +123,12 @@ function harness(t) {
         listeners.push(handler);
         documentEvents.set(type, listeners);
       },
+      dispatchEvent(event) {
+        for (const listener of documentEvents.get(event.type) || []) listener(event);
+        return true;
+      },
     },
+    Event: class { constructor(type) { this.type = type; } },
     window: {location: {origin: 'https://worker.test'}, localStorage: {getItem() { return null; }, setItem() {}}, addEventListener(type, handler) { windowEvents.set(type, handler); }},
     fetch: async (url, options = {}) => {
       calls.push({url, ...options});
@@ -132,7 +140,7 @@ function harness(t) {
   vm.runInContext(testBundle.text.replaceAll('__ADMIN_BASE_PATH__', '/local-admin'), context);
   const modules = context.modules;
   modules.initializeAdminUsers();
-  modules.initializeAdminDevices();
+  modules.initializeAdminDevices({refreshAccounts: () => modules.loadAdminUsers(true)});
   modules.initializeVipCodes();
   modules.initializeSettingsDrafts();
   modules.fillState({subscriptionGroups: [], settings: {}});
@@ -257,7 +265,7 @@ function navigationHarness(savedGroups) {
   return {groups, tabs, panels, bodyClasses, localStorage, title: get('dashboardTitle'), modules: context.modules};
 }
 
-test('后台菜单层级、页面注册和设备弹窗符合目标结构', () => {
+test('后台菜单层级、页面注册和设备管理入口符合目标结构', () => {
   const moduleRoot = new URL('../admin-ui/modules/', import.meta.url);
   const document = readFileSync(new URL('../admin-ui/layout/document.html', import.meta.url), 'utf8');
   const nav = document.match(/<nav class="tab-nav"[\s\S]*?<\/nav>/)?.[0] || '';
@@ -286,20 +294,21 @@ test('后台菜单层级、页面注册和设备弹窗符合目标结构', () =>
   assert.doesNotMatch(nav, /data-tab="device-management"/);
 
   const pageFiles = readdirSync(moduleRoot, {recursive: true})
-    .filter(path => path.endsWith('.html') && path !== 'device/device-management-dialog.html');
+    .filter(path => path.endsWith('.html'));
   const html = pageFiles.map(path => {
-    let content = readFileSync(new URL(path.replaceAll('\\', '/'), moduleRoot), 'utf8');
-    if (path === 'account/users.html') {
-      const dialog = readFileSync(new URL('device/device-management-dialog.html', moduleRoot), 'utf8');
-      content = content.replace('<!-- __DEVICE_MANAGEMENT_DIALOG__ -->', () => dialog);
-    }
-    return content;
+    return readFileSync(new URL(path.replaceAll('\\', '/'), moduleRoot), 'utf8');
   }).join('');
   const fullDocument = document.replace('<!-- __ADMIN_PANELS__ -->', () => html);
   const panelIds = Array.from(fullDocument.matchAll(/data-panel="([^"]+)"/g), match => match[1]);
   assert.deepEqual([...new Set(panelIds)].sort(), [...tabIds].sort());
   assert.doesNotMatch(fullDocument, /data-panel="device-management"/);
-  assert.equal((fullDocument.match(/id="adminDeviceManagementDialog"/g) || []).length, 1);
+  assert.doesNotMatch(fullDocument, /adminDeviceManagementDialog|__DEVICE_MANAGEMENT_DIALOG__|data-device-action="open"/);
+  const users = readFileSync(new URL('account/users.html', moduleRoot), 'utf8');
+  assert.match(users, /id="adminDeviceSelectionCount"/);
+  assert.match(users, /data-device-action="select-visible"/);
+  assert.match(users, /data-device-action="ban"/);
+  assert.match(users, /data-device-action="unban"/);
+  assert.match(users, /id="adminUnlinkedDevices"/);
 
   const registration = readFileSync(new URL('registration/registration-control.html', moduleRoot), 'utf8');
   const vipCodes = readFileSync(new URL('membership/vip-codes.html', moduleRoot), 'utf8');
@@ -330,43 +339,38 @@ test('导航保留多个展开分组、按页面展开当前分组并更新选�
   assert.equal(userGroup.querySelector('.nav-submenu').hidden, false);
 });
 
-test('用户总表可按关联设备 ID 搜索账户，跨账户设备弹窗支持单台和批量封禁及解封', async () => {
+test('用户总表直接显示设备列表，账户操作区支持单台和批量封禁及解封', async () => {
   const h = harness({after() {}});
   assert.equal(await h.modules.loadAdminUsers(), true);
+  assert.equal(await h.modules.loadAdminDevices(true), true);
+  assert.match(h.get('userAdminTable').innerHTML, /class="user-admin-device-list"/);
+  assert.match(h.get('userAdminTable').innerHTML, /data-device-action="select-device" data-device-id="device-linked-a"/);
+  assert.match(h.get('userAdminTable').innerHTML, /data-device-action="select-device" data-device-id="device-banned"/);
+  assert.match(h.get('userAdminTable').innerHTML, /设备 ID：device-linked-a/);
+  assert.match(h.get('adminUnlinkedDevices').innerHTML, /device-orphan/);
+
   h.get('userAdminSearch').value = 'device-linked-a';
   h.changeUserFilter();
   assert.match(h.get('userAdminTable').innerHTML, /data-admin-user-row="a"/);
   assert.doesNotMatch(h.get('userAdminTable').innerHTML, /data-admin-user-row="b"/);
 
-  h.dispatchAction('click', 'data-device-action', 'open');
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(h.modules.isAdminDeviceManagementOpen(), true);
-  assert.match(h.get('adminDevicesTable').innerHTML, /device-linked-a/);
-  assert.match(h.get('adminDevicesTable').innerHTML, /device-orphan/);
-  assert.match(h.get('adminDevicesTable').innerHTML, /data-device-action="ban-device" data-device-id="device-linked-a"/);
-  assert.match(h.get('adminDevicesTable').innerHTML, /data-device-action="unban-device" data-device-id="device-banned"/);
-  assert.match(h.get('adminDevicesTable').innerHTML, /a、b/);
-
   h.get('adminDeviceSearch').value = 'device-orphan';
-  h.dispatchAction('input', 'data-device-action', 'render');
-  assert.match(h.get('adminDevicesTable').innerHTML, /device-orphan/);
-  assert.doesNotMatch(h.get('adminDevicesTable').innerHTML, /device-linked-a/);
+  h.dispatchAction('input', 'data-device-action', 'render-unlinked');
+  assert.match(h.get('adminUnlinkedDevices').innerHTML, /device-orphan/);
+  assert.doesNotMatch(h.get('adminUnlinkedDevices').innerHTML, /device-banned/);
+
   h.get('adminDeviceSearch').value = '';
-  h.dispatchAction('change', 'data-device-action', 'select-all', {}, true);
+  h.dispatchAction('change', 'data-device-action', 'select-device', {deviceId: 'device-linked-a'}, true);
+  h.dispatchAction('change', 'data-device-action', 'select-device', {deviceId: 'device-orphan'}, true);
+  assert.equal(h.get('adminDeviceSelectionCount').textContent, '已选择 2 台设备');
   h.dispatchAction('click', 'data-device-action', 'ban');
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(h.deviceOperations.at(-1).deviceIds.sort(), ['device-banned', 'device-linked-a', 'device-orphan']);
+  assert.deepEqual(h.deviceOperations.at(-1).deviceIds.sort(), ['device-linked-a', 'device-orphan']);
   assert.equal(h.deviceOperations.at(-1).action, 'ban');
-  h.dispatchAction('change', 'data-device-action', 'select-all', {}, true);
+  assert.equal(h.get('adminDeviceSelectionCount').textContent, '已选择 0 台设备');
+
+  h.dispatchAction('change', 'data-device-action', 'select-device', {deviceId: 'device-banned'}, true);
   h.dispatchAction('click', 'data-device-action', 'unban');
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(h.deviceOperations.at(-1).deviceIds.sort(), ['device-banned', 'device-linked-a', 'device-orphan']);
-  assert.equal(h.deviceOperations.at(-1).action, 'unban');
-  h.dispatchAction('click', 'data-device-action', 'ban-device', {deviceId: 'device-orphan'});
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(h.deviceOperations.at(-1).deviceIds, ['device-orphan']);
-  assert.equal(h.deviceOperations.at(-1).action, 'ban');
-  h.dispatchAction('click', 'data-device-action', 'unban-device', {deviceId: 'device-banned'});
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(h.deviceOperations.at(-1).deviceIds, ['device-banned']);
   assert.equal(h.deviceOperations.at(-1).action, 'unban');
