@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { observeRequest } from "../server/middleware/observe-request.ts";
-import { MAX_SYSTEM_LOG_BODY_BYTES, captureHttpRequest, captureHttpResponse } from "../server/infrastructure/runtime/http-capture.ts";
+import { MAX_SYSTEM_LOG_BODY_BYTES, captureHttpRequest, captureHttpResponse, outboundTargetPath } from "../server/infrastructure/runtime/http-capture.ts";
 import { initializeUserSchemaDatabase, USER_SCHEMA_STATEMENTS, USER_SCHEMA_VERSION } from "../server/infrastructure/storage/user-schema.ts";
 import { isSystemLogEntryRecordingEnabled, normalizeSystemLogRecordingSettings } from "../server/modules/system-log/system-log-settings.domain.ts";
 import { readSystemLogPayload, readSystemLogs, deleteSystemLogs, deleteAllSystemLogs } from "../server/modules/system-log/system-log.repository.ts";
@@ -158,29 +158,82 @@ test("入站与出站网络日志共用配置、采集、详情存储和删除�
     assert.equal(reread.details.outbound.requestBody, false);
   });
 
-  await t.test("有界采集保留原请求和流式响应，敏感字段脱敏或显式标记不可用", async () => {
-    const request = new Request("https://unit.example/api/echo", {
+  await t.test("有界采集原样保留 URL、头部及 JSON、表单、文本和二进制内容", async () => {
+    const loginBody = {
+      apiKey: "fixture-api-key", nested: { password: "fixture-password", token: "fixture-nested-token" }, note: "safe",
+    };
+    const request = new Request("https://unit.example/api/account/login?accessToken=fixture-query-token&trace=fixture", {
       method: "POST",
       headers: {
-        "content-type": "application/json", authorization: "Bearer auth-secret",
-        cookie: "sid=cookie-secret", "x-safe": "kept",
+        "content-type": "application/json", authorization: "Bearer fixture-auth-token",
+        cookie: "sid=fixture-cookie", "x-safe": "kept",
       },
-      body: JSON.stringify({ apiKey: "api-secret", nested: { password: "password-secret" }, note: "safe" }),
+      body: JSON.stringify(loginBody),
     });
     const capturedRequest = await captureHttpRequest(request, undefined, details);
-    assert.equal(capturedRequest.headers?.some(([name]) => name === "authorization" || name === "cookie"), false);
-    assert.ok(capturedRequest.body?.data.includes("[REDACTED]"));
-    assert.equal(JSON.stringify(capturedRequest).includes("api-secret"), false);
-    assert.equal(JSON.stringify(capturedRequest).includes("password-secret"), false);
-    assert.deepEqual(await request.json(), { apiKey: "api-secret", nested: { password: "password-secret" }, note: "safe" });
+    assert.equal(capturedRequest.url, request.url);
+    assert.ok(capturedRequest.url.includes("accessToken=fixture-query-token"));
+    const requestHeaders = Object.fromEntries(capturedRequest.headers || []);
+    assert.equal(requestHeaders.authorization, "Bearer fixture-auth-token");
+    assert.equal(requestHeaders.cookie, "sid=fixture-cookie");
+    assert.deepEqual(JSON.parse(capturedRequest.body.data), loginBody);
+    assert.deepEqual(await request.json(), loginBody);
 
-    const authenticatedUrlRequest = new Request("https://unit.example/api/echo?accessToken=query-secret", {
-      method: "POST", headers: { "content-type": "application/json" }, body: "{\"safe\":true}",
+    const subscriptionRequest = new Request("https://unit.example/api/subscription/fixture-subscription-key?token=fixture-subscription-token", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ subscriptionKey: "fixture-subscription-key", password: "fixture-subscription-password" }),
     });
-    const authenticatedCapture = await captureHttpRequest(authenticatedUrlRequest, undefined, details);
-    assert.equal(authenticatedCapture.url?.includes("query-secret"), false);
-    assert.equal(authenticatedCapture.body?.available, false);
-    assert.equal(authenticatedCapture.body?.reason, "sensitive_endpoint");
+    const subscriptionCapture = await captureHttpRequest(subscriptionRequest, undefined, details);
+    assert.equal(subscriptionCapture.url, subscriptionRequest.url);
+    assert.equal(subscriptionCapture.body?.available, true);
+    assert.deepEqual(JSON.parse(subscriptionCapture.body.data), {
+      subscriptionKey: "fixture-subscription-key", password: "fixture-subscription-password",
+    });
+
+    const formBody = "password=fixture-form-password&token=fixture-form-token";
+    const formCapture = await captureHttpRequest("https://unit.example/api/form", {
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: formBody,
+    }, details);
+    assert.equal(formCapture.body?.data, formBody);
+
+    const urlWithCredentials = "https://fixture-user:fixture-url-password@unit.example/api/fixture-path?token=fixture-url-token";
+    const urlCapture = await captureHttpRequest(urlWithCredentials, undefined, details);
+    assert.equal(urlCapture.url, urlWithCredentials);
+    assert.equal(outboundTargetPath("https://unit.example/subscribe/fixture-subscription-key"),
+      "unit.example/subscribe/fixture-subscription-key");
+
+    const formData = new FormData();
+    formData.set("password", "fixture-multipart-password");
+    formData.set("token", "fixture-multipart-token");
+    const multipartCapture = await captureHttpRequest("https://unit.example/api/multipart", {
+      method: "POST", body: formData,
+    }, details);
+    assert.deepEqual(JSON.parse(multipartCapture.body.data), {
+      password: "fixture-multipart-password", token: "fixture-multipart-token",
+    });
+
+    const textBody = "password=fixture-text-password token=fixture-text-token vless://fixture-user:fixture-pass@node.example:443#fixture";
+    const textCapture = await captureHttpRequest("https://unit.example/api/text", {
+      method: "POST", headers: { "content-type": "text/plain" }, body: textBody,
+    }, details);
+    assert.equal(textCapture.body?.data, textBody);
+
+    const xmlBody = "<login><password>fixture-xml-password</password><token>fixture-xml-token</token></login>";
+    const xmlCapture = await captureHttpRequest("https://unit.example/api/xml", {
+      method: "POST", headers: { "content-type": "application/xml" }, body: xmlBody,
+    }, details);
+    assert.equal(xmlCapture.body?.data, xmlBody);
+
+    const partialDetails = { ...details, requestHeaders: false, requestBody: false };
+    const partialRequest = await captureHttpRequest(request, undefined, partialDetails);
+    assert.equal(partialRequest.url, request.url);
+    assert.equal(partialRequest.headers, undefined);
+    assert.equal(partialRequest.body, undefined);
+    const partialResponse = await captureHttpResponse(new Response("fixture-response-body", {
+      headers: { "content-type": "text/plain", "set-cookie": "fixture-response-cookie" },
+    }), { ...details, responseBody: false });
+    assert.ok(partialResponse.headers.some(([name, value]) => name === "set-cookie" && value === "fixture-response-cookie"));
+    assert.equal(partialResponse.body, undefined);
 
     const largeBytes = new Uint8Array(MAX_SYSTEM_LOG_BODY_BYTES + 4096).fill(65);
     const binaryResponse = new Response(largeBytes, { headers: { "content-type": "application/octet-stream" } });
@@ -189,12 +242,37 @@ test("入站与出站网络日志共用配置、采集、详情存储和删除�
     assert.equal(binaryCapture.body?.truncated, true);
     assert.equal((await binaryResponse.arrayBuffer()).byteLength, largeBytes.byteLength);
 
+    const binaryRequestBytes = new Uint8Array([0, 1, 2, 254, 255]);
+    const binaryRequest = await captureHttpRequest("https://unit.example/api/binary", {
+      method: "POST", headers: { "content-type": "application/octet-stream" }, body: binaryRequestBytes,
+    }, details);
+    assert.equal(binaryRequest.body.encoding, "base64");
+    assert.deepEqual(Buffer.from(binaryRequest.body.data, "base64"), Buffer.from(binaryRequestBytes));
+
+    const oversizedText = "x".repeat(MAX_SYSTEM_LOG_BODY_BYTES + 4096);
+    const oversizedCapture = await captureHttpRequest("https://unit.example/api/large", {
+      method: "POST", headers: { "content-type": "text/plain" }, body: oversizedText,
+    }, details);
+    assert.equal(oversizedCapture.body.data.length, MAX_SYSTEM_LOG_BODY_BYTES);
+    assert.equal(oversizedCapture.body.truncated, true);
+
     const streamResponse = new Response(new ReadableStream({
       start(controller) { controller.enqueue(new TextEncoder().encode("first-chunk")); controller.close(); },
     }), { headers: { "content-type": "text/plain" } });
     const streamCapture = await captureHttpResponse(streamResponse, details);
     assert.equal(streamCapture.body?.data, "first-chunk");
     assert.equal(await streamResponse.text(), "first-chunk");
+
+    const timeoutResponse = new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("available-before-timeout"));
+        setTimeout(() => controller.close(), 500);
+      },
+    }), { headers: { "content-type": "text/plain" } });
+    const timeoutCapture = await captureHttpResponse(timeoutResponse, details);
+    assert.equal(timeoutCapture.body?.available, false);
+    assert.equal(timeoutCapture.body?.reason, "capture_timeout");
+    assert.equal(await timeoutResponse.text(), "available-before-timeout");
 
     const failedStream = new Response(new ReadableStream({ start(controller) { controller.error(new Error("upstream stream failed")); } }), {
       headers: { "content-type": "text/plain" },
@@ -220,7 +298,7 @@ test("入站与出站网络日志共用配置、采集、详情存储和删除�
     assert.equal(streamCanceled, false);
   });
 
-  await t.test("两条出站详情按独立日志 ID 存储，同一入站请求保留关联 ID", async () => {
+  await t.test("三条出站详情按独立日志 ID 存储，同一入站请求保留关联 ID", async () => {
     await updateSystemLogSettings(env, { category: "request", enabled: true });
     await updateSystemLogSettings(env, { category: "outbound", enabled: true });
     for (const category of ["request", "outbound"]) {
@@ -233,9 +311,14 @@ test("入站与出站网络日志共用配置、采集、详情存储和删除�
     globalThis.fetch = async (input, init) => {
       fetchCalls.push({ input, init });
       const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.hostname === "subscription.example") {
+        return new Response("vless://fixture-user:fixture-node-password@node.example:443?security=tls#fixture-node", {
+          status: 200, headers: { "content-type": "text/plain", "set-cookie": "fixture=subscription-cookie" },
+        });
+      }
       return new Response(JSON.stringify({ result: url.pathname, password: "response-secret" }), {
         status: 201,
-        headers: { "content-type": "application/json", authorization: "response-auth-secret", "x-safe": "ok" },
+        headers: { "content-type": "application/json", authorization: "fixture-response-auth", "x-safe": "ok" },
       });
     };
     try {
@@ -243,35 +326,52 @@ test("入站与出站网络日志共用配置、采集、详情存储和删除�
         method: "GET", headers: { "cf-ray": "trace-correlation-test", "x-incoming": "yes" },
       });
       const response = await observeRequest(incoming, env, async (_request, observedEnv) => {
-        const firstInit = { method: "POST", headers: { "content-type": "application/json", authorization: "outbound-auth-secret" }, body: JSON.stringify({ apiKey: "request-secret", item: "first" }) };
-        const secondInit = { method: "POST", headers: { "content-type": "application/json", cookie: "sid=outbound-cookie-secret" }, body: JSON.stringify({ apiKey: "request-secret", item: "second" }) };
-        expectedCalls.push(["https://one.example/api/first", firstInit], ["https://two.example/api/second", secondInit]);
-        const first = await observedFetch(observedEnv, "https://one.example/api/first", firstInit);
+        const firstInit = { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer fixture-outbound-auth" }, body: JSON.stringify({ apiKey: "fixture-outbound-key", item: "first" }) };
+        const secondInit = { method: "POST", headers: { "content-type": "application/json", cookie: "sid=fixture-outbound-cookie" }, body: JSON.stringify({ apiKey: "fixture-outbound-key", item: "second" }) };
+        const firstUrl = "https://one.example/api/first?token=fixture-outbound-query";
+        const subscriptionUrl = "https://subscription.example/subscribe/fixture-subscription-key?token=fixture-third-party-query";
+        expectedCalls.push([firstUrl, firstInit], ["https://two.example/api/second", secondInit], [subscriptionUrl, undefined]);
+        const first = await observedFetch(observedEnv, firstUrl, firstInit);
         const second = await observedFetch(observedEnv, "https://two.example/api/second", secondInit);
+        const subscription = await observedFetch(observedEnv, subscriptionUrl);
         assert.equal(JSON.parse(await first.text()).result, "/api/first");
         assert.equal(JSON.parse(await second.text()).result, "/api/second");
+        assert.equal(await subscription.text(), "vless://fixture-user:fixture-node-password@node.example:443?security=tls#fixture-node");
         return new Response("incoming-response", { headers: { "content-type": "text/plain" } });
       });
       assert.equal(await response.text(), "incoming-response");
-      assert.equal(fetchCalls.length, 2);
+      assert.equal(fetchCalls.length, 3);
       assert.ok(fetchCalls.every((call, index) => call.input === expectedCalls[index][0] && call.init === expectedCalls[index][1]));
 
       const logs = await readSystemLogs(env, { limit: 20 });
       const incomingLog = logs.records.find((record) => record.category === "request" && record.path === "/api/flow");
       const outgoingLogs = logs.records.filter((record) => record.category === "outbound");
       assert.ok(incomingLog);
-      assert.equal(outgoingLogs.length, 2);
+      assert.equal(outgoingLogs.length, 3);
       assert.ok(outgoingLogs.every((record) => record.requestId === incomingLog.requestId));
-      assert.equal(new Set([incomingLog.logId, ...outgoingLogs.map((record) => record.logId)]).size, 3);
+      assert.equal(outgoingLogs.find((record) => record.host === "subscription.example").path,
+        "subscription.example/subscribe/fixture-subscription-key");
+      assert.equal(new Set([incomingLog.logId, ...outgoingLogs.map((record) => record.logId)]).size, 4);
       const captures = await Promise.all(outgoingLogs.map((record) => readSystemLogPayload(env, record.logId)));
       outgoingLogs.forEach((record, index) => {
-        assert.equal(captures[index].payload.response.body.data.includes(record.path.slice(record.path.lastIndexOf("/"))), true);
+        if (record.host !== "subscription.example") {
+          assert.equal(captures[index].payload.response.body.data.includes(record.path.slice(record.path.lastIndexOf("/"))), true);
+        }
       });
-      assert.equal(JSON.stringify(captures).includes("response-secret"), false);
-      assert.equal(JSON.stringify(captures).includes("request-secret"), false);
-      assert.equal(JSON.stringify(captures).includes("outbound-auth-secret"), false);
-      assert.equal(JSON.stringify(captures).includes("outbound-cookie-secret"), false);
-      assert.equal(captures[0].payload.request.headers.some(([name]) => name === "authorization"), false);
+      const serializedCaptures = JSON.stringify(captures);
+      for (const fixture of ["fixture-outbound-query", "fixture-outbound-auth", "fixture-outbound-key",
+        "fixture-outbound-cookie", "fixture-response-auth", "response-secret", "fixture-third-party-query",
+        "fixture-subscription-key", "fixture-node-password", "fixture=subscription-cookie"]) {
+        assert.ok(serializedCaptures.includes(fixture), fixture);
+      }
+      const subscriptionCapture = captures.find(({ payload }) => payload.request.url.startsWith("https://subscription.example/"));
+      const firstCapture = captures.find(({ payload }) => payload.request.url.startsWith("https://one.example/"));
+      const secondCapture = captures.find(({ payload }) => payload.request.url.startsWith("https://two.example/"));
+      assert.equal(subscriptionCapture.payload.response.body.data,
+        "vless://fixture-user:fixture-node-password@node.example:443?security=tls#fixture-node");
+      assert.equal(firstCapture.payload.request.url, "https://one.example/api/first?token=fixture-outbound-query");
+      assert.ok(firstCapture.payload.request.headers.some(([name, value]) => name === "authorization" && value === "Bearer fixture-outbound-auth"));
+      assert.ok(secondCapture.payload.request.headers.some(([name, value]) => name === "cookie" && value === "sid=fixture-outbound-cookie"));
 
       const removed = outgoingLogs[0];
       const preserved = outgoingLogs[1];
@@ -306,19 +406,20 @@ test("入站与出站网络日志共用配置、采集、详情存储和删除�
         .find((record) => record.path === "fail.example/api/run");
       assert.ok(failed);
       assert.equal(failed.status, null);
-      assert.equal(failed.details.includes("private-failure-token"), false);
+      assert.ok(failed.details.includes("private-failure-token"));
       const failedPayload = (await readSystemLogPayload(env, failed.logId)).payload;
+      assert.equal(failedPayload.request.url, "https://fail.example/api/run?token=private-failure-token");
       assert.equal(failedPayload.response.available, false);
       assert.equal(failedPayload.response.reason, "request_failed");
 
       await assert.rejects(observeRequest(new Request("https://unit.example/api/handler-failure"), env, async () => {
-        throw new Error("inbound-handler-failed");
-      }), /inbound-handler-failed/);
+        throw new Error("inbound-handler-failed token=fixture-inbound-error-token");
+      }), /inbound-handler-failed token=fixture-inbound-error-token/);
       const inboundFailure = (await readSystemLogs(env, { category: "request", limit: 100 })).records
         .find((record) => record.path === "/api/handler-failure");
       assert.ok(inboundFailure);
       assert.equal(inboundFailure.status, null);
-      assert.match(inboundFailure.details, /inbound-handler-failed/);
+      assert.match(inboundFailure.details, /inbound-handler-failed token=fixture-inbound-error-token/);
       assert.equal((await readSystemLogPayload(env, inboundFailure.logId)).payload.response.available, false);
 
       await updateSystemLogSettings(env, { category: "outbound", enabled: false });
@@ -350,7 +451,7 @@ test("入站与出站网络日志共用配置、采集、详情存储和删除�
         .run("2026-12-08T00:00:00+08:00");
       db.prepare("INSERT INTO system_log_payload_parts_mb VALUES ('legacy-trace', ?, 0, 1, 'old capture')")
         .run("2026-12-08T00:00:00+08:00");
-      db.prepare("UPDATE app_schema_mb SET version = ? WHERE component = 'users'").run(USER_SCHEMA_VERSION - 1);
+      db.prepare("UPDATE app_schema_mb SET version = ? WHERE component = 'users'").run(USER_SCHEMA_VERSION - 2);
       await initializeUserSchemaDatabase(migration.adapter);
       assert.equal(db.prepare("SELECT uid FROM users_mb WHERE uid = 'kept-user'").get().uid, "kept-user");
       assert.equal(db.prepare("SELECT log_id FROM system_logs_mb WHERE id = 1").get().log_id, "legacy-1");

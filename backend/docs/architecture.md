@@ -91,7 +91,7 @@ Worker 从 `serverless.js` 进入 `server/entry/worker/`。Linux 构建从 `serv
 | --- | --- |
 | `npm run architecture` | 通过。文件和模块依赖图均无循环 |
 | `npm test` | 69 项通过、0 项失败、0 项跳过。包含严格 TypeScript 检查、主 Worker dry-run、2 项架构规则自测和 3 项 C++ 与 WebCrypto 互通测试 |
-| `npm run build:tiered` | 通过。分级 Worker dry-run 包含 CONFIG、USERS_DB 与 SUBSCRIPTIONS_DB |
+| `npm run build:tiered` | 通过。分层 Worker dry-run 包含当前 CONFIG 与 USERS_DB 绑定 |
 | 从仓库根目录用 `--config backend/wrangler*.jsonc` 分别执行 dry-run | 两种 Worker 配置均通过，管理资源从对应的后端目录构建 |
 | `npm run linux:build` | 通过。生成 `dist/linux/server.mjs` 与订阅迁移目录 |
 | 本地 Node.js 24 / SQLite 与无头 Edge 冒烟 | 通过。覆盖 schema v31 初始化、管理登录退出、看板、用户和设备筛选、日志分析、注册码使用记录、并发卡密核销、设置保存和跨页草稿 |

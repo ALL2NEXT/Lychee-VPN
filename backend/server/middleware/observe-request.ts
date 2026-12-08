@@ -2,26 +2,18 @@ import { ADMIN_API_PREFIX } from "../../contracts/admin-api.ts";
 import type { BackendExecutionContext, Env } from "../infrastructure/runtime/env.ts";
 import { resolveAdminBasePath } from "../infrastructure/http/admin-access.ts";
 import { beijingTimestamp } from "../shared/time.ts";
-import { AUTH_ENTRY_LIMITS, isProtectedClientPath } from "../shared/client-api.ts";
+import { isProtectedClientPath } from "../shared/client-api.ts";
 import { normalizeClientIp } from "../infrastructure/http/client-ip.ts";
 import { writeUserIpLink } from "../modules/security/index.ts";
 import type { SystemLogDraft, SystemLogHttpCapture, RequestUserIdentity } from "../shared/observability.ts";
-import { createObservedEnv } from "../infrastructure/runtime/observability.ts";
-import { captureHttpRequest, captureHttpResponse, sanitizeHttpError, shouldOmitSensitiveHttpBody } from "../infrastructure/runtime/http-capture.ts";
+import { createObservedEnv, formatError } from "../infrastructure/runtime/observability.ts";
+import { captureHttpRequest, captureHttpResponse } from "../infrastructure/runtime/http-capture.ts";
 import {
   isSystemLogEntryRecordingEnabled, readSystemLogRecordingSettings, writeSystemLogs,
 } from "../modules/system-log/index.ts";
 
 function requestIp(request: Request) {
   return normalizeClientIp(request.headers.get("CF-Connecting-IP"));
-}
-
-function omitHttpBody(path: string) {
-  return AUTH_ENTRY_LIMITS.has(path) || path.startsWith("/api/subscription/") || new Set([
-    "/api/account/bind", "/api/account/logout", "/api/account/delete", "/api/account/devices",
-    "/api/account/login/complete", "/api/account/devices/revoke", "/api/account/devices/revoke-others",
-    "/api/account/activate-vip",
-  ]).has(path);
 }
 
 function hasRequestDetails(details: Record<string, boolean>) {
@@ -41,7 +33,6 @@ export async function observeRequest(
   const occurredAt = beijingTimestamp();
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "") || "/";
-  const omitBody = omitHttpBody(path) || shouldOmitSensitiveHttpBody(request.url);
   const adminBasePath = resolveAdminBasePath(env.ADMIN_PATH);
   const isAdminApi = Boolean(adminBasePath && path.startsWith(`${adminBasePath}${ADMIN_API_PREFIX}/`));
   const requestId = request.headers.get("cf-ray") || crypto.randomUUID();
@@ -58,7 +49,7 @@ export async function observeRequest(
   const captureRequestDetails = captureDetails && details && hasRequestDetails(details);
   const captureResponseDetails = captureDetails && details && hasResponseDetails(details);
   const requestCapturePromise = captureRequestDetails && details
-    ? captureHttpRequest(request.clone(), undefined, details, omitBody).catch(() => null)
+    ? captureHttpRequest(request.clone(), undefined, details).catch(() => null)
     : null;
   const captureTasks: Promise<unknown>[] = [];
   const diagnostics: SystemLogDraft[] = [];
@@ -99,7 +90,7 @@ export async function observeRequest(
       ip: requestIp(request),
       userAgent: request.headers.get("user-agent") || "",
       message: `${request.method} ${path} 请求异常`,
-      details: sanitizeHttpError(error),
+      details: formatError(error),
       occurredAt,
     };
     const persistFailure = (async () => {
@@ -156,7 +147,7 @@ export async function observeRequest(
     if (requestCapturePromise || (captureResponseDetails && details)) {
       try {
         const responseCapturePromise = captureResponseDetails && details
-          ? captureHttpResponse(response, details, omitBody).catch(() => null)
+          ? captureHttpResponse(response, details).catch(() => null)
           : null;
         const [capturedRequest, capturedResponse] = await Promise.all([
           requestCapturePromise || Promise.resolve(null),

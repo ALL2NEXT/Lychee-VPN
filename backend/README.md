@@ -110,7 +110,7 @@ npm.cmd run linux:build
 npm.cmd run dev
 ```
 
-`npm test` 先运行架构检查、严格类型检查和主 Worker dry-run，再运行规则测试及本地 Worker 集成测试。`npm run build` 单独检查并打包主 Worker，`npm run build:tiered` 检查并打包分级 Worker；两者均不发布。测试使用临时的本地 D1/KV 数据。
+`npm test` 先运行架构检查、严格类型检查和 Worker dry-run，再运行规则测试及本地 Worker 集成测试。`npm run build` 和 `npm run build:tiered` 使用两份指向同一 Worker 的 Wrangler 配置分别检查并打包；两者均不发布。测试使用临时的本地 D1/KV 数据。
 
 类型文件生成于被 Git 忽略的 `.wrangler/worker-configuration.d.ts`；修改 Wrangler 绑定、模块规则或兼容日期后，重新运行 `npm run types`。实际部署前请运行对应的 build 命令，因为直接调用 `wrangler deploy` 只转译 TypeScript，不执行 `tsc` 类型检查。
 
@@ -120,7 +120,7 @@ Wrangler 与 Linux 构建调用 `scripts/build-admin-ui.mjs`，从 `admin-ui/app
 
 ## Worker 部署
 
-Worker 部署名称、自定义路由及 KV/D1 绑定由 `wrangler.jsonc` 和 `wrangler.tiered.jsonc` 管理。首次部署时设置管理入口、令牌及客户端传输密钥。[加密通信说明](../android/docs/encrypted-transport.md)
+当前 Cloudflare Worker 部署名称、自定义路由及 KV/D1 绑定由 `wrangler.jsonc` 和 `wrangler.tiered.jsonc` 管理；两份配置都指向现有 `lychee-backend` Worker 和同一组资源。修改部署配置时保持它们一致。首次部署时设置管理入口、令牌及客户端传输密钥。[加密通信说明](../android/docs/encrypted-transport.md)
 
 ```powershell
 npx.cmd wrangler secret put ADMIN_PATH --config wrangler.jsonc
@@ -128,17 +128,15 @@ npx.cmd wrangler secret put ADMIN_TOKEN --config wrangler.jsonc
 npx.cmd wrangler deploy --config wrangler.jsonc
 ```
 
-## 独立配置 Worker
+## 分层构建配置
 
-隔离部署配置位于 `wrangler.tiered.jsonc`，绑定独立的 `CONFIG` KV、`USERS_DB` 用户库和 `SUBSCRIPTIONS_DB` 订阅库。后台按分组配置权限。客户端接口按设备 ID 返回已筛选的订阅列表，下载时再次校验权限。账号身份及分组权限规则仅供服务端使用。
+`wrangler.tiered.jsonc` 保留给分层 Worker 构建与部署命令使用，目前与默认配置指向同一 Worker、`CONFIG` KV 和 `USERS_DB`。它不是独立的远端项目。后台按分组配置权限。客户端接口按设备 ID 返回已筛选的订阅列表，下载时再次校验权限。账号身份及分组权限规则仅供服务端使用。
 
-部署此项目：
+构建并部署：
 
 ```powershell
-npx.cmd wrangler d1 migrations apply SUBSCRIPTIONS_DB --remote --config wrangler.tiered.jsonc
+npm.cmd run build:tiered
 npx.cmd wrangler deploy --config wrangler.tiered.jsonc
-npx.cmd wrangler secret put ADMIN_PATH --config wrangler.tiered.jsonc
-npx.cmd wrangler secret put ADMIN_TOKEN --config wrangler.tiered.jsonc
 ```
 
 ## Linux 独立部署

@@ -149,7 +149,7 @@ const USER_EMAIL_REQUIRED_TRIGGERS = [
    BEGIN SELECT RAISE(ABORT, 'user_email_required'); END`,
 ];
 
-export const USER_SCHEMA_VERSION = 35;
+export const USER_SCHEMA_VERSION = 36;
 const DEVICE_LOGIN_LIMIT_SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS device_login_policy_mb (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -657,9 +657,6 @@ export const USER_SCHEMA_MIGRATIONS: Record<number, string[]> = {
     `DROP INDEX IF EXISTS idx_user_session_refresh_history_used`,
     SYSTEM_LOG_PAYLOADS_SCHEMA_LEGACY,
     SYSTEM_LOG_PAYLOADS_INDEX,
-    // Older capture parts can contain unredacted authentication headers.
-    `DELETE FROM system_log_payload_parts_mb
-      WHERE EXISTS (SELECT 1 FROM app_schema_mb WHERE component = 'users' AND version < 32)`,
   ],
   // v33 保持原始挑战表结构，Session 快照列由 v34 迁移添加。
   33: [

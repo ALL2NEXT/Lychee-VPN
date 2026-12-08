@@ -253,7 +253,7 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
     assert.equal(await db.prepare("SELECT uid FROM users_mb WHERE uid = ?").bind(alice.uid).first("uid"), alice.uid);
   });
 
-  await t.test("request details exclude secrets in success responses, headers, and refresh bodies", async () => {
+  await t.test("request details preserve credentials in login, authorization, URL, and refresh data", async () => {
     await kv.put(SYSTEM_LOG_SETTINGS_KEY, JSON.stringify({ categories: { request: true, outbound: false },
       details: { requestUrl: true, requestHeaders: true, requestBody: true, responseHeaders: true, responseBody: true } }));
     const signedIn = (await api.login()).session;
@@ -266,14 +266,14 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
     for (let i = 0; i < 100; i++) {
       const parts = (await db.prepare("SELECT content FROM system_log_payload_parts_mb").all()).results;
       captured = parts.map((part) => part.content).join("\n");
-      if (captured.includes("[REDACTED]") && captured.includes("/api/account/refresh")) break;
+      if (captured.includes(password) && captured.includes("/api/account/refresh")) break;
       await setTimeout(20);
     }
-    assert.ok(captured.includes("[REDACTED]"));
+    assert.ok(captured.includes(password));
     assert.ok(captured.includes("/api/account/refresh"));
-    for (const secret of [password, signedIn.accessToken, signedIn.refreshToken, rotated.accessToken, rotated.refreshToken,
-      "nested-fixture-secret", "fixture-query-secret"]) assert.equal(captured.includes(secret), false);
-    assert.doesNotMatch(captured, /\["(?:proxy-)?authorization",/i);
+    for (const fixture of [signedIn.accessToken, signedIn.refreshToken, rotated.accessToken, rotated.refreshToken,
+      "nested-fixture-secret", "fixture-query-secret"]) assert.ok(captured.includes(fixture), fixture);
+    assert.match(captured, /\["authorization",\s*"Bearer /i);
   });
 
   await t.test("scheduled cleanup cascades expired sessions and preserves rotated hashes for live sessions", async () => {

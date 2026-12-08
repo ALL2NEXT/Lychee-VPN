@@ -1,6 +1,6 @@
 import type { BackendExecutionContext, Env } from "../../infrastructure/runtime/env.ts";
-import { truncate } from "../../infrastructure/runtime/observability.ts";
-import { captureHttpRequest, captureHttpResponse, outboundTargetHost, outboundTargetPath, sanitizeHttpError, shouldOmitSensitiveHttpBody } from "../../infrastructure/runtime/http-capture.ts";
+import { formatError, truncate } from "../../infrastructure/runtime/observability.ts";
+import { captureHttpRequest, captureHttpResponse, outboundTargetHost, outboundTargetPath } from "../../infrastructure/runtime/http-capture.ts";
 import type { SystemLogDraft, SystemLogDetailSettings, SystemLogHttpCapture } from "../../shared/observability.ts";
 import { beijingTimestamp } from "../../shared/time.ts";
 import { isSystemLogEntryRecordingEnabled } from "./system-log-settings.domain.ts";
@@ -45,9 +45,8 @@ export async function observedFetch(
 
   const startedAt = performance.now();
   const details = settings.details.outbound;
-  const omitBody = shouldOmitSensitiveHttpBody(url);
   const requestPromise = hasRequestDetails(details)
-    ? captureHttpRequest(input, init, details, omitBody).catch(() => null)
+    ? captureHttpRequest(input, init, details).catch(() => null)
     : null;
   const method = truncate(init?.method || (input instanceof Request ? input.method : "GET"), 16).toUpperCase();
   const logId = crypto.randomUUID();
@@ -65,7 +64,7 @@ export async function observedFetch(
       path,
       durationMs: Math.round(performance.now() - startedAt),
       message: `${method} ${path} 请求失败`,
-      details: sanitizeHttpError(error),
+      details: formatError(error),
       occurredAt,
     };
     const unavailableResponse = hasResponseDetails(details)
@@ -90,7 +89,7 @@ export async function observedFetch(
     occurredAt,
   };
   const responsePromise = hasResponseDetails(details)
-    ? captureHttpResponse(response, details, omitBody).catch(() => null)
+    ? captureHttpResponse(response, details).catch(() => null)
     : null;
   const task = persist(entry, requestPromise, responsePromise, env);
   scheduleTask(task, env, ctx);

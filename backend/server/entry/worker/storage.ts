@@ -91,7 +91,7 @@ class CloudflareConfigStore implements ConfigStore {
   }
 }
 
-export interface WorkerBindings extends Partial<CloudflareBindings> {
+export interface WorkerBindings extends Omit<Partial<CloudflareBindings>, "SERVICE_NAME"> {
   CONFIG?: KVNamespace;
   USERS_DB?: D1Database;
   SUBSCRIPTIONS_DB?: D1Database;
