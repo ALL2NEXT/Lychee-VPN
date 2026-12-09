@@ -111,7 +111,13 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
   await expectError(api.sync(refreshedOffsetSession.session), 401, "session_expired");
   await expectError(api.refresh(refreshedOffsetSession.session), 401, "session_expired");
   await db.prepare("DELETE FROM users_mb WHERE uid = ?").bind(offsetSessionAccount.account.uid).run();
-  await db.prepare("DELETE FROM user_devices_mb WHERE device_id = ?").bind(deviceD).run();
+  await assert.rejects(
+    db.prepare("DELETE FROM user_devices_mb WHERE device_id = ?").bind(deviceD).run(),
+    /FOREIGN KEY/,
+  );
+  assert.equal((await db.prepare("SELECT user_id FROM user_devices_mb WHERE device_id = ?").bind(deviceD).first()).user_id, null);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM account_device_ip_stats_mb WHERE user_uid = ? AND device_id = ?")
+    .bind(offsetSessionAccount.account.uid, deviceD).first()).total > 0, true);
 
   await expectError(api.login({ ...credentials, password: "incorrect-password" }), 401, "invalid_login_credentials");
   await expectError(call("/api/client"), 401, "access_token_required");
@@ -191,7 +197,7 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
     await expectError(api.sync(first), 401, "session_revoked");
     await expectError(api.refresh(first), 401, "session_revoked");
     assert.equal((await find(first)).revoke_reason, "logout");
-    assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM user_devices_mb").first("n"), 3);
+    assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM user_devices_mb").first("n"), 4);
     assert.equal((await api.sync(other)).account.traffic.total.totalBytes, 192);
 
     first = (await api.login()).session;
@@ -244,7 +250,13 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
     await db.prepare("UPDATE user_sessions_mb SET refresh_expires_at = ? WHERE id = ?")
       .bind(new Date(Date.now() - 1_000).toISOString(), otherRow.id).run();
     await expectError(api.refresh(other), 401, "refresh_token_expired");
-    await db.prepare("DELETE FROM user_devices_mb WHERE id = ?").bind(otherRow.device_row_id).run();
+    await assert.rejects(
+      db.prepare("DELETE FROM user_devices_mb WHERE id = ?").bind(otherRow.device_row_id).run(),
+      /FOREIGN KEY/,
+    );
+    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM user_devices_mb WHERE id = ?")
+      .bind(otherRow.device_row_id).first()).total, 1);
+    await db.prepare("DELETE FROM user_sessions_mb WHERE id = ?").bind(otherRow.id).run();
     assert.equal(await find(other), null);
     const deleted = await call("/api/account/delete", { method: "POST", access: bob.session.accessToken,
       body: { uid: alice.uid, deviceId: deviceA, password } });

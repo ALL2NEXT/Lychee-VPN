@@ -28,7 +28,7 @@ export async function readDeviceRelations(db: Database, limit: number) {
        FROM device_account_links_mb l
        JOIN user_devices_mb d ON d.id = l.device_row_id
        LEFT JOIN users_mb u ON u.id = l.user_id
-       ORDER BY l.last_bound_at DESC, d.id DESC
+       ORDER BY l.last_bound_at DESC, l.device_row_id DESC
        LIMIT ?`,
   ).bind(limit).all<DeviceRelationRow>();
   return (query.results || []).map((row) => ({

@@ -42,7 +42,7 @@ Worker 绑定 `USERS_DB`、`SUBSCRIPTIONS_DB` 和 `LOGS_DB`。两份 Wrangler �
 
 ## 数据库初始化
 
-Worker 的 `/health` 检查用户库版本与绑定。空用户库通过 `schema.sql` 初始化，当前版本为 v37。Linux 在启动时应用用户、订阅和日志库迁移。已有安装先在维护窗口运行独立迁移工具并验证备份。[数据库表结构、旧数据迁移和回滚](docs/storage.md)
+Worker 的 `/health` 检查用户库版本与绑定。空用户库通过 `schema.sql` 初始化，当前版本为 v38。Linux 在启动时应用用户、订阅和日志库迁移。已有安装先在维护窗口运行独立迁移工具并验证备份。[数据库表结构、旧数据迁移和回滚](docs/storage.md)
 
 ## 兼容性说明
 
@@ -52,22 +52,20 @@ Worker 的 `/health` 检查用户库版本与绑定。空用户库通过 `schema
 
 ## 用户关联 IP
 
-后台不再提供单独的“IP 与用户”菜单；用户总表新增“关联 IP”列，可搜索并查看每个用户近期使用过的 IP。多条 IP 默认折叠展示，展开后可查看完整列表，CSV 导出也包含关联 IP。
+用户总表按 UID 和 IP 汇总显示关联设备数。三元关系明细由 `USERS_DB.account_device_ip_stats_mb` 保存，按 `(user_uid, device_id, ip)` 独立累计请求、订阅及登录次数。只记录成功请求的可信账户、当前绑定设备和规范化 IP；IPv4、IPv6 映射地址会规范化，不信任 `X-Forwarded-For`。
 
-关联关系独立写入 `user_ip_links_mb`，不依赖网络日志开关、日志记录时段或日志保留期。对成功响应（2xx）且已识别出用户身份的请求，Worker 会读取可信入口的 `CF-Connecting-IP` 并自动记录；同一用户和 IP 聚合保存首次/最近访问时间及请求、订阅和密码登录次数。IPv6 等价写法与 IPv4 映射地址会规范化，不信任 `X-Forwarded-For`。用户列表按最近访问时间排列关联 IP。
+关联写入、聚合和查询不依赖系统日志。关闭日志、清理历史日志或 LOGS_DB 不可用都不会影响统计。删除用户会保留安全关联历史，并显示“已删除”；用户流量、会话、设备限制和公告已读数据按用户生命周期级联清理。
 
-历史 IP 关系查询 API 与用户总表均读取 `USERS_DB.user_ip_links_mb`。
-
-管理 API 均需要管理员鉴权：
+管理 API 支持按 UID、设备 ID 或 IP 分组，并返回三元记录数、去重账户/设备/IP 数、请求/订阅/登录总次数。支持 `deviceId` 精确筛选及稳定分页：
 
 ```http
-GET /<ADMIN_PATH>/api/ip-relations?ip=192.0.2.65
-GET /<ADMIN_PATH>/api/ip-relations?uid=<USER_UID>
+GET /<ADMIN_PATH>/api/ip-relations?uid=<USER_UID>&direction=user
+GET /<ADMIN_PATH>/api/ip-relations?deviceId=<DEVICE_ID>&direction=device
+GET /<ADMIN_PATH>/api/ip-relations?ip=192.0.2.65&direction=ip
 GET /<ADMIN_PATH>/api/ip-relations?limit=50&offset=0
 ```
 
-`ip` 和 `uid` 可组合筛选；无效参数返回 `400`。统计使用已记录的 UID 与 IP 关联。删除用户后，已有的关联仍可见，账户状态显示“已删除”。系统日志新增用户 UID、设备 ID 和身份来源，可按 UID 或设备 ID 搜索，详情中可查看这些字段。
-
+IP 查询为默认分组方向，`direction=user` 与 `direction=device` 分别按账户和设备分组；无效 IP、UID 或设备 ID 返回 `400`。
 ## 环境异常
 
 后台“环境异常”页面展示客户端检测上报。

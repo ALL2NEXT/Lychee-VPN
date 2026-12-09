@@ -138,6 +138,9 @@ CREATE INDEX idx_device_account_links_mb_user
 ON device_account_links_mb(user_id, device_row_id)
 WHERE user_id IS NOT NULL;
 
+CREATE INDEX idx_device_account_links_last_bound
+ON device_account_links_mb(last_bound_at DESC, device_row_id DESC);
+
 CREATE TABLE device_bans_mb (
   device_row_id INTEGER NOT NULL,
   source_uid TEXT NOT NULL,
@@ -169,7 +172,7 @@ CREATE INDEX idx_client_security_reports_pending_mb
 ON client_security_reports_mb(status, last_reported_at DESC, id DESC);
 
 CREATE TABLE user_usage_mb (
-  user_id INTEGER,
+  user_id INTEGER NOT NULL,
   session_id TEXT NOT NULL CHECK (length(session_id) BETWEEN 1 AND 128),
   subscription_group_name TEXT NOT NULL DEFAULT '',
   started_at TEXT NOT NULL,
@@ -182,7 +185,7 @@ CREATE TABLE user_usage_mb (
     CHECK (download_bytes BETWEEN 0 AND 1000000000000000),
   PRIMARY KEY (user_id, session_id),
   CHECK (ended_at >= started_at),
-  FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE SET NULL
+  FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE CASCADE
 );
 
 CREATE INDEX idx_user_usage_mb_user_ended
@@ -191,28 +194,27 @@ ON user_usage_mb(user_id, ended_at DESC);
 CREATE INDEX idx_user_usage_mb_day_user
 ON user_usage_mb(usage_day, user_id);
 
-CREATE TABLE user_ip_links_mb (
+CREATE TABLE account_device_ip_stats_mb (
   user_uid TEXT NOT NULL,
+  device_id TEXT NOT NULL,
   ip TEXT NOT NULL,
-  user_id INTEGER,
-  first_seen_at TEXT NOT NULL,
-  last_seen_at TEXT NOT NULL,
-  last_device_id TEXT NOT NULL,
   request_count INTEGER NOT NULL DEFAULT 0 CHECK (request_count >= 0),
   subscription_count INTEGER NOT NULL DEFAULT 0 CHECK (subscription_count >= 0),
   login_count INTEGER NOT NULL DEFAULT 0 CHECK (login_count >= 0),
-  PRIMARY KEY (user_uid, ip),
-  FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE SET NULL
+  first_seen_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL,
+  PRIMARY KEY (user_uid, device_id, ip),
+  FOREIGN KEY (device_id) REFERENCES user_devices_mb(device_id) ON DELETE RESTRICT
 );
 
-CREATE INDEX idx_user_ip_links_mb_ip_seen
-ON user_ip_links_mb(ip, last_seen_at DESC, user_uid);
+CREATE INDEX idx_account_device_ip_stats_ip
+ON account_device_ip_stats_mb(ip, last_seen_at DESC);
 
-CREATE INDEX idx_user_ip_links_mb_user_seen
-ON user_ip_links_mb(user_uid, last_seen_at DESC, ip);
+CREATE INDEX idx_account_device_ip_stats_device
+ON account_device_ip_stats_mb(device_id, last_seen_at DESC);
 
-CREATE INDEX idx_user_ip_links_mb_seen
-ON user_ip_links_mb(last_seen_at DESC, user_uid, ip);
+CREATE INDEX idx_account_device_ip_stats_user
+ON account_device_ip_stats_mb(user_uid, last_seen_at DESC);
 
 CREATE TABLE notifications_mb (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -381,7 +383,7 @@ CREATE INDEX idx_api_rate_limits_mb_expiry
     ON api_rate_limits_mb(expires_at);
 
 INSERT INTO app_schema_mb (component, version, applied_at)
-VALUES ('users', 37, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+VALUES ('users', 38, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
 
 CREATE TABLE IF NOT EXISTS app_display_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),

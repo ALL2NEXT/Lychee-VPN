@@ -44,27 +44,52 @@ export async function readAdminUserList(db: Database, day: string, month: string
       LEFT JOIN usage_stats s ON s.user_id = u.id
       ORDER BY u.created_at DESC`).bind(day, day, day, month, month, month).all<UserRow>(),
     db.prepare(
-      `SELECT user_id, ip FROM user_ip_links_mb
-         WHERE user_id IS NOT NULL
-         ORDER BY user_id ASC, last_seen_at DESC, ip ASC`,
-    ).all<{ user_id: number; ip: string }>(),
+      `SELECT user_uid, ip, COUNT(DISTINCT device_id) AS device_count,
+          SUM(request_count) AS request_count,
+          SUM(subscription_count) AS subscription_count,
+          SUM(login_count) AS login_count,
+          MIN(first_seen_at) AS first_seen_at,
+          MAX(last_seen_at) AS last_seen_at
+       FROM account_device_ip_stats_mb
+       GROUP BY user_uid, ip
+       ORDER BY user_uid ASC, last_seen_at DESC, ip ASC`,
+    ).all<{
+      user_uid: string;
+      ip: string;
+      device_count: number;
+      request_count: number;
+      subscription_count: number;
+      login_count: number;
+      first_seen_at: string;
+      last_seen_at: string;
+    }>(),
   ]);
-  const ipsByUser = new Map<number, string[]>();
+  const relationsByUser = new Map<string, Array<Record<string, string | number>>>();
   for (const row of ipQuery.results || []) {
-    const userId = Number(row.user_id);
+    const userUid = cleanText(row.user_uid);
     const ip = cleanText(row.ip);
-    if (!Number.isSafeInteger(userId) || userId < 1 || !ip) continue;
-    const ips = ipsByUser.get(userId) || [];
-    ips.push(ip);
-    ipsByUser.set(userId, ips);
+    if (!userUid || !ip) continue;
+    const relations = relationsByUser.get(userUid) || [];
+    relations.push({
+      ip,
+      deviceCount: Number(row.device_count) || 0,
+      requestCount: Number(row.request_count) || 0,
+      subscriptionCount: Number(row.subscription_count) || 0,
+      loginCount: Number(row.login_count) || 0,
+      firstSeenAt: cleanText(row.first_seen_at),
+      lastSeenAt: cleanText(row.last_seen_at),
+    });
+    relationsByUser.set(userUid, relations);
   }
   return (query.results || []).map((row) => {
-    const associatedIps = ipsByUser.get(Number(row.id)) || [];
+    const associatedIpDetails = relationsByUser.get(cleanText(row.uid)) || [];
+    const associatedIps = associatedIpDetails.map((relation) => String(relation.ip));
     return {
       ...publicAdminUser(row),
       registrationIp: cleanText(row.registration_ip),
       associatedIps,
       associatedIpCount: associatedIps.length,
+      associatedIpDetails,
     };
   });
 }

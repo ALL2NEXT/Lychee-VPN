@@ -6,7 +6,7 @@ Worker 使用 Cloudflare D1，Linux 使用 Node.js 内置 SQLite。两端通过 
 
 ### USERS_DB · users.sqlite
 
-用户库 schema 为 v37。下表列出全部运行时表，DDL 包含完整字段、约束、索引及触发器。[用户库 schema.sql](../schema.sql) · [迁移实现](../server/infrastructure/storage/user-schema.ts)
+用户库 schema 为 v38。下表列出全部运行时表，DDL 包含完整字段、约束、索引及触发器。[用户库 schema.sql](../schema.sql) · [迁移实现](../server/infrastructure/storage/user-schema.ts)
 
 | 表 | 主键及职责 |
 | --- | --- |
@@ -26,8 +26,8 @@ Worker 使用 Cloudflare D1，Linux 使用 Node.js 内置 SQLite。两端通过 
 | `registration_code_usages_mb` | `id`，唯一 `(registration_code_id, use_number)`，每次核销关联 UID |
 | `vip_activation_codes_mb` | `id`，唯一卡密、有效天数与兑换记录 |
 | `client_security_reports_mb` | `id`，客户端报告、关联用户或设备及复核状态 |
-| `user_usage_mb` | `(user_id, session_id)`，上下行流量、订阅分组及会话时间 |
-| `user_ip_links_mb` | `(user_uid, ip)`，首末活动、最近设备、请求与订阅及登录计数 |
+| `user_usage_mb` | `(user_id, session_id)`，必需用户外键，用户删除时级联清理流量及会话用量 |
+| `account_device_ip_stats_mb` | `(user_uid, device_id, ip)`，三元关联、请求/订阅/登录次数及首末活动时间；保留历史 UID，设备外键禁止误删仍被引用的设备 |
 | `notifications_mb` | `id`，公告正文、可见时段、状态和发布时间 |
 | `notification_reads_mb` | `(notification_id, user_id)`，公告已读时间 |
 | `app_display_settings` | 单行展示配置，包含站点、反馈邮箱、反馈链接、GitHub 和 Telegram |
@@ -63,7 +63,11 @@ Worker 使用 Cloudflare D1，Linux 使用 Node.js 内置 SQLite。两端通过 
 | `system_log_categories_mb` | `category`，入站及出站独立开关和 URL、请求头、请求体、响应头、响应体选项 |
 | `system_log_endpoint_rules_mb` | `rule_key`，独立接口或路径模板，含方向、优先顺序及开关 |
 
-请求使用同一份记录策略进行请求采集、出站采集及写入。独立出站任务按需读取策略。读取失败或异步查询超过 1 秒时跳过该请求的详细采集，日志写入失败由观测层处理。日志按现有规则记录原始内容。默认保留 30 天，定时任务和后台删除通过日志主键清理明细。IP 关联查询读取 `USERS_DB.user_ip_links_mb`，日志及用户信息通过 UID 和设备 ID 关联。[日志库迁移](../migrations/logs/0001_system_logs.sql)
+请求使用同一份记录策略进行请求采集、出站采集及写入。独立出站任务按需读取策略。读取失败或异步查询超过 1 秒时跳过该请求的详细采集，日志写入失败由观测层处理。日志按现有规则记录原始内容。默认保留 30 天，定时任务和后台删除通过日志主键清理明细。日志正文块通过 `log_id` 外键级联删除。[日志库迁移](../migrations/logs/0001_system_logs.sql)
+
+账户—设备—IP 统计只读写 `USERS_DB.account_device_ip_stats_mb`，不读取 `LOGS_DB`。三种查询维度及其去重统计、排序和分页均由 USERS_DB 执行；日志关闭、清理或不可用不会影响关联记录。用户删除会级联清理 `user_usage_mb`、登录会话、用户设备上限和公告已读记录。设备绑定历史使用 `user_uid` 保留身份，设备封禁与安全报告按设备身份保留；删除账户只会解除设备的当前 `user_id`，不会删除历史关联或自动解除设备封禁。
+
+v38 用新的三元主键替代旧 `(user_uid, ip)` 汇总。旧汇总无法可靠拆分到历史设备，因此迁移删除旧汇总并从零开始记录新统计，不从日志猜测设备或回填次数。迁移前应按维护流程备份 USERS_DB；迁移不会清理 LOGS_DB 或其他业务数据。`user_usage_mb` 重建时仅保留仍关联有效用户的记录，并改为 `user_id NOT NULL ON DELETE CASCADE`。每个版本的 DDL 与版本号在同一个数据库批处理中应用；失败会回滚该版本的结构和版本标记。
 
 Wrangler 通过各库的 `d1_migrations` 记录已执行 SQL，Linux 通过 `linux_backend_migrations` 记录共享 SQL。旧数据工具为已核验的每个库记录一条 `storage_cutover_receipt`。这些是部署和迁移记录。
 

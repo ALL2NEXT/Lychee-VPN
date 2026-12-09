@@ -81,6 +81,26 @@ const USER_IP_LINKS_SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_user_ip_links_mb_seen
     ON user_ip_links_mb(last_seen_at DESC, user_uid, ip)`,
 ];
+const ACCOUNT_DEVICE_IP_STATS_SCHEMA_STATEMENTS = [
+  `CREATE TABLE IF NOT EXISTS account_device_ip_stats_mb (
+    user_uid TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    ip TEXT NOT NULL,
+    request_count INTEGER NOT NULL DEFAULT 0 CHECK (request_count >= 0),
+    subscription_count INTEGER NOT NULL DEFAULT 0 CHECK (subscription_count >= 0),
+    login_count INTEGER NOT NULL DEFAULT 0 CHECK (login_count >= 0),
+    first_seen_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    PRIMARY KEY (user_uid, device_id, ip),
+    FOREIGN KEY (device_id) REFERENCES user_devices_mb(device_id) ON DELETE RESTRICT
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_account_device_ip_stats_ip
+    ON account_device_ip_stats_mb(ip, last_seen_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_account_device_ip_stats_device
+    ON account_device_ip_stats_mb(device_id, last_seen_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_account_device_ip_stats_user
+    ON account_device_ip_stats_mb(user_uid, last_seen_at DESC)`,
+];
 const SYSTEM_LOG_USER_INDEX = `CREATE INDEX IF NOT EXISTS idx_system_logs_mb_user_occurred
   ON system_logs_mb(user_uid, occurred_at DESC, id DESC) WHERE user_uid <> ''`;
 const SYSTEM_LOG_REQUEST_INDEX = `CREATE INDEX IF NOT EXISTS idx_system_logs_mb_request_id
@@ -142,7 +162,7 @@ const USER_EMAIL_REQUIRED_TRIGGERS = [
    BEGIN SELECT RAISE(ABORT, 'user_email_required'); END`,
 ];
 
-export const USER_SCHEMA_VERSION = 37;
+export const USER_SCHEMA_VERSION = 38;
 const CLIENT_TRANSPORT_SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS client_transport_nonces (id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_client_transport_nonces_expiry ON client_transport_nonces(expires_at)`,
@@ -350,6 +370,8 @@ export const USER_SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_device_account_links_mb_user
     ON device_account_links_mb(user_id, device_row_id)
     WHERE user_id IS NOT NULL`,
+  `CREATE INDEX IF NOT EXISTS idx_device_account_links_last_bound
+    ON device_account_links_mb(last_bound_at DESC, device_row_id DESC)`,
   `CREATE TABLE IF NOT EXISTS device_bans_mb (
     device_row_id INTEGER NOT NULL,
     source_uid TEXT NOT NULL,
@@ -363,7 +385,7 @@ export const USER_SCHEMA_STATEMENTS = [
     ON device_bans_mb(device_row_id)
     WHERE lifted_at IS NULL`,
   `CREATE TABLE IF NOT EXISTS user_usage_mb (
-    user_id INTEGER,
+    user_id INTEGER NOT NULL,
     session_id TEXT NOT NULL CHECK (length(session_id) BETWEEN 1 AND 128),
     subscription_group_name TEXT NOT NULL DEFAULT '',
     started_at TEXT NOT NULL,
@@ -376,14 +398,14 @@ export const USER_SCHEMA_STATEMENTS = [
       CHECK (download_bytes BETWEEN 0 AND 1000000000000000),
     PRIMARY KEY (user_id, session_id),
     CHECK (ended_at >= started_at),
-    FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE SET NULL
+    FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE CASCADE
   )`,
   `CREATE INDEX IF NOT EXISTS idx_user_usage_mb_user_ended
     ON user_usage_mb(user_id, ended_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_user_usage_mb_day_user
     ON user_usage_mb(usage_day, user_id)`,
   ...NOTIFICATION_SCHEMA_STATEMENTS,
-  ...USER_IP_LINKS_SCHEMA_STATEMENTS,
+  ...ACCOUNT_DEVICE_IP_STATS_SCHEMA_STATEMENTS,
   CLIENT_SECURITY_REPORTS_SCHEMA,
   CLIENT_SECURITY_REPORTS_INDEX,
   ...USER_SESSIONS_SCHEMA_STATEMENTS,
@@ -653,6 +675,44 @@ export const USER_SCHEMA_MIGRATIONS: Record<number, string[]> = {
     // 旧详情仍按 request_id 保存，由独立迁移工具核实关联关系。
   ],
   37: [...CONFIGURATION_SCHEMA_STATEMENTS, ...CLIENT_TRANSPORT_SCHEMA_STATEMENTS],
+  38: [
+    // Historical two-part totals cannot be assigned to a device without inventing data.
+    `DROP TABLE IF EXISTS user_ip_links_mb`,
+    ...ACCOUNT_DEVICE_IP_STATS_SCHEMA_STATEMENTS,
+    `CREATE INDEX IF NOT EXISTS idx_device_account_links_last_bound
+      ON device_account_links_mb(last_bound_at DESC, device_row_id DESC)`,
+    `DROP INDEX IF EXISTS idx_user_usage_mb_user_ended`,
+    `DROP INDEX IF EXISTS idx_user_usage_mb_day_user`,
+    `ALTER TABLE user_usage_mb RENAME TO user_usage_mb_v37`,
+    `CREATE TABLE user_usage_mb (
+      user_id INTEGER NOT NULL,
+      session_id TEXT NOT NULL CHECK (length(session_id) BETWEEN 1 AND 128),
+      subscription_group_name TEXT NOT NULL DEFAULT '',
+      started_at TEXT NOT NULL,
+      ended_at TEXT NOT NULL,
+      reported_at TEXT NOT NULL,
+      usage_day TEXT GENERATED ALWAYS AS (substr(started_at, 1, 10)) VIRTUAL,
+      upload_bytes INTEGER NOT NULL DEFAULT 0
+        CHECK (upload_bytes BETWEEN 0 AND 1000000000000000),
+      download_bytes INTEGER NOT NULL DEFAULT 0
+        CHECK (download_bytes BETWEEN 0 AND 1000000000000000),
+      PRIMARY KEY (user_id, session_id),
+      CHECK (ended_at >= started_at),
+      FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE CASCADE
+    )`,
+    `INSERT INTO user_usage_mb (
+      user_id, session_id, subscription_group_name, started_at, ended_at,
+      reported_at, upload_bytes, download_bytes
+    )
+    SELECT user_id, session_id, subscription_group_name, started_at, ended_at,
+      reported_at, upload_bytes, download_bytes
+    FROM user_usage_mb_v37 WHERE user_id IS NOT NULL`,
+    `DROP TABLE user_usage_mb_v37`,
+    `CREATE INDEX IF NOT EXISTS idx_user_usage_mb_user_ended
+      ON user_usage_mb(user_id, ended_at DESC)`,
+    `CREATE INDEX IF NOT EXISTS idx_user_usage_mb_day_user
+      ON user_usage_mb(usage_day, user_id)`,
+  ],
 };
 
 export function usersDb(env: Env) {

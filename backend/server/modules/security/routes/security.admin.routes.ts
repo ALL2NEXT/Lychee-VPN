@@ -30,13 +30,16 @@ export async function handleAdminSecurity(path: string, request: Request, env: E
       return json(await readUserIpLinks(env, {
         ip: url.searchParams.get("ip") || undefined,
         uid: url.searchParams.get("uid") || undefined,
+        deviceId: url.searchParams.get("deviceId") || undefined,
         q: url.searchParams.get("q") || undefined,
         direction: url.searchParams.get("direction") || undefined,
         limit: url.searchParams.has("limit") ? Number(url.searchParams.get("limit")) : undefined,
         offset: url.searchParams.has("offset") ? Number(url.searchParams.get("offset")) : undefined,
       }));
     } catch (error) {
-      if (error instanceof Error && (error.message === "invalid_ip" || error.message === "invalid_uid")) {
+      if (error instanceof Error && (
+        error.message === "invalid_ip" || error.message === "invalid_uid" || error.message === "invalid_device_id"
+      )) {
         return json({ ok: false, error: error.message }, 400);
       }
       throw error;

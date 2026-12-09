@@ -22,6 +22,9 @@ test("用户总表继续展示后端提供的关联 IP", () => {
   assert.match(usersPanel, /data-panel="users"/);
   assert.match(userManagement, /function adminUserAssociatedIpCell\(user\)/);
   assert.match(userManagement, /user\.associatedIps/);
+  assert.match(userManagement, /user\.associatedIpDetails/);
+  assert.match(userManagement, /relation\.deviceCount/);
+  assert.match(userManagement, /关联 IP \/ 设备/);
 });
 
 test("历史 IP 关联管理 API 保持兼容入口", () => {

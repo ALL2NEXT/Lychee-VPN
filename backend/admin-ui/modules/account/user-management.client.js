@@ -39,7 +39,7 @@ const ADMIN_USER_COLUMN_GROUPS = [
     {key: 'lastReport', label: '最后上报'},
   ]},
   {key: 'network', label: '网络信息', columns: [
-    {key: 'associatedIps', label: '关联 IP'},
+    {key: 'associatedIps', label: '关联 IP / 设备'},
   ]},
 ];
 
@@ -355,13 +355,23 @@ function adminUserDeviceCell(user) {
 }
 
 function adminUserAssociatedIpCell(user) {
-  const ips = Array.isArray(user.associatedIps)
-    ? user.associatedIps.filter(function(ip) { return typeof ip === 'string' && ip; }) : [];
-  if (ips.length === 0) return '<span class="user-admin-ip-empty">暂无</span>';
-  if (ips.length === 1) return '<code class="user-admin-ip-single">' + esc(ips[0]) + '</code>';
-  return '<details class="user-admin-ip-details"><summary><code>' + esc(ips[0]) +
-    '</code><span> +' + (ips.length - 1) + '</span></summary><div class="user-admin-ip-list">' +
-    ips.map(function(ip) { return '<code>' + esc(ip) + '</code>'; }).join('') + '</div></details>';
+  const details = Array.isArray(user.associatedIpDetails)
+    ? user.associatedIpDetails.filter(function(relation) {
+      return relation && typeof relation.ip === 'string' && relation.ip;
+    })
+    : (Array.isArray(user.associatedIps) ? user.associatedIps : []).map(function(ip) {
+      return {ip: ip, deviceCount: 0};
+    });
+  if (details.length === 0) return '<span class="user-admin-ip-empty">暂无</span>';
+  const renderRelation = function(relation) {
+    const count = Math.max(0, Number(relation.deviceCount) || 0);
+    return '<span><code>' + esc(relation.ip) + '</code><small>' +
+      (count ? ' · ' + count + ' 台设备' : '') + '</small></span>';
+  };
+  if (details.length === 1) return '<div class="user-admin-ip-list">' + renderRelation(details[0]) + '</div>';
+  return '<details class="user-admin-ip-details"><summary><code>' + esc(details[0].ip) +
+    '</code><span> +' + (details.length - 1) + ' IP</span></summary><div class="user-admin-ip-list">' +
+    details.map(renderRelation).join('') + '</div></details>';
 }
 
 function adminUserRegistrationIpCell(user) {
@@ -460,7 +470,7 @@ function renderAdminUsers() {
       '</tr>';
   }).join('');
   host.innerHTML = '<table class="traffic-detail-table user-admin-table" aria-label="用户总表">' +
-    '<thead><tr><th><input class="user-admin-checkbox" id="userAdminSelectAll" type="checkbox" aria-label="全选当前结果" title="全选当前结果" data-account-action="select-all"></th><th>昵称</th><th>邮箱</th><th>UID</th><th>注册时间</th><th>注册 IP</th><th>封禁状态</th><th>风控状态</th><th>会员状态</th><th>VIP 到期时间</th><th>设备信息</th><th>受限设备数</th><th>今日流量</th><th>本月流量</th><th>累计流量</th><th>最后上报</th><th>关联 IP</th><th>登录会话</th></tr></thead>' +
+      '<thead><tr><th><input class="user-admin-checkbox" id="userAdminSelectAll" type="checkbox" aria-label="全选当前结果" title="全选当前结果" data-account-action="select-all"></th><th>昵称</th><th>邮箱</th><th>UID</th><th>注册时间</th><th>注册 IP</th><th>封禁状态</th><th>风控状态</th><th>会员状态</th><th>VIP 到期时间</th><th>设备信息</th><th>受限设备数</th><th>今日流量</th><th>本月流量</th><th>累计流量</th><th>最后上报</th><th>关联 IP / 设备</th><th>登录会话</th></tr></thead>' +
     '<tbody>' + rows + '</tbody></table>';
   document.dispatchEvent(new Event('admin-user-table-rendered'));
   applyAdminUserColumnVisibility();
