@@ -11,7 +11,7 @@ namespace security {
 
 void detectDeveloperMode(JNIEnv* env, jobject context, std::vector<std::string>* findings) {
 #if SECURITY_DETECT_DEVELOPER_MODE
-    // 读取系统开发者选项开关；检测到开启时仅上报，不限制使用。
+    // 读取系统开发者选项开关；检测到开启时记录异常，不限制使用。
     jint developerModeEnabled = 0;
     if (detection_utils::getGlobalSettingInt(
                 env, context, "development_settings_enabled", 0, &developerModeEnabled) &&

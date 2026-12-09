@@ -2,11 +2,22 @@ import type { BackendExecutionContext, Env } from "../infrastructure/runtime/env
 import { json } from "../infrastructure/http/responses.ts";
 import { readAppSettingsRecord, readAppUpdateSettings, readRegistrationPolicy } from "../modules/configuration/index.ts";
 import type { AuthContext } from "../modules/session/index.ts";
+import { evaluateOfficialSourceAccess, parseOfficialSecurityAssessment } from "../modules/security/index.ts";
 import { readClientSubscriptionCatalog } from "../modules/subscription/index.ts";
 import { beijingTimestamp } from "../shared/time.ts";
 
 export async function handleClientConfiguration(request: Request, env: Env, auth: AuthContext, ctx?: BackendExecutionContext) {
   const url = new URL(request.url);
+  const parsedAssessment = parseOfficialSecurityAssessment(
+    url.searchParams.get("securityStatus"),
+    url.searchParams.get("securityCodes"),
+  );
+  if (!parsedAssessment.ok) return json({ ok: false, error: "invalid_security_assessment" }, 400);
+  const access = await evaluateOfficialSourceAccess(env, auth, parsedAssessment.assessment);
+  if (!access.allowed) {
+    return json({ ok: false, error: access.error, message: access.message }, 403);
+  }
+
   const [result, { settings }] = await Promise.all([
     readClientSubscriptionCatalog(env, auth, ctx),
     readAppSettingsRecord(env),

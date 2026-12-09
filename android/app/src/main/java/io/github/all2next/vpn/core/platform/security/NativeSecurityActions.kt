@@ -1,7 +1,6 @@
 package io.github.all2next.vpn.core.platform.security
 
 import android.app.Activity
-import android.content.Context
 import android.view.WindowManager
 import androidx.annotation.Keep
 import io.github.all2next.vpn.BuildConfig
@@ -22,12 +21,4 @@ object NativeSecurityActions {
         SecurityProxySelector.setCaptureProxyBlocked(enabled)
     }
 
-    @JvmStatic
-    fun reportFindings(context: Context, codes: Array<String>): Boolean =
-        (context.applicationContext as? SecurityFindingSink)?.reportFindings(context, codes) ?: false
-
-    @JvmStatic
-    fun flushPendingFindings(context: Context) {
-        (context.applicationContext as? SecurityFindingSink)?.flushPendingFindings(context)
-    }
 }

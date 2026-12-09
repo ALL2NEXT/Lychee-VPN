@@ -1,5 +1,23 @@
 
   <section class="card tab-panel" role="tabpanel" data-panel="environment-anomalies" aria-labelledby="dashboardTitle">
+    <section class="security-risk-section" aria-labelledby="subscriptionSecurityPolicyTitle">
+      <div class="security-risk-section-heading">
+        <div>
+          <h3 id="subscriptionSecurityPolicyTitle">官方订阅安全策略</h3>
+          <p>设置设备环境检测结果对官方配置和订阅下发的影响。</p>
+        </div>
+        <div class="security-report-filters">
+          <label for="subscriptionSecurityMode">下发策略</label>
+          <select id="subscriptionSecurityMode">
+            <option value="record_only">仅记录上报，依然下发订阅</option>
+            <option value="require_clean">必须环境安全才能获取订阅</option>
+          </select>
+          <button id="saveSubscriptionSecurityPolicy" type="button">保存策略</button>
+        </div>
+      </div>
+      <p id="subscriptionSecurityPolicyStatus" role="status" aria-live="polite">正在读取官方订阅安全策略</p>
+    </section>
+
     <section class="security-risk-section" aria-labelledby="clientSecurityReportsTitle">
       <div class="security-risk-section-heading">
         <div>

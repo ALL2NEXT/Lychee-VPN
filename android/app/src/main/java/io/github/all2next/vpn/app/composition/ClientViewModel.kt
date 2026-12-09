@@ -6,7 +6,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.all2next.vpn.core.database.preloadNodeDao
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
-import io.github.all2next.vpn.core.platform.security.NativeSecurityActions
 import io.github.all2next.vpn.modules.account.api.AccountSession
 import io.github.all2next.vpn.modules.account.application.AccountSessionCoordinator
 import io.github.all2next.vpn.modules.account.data.AccountManager
@@ -125,9 +124,8 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
     init {
         locations.observeChanges()
         viewModelScope.launch {
-            accountAccess.sessionStatus.collect { state ->
+            accountAccess.sessionStatus.collect {
                 notifications.clearClientNotifications()
-                if (state.ref != null) NativeSecurityActions.flushPendingFindings(application)
             }
         }
         viewModelScope.launch {

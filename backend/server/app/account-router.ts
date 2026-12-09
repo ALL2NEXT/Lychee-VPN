@@ -11,7 +11,6 @@ import {
 import { rateLimitAuth, type AuthContext } from "../modules/session/index.ts";
 import { handleSessionLogout, handleSessionRefresh } from "../modules/session/routes.ts";
 import { handleMembershipActivation } from "../modules/membership/routes.ts";
-import { handleSecurityReport } from "../modules/security/routes.ts";
 import { handleTrafficReport } from "../modules/traffic/routes.ts";
 
 export async function handleAccountEntry(path: string, request: Request, env: Env) {
@@ -52,9 +51,6 @@ export async function handleAccount(path: string, request: Request, env: Env, au
   }
   if (path === "/api/account/device-quota" && request.method === "POST") {
     return handleAccountDeviceQuota(env, auth);
-  }
-  if (path === "/api/account/security-report" && request.method === "POST") {
-    return handleSecurityReport(request, env, auth);
   }
   if (path === "/api/account/report" && request.method === "POST") {
     return handleTrafficReport(request, env, auth);

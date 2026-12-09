@@ -9,6 +9,7 @@ import android.util.Base64
 import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import io.github.all2next.vpn.shared.model.Node
@@ -20,6 +21,8 @@ import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import io.github.all2next.vpn.shared.model.PersonalSourceUserAgentMode
 import io.github.all2next.vpn.shared.model.BackendSessionRef
+import io.github.all2next.vpn.modules.security.api.OfficialSecurityAssessment
+import io.github.all2next.vpn.modules.security.api.OfficialSourceAccessDeniedException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -79,14 +82,16 @@ class SubscriptionParser internal constructor(
         timeoutMs: Long = 25000L,
         userAgentMode: PersonalSourceUserAgentMode = PersonalSourceUserAgentMode.AUTO,
         customUserAgent: String? = null,
-        session: BackendSessionRef? = null
+        session: BackendSessionRef? = null,
+        officialSecurityAssessment: OfficialSecurityAssessment? = null
     ): Result<List<Node>> = fetchAndParseWithMetadata(
         url = url,
         timeoutMs = timeoutMs,
         userAgentMode = userAgentMode,
         customUserAgent = customUserAgent,
         requestDestination = requestDestination,
-        session = session
+        session = session,
+        officialSecurityAssessment = officialSecurityAssessment
     ).map(ParsedSubscription::nodes)
 
     internal suspend fun fetchAndParseWithMetadata(
@@ -95,7 +100,8 @@ class SubscriptionParser internal constructor(
         userAgentMode: PersonalSourceUserAgentMode = PersonalSourceUserAgentMode.AUTO,
         customUserAgent: String? = null,
         requestDestination: SubscriptionRequestDestination = SubscriptionRequestDestination.THIRD_PARTY,
-        session: BackendSessionRef? = null
+        session: BackendSessionRef? = null,
+        officialSecurityAssessment: OfficialSecurityAssessment? = null
     ): Result<ParsedSubscription> {
         val userAgents = when (requestDestination) {
             SubscriptionRequestDestination.OFFICIAL_BACKEND -> listOf(AppConfig.HTTP_USER_AGENT)
@@ -105,15 +111,32 @@ class SubscriptionParser internal constructor(
         if (userAgents.isEmpty()) {
             return Result.failure(IllegalArgumentException("固定 User-Agent 不能为空"))
         }
+        if (requestDestination == SubscriptionRequestDestination.OFFICIAL_BACKEND && officialSecurityAssessment == null) {
+            return Result.failure(IllegalStateException("official_security_assessment_missing"))
+        }
 
         var lastFailure: Throwable? = null
         for (userAgent in userAgents) {
             try {
                 val response = withTimeout(timeoutMs.coerceIn(5000L, 60000L)) {
                     val protectedSession = session.takeIf { requestDestination == SubscriptionRequestDestination.OFFICIAL_BACKEND }
-                    subscriptionApi(requestDestination).getSubscription(url, userAgent, protectedSession)
+                    subscriptionApi(requestDestination).getSubscription(
+                        url,
+                        userAgent,
+                        protectedSession,
+                        officialSecurityAssessment?.status,
+                        officialSecurityAssessment?.let { gson.toJson(it.codes) },
+                    )
                 }
                 if (!response.isSuccessful) {
+                    val errorText = response.errorBody()?.use { it.string() }.orEmpty()
+                    val errorObject = runCatching { JsonParser.parseString(errorText).asJsonObject }.getOrNull()
+                    val errorCode = errorObject?.get("error")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                    if (errorCode in setOf("security_environment_blocked", "security_check_required", "device_banned")) {
+                        val message = errorObject?.get("message")?.takeIf { it.isJsonPrimitive }?.asString
+                            ?: "检测到设备环境异常，官方订阅获取已被安全策略拦截。"
+                        throw OfficialSourceAccessDeniedException(errorCode, message)
+                    }
                     throw IllegalStateException("订阅请求返回 HTTP ${response.code()}")
                 }
                 val raw = withContext(Dispatchers.IO) {

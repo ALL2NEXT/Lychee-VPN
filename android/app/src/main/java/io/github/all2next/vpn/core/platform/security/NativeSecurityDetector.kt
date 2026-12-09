@@ -14,17 +14,15 @@ import io.github.all2next.vpn.core.platform.security.NativeSecurityActions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class SecurityFinding(val code: String)
 
-/** Native scans run serially on IO; findings are queued for reporting while transport safeguards remain active. */
+/** Full environment scans run only before official source requests; transport safeguards remain live. */
 @Keep
 object NativeSecurityDetector {
     private const val TAG = "NativeSecurity"
@@ -32,7 +30,6 @@ object NativeSecurityDetector {
     private val nativeLock = Any()
     private val stateLock = Any()
     @Volatile private var appContext: Context? = null
-    @Volatile private var foreground = false
     @Volatile private var scanCodes: Set<String> = emptySet()
     private val eventCodes = linkedSetOf<String>()
     private val captureCodes = setOf(
@@ -63,7 +60,7 @@ object NativeSecurityDetector {
     private external fun nativeRefreshCapturePolicy(context: Context): Array<String>
 
     @Synchronized
-    fun start(context: Context, isVpnRunning: () -> Boolean) {
+    fun start(context: Context) {
         if (appContext != null) return
         val application = context.applicationContext
         appContext = application
@@ -75,38 +72,29 @@ object NativeSecurityDetector {
                 )
             }.onFailure { Log.w(TAG, "Could not observe proxy changes; requests still recheck", it) }
         }
-        scope.launch {
-            scanNow(application)
-            while (isActive) {
-                delay(30_000L)
-                if (foreground || isVpnRunning()) scanNow(application)
-            }
-        }
     }
 
-    fun setForeground(context: Context, visible: Boolean) {
-        foreground = visible
-        if (visible) scan(context)
-    }
-
-    fun scan(context: Context) = scope.launch { scanNow(context) }
-
-    suspend fun scanNow(context: Context) = withContext(Dispatchers.IO) {
+    suspend fun scanForOfficialSource(context: Context): List<String> = withContext(Dispatchers.IO) {
         synchronized(nativeLock) {
-            performScan(context)
+            val environmentCodes = performScan(context.applicationContext)
+            val captureFindings = if (BuildConfig.SECURITY_DETECT_CAPTURE || BuildConfig.SECURITY_BLOCK_HTTP_PROXY) {
+                refreshCapturePolicyNow(context.applicationContext)
+            } else {
+                emptySet()
+            }
+            replaceScanCodes(environmentCodes + captureFindings)
+            (environmentCodes + captureFindings).sorted()
         }
     }
 
-    private fun performScan(context: Context) {
-        val codes = if (!nativeLibraryLoaded) {
+    private fun performScan(context: Context): Set<String> {
+        return if (!nativeLibraryLoaded) {
             setOf("native_library_unavailable")
         } else {
             runCatching { nativeScan(context.applicationContext).toSet() }
                 .onFailure { Log.e(TAG, "Native security scan failed", it) }
                 .getOrElse { setOf("native_scan_error") }
         }
-        replaceScanCodes(codes)
-        reportFindings(context.applicationContext, codes)
     }
 
     /** Keep proxy policy current while allowing requests to continue after a risk finding. */
@@ -114,7 +102,7 @@ object NativeSecurityDetector {
         if (!BuildConfig.SECURITY_BLOCK_HTTP_PROXY) return
         val context = appContext ?: return
         if (!nativeLibraryLoaded) {
-            reportFindings(context, setOf("native_library_unavailable"))
+            publish(SecurityFinding("native_library_unavailable"))
             return
         }
         synchronized(nativeLock) {
@@ -126,14 +114,12 @@ object NativeSecurityDetector {
         if (!nativeLibraryLoaded) {
             NativeSecurityActions.blockScreenshots(activity)
             publish(SecurityFinding("native_library_unavailable"))
-            reportFindings(activity.applicationContext, setOf("native_library_unavailable"))
             return
         }
         val codes = runCatching { nativeApplyActivitySecurity(activity).toSet() }
             .onFailure { error -> Log.e(TAG, "Could not apply native activity security", error) }
             .getOrElse { setOf("screenshot_protection_unavailable") }
         codes.forEach { publish(SecurityFinding(it)) }
-        reportFindings(activity.applicationContext, codes)
     }
 
     fun refreshCapturePolicy(context: Context) {
@@ -143,7 +129,7 @@ object NativeSecurityDetector {
         }
     }
 
-    private fun refreshCapturePolicyNow(context: Context) {
+    private fun refreshCapturePolicyNow(context: Context): Set<String> {
         val codes = if (!nativeLibraryLoaded) {
             setOf("capture_detection_unavailable")
         } else {
@@ -152,22 +138,15 @@ object NativeSecurityDetector {
                 .getOrElse { setOf("capture_detection_unavailable") }
         }
         replaceScanCodes((scanCodes - captureCodes) + codes)
-        reportFindings(context.applicationContext, codes)
+        return codes
     }
 
-    fun reportNetworkFinding(code: String) {
+    fun recordNetworkFinding(code: String) {
         if (code !in setOf(
                 "tls_validation_failed", "cleartext_traffic_blocked",
                 "http_proxy_route_blocked", "https_downgrade_blocked"
             )) return
         publish(SecurityFinding(code))
-        appContext?.let { reportFindings(it, setOf(code)) }
-    }
-
-    private fun reportFindings(context: Context, codes: Set<String>) {
-        if (codes.isNotEmpty()) {
-            NativeSecurityActions.reportFindings(context.applicationContext, codes.toTypedArray())
-        }
     }
 
     private fun replaceScanCodes(codes: Set<String>) {

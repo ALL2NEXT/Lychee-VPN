@@ -178,9 +178,13 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
     assert.equal(activated.account.uid, alice.uid);
     assert.equal(activated.account.vipActive, true);
     assert.equal((await api.sync(bob.session)).account.vipActive, false);
-    assert.equal((await call("/api/account/security-report", { method: "POST", access: first.accessToken,
-      body: { ...forged, codes: ["root_uid"] } })).status, 200);
+    const securityQuery = new URLSearchParams({
+      securityStatus: "flagged",
+      securityCodes: JSON.stringify(["root_uid"]),
+    });
+    assert.equal((await call(`/api/client?${securityQuery}`, { access: first.accessToken })).status, 200);
     assert.equal(await db.prepare("SELECT device_id FROM client_security_reports_mb").first("device_id"), deviceA);
+    assert.equal(await db.prepare("SELECT user_uid FROM client_security_reports_mb").first("user_uid"), alice.uid);
     await expectError(call("/api/account/delete", { method: "POST", access: first.accessToken,
       body: { ...forged, password: "wrong" } }), 401, "invalid_account_password");
   });

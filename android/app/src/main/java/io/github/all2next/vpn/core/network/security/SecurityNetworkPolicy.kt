@@ -23,20 +23,20 @@ internal object SecurityNetworkPolicy {
         if (!BuildConfig.SECURITY_BLOCK_HTTP_PROXY) return builder
         return RequestSecurityPolicy(
             checkRuntime = if (checkRuntime) ({ NativeSecurityDetector.checkNetworkRequest() }) else ({}),
-            reportFinding = { NativeSecurityDetector.reportNetworkFinding(it) },
+            recordFinding = { NativeSecurityDetector.recordNetworkFinding(it) },
             allowCleartextProbe = allowCleartextProbe
         ).configure(builder)
     }
 
-    fun reportTlsFailure(error: Throwable) {
+    fun recordTlsFailure(error: Throwable) {
         if (BuildConfig.SECURITY_BLOCK_HTTP_PROXY && isTlsValidationFailure(error)) {
-            NativeSecurityDetector.reportNetworkFinding("tls_validation_failed")
+            NativeSecurityDetector.recordNetworkFinding("tls_validation_failed")
         }
     }
 
-    fun reportHttpsDowngrade() {
+    fun recordHttpsDowngrade() {
         if (BuildConfig.SECURITY_BLOCK_HTTP_PROXY) {
-            NativeSecurityDetector.reportNetworkFinding("https_downgrade_blocked")
+            NativeSecurityDetector.recordNetworkFinding("https_downgrade_blocked")
         }
     }
 }
@@ -44,7 +44,7 @@ internal object SecurityNetworkPolicy {
 /** 注入检查和事件接收器，便于通过真实 HTTP/TLS 连接验证策略。 */
 internal class RequestSecurityPolicy(
     private val checkRuntime: () -> Unit,
-    private val reportFinding: (String) -> Unit,
+    private val recordFinding: (String) -> Unit,
     private val allowCleartextProbe: Boolean = false
 ) {
     fun configure(builder: OkHttpClient.Builder): OkHttpClient.Builder =
@@ -55,14 +55,13 @@ internal class RequestSecurityPolicy(
 
     private fun interceptRequest(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        val shouldReport = request.tag(SecurityReportRequestTag::class.java) == null
-        checkTarget(request.url, shouldReport)
-        if (shouldReport) checkRuntime()
+        checkTarget(request.url)
+        checkRuntime()
         return try {
             chain.proceed(request)
         } catch (error: IOException) {
-            if (shouldReport && isTlsValidationFailure(error)) {
-                reportFinding("tls_validation_failed")
+            if (isTlsValidationFailure(error)) {
+                recordFinding("tls_validation_failed")
             }
             throw error
         }
@@ -70,13 +69,12 @@ internal class RequestSecurityPolicy(
 
     private fun interceptNetwork(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        val shouldReport = request.tag(SecurityReportRequestTag::class.java) == null
         // 网络拦截器会在每个重定向 hop 执行，连接池复用也不能跳过路由检查。
-        checkTarget(request.url, shouldReport)
+        checkTarget(request.url)
         val connection = chain.connection() ?: throw IOException("网络连接不可用")
         val proxy = connection.route().proxy
         if (proxy.type() != Proxy.Type.DIRECT && !isInternalSocks(proxy)) {
-            if (shouldReport) reportFinding("http_proxy_route_blocked")
+            recordFinding("http_proxy_route_blocked")
             throw IOException("已阻止通过外部代理发送应用请求")
         }
         if (request.url.isHttps && connection.handshake() == null) {
@@ -87,15 +85,15 @@ internal class RequestSecurityPolicy(
         if (request.url.isHttps && response.code in setOf(301, 302, 303, 307, 308) &&
             location != null && request.url.resolve(location)?.isHttps == false) {
             response.close()
-            if (shouldReport) reportFinding("https_downgrade_blocked")
+            recordFinding("https_downgrade_blocked")
             throw IOException("已阻止 HTTPS 降级到明文连接")
         }
         return response
     }
 
-    private fun checkTarget(url: HttpUrl, shouldReport: Boolean) {
+    private fun checkTarget(url: HttpUrl) {
         if (!url.isHttps && !allowCleartextProbe && !isLoopbackHost(url.host)) {
-            if (shouldReport) reportFinding("cleartext_traffic_blocked")
+            recordFinding("cleartext_traffic_blocked")
             throw IOException("已阻止向外部地址发送未加密的应用请求")
         }
     }

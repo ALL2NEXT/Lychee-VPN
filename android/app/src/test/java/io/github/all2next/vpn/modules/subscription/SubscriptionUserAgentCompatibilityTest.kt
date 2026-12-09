@@ -2,6 +2,7 @@ package io.github.all2next.vpn.modules.subscription
 
 import io.github.all2next.vpn.core.network.NetworkClient
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
+import io.github.all2next.vpn.modules.security.api.OfficialSecurityAssessment
 import io.github.all2next.vpn.shared.model.PersonalSourceUserAgentMode
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -106,10 +107,17 @@ class SubscriptionUserAgentCompatibilityTest {
                 .create(SubscriptionApi::class.java)
             val parser = SubscriptionParser { api }
 
-            val result = parser.fetchAndParseForDestination(requestUrl, destination)
+            val result = parser.fetchAndParseForDestination(
+                requestUrl,
+                destination,
+                officialSecurityAssessment = OfficialSecurityAssessment("clean", emptyList())
+            )
 
             assertTrue(result.exceptionOrNull()?.stackTraceToString(), result.isSuccess)
-            assertEquals("Lychee", server.takeRequest().getHeader("User-Agent"))
+            val recordedRequest = server.takeRequest()
+            assertEquals("Lychee", recordedRequest.getHeader("User-Agent"))
+            assertEquals("clean", recordedRequest.requestUrl?.queryParameter("securityStatus"))
+            assertEquals("[]", recordedRequest.requestUrl?.queryParameter("securityCodes"))
             assertEquals(SubscriptionRequestDestination.OFFICIAL_BACKEND, destination)
         }
     }

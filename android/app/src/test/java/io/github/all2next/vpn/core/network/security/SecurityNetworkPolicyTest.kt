@@ -140,7 +140,7 @@ class SecurityNetworkPolicyTest {
     }
 
     private fun policy(check: () -> Unit, findings: MutableList<String>) =
-        RequestSecurityPolicy(checkRuntime = check, reportFinding = { findings.add(it) })
+        RequestSecurityPolicy(checkRuntime = check, recordFinding = { findings.add(it) })
 
     private fun certificate(host: String): HeldCertificate =
         HeldCertificate.Builder().commonName(host).addSubjectAlternativeName(host).build()

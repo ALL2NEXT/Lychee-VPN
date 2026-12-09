@@ -20,7 +20,6 @@ import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.toByteString
 import java.io.IOException
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
-import io.github.all2next.vpn.core.network.security.SecurityReportRequestTag
 
 private const val TRANSPORT_TYPE = "application/vnd.secure-transport.v1"
 private const val MAX_REQUEST_BYTES = 1024 * 1024
@@ -80,10 +79,6 @@ internal class BackendTransportInterceptor(
                     .header("User-Agent", original.header("User-Agent") ?: AppConfig.HTTP_USER_AGENT)
                     .header("Accept", TRANSPORT_TYPE)
                     .header("Cache-Control", "no-store")
-                    .tag(
-                        SecurityReportRequestTag::class.java,
-                        original.tag(SecurityReportRequestTag::class.java)
-                    )
                     .tag(TransportDestination::class.java, TransportDestination(endpoint))
                     .post(object : RequestBody() {
                         override fun contentType() = TRANSPORT_TYPE.toMediaType()
@@ -122,10 +117,6 @@ internal class BackendTransportInterceptor(
         val request = Request.Builder().url(keyUrl)
             .header("User-Agent", original.header("User-Agent") ?: AppConfig.HTTP_USER_AGENT)
             .header("Accept", "application/pkix-key")
-            .tag(
-                SecurityReportRequestTag::class.java,
-                original.tag(SecurityReportRequestTag::class.java)
-            )
             .tag(TransportDestination::class.java, TransportDestination(keyUrl))
             .build()
         val key = chain.proceed(request).use { response ->

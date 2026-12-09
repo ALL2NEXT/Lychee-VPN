@@ -1,6 +1,7 @@
 package io.github.all2next.vpn.modules.subscription.ui.grouping
 
 import io.github.all2next.vpn.modules.subscription.api.SubscriptionGroupRefreshResult
+import io.github.all2next.vpn.modules.subscription.api.OfficialSubscriptionRefreshResult
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
@@ -192,7 +193,7 @@ private fun SubscriptionGroupSelectionScreen(
     onUpdateUserGroupIcon: (String, String, String?, String?, (Boolean) -> Unit) -> Unit,
     onSetAutoRefreshOnStartup: (String, Boolean) -> Unit,
     onDeleteSubscriptionGroup: (String, (Boolean) -> Unit) -> Unit,
-    onRefreshOfficialSubscription: (String, (Boolean) -> Unit) -> Unit,
+    onRefreshOfficialSubscription: (String, (OfficialSubscriptionRefreshResult) -> Unit) -> Unit,
     onRefreshUserGroup: (String, (SubscriptionGroupRefreshResult) -> Unit) -> Unit,
     onDeleteOfficialSubscription: (String, (Boolean) -> Unit) -> Unit,
     onSaveCountryCodes: (Set<String>?) -> Unit,
@@ -618,10 +619,16 @@ private fun SubscriptionGroupSelectionScreen(
                     onDismissRequest = { actionGroupId = null },
                     onViewDetails = { onViewSubscriptionDetails(group) },
                     onRefresh = {
-                        onRefreshOfficialSubscription(group.sourceId) { success ->
+                        onRefreshOfficialSubscription(group.sourceId) { result ->
                             Toast.makeText(
                                 context,
-                                if (success) "官方源已更新" else "官方源更新失败或当前操作繁忙",
+                                when (result) {
+                                    OfficialSubscriptionRefreshResult.UPDATED -> "官方源已更新"
+                                    OfficialSubscriptionRefreshResult.SECURITY_BLOCKED ->
+                                        "检测到设备环境异常，官方订阅获取已被安全策略拦截。请处理异常后重试。"
+                                    OfficialSubscriptionRefreshResult.BUSY -> "当前操作繁忙，请稍后重试"
+                                    OfficialSubscriptionRefreshResult.FAILED -> "官方源更新失败，请检查网络后重试"
+                                },
                                 Toast.LENGTH_SHORT
                             ).show()
                         }

@@ -10,6 +10,9 @@ let clientSecurityReportsReloadQueued = false;
 let clientSecurityReportPage = 0;
 let clientSecurityReportFilterTimer = null;
 let clientSecurityReportControlsInitialized = false;
+let subscriptionSecurityPolicyLoaded = false;
+let subscriptionSecurityPolicyLoading = false;
+let subscriptionSecurityPolicyControlsInitialized = false;
 
 function clientSecurityFindingLabel(code) {
   const labels = {
@@ -66,6 +69,71 @@ function clientSecurityStatusLabel(status) {
   if (status === 'banned') return '已拉黑';
   if (status === 'dismissed') return '已忽略';
   return status || '未知';
+}
+
+function deviceSecurityStatusLabel(status) {
+  if (status === 'clean') return '安全';
+  if (status === 'flagged') return '异常';
+  return '未检测';
+}
+
+function initializeSubscriptionSecurityPolicyControls() {
+  if (subscriptionSecurityPolicyControlsInitialized) return;
+  subscriptionSecurityPolicyControlsInitialized = true;
+  const button = el('saveSubscriptionSecurityPolicy');
+  if (button) button.addEventListener('click', saveSubscriptionSecurityPolicy);
+}
+
+async function loadSubscriptionSecurityPolicy(force) {
+  initializeSubscriptionSecurityPolicyControls();
+  if (subscriptionSecurityPolicyLoading || (subscriptionSecurityPolicyLoaded && !force)) return;
+  subscriptionSecurityPolicyLoading = true;
+  const status = el('subscriptionSecurityPolicyStatus');
+  try {
+    const response = await fetch(ADMIN_API_BASE + '/security/policy', {headers: headers()});
+    const data = parseResponseJson(await response.text());
+    if (!response.ok) throw new Error(data.error || ('HTTP ' + response.status));
+    const mode = data.subscriptionSecurityMode === 'require_clean' ? 'require_clean' : 'record_only';
+    const select = el('subscriptionSecurityMode');
+    if (select) select.value = mode;
+    if (status) status.textContent = mode === 'require_clean'
+      ? '当前策略：必须环境安全才能获取官方配置和订阅'
+      : '当前策略：记录检测结果，依然下发官方配置和订阅';
+    subscriptionSecurityPolicyLoaded = true;
+  } catch (error) {
+    if (status) status.textContent = '读取官方订阅安全策略失败';
+    show('读取官方订阅安全策略失败：' + (error.message || error), true);
+  } finally {
+    subscriptionSecurityPolicyLoading = false;
+  }
+}
+
+async function saveSubscriptionSecurityPolicy() {
+  const select = el('subscriptionSecurityMode');
+  const button = el('saveSubscriptionSecurityPolicy');
+  const status = el('subscriptionSecurityPolicyStatus');
+  const mode = String(select?.value || '');
+  if (mode !== 'record_only' && mode !== 'require_clean') return;
+  if (button) button.disabled = true;
+  try {
+    const response = await fetch(ADMIN_API_BASE + '/security/policy', {
+      method: 'PUT',
+      headers: headers(),
+      body: JSON.stringify({subscriptionSecurityMode: mode}),
+    });
+    const data = parseResponseJson(await response.text());
+    if (!response.ok) throw new Error(data.error || ('HTTP ' + response.status));
+    subscriptionSecurityPolicyLoaded = true;
+    if (status) status.textContent = mode === 'require_clean'
+      ? '已保存：必须环境安全才能获取官方配置和订阅'
+      : '已保存：记录检测结果，依然下发官方配置和订阅';
+    show('官方订阅安全策略已保存');
+  } catch (error) {
+    if (status) status.textContent = '保存官方订阅安全策略失败';
+    show('保存官方订阅安全策略失败：' + (error.message || error), true);
+  } finally {
+    if (button) button.disabled = false;
+  }
 }
 
 function securityReportFilters() {
@@ -188,6 +256,8 @@ function renderClientSecurityReports() {
       '</header><div class="security-device-meta"><span>' + esc(platform) + '</span>' +
         '<span>总上报次数：' + esc(device.totalReportCount) + '</span>' +
         '<span>最近上报：' + esc(device.latestReportedAt || '—') + '</span>' +
+        '<span>最近安检：' + esc(deviceSecurityStatusLabel(device.lastSecurityStatus)) +
+          ' · ' + esc(device.lastSecurityCheckAt || '—') + '</span>' +
         '<span>最新上报 UID：' + esc(device.userUid || '—') + '</span></div>' +
       '<section class="security-device-accounts"><strong>关联账号</strong>' +
         (reportUids.length ? '<div>触发上报的 UID：' + reportUids.map(function(uid) { return '<code>' + esc(uid) + '</code>'; }).join('、') + '</div>' : '') +
@@ -212,6 +282,7 @@ function renderClientSecurityReports() {
 
 export async function loadClientSecurityReports(force) {
   initializeClientSecurityReportControls();
+  void loadSubscriptionSecurityPolicy(Boolean(force));
   if (clientSecurityReportsLoading) {
     clientSecurityReportsReloadQueued = true;
     return false;

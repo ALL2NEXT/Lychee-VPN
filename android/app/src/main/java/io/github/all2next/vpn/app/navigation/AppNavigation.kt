@@ -389,7 +389,7 @@ internal fun AppNavigation(
                                         notificationCenter = client.notifications,
                                         updateBackendUrl = client.settings::updateBackendUrl,
                                         backendSettingsFlow = client.subscriptions.backendSettings,
-                                        refreshNodes = { client.subscriptions.refreshNodes() },
+                                        refreshNodes = { onResult -> client.subscriptions.refreshNodes(onResult = onResult) },
                                         onBack = {
                                             selectedDestination = HomeDestination.HOME
                                         },
@@ -567,7 +567,7 @@ internal fun AppNavigation(
                             notificationCenter = client.notifications,
                             updateBackendUrl = client.settings::updateBackendUrl,
                             backendSettingsFlow = client.subscriptions.backendSettings,
-                            refreshNodes = { client.subscriptions.refreshNodes() },
+                            refreshNodes = { onResult -> client.subscriptions.refreshNodes(onResult = onResult) },
                             onBack = { navController.popBackStack() },
                             onAccountDeleted = { activity.finishAndRemoveTask() },
                             page = page,
@@ -587,7 +587,7 @@ internal fun AppNavigation(
                             notificationCenter = client.notifications,
                             updateBackendUrl = client.settings::updateBackendUrl,
                             backendSettingsFlow = client.subscriptions.backendSettings,
-                            refreshNodes = { client.subscriptions.refreshNodes() },
+                            refreshNodes = { onResult -> client.subscriptions.refreshNodes(onResult = onResult) },
                             onBack = { navController.popBackStack() },
                             onAccountDeleted = { activity.finishAndRemoveTask() },
                             page = AccountSettingsPage.DEVICE_INFO,

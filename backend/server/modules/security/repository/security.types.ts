@@ -1,3 +1,5 @@
+import type { SubscriptionSecurityMode } from "../domain/security.domain.ts";
+
 export interface SecurityDevice {
   deviceId: string;
   brand: string;
@@ -39,6 +41,11 @@ export interface SecurityDeviceRow {
 }
 
 export type SecurityReportStatus = "pending" | "banned" | "dismissed";
+
+export interface SecurityPolicySettings {
+  subscriptionSecurityMode: SubscriptionSecurityMode;
+  updatedAt: string;
+}
 
 export interface ClientReportFilters {
   limit: number;

@@ -72,7 +72,7 @@ export async function dispatchBackendRequest(request: Request, env: Env, ctx?: B
           return await handleClientNotifications(path, request, env, auth);
         }
         if (path.startsWith("/api/subscription/") && request.method === "GET") {
-          return await handleManagedSubscription(path, env, auth);
+          return await handleManagedSubscription(path, request, env, auth);
         }
         if (path.startsWith("/api/account/")) return await handleAccount(path, request, env, auth);
       }

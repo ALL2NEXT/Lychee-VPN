@@ -3,8 +3,10 @@ import { normalizeStoredUid } from "../../../shared/identifiers.ts";
 import { cleanText } from "../../../shared/values.ts";
 import { describeAccountIdentity } from "../../account/index.ts";
 import { normalizeAndroidSdk, normalizeDeviceId } from "../../device/index.ts";
+import type { SubscriptionSecurityMode } from "../domain/security.domain.ts";
 import type {
   ClientReportFilters, SecurityAccountRow, SecurityDevice, SecurityDeviceRow,
+  SecurityPolicySettings,
 } from "./security.types.ts";
 
 export async function readSecurityAccounts(db: Database) {
@@ -149,6 +151,8 @@ export async function readClientReports(db: Database, filters: ClientReportFilte
          d.android_version,
          d.android_sdk,
          d.app_version,
+         d.last_security_status,
+         d.last_security_check_at,
          EXISTS (
            SELECT 1 FROM device_bans_mb b
             WHERE b.device_row_id = d.id AND b.lifted_at IS NULL
@@ -173,6 +177,8 @@ export async function readClientReports(db: Database, filters: ClientReportFilte
     android_version: string | null;
     android_sdk: number | null;
     app_version: string | null;
+    last_security_status: string | null;
+    last_security_check_at: string | null;
     blocked: number;
     total_report_count: number;
     latest_reported_at: string | null;
@@ -254,6 +260,10 @@ export async function readClientReports(db: Database, filters: ClientReportFilte
         androidVersion: cleanText(row.android_version),
         androidSdk: normalizeAndroidSdk(row.android_sdk),
         appVersion: cleanText(row.app_version),
+        lastSecurityStatus: row.last_security_status === "clean" || row.last_security_status === "flagged"
+          ? row.last_security_status
+          : "unknown",
+        lastSecurityCheckAt: cleanText(row.last_security_check_at),
         blocked: Number(row.blocked) === 1,
         userUid: normalizeStoredUid(latestFinding?.user_uid) || null,
         reportUserUids,
@@ -280,27 +290,86 @@ export async function readClientReports(db: Database, filters: ClientReportFilte
   };
 }
 
-export async function writeClientReport(db: Database, userUid: string, deviceId: string, codes: string[], reportedAt: string) {
-  await db.batch([
-    ...codes.map((code) => db.prepare(
-      `INSERT INTO client_security_reports_mb (
-             device_id, user_uid, finding_code, first_reported_at, last_reported_at, report_count, status
-           ) VALUES (?, ?, ?, ?, ?, 1, 'pending')
-           ON CONFLICT(device_id, finding_code) DO UPDATE SET
-             user_uid = excluded.user_uid,
-             last_reported_at = excluded.last_reported_at,
-             report_count = MIN(client_security_reports_mb.report_count + 1, 1000000000),
-             status = CASE
-               WHEN client_security_reports_mb.status = 'banned' THEN 'banned'
-               ELSE 'pending'
-             END,
-             reviewed_at = CASE
-               WHEN client_security_reports_mb.status = 'banned'
-                 THEN client_security_reports_mb.reviewed_at
-               ELSE NULL
-             END`,
-    ).bind(deviceId, userUid, code, reportedAt, reportedAt)),
-  ]);
+function clientReportUpsert(db: Database, userUid: string, deviceId: string, code: string, reportedAt: string) {
+  return db.prepare(
+    `INSERT INTO client_security_reports_mb (
+           device_id, user_uid, finding_code, first_reported_at, last_reported_at, report_count, status
+         ) VALUES (?, ?, ?, ?, ?, 1, 'pending')
+         ON CONFLICT(device_id, finding_code) DO UPDATE SET
+           user_uid = excluded.user_uid,
+           last_reported_at = excluded.last_reported_at,
+           report_count = MIN(client_security_reports_mb.report_count + 1, 1000000000),
+           status = CASE
+             WHEN client_security_reports_mb.status IN ('banned', 'dismissed')
+               THEN client_security_reports_mb.status
+             ELSE 'pending'
+           END,
+           reviewed_at = CASE
+             WHEN client_security_reports_mb.status IN ('banned', 'dismissed')
+               THEN client_security_reports_mb.reviewed_at
+             ELSE NULL
+           END`,
+  ).bind(deviceId, userUid, code, reportedAt, reportedAt);
+}
+
+export async function recordOfficialSecurityAssessment(
+  db: Database,
+  userUid: string,
+  deviceId: string,
+  assessment: { status: "clean" | "flagged"; codes: string[] },
+  checkedAt: string,
+) {
+  const statements = [db.prepare(
+    `UPDATE user_devices_mb
+        SET last_security_status = ?, last_security_check_at = ?
+      WHERE device_id = ?`,
+  ).bind(assessment.status, checkedAt, deviceId)];
+  if (assessment.status === "flagged") {
+    statements.push(...assessment.codes.map((code) => clientReportUpsert(db, userUid, deviceId, code, checkedAt)));
+  }
+  await db.batch(statements);
+}
+
+export async function readSubscriptionSecurityPolicy(db: Database): Promise<SecurityPolicySettings> {
+  const row = await db.prepare(
+    `SELECT subscription_security_mode, updated_at
+       FROM security_policy_settings_mb WHERE id = 1`,
+  ).first<{ subscription_security_mode: string; updated_at: string }>();
+  return {
+    subscriptionSecurityMode: row?.subscription_security_mode === "require_clean" ? "require_clean" : "record_only",
+    updatedAt: cleanText(row?.updated_at),
+  };
+}
+
+export async function writeSubscriptionSecurityPolicy(
+  db: Database,
+  mode: SubscriptionSecurityMode,
+  updatedAt: string,
+) {
+  await db.prepare(
+    `INSERT INTO security_policy_settings_mb (id, subscription_security_mode, updated_at)
+       VALUES (1, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         subscription_security_mode = excluded.subscription_security_mode,
+         updated_at = excluded.updated_at`,
+  ).bind(mode, updatedAt).run();
+  return { subscriptionSecurityMode: mode, updatedAt } satisfies SecurityPolicySettings;
+}
+
+export async function readOfficialSourceDeviceState(db: Database, deviceId: string) {
+  const row = await db.prepare(
+    `SELECT d.id,
+            EXISTS (SELECT 1 FROM device_bans_mb b
+                     WHERE b.device_row_id = d.id AND b.lifted_at IS NULL) AS blocked,
+            EXISTS (SELECT 1 FROM client_security_reports_mb r
+                     WHERE r.device_id = d.device_id AND r.status = 'pending') AS has_pending_findings
+       FROM user_devices_mb d WHERE d.device_id = ?`,
+  ).bind(deviceId).first<{ id: number; blocked: number; has_pending_findings: number }>();
+  return row ? {
+    exists: true,
+    blocked: Number(row.blocked) === 1,
+    hasPendingFindings: Number(row.has_pending_findings) === 1,
+  } : { exists: false, blocked: false, hasPendingFindings: false };
 }
 
 export async function writeManagedDeviceBans(db: Database, deviceIds: string[], action: "ban" | "unban", changedAt: string) {

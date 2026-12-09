@@ -17,7 +17,6 @@ import androidx.core.view.WindowInsetsControllerCompat
 import io.github.all2next.vpn.app.navigation.AppNavigation
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.core.platform.security.NativeSecurityDetector
-import io.github.all2next.vpn.core.platform.security.NativeSecurityActions
 
 class MainActivity : ComponentActivity() {
 
@@ -45,17 +44,6 @@ class MainActivity : ComponentActivity() {
         configureEdgeToEdge()
 
         setContent { AppNavigation(this, ::requestVpnPermission) }
-    }
-
-    override fun onStart() {
-        super.onStart()
-        NativeSecurityDetector.setForeground(this, true)
-        NativeSecurityActions.flushPendingFindings(this)
-    }
-
-    override fun onStop() {
-        NativeSecurityDetector.setForeground(this, false)
-        super.onStop()
     }
 
     private fun requestVpnPermission(action: () -> Unit) {

@@ -11,6 +11,7 @@ import io.github.all2next.vpn.modules.notification.ui.NotificationCenterContent
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import io.github.all2next.vpn.modules.subscription.api.OfficialSubscriptionRefreshResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -78,7 +79,7 @@ internal fun AccountSettingsScreen(
     notificationCenter: Notifications,
     updateBackendUrl: (String) -> Boolean,
     backendSettingsFlow: StateFlow<BackendAppSettings>,
-    refreshNodes: () -> Unit,
+    refreshNodes: (((OfficialSubscriptionRefreshResult) -> Unit) -> Unit),
     onBack: () -> Unit,
     onAccountDeleted: () -> Unit,
     page: AccountSettingsPage = AccountSettingsPage.OVERVIEW,
@@ -471,7 +472,16 @@ internal fun AccountSettingsScreen(
                         } else {
                             showBackendDialog = false
                             Toast.makeText(context, "后端地址已切换，正在刷新订阅", Toast.LENGTH_SHORT).show()
-                            refreshNodes()
+                            refreshNodes { result ->
+                                val message = when (result) {
+                                    OfficialSubscriptionRefreshResult.UPDATED -> "官方订阅已更新"
+                                    OfficialSubscriptionRefreshResult.SECURITY_BLOCKED ->
+                                        "检测到设备环境异常，官方订阅获取已被安全策略拦截。请处理异常后重试。"
+                                    OfficialSubscriptionRefreshResult.BUSY -> "当前操作繁忙，请稍后重试"
+                                    OfficialSubscriptionRefreshResult.FAILED -> "官方订阅更新失败，请检查网络后重试"
+                                }
+                                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                            }
                         }
                     }
                 ) {

@@ -46,7 +46,7 @@ void addFinding(std::vector<std::string>* findings, const std::string& code) {
 
 std::vector<std::string> scan(JNIEnv* env, jobject context) {
     std::vector<std::string> findings;
-    // Return all findings to Kotlin; the app queues reports without terminating the process.
+    // Return all findings to Kotlin for the next official-source assessment without terminating the process.
 #if SECURITY_DETECT_ADB
     detectAdb(env, context, &findings);
 #endif

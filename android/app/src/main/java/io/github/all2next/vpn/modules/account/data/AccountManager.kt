@@ -12,7 +12,6 @@ import io.github.all2next.vpn.core.network.NetworkClient
 import io.github.all2next.vpn.core.network.auth.BackendAuthException
 import io.github.all2next.vpn.core.network.auth.backendErrorCode
 import io.github.all2next.vpn.core.network.auth.isTerminalAuthError
-import io.github.all2next.vpn.core.network.security.SecurityReportRequestTag
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.modules.account.api.AccountAccess
 import io.github.all2next.vpn.modules.account.api.AccountDeviceInfo
@@ -376,7 +375,7 @@ internal class AccountManager(
 
     private fun refreshTokens(ref: BackendSessionRef, refreshToken: String): SessionTokens {
         val request = api().refreshSession(ref.backendUrl + "/api/account/refresh",
-            SessionRefreshRequest(refreshToken), SecurityReportRequestTag)
+            SessionRefreshRequest(refreshToken))
         // A blocking call here does not take a slot from OkHttp's asynchronous request dispatcher.
         request.timeout().timeout(15L, TimeUnit.SECONDS)
         val response = request.execute()

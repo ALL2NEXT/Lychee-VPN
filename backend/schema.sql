@@ -114,7 +114,10 @@ CREATE TABLE user_devices_mb (
     CHECK (android_sdk BETWEEN 0 AND 1000),
   app_version TEXT NOT NULL DEFAULT '',
   first_seen_at TEXT NOT NULL,
-  last_seen_at TEXT NOT NULL
+  last_seen_at TEXT NOT NULL,
+  last_security_status TEXT NOT NULL DEFAULT 'unknown'
+    CHECK (last_security_status IN ('unknown', 'clean', 'flagged')),
+  last_security_check_at TEXT
 );
 
 CREATE TABLE device_account_links_mb (
@@ -172,6 +175,16 @@ ON client_security_reports_mb(device_id, status, last_reported_at DESC, id DESC)
 
 CREATE INDEX idx_client_security_reports_finding_device_mb
 ON client_security_reports_mb(finding_code, device_id);
+
+CREATE TABLE security_policy_settings_mb (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  subscription_security_mode TEXT NOT NULL DEFAULT 'record_only'
+    CHECK (subscription_security_mode IN ('record_only', 'require_clean')),
+  updated_at TEXT NOT NULL
+);
+
+INSERT INTO security_policy_settings_mb (id, subscription_security_mode, updated_at)
+VALUES (1, 'record_only', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
 
 CREATE TABLE user_usage_mb (
   user_id INTEGER NOT NULL,
@@ -378,7 +391,7 @@ CREATE INDEX idx_api_rate_limits_mb_expiry
     ON api_rate_limits_mb(expires_at);
 
 INSERT INTO app_schema_mb (component, version, applied_at)
-VALUES ('users', 40, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+VALUES ('users', 41, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
 
 CREATE TABLE IF NOT EXISTS app_display_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),

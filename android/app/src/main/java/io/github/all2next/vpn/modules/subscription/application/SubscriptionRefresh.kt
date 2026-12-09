@@ -6,6 +6,7 @@ import io.github.all2next.vpn.modules.account.api.AccountAccess
 import io.github.all2next.vpn.modules.node.api.OfficialNodeInventory
 import io.github.all2next.vpn.modules.node.api.NodeSourceSelection
 import io.github.all2next.vpn.modules.subscription.api.SubscriptionNodeDeleteResult
+import io.github.all2next.vpn.modules.subscription.api.OfficialSubscriptionRefreshResult
 import io.github.all2next.vpn.shared.model.NodeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -89,10 +90,13 @@ internal class SubscriptionRefresh(
         }
     }
 
-    override fun refreshNodes(sourceId: String?) = officialSubscriptionRefresh.refresh(sourceId, onResult = null)
+    override fun refreshNodes(
+        sourceId: String?,
+        onResult: ((OfficialSubscriptionRefreshResult) -> Unit)?
+    ) = officialSubscriptionRefresh.refresh(sourceId, onResult)
 
     /** 刷新单个官方订阅源，并将结果返回给分组界面。 */
-    override fun refreshOfficialSubscription(sourceId: String, onResult: (Boolean) -> Unit) =
+    override fun refreshOfficialSubscription(sourceId: String, onResult: (OfficialSubscriptionRefreshResult) -> Unit) =
         officialSubscriptionRefresh.refresh(sourceId, onResult)
 
     suspend fun loadCachedSubscriptionList() {

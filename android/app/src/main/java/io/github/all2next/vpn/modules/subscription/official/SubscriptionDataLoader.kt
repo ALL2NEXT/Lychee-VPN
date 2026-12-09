@@ -6,6 +6,10 @@ import io.github.all2next.vpn.shared.tasks.GlobalTestExecution
 import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.JsonParser
+import io.github.all2next.vpn.modules.security.api.OfficialSecurityAssessment
+import io.github.all2next.vpn.modules.security.api.OfficialSourceAccessDeniedException
+import io.github.all2next.vpn.modules.security.api.assessOfficialSourceEnvironment
+import io.github.all2next.vpn.modules.subscription.api.OfficialSubscriptionRefreshResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -22,6 +26,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import retrofit2.HttpException
 import io.github.all2next.vpn.BuildConfig
 import io.github.all2next.vpn.modules.node.api.OfficialNodeInventory
 import io.github.all2next.vpn.shared.model.BackendAppSettings
@@ -66,6 +71,7 @@ internal class SubscriptionDataLoader(
     val isLoading = _isLoading.asStateFlow()
 
     private val initializeMutex = Mutex()
+    private var securityAccessDeniedForCurrentInitialization = false
 
     private val _fetchingSubscriptionSourceIds = MutableStateFlow<Set<String>>(emptySet())
     val fetchingSubscriptionSourceIds = _fetchingSubscriptionSourceIds.asStateFlow()
@@ -91,14 +97,31 @@ internal class SubscriptionDataLoader(
         sourceId: String? = null,
         forceSourceRefresh: Boolean = false
     ): Boolean {
+        return initializeWithResult(session, forceRefresh, sourceId, forceSourceRefresh) ==
+            OfficialSubscriptionRefreshResult.UPDATED
+    }
+
+    suspend fun initializeWithResult(
+        session: BackendSessionRef,
+        forceRefresh: Boolean = false,
+        sourceId: String? = null,
+        forceSourceRefresh: Boolean = false
+    ): OfficialSubscriptionRefreshResult {
         if (accountManager.isOfflineMode()) {
-            return false
+            return OfficialSubscriptionRefreshResult.FAILED
         }
         return initializeMutex.withLock {
-            if (!isCurrent(session)) return@withLock false
+            if (!isCurrent(session)) return@withLock OfficialSubscriptionRefreshResult.FAILED
             _isLoading.value = true
+            securityAccessDeniedForCurrentInitialization = false
             try {
-                initializeInternal(session, forceRefresh, sourceId, forceSourceRefresh)
+                if (initializeInternal(session, forceRefresh, sourceId, forceSourceRefresh)) {
+                    OfficialSubscriptionRefreshResult.UPDATED
+                } else if (securityAccessDeniedForCurrentInitialization) {
+                    OfficialSubscriptionRefreshResult.SECURITY_BLOCKED
+                } else {
+                    OfficialSubscriptionRefreshResult.FAILED
+                }
             } finally {
                 _isLoading.value = false
             }
@@ -179,9 +202,15 @@ internal class SubscriptionDataLoader(
             check(isCurrent(session)) { "account_changed" }
             val scope = cacheScope(session)
             // 配置缓存只用于启动预览，实际刷新每次都获取后台最新的权限列表。
+            val assessment = assessOfficialSourceEnvironment(context)
             val raw = withTimeout(requestTimeoutMs) {
                 NetworkClient.service(SubscriptionApi::class.java)
-                    .getBackendConfig(backendClientUrl(session.backendUrl, forceRefresh), session)
+                    .getBackendConfig(
+                        backendClientUrl(session.backendUrl, forceRefresh),
+                        session,
+                        assessment.status,
+                        gson.toJson(assessment.codes),
+                    )
             }
             val parsed = withContext(Dispatchers.Default) { subscriptionListParser.parse(raw).getOrThrow() }
             check(isCurrent(session) && scope == cacheScope(session)) { "account_changed" }
@@ -192,9 +221,29 @@ internal class SubscriptionDataLoader(
             if (error is CancellationException &&
                 (error !is TimeoutCancellationException || !currentCoroutineContext().isActive)
             ) throw error
-            Log.e(TAG, "Failed to fetch subscription list", error)
-            Result.failure(error)
+            val accessDenied = officialSourceAccessDenied(error)
+            if (accessDenied != null) {
+                securityAccessDeniedForCurrentInitialization = true
+                Log.w(TAG, "Official source request was blocked by the security policy")
+                Result.failure(accessDenied)
+            } else {
+                Log.e(TAG, "Failed to fetch subscription list", error)
+                Result.failure(error)
+            }
         }
+    }
+
+    private fun officialSourceAccessDenied(error: Throwable): OfficialSourceAccessDeniedException? {
+        if (error is OfficialSourceAccessDeniedException) return error
+        val response = (error as? HttpException)?.response() ?: return null
+        val errorObject = runCatching {
+            JsonParser.parseString(response.errorBody()?.string().orEmpty()).asJsonObject
+        }.getOrNull() ?: return null
+        val code = errorObject.get("error")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+        if (code !in setOf("security_environment_blocked", "security_check_required", "device_banned")) return null
+        val message = errorObject.get("message")?.takeIf { it.isJsonPrimitive }?.asString
+            ?: "检测到设备环境异常，官方订阅获取已被安全策略拦截。"
+        return OfficialSourceAccessDeniedException(code, message)
     }
 
     private fun cacheScope(session: BackendSessionRef): String = subscriptionCacheScope(
@@ -239,12 +288,18 @@ internal class SubscriptionDataLoader(
             async {
                 val requestUrl = subscription.url
                 val requestDestination = subscriptionRequestDestination(requestUrl, session.backendUrl)
+                val securityAssessment = if (requestDestination == SubscriptionRequestDestination.OFFICIAL_BACKEND) {
+                    assessOfficialSourceEnvironment(context)
+                } else {
+                    null
+                }
                 var result = subscriptionParser.fetchAndParseForDestination(
                     requestUrl,
                     requestDestination,
                     requestTimeoutMs,
                     userAgentMode = PersonalSourceUserAgentMode.AUTO,
-                    session = session
+                    session = session,
+                    officialSecurityAssessment = securityAssessment,
                 )
                 if (result.isFailure && requestDestination == SubscriptionRequestDestination.THIRD_PARTY && isCurrent(session)) {
                     Log.w(
@@ -262,6 +317,11 @@ internal class SubscriptionDataLoader(
                 subscription to result
             }
         }.awaitAll()
+
+        val securityDenied = results.firstNotNullOfOrNull { (_, result) ->
+            result.exceptionOrNull()?.let(::officialSourceAccessDenied)
+        }
+        if (securityDenied != null) return@coroutineScope Result.failure(securityDenied)
 
         withContext(Dispatchers.Default) {
             val mergedNodes = LinkedHashMap<String, Node>()
@@ -339,6 +399,12 @@ internal class SubscriptionDataLoader(
             if (!isCurrent(session)) return false
             if (result.isFailure) {
                 val error = result.exceptionOrNull()
+                val accessDenied = error?.let(::officialSourceAccessDenied)
+                if (accessDenied != null) {
+                    securityAccessDeniedForCurrentInitialization = true
+                    Log.w(TAG, "Official subscription request was blocked by the security policy")
+                    return false
+                }
                 if (cachedNodes.isNotEmpty()) {
                     Log.w(TAG, "Failed to refresh subscriptions; using cached nodes", error)
                     this.nodes.replaceOfficialNodes(cachedNodes)

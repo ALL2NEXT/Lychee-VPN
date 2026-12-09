@@ -144,7 +144,6 @@ class BoxVpnService : VpnService() {
                 withContext(NonCancellable) { cleanup() }
                 try {
                     ensureActive()
-                    NativeSecurityDetector.scanNow(applicationContext)
                     NativeSecurityDetector.checkNetworkRequest()
                     val settingsRepo = ConnectionPreferences(applicationContext)
                     if (mode != null) settingsRepo.setProxyMode(mode)

@@ -88,7 +88,7 @@ internal object Socks5HttpProbe {
             val nextUrl = URI(currentUrl).resolve(location).toString()
             if (URI(currentUrl).scheme.equals("https", true) &&
                 !URI(nextUrl).scheme.equals("https", true)) {
-                SecurityNetworkPolicy.reportHttpsDowngrade()
+                SecurityNetworkPolicy.recordHttpsDowngrade()
                 error("已阻止 HTTPS 探测降级到明文连接")
             }
             if (!sameOrigin(currentUrl, nextUrl)) {
@@ -232,7 +232,7 @@ internal object Socks5HttpProbe {
                 return Result(statusCode, delayMs)
             }
         } catch (error: Exception) {
-            SecurityNetworkPolicy.reportTlsFailure(error)
+            SecurityNetworkPolicy.recordTlsFailure(error)
             throw error
         } finally {
             runCatching { socket.close() }
@@ -298,7 +298,7 @@ internal object Socks5HttpProbe {
                 )
             }
         } catch (error: Exception) {
-            SecurityNetworkPolicy.reportTlsFailure(error)
+            SecurityNetworkPolicy.recordTlsFailure(error)
             throw error
         } finally {
             activeSockets.remove(socket)

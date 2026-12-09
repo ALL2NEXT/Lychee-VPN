@@ -2,6 +2,7 @@ package io.github.all2next.vpn.modules.subscription.official
 
 import io.github.all2next.vpn.shared.model.BackendSessionRef
 import io.github.all2next.vpn.shared.tasks.GlobalTestExecution
+import io.github.all2next.vpn.modules.subscription.api.OfficialSubscriptionRefreshResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -17,9 +18,9 @@ internal class OfficialSubscriptionRefresh(
 
     fun refresh(
         sourceId: String?,
-        onResult: ((Boolean) -> Unit)?
+        onResult: ((OfficialSubscriptionRefreshResult) -> Unit)?
     ) {
-        val session = requestSession() ?: run { onResult?.invoke(false); return }
+        val session = requestSession() ?: run { onResult?.invoke(OfficialSubscriptionRefreshResult.FAILED); return }
         val pendingSourceId = sourceId?.takeIf(String::isNotBlank)
         if (pendingSourceId != null) {
             _pendingSourceRefreshCounts.update { counts ->
@@ -29,20 +30,20 @@ internal class OfficialSubscriptionRefresh(
         scope.launch {
             try {
                 if (GlobalTestExecution.isFetching()) {
-                    onResult?.invoke(false)
+                    onResult?.invoke(OfficialSubscriptionRefreshResult.BUSY)
                     return@launch
                 }
                 if (isTesting() || GlobalTestExecution.mutex.isLocked) {
-                    onResult?.invoke(false)
+                    onResult?.invoke(OfficialSubscriptionRefreshResult.BUSY)
                     return@launch
                 }
-                val fetchOk = initialize(
+                val result = subscriptionDataLoader.initializeWithResult(
                     session = session,
                     forceRefresh = true,
                     sourceId = sourceId,
                     forceSourceRefresh = true
                 )
-                onResult?.invoke(fetchOk)
+                onResult?.invoke(result)
             } finally {
                 if (pendingSourceId != null) {
                     _pendingSourceRefreshCounts.update { counts ->

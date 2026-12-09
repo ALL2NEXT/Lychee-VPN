@@ -4,11 +4,23 @@ import { json } from "../../../infrastructure/http/responses.ts";
 import { cleanText } from "../../../shared/values.ts";
 import { normalizeDeviceId } from "../../device/index.ts";
 import {
-  changeManagedDeviceBans, listClientReports, listSecurityAccounts, readUserIpLinks,
-  reviewSecurityDevice, reviewSecurityReport,
+  changeManagedDeviceBans, getSubscriptionSecurityPolicy, listClientReports, listSecurityAccounts,
+  readUserIpLinks, reviewSecurityDevice, reviewSecurityReport, setSubscriptionSecurityPolicy,
 } from "../application/security.service.ts";
 
 export async function handleAdminSecurity(path: string, request: Request, env: Env) {
+  if (path === "/api/security/policy" && request.method === "GET") {
+    return json(await getSubscriptionSecurityPolicy(env));
+  }
+  if (path === "/api/security/policy" && request.method === "PUT") {
+    const body = await readJsonObject(request);
+    const mode = cleanText(body && body.subscriptionSecurityMode);
+    if (mode !== "record_only" && mode !== "require_clean") {
+      return json({ ok: false, error: "invalid_subscription_security_mode" }, 400);
+    }
+    return json(await setSubscriptionSecurityPolicy(env, mode));
+  }
+
   if (path === "/api/security/client-reports" && request.method === "GET") {
     const url = new URL(request.url);
     const status = cleanText(url.searchParams.get("status"));

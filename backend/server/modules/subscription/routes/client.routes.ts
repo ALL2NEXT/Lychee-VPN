@@ -1,5 +1,6 @@
 import type { Env } from "../../../infrastructure/runtime/env.ts";
 import { corsHeaders, json } from "../../../infrastructure/http/responses.ts";
+import { evaluateOfficialSourceAccess, parseOfficialSecurityAssessment } from "../../security/index.ts";
 import type { AuthContext } from "../../session/index.ts";
 import { downloadManagedSubscription } from "../application/subscription-client.service.ts";
 
@@ -12,9 +13,19 @@ const errorStatuses = {
   subscription_fetch_failed: 502,
 };
 
-export async function handleManagedSubscription(path: string, env: Env, auth: AuthContext) {
+export async function handleManagedSubscription(path: string, request: Request, env: Env, auth: AuthContext) {
   const suffix = path.slice("/api/subscription/".length);
   if (!/^\d+$/.test(suffix)) return json({ error: "subscription_not_found" }, 404);
+  const url = new URL(request.url);
+  const parsedAssessment = parseOfficialSecurityAssessment(
+    url.searchParams.get("securityStatus"),
+    url.searchParams.get("securityCodes"),
+  );
+  if (!parsedAssessment.ok) return json({ ok: false, error: "invalid_security_assessment" }, 400);
+  const securityAccess = await evaluateOfficialSourceAccess(env, auth, parsedAssessment.assessment);
+  if (!securityAccess.allowed) {
+    return json({ ok: false, error: securityAccess.error, message: securityAccess.message }, 403);
+  }
   const result = await downloadManagedSubscription(env, suffix, auth);
   if (result.error) return json(result, errorStatuses[result.error]);
   return new Response(result.content, {

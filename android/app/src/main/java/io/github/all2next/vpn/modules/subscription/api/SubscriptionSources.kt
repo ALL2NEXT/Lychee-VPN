@@ -66,12 +66,22 @@ internal interface SubscriptionSources : PersonalSourceActions {
     val backendSettings: StateFlow<BackendAppSettings>
     val refreshingWarehouseGroupIds: StateFlow<Set<String>>
 
-    fun refreshNodes(sourceId: String? = null)
-    fun refreshOfficialSubscription(sourceId: String, onResult: (Boolean) -> Unit)
+    fun refreshNodes(
+        sourceId: String? = null,
+        onResult: ((OfficialSubscriptionRefreshResult) -> Unit)? = null
+    )
+    fun refreshOfficialSubscription(sourceId: String, onResult: (OfficialSubscriptionRefreshResult) -> Unit)
     fun setAutoRefreshOnStartup(sourceId: String, enabled: Boolean)
     fun deleteSubscriptionNode(
         node: Node,
         onResult: (SubscriptionNodeDeleteResult) -> Unit = {}
     )
     fun deleteOfficialSubscription(sourceId: String, onResult: (Boolean) -> Unit = {})
+}
+
+internal enum class OfficialSubscriptionRefreshResult {
+    UPDATED,
+    SECURITY_BLOCKED,
+    FAILED,
+    BUSY
 }

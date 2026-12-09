@@ -1,6 +1,5 @@
 ﻿package io.github.all2next.vpn.modules.account.data
 
-import io.github.all2next.vpn.core.network.security.SecurityReportRequestTag
 import io.github.all2next.vpn.modules.account.data.model.AccountActionResponse
 import io.github.all2next.vpn.modules.account.data.model.AccountCredentialsRequest
 import io.github.all2next.vpn.modules.account.data.model.AccountDeleteRequest
@@ -38,8 +37,7 @@ internal interface AccountApi {
     @POST
     fun refreshSession(
         @Url url: String,
-        @Body request: SessionRefreshRequest,
-        @Tag reportGuard: SecurityReportRequestTag
+        @Body request: SessionRefreshRequest
     ): Call<SessionRefreshResponse>
 
     @POST("api/account/sync")

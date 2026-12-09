@@ -3,19 +3,79 @@ import { usersDb } from "../../../infrastructure/storage/user-schema.ts";
 import { beijingTimestamp } from "../../../shared/time.ts";
 import { cleanText } from "../../../shared/values.ts";
 import type { AuthContext } from "../../session/index.ts";
+import type { OfficialSecurityAssessment, SubscriptionSecurityMode } from "../domain/security.domain.ts";
 import type { ClientReportFilters } from "../repository/security.types.ts";
 import {
   dismissReport, findReportedDevice, findSecurityReport, readClientReports, readSecurityAccounts,
-  reviewDeviceClientReports, writeClientReport, writeManagedDeviceBans,
+  readOfficialSourceDeviceState, readSubscriptionSecurityPolicy, reviewDeviceClientReports, recordOfficialSecurityAssessment,
+  writeManagedDeviceBans, writeSubscriptionSecurityPolicy,
 } from "../repository/security.repository.ts";
 import { readUserIpLinks } from "../repository/user-ip.repository.ts";
 
 export { readUserIpLinks };
 
-export async function submitSecurityReport(env: Env, auth: AuthContext, codes: string[]) {
-  const reportedAt = beijingTimestamp();
-  await writeClientReport(usersDb(env), auth.uid, auth.deviceId, codes, reportedAt);
-  return { ok: true, acceptedCount: codes.length } as const;
+export async function getSubscriptionSecurityPolicy(env: Env) {
+  const settings = await readSubscriptionSecurityPolicy(usersDb(env));
+  return { ok: true, ...settings } as const;
+}
+
+export async function setSubscriptionSecurityPolicy(env: Env, mode: SubscriptionSecurityMode) {
+  const settings = await writeSubscriptionSecurityPolicy(usersDb(env), mode, beijingTimestamp());
+  return { ok: true, ...settings } as const;
+}
+
+export async function evaluateOfficialSourceAccess(
+  env: Env,
+  auth: AuthContext,
+  assessment: OfficialSecurityAssessment | null,
+) {
+  const db = usersDb(env);
+  const checkedAt = beijingTimestamp();
+  if (assessment) {
+    await recordOfficialSecurityAssessment(db, auth.uid, auth.deviceId, assessment, checkedAt);
+  }
+  const [policy, device] = await Promise.all([
+    readSubscriptionSecurityPolicy(db),
+    readOfficialSourceDeviceState(db, auth.deviceId),
+  ]);
+  if (!device.exists) {
+    return {
+      allowed: false,
+      error: "device_not_found",
+      message: "当前设备会话无效，请重新登录后重试。",
+      subscriptionSecurityMode: policy.subscriptionSecurityMode,
+    } as const;
+  }
+  if (device.blocked) {
+    return {
+      allowed: false,
+      error: "device_banned",
+      message: "当前设备已被拉黑，无法获取官方配置或订阅。",
+      subscriptionSecurityMode: policy.subscriptionSecurityMode,
+    } as const;
+  }
+
+  if (policy.subscriptionSecurityMode === "require_clean") {
+    if (!assessment) {
+      return {
+        allowed: false,
+        error: device.hasPendingFindings ? "security_environment_blocked" : "security_check_required",
+        message: device.hasPendingFindings
+          ? "设备仍有待处理的环境异常，且本次请求未通过安全检测，官方配置和订阅已被拦截。"
+          : "需要先完成设备环境安全检测，才能获取官方配置或订阅。",
+        subscriptionSecurityMode: policy.subscriptionSecurityMode,
+      } as const;
+    }
+    if (assessment.status !== "clean" && device.hasPendingFindings) {
+      return {
+        allowed: false,
+        error: "security_environment_blocked",
+        message: "检测到尚未忽略的设备环境异常，当前安全策略已拦截官方配置和订阅下发。",
+        subscriptionSecurityMode: policy.subscriptionSecurityMode,
+      } as const;
+    }
+  }
+  return { allowed: true, subscriptionSecurityMode: policy.subscriptionSecurityMode } as const;
 }
 
 export async function listClientReports(env: Env, filters: ClientReportFilters) {

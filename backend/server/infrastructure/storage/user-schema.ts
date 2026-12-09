@@ -158,6 +158,16 @@ const CLIENT_SECURITY_REPORTS_DEVICE_INDEX = `CREATE INDEX IF NOT EXISTS idx_cli
   ON client_security_reports_mb(device_id, status, last_reported_at DESC, id DESC)`;
 const CLIENT_SECURITY_REPORTS_FINDING_INDEX = `CREATE INDEX IF NOT EXISTS idx_client_security_reports_finding_device_mb
   ON client_security_reports_mb(finding_code, device_id)`;
+const SECURITY_POLICY_SCHEMA_STATEMENTS = [
+  `CREATE TABLE IF NOT EXISTS security_policy_settings_mb (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    subscription_security_mode TEXT NOT NULL DEFAULT 'record_only'
+      CHECK (subscription_security_mode IN ('record_only', 'require_clean')),
+    updated_at TEXT NOT NULL
+  )`,
+  `INSERT OR IGNORE INTO security_policy_settings_mb (id, subscription_security_mode, updated_at)
+    VALUES (1, 'record_only', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`,
+];
 
 const USER_EMAIL_REQUIRED_TRIGGERS = [
   `CREATE TRIGGER IF NOT EXISTS trg_users_require_email_insert_mb
@@ -168,7 +178,7 @@ const USER_EMAIL_REQUIRED_TRIGGERS = [
    BEGIN SELECT RAISE(ABORT, 'user_email_required'); END`,
 ];
 
-export const USER_SCHEMA_VERSION = 40;
+export const USER_SCHEMA_VERSION = 41;
 const CLIENT_TRANSPORT_SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS client_transport_nonces (id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_client_transport_nonces_expiry ON client_transport_nonces(expires_at)`,
@@ -349,7 +359,10 @@ export const USER_SCHEMA_STATEMENTS = [
       CHECK (android_sdk BETWEEN 0 AND 1000),
     app_version TEXT NOT NULL DEFAULT '',
     first_seen_at TEXT NOT NULL,
-    last_seen_at TEXT NOT NULL
+    last_seen_at TEXT NOT NULL,
+    last_security_status TEXT NOT NULL DEFAULT 'unknown'
+      CHECK (last_security_status IN ('unknown', 'clean', 'flagged')),
+    last_security_check_at TEXT
   )`,
   `CREATE TABLE IF NOT EXISTS device_account_links_mb (
     id INTEGER PRIMARY KEY,
@@ -405,6 +418,7 @@ export const USER_SCHEMA_STATEMENTS = [
   CLIENT_SECURITY_REPORTS_INDEX,
   CLIENT_SECURITY_REPORTS_DEVICE_INDEX,
   CLIENT_SECURITY_REPORTS_FINDING_INDEX,
+  ...SECURITY_POLICY_SCHEMA_STATEMENTS,
   ...USER_SESSIONS_SCHEMA_STATEMENTS,
   ...USER_SESSION_LIFECYCLE_STATEMENTS,
   ...API_RATE_LIMIT_SCHEMA_STATEMENTS,
@@ -872,6 +886,13 @@ export const USER_SCHEMA_MIGRATIONS: Record<number, string[]> = {
       WHERE user_uid IS NULL`,
     CLIENT_SECURITY_REPORTS_DEVICE_INDEX,
     CLIENT_SECURITY_REPORTS_FINDING_INDEX,
+  ],
+  41: [
+    `ALTER TABLE user_devices_mb
+      ADD COLUMN last_security_status TEXT NOT NULL DEFAULT 'unknown'
+        CHECK (last_security_status IN ('unknown', 'clean', 'flagged'))`,
+    `ALTER TABLE user_devices_mb ADD COLUMN last_security_check_at TEXT`,
+    ...SECURITY_POLICY_SCHEMA_STATEMENTS,
   ],
 };
 

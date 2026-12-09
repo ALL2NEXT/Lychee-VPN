@@ -6,7 +6,9 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { initializeWorkerDatabases, workerDatabases } from "./support/storage.mjs";
-import { readClientReports, writeClientReport } from "../server/modules/security/repository/security.repository.ts";
+import {
+  readClientReports, recordOfficialSecurityAssessment,
+} from "../server/modules/security/repository/security.repository.ts";
 
 const deviceA = "a".repeat(64);
 const deviceB = "b".repeat(64);
@@ -16,6 +18,8 @@ test("USERS_DB v39 to v40 migration attributes existing reports and cascades acc
   const schema = readFileSync(new URL("../schema.sql", import.meta.url), "utf8");
   const migration = readFileSync(new URL("../migrations/users/0030_client_security_report_user_uid.sql", import.meta.url), "utf8");
   let v39Schema = schema.replace(/  user_uid TEXT REFERENCES users_mb\(uid\) ON DELETE CASCADE,\r?\n/, "");
+  v39Schema = v39Schema.replace(/,\r?\n  last_security_status TEXT NOT NULL DEFAULT 'unknown'[\s\S]*?last_security_check_at TEXT/, "");
+  v39Schema = v39Schema.replace(/CREATE TABLE security_policy_settings_mb[\s\S]*?VALUES \(1, 'record_only', strftime\('%Y-%m-%dT%H:%M:%fZ', 'now'\)\);\r?\n?/, "");
   v39Schema = v39Schema.replace(/CREATE INDEX idx_client_security_reports_device_status_mb[\s\S]*?;\r?\n\r?\n/, "");
   v39Schema = v39Schema.replace(/CREATE INDEX idx_client_security_reports_finding_device_mb[\s\S]*?;\r?\n\r?\n/, "");
   assert.notEqual(v39Schema, schema);
@@ -67,6 +71,44 @@ test("USERS_DB v39 to v40 migration attributes existing reports and cascades acc
   }
 });
 
+test("USERS_DB v40 to v41 migration adds device checks and the singleton subscription policy", () => {
+  const schema = readFileSync(new URL("../schema.sql", import.meta.url), "utf8");
+  const migration = readFileSync(new URL("../migrations/users/0031_subscription_security_policy.sql", import.meta.url), "utf8");
+  let v40Schema = schema.replace(/,\r?\n  last_security_status TEXT NOT NULL DEFAULT 'unknown'[\s\S]*?last_security_check_at TEXT/, "");
+  v40Schema = v40Schema.replace(/CREATE TABLE security_policy_settings_mb[\s\S]*?VALUES \(1, 'record_only', strftime\('%Y-%m-%dT%H:%M:%fZ', 'now'\)\);\r?\n?/, "");
+  assert.notEqual(v40Schema, schema);
+
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec("PRAGMA foreign_keys = ON");
+    db.exec(v40Schema);
+    db.prepare("UPDATE app_schema_mb SET version = 40 WHERE component = 'users'").run();
+    const now = "2026-10-01T00:00:00Z";
+    db.prepare(`INSERT INTO user_devices_mb (device_id, first_seen_at, last_seen_at)
+      VALUES (?, ?, ?)`)
+      .run(deviceA, now, now);
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec(migration);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+
+    const device = db.prepare("SELECT last_security_status, last_security_check_at FROM user_devices_mb WHERE device_id = ?")
+      .get(deviceA);
+    assert.equal(device.last_security_status, "unknown");
+    assert.equal(device.last_security_check_at, null);
+    assert.equal(db.prepare("SELECT subscription_security_mode FROM security_policy_settings_mb WHERE id = 1")
+      .get().subscription_security_mode, "record_only");
+    assert.equal(db.prepare("SELECT version FROM app_schema_mb WHERE component = 'users'").get().version, 41);
+    assert.throws(() => db.prepare("UPDATE security_policy_settings_mb SET subscription_security_mode = 'invalid' WHERE id = 1").run());
+  } finally {
+    db.close();
+  }
+});
+
 test("security reports aggregate all device findings with manual device review", async (t) => {
   const buildDir = fileURLToPath(new URL("../.wrangler/build/", import.meta.url));
   const assets = readdirSync(buildDir).filter((name) => /\.(html|css|client\.js)$/.test(name));
@@ -102,6 +144,14 @@ test("security reports aggregate all device findings with manual device review",
     return response.headers.get("content-type")?.includes("application/json") ? JSON.parse(text) : text;
   }
 
+  async function reportOfficialCheck(token, securityStatus, codes, status = 200) {
+    const query = new URLSearchParams({
+      securityStatus,
+      securityCodes: JSON.stringify(codes),
+    });
+    return call(`/api/client?${query}`, { token, status });
+  }
+
   const alice = await call("/api/account/register", { method: "POST", body: {
     deviceId: deviceA, email: "security-alice@example.test", password,
   } });
@@ -111,15 +161,19 @@ test("security reports aggregate all device findings with manual device review",
   const aliceUid = alice.account.uid;
   const bobUid = bob.account.uid;
 
-  const firstReport = await call("/api/account/security-report", {
-    method: "POST", token: alice.session.accessToken,
-    body: { codes: ["frida_maps", "http_proxy_configured", "blacklisted_package:com.example.bad"] },
-  });
+  const initialPolicy = await call("/local-admin/api/security/policy", { admin: true });
+  assert.equal(initialPolicy.subscriptionSecurityMode, "record_only");
+  await reportOfficialCheck(alice.session.accessToken, "clean", []);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS count FROM client_security_reports_mb WHERE device_id = ?")
+    .bind(deviceA).first()).count, 0);
+  assert.equal((await db.prepare("SELECT last_security_status, last_security_check_at FROM user_devices_mb WHERE device_id = ?")
+    .bind(deviceA).first()).last_security_status, "clean");
+
+  const firstReport = await reportOfficialCheck(alice.session.accessToken, "flagged", [
+    "frida_maps", "http_proxy_configured", "blacklisted_package:com.example.bad",
+  ]);
   assert.equal(firstReport.identityType, undefined);
-  await call("/api/account/security-report", {
-    method: "POST", token: alice.session.accessToken,
-    body: { codes: ["frida_maps", "root_uid"] },
-  });
+  await reportOfficialCheck(alice.session.accessToken, "flagged", ["frida_maps", "root_uid"]);
   assert.equal((await db.prepare("SELECT identity_type FROM users_mb WHERE uid = ?").bind(aliceUid).first()).identity_type, "human");
   assert.equal((await db.prepare("SELECT user_uid FROM client_security_reports_mb WHERE device_id = ? AND finding_code = 'frida_maps'")
     .bind(deviceA).first()).user_uid, aliceUid);
@@ -127,12 +181,8 @@ test("security reports aggregate all device findings with manual device review",
   const bobOnDeviceA = await call("/api/account/login", { method: "POST", body: {
     deviceId: deviceA, email: "security-bob@example.test", password,
   } });
-  await call("/api/account/security-report", {
-    method: "POST", token: bobOnDeviceA.session.accessToken, body: { codes: ["frida_maps"] },
-  });
-  await call("/api/account/security-report", {
-    method: "POST", token: bob.session.accessToken, body: { codes: ["developer_options_enabled"] },
-  });
+  await reportOfficialCheck(bobOnDeviceA.session.accessToken, "flagged", ["frida_maps"]);
+  await reportOfficialCheck(bob.session.accessToken, "flagged", ["developer_options_enabled"]);
 
   const firstPage = await call("/local-admin/api/security/client-reports?limit=1&offset=0", { admin: true });
   assert.equal(firstPage.totalCount, 2);
@@ -151,6 +201,8 @@ test("security reports aggregate all device findings with manual device review",
   assert.deepEqual(new Set(device.accounts.map(account => account.uid)), new Set([aliceUid, bobUid]));
   assert.equal(device.totalReportCount, 6);
   assert.equal(device.findings.length, 4);
+  assert.equal(device.lastSecurityStatus, "flagged");
+  assert.ok(device.lastSecurityCheckAt);
   assert.equal(device.findings.find(finding => finding.findingCode === "frida_maps").reportCount, 3);
   assert.equal(device.findings.find(finding => finding.findingCode === "frida_maps").userUid, bobUid);
   assert.ok(device.findings.every(finding => finding.reportId && finding.status === "pending"));
@@ -160,6 +212,50 @@ test("security reports aggregate all device findings with manual device review",
   const blacklisted = device.findings.find(finding => finding.findingCode === "blacklisted_package:com.example.bad");
   await call(`/local-admin/api/security/client-reports/${blacklisted.reportId}/review`, {
     method: "POST", admin: true, body: { action: "dismiss" },
+  });
+  const dismissedReviewAt = (await db.prepare("SELECT reviewed_at FROM client_security_reports_mb WHERE id = ?")
+    .bind(blacklisted.reportId).first()).reviewed_at;
+  await reportOfficialCheck(bobOnDeviceA.session.accessToken, "flagged", ["blacklisted_package:com.example.bad"]);
+  const dismissedAfterNewFinding = await db.prepare("SELECT status, report_count, reviewed_at FROM client_security_reports_mb WHERE id = ?")
+    .bind(blacklisted.reportId).first();
+  assert.equal(dismissedAfterNewFinding.status, "dismissed");
+  assert.equal(dismissedAfterNewFinding.report_count, 2);
+  assert.equal(dismissedAfterNewFinding.reviewed_at, dismissedReviewAt);
+
+  const updatedPolicy = await call("/local-admin/api/security/policy", {
+    method: "PUT", admin: true, body: { subscriptionSecurityMode: "require_clean" },
+  });
+  assert.equal(updatedPolicy.subscriptionSecurityMode, "require_clean");
+  await recordOfficialSecurityAssessment(db, bobUid, deviceB, {
+    status: "flagged", codes: ["policy_dismissed_finding"],
+  }, "2026-10-01T12:00:00+08:00");
+  await call(`/local-admin/api/security/devices/${deviceB}/review`, {
+    method: "POST", admin: true, body: { action: "dismiss" },
+  });
+  await reportOfficialCheck(bob.session.accessToken, "flagged", ["policy_dismissed_finding"]);
+  const dismissedPolicyFinding = await db.prepare("SELECT status, report_count FROM client_security_reports_mb WHERE device_id = ? AND finding_code = 'policy_dismissed_finding'")
+    .bind(deviceB).first();
+  assert.equal(dismissedPolicyFinding.status, "dismissed");
+  assert.equal(dismissedPolicyFinding.report_count, 2);
+  const blockedCatalog = await reportOfficialCheck(bobOnDeviceA.session.accessToken, "flagged", ["frida_maps"], 403);
+  assert.equal(blockedCatalog.error, "security_environment_blocked");
+  assert.match(blockedCatalog.message, /环境异常/);
+  await reportOfficialCheck(bobOnDeviceA.session.accessToken, "clean", []);
+  const blockedWithoutCheck = await call("/api/client", { token: bobOnDeviceA.session.accessToken, status: 403 });
+  assert.equal(blockedWithoutCheck.error, "security_environment_blocked");
+  const subscriptionQuery = new URLSearchParams({ securityStatus: "flagged", securityCodes: JSON.stringify(["root_uid"]) });
+  const blockedSubscription = await call(`/api/subscription/123?${subscriptionQuery}`, {
+    token: bobOnDeviceA.session.accessToken, status: 403,
+  });
+  assert.equal(blockedSubscription.error, "security_environment_blocked");
+  await call("/local-admin/api/security/policy", {
+    method: "PUT", admin: true, body: { subscriptionSecurityMode: "record_only" },
+  });
+  await call("/local-admin/api/security/policy", {
+    method: "PUT", admin: true, body: { subscriptionSecurityMode: "invalid" }, status: 400,
+  });
+  await call("/api/account/security-report", {
+    method: "POST", token: bobOnDeviceA.session.accessToken, body: { codes: ["frida_maps"] }, status: 404,
   });
   assert.equal((await readClientReports(db, {
     limit: 25, offset: 0, status: "", findingCode: "", q: deviceA,
@@ -175,7 +271,9 @@ test("security reports aggregate all device findings with manual device review",
     .bind(deviceA).first()).count, 1);
   assert.equal((await db.prepare("SELECT COUNT(*) AS count FROM client_security_reports_mb WHERE device_id = ? AND status = 'banned'")
     .bind(deviceA).first()).count, 3);
-  await writeClientReport(db, bobUid, deviceA, ["frida_maps"], "2026-10-01T12:00:00+08:00");
+  await recordOfficialSecurityAssessment(db, bobUid, deviceA, {
+    status: "flagged", codes: ["frida_maps"],
+  }, "2026-10-01T12:00:00+08:00");
   assert.equal((await db.prepare("SELECT status, report_count FROM client_security_reports_mb WHERE device_id = ? AND finding_code = 'frida_maps'")
     .bind(deviceA).first()).status, "banned");
 
@@ -183,10 +281,6 @@ test("security reports aggregate all device findings with manual device review",
   const deviceAAfterUnban = (await call(`/local-admin/api/security/client-reports?q=${deviceA}`, { admin: true })).devices[0];
   assert.equal(deviceAAfterUnban.blocked, false);
   assert.equal(deviceAAfterUnban.findings.every(finding => finding.status === "dismissed"), true);
-  const deviceBReview = await call(`/local-admin/api/security/devices/${deviceB}/review`, {
-    method: "POST", admin: true, body: { action: "dismiss" },
-  });
-  assert.equal(deviceBReview.status, "dismissed");
   const dismissedDevices = await call("/local-admin/api/security/client-reports?status=dismissed", { admin: true });
   assert.equal(dismissedDevices.totalCount, 2);
   assert.equal((await db.prepare("SELECT identity_type FROM users_mb WHERE uid = ?").bind(bobUid).first()).identity_type, "human");

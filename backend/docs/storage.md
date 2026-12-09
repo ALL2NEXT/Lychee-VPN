@@ -6,19 +6,20 @@ Worker 使用 Cloudflare D1，Linux 使用 Node.js 内置 SQLite。两端通过 
 
 ### USERS_DB · users.sqlite
 
-用户库 schema 为 v40。下表列出全部运行时表，DDL 包含完整字段、约束、索引及触发器。[用户库 schema.sql](../schema.sql) · [迁移实现](../server/infrastructure/storage/user-schema.ts)
+用户库 schema 为 v41。下表列出全部运行时表，DDL 包含完整字段、约束、索引及触发器。[用户库 schema.sql](../schema.sql) · [迁移实现](../server/infrastructure/storage/user-schema.ts)
 
 | 表 | 主键及职责 |
 | --- | --- |
 | `app_schema_mb` | `component`，记录用户库结构版本 |
 | `users_mb` | `id`，唯一 UID 与邮箱，保存身份、密码哈希、封禁状态、VIP 截止时间及注册 IP |
-| `user_devices_mb` | `id`，唯一设备 ID、设备资料、首次和最后活动时间 |
+| `user_devices_mb` | `id`，唯一设备 ID、设备资料、首次和最后活动时间、最近安检状态及时间 |
 | `device_account_links_mb` | `id`，唯一 `(device_row_id, user_uid)`，记录历史账号绑定；删除账号时级联清理 |
 | `device_bans_mb` | `(device_row_id, source_uid, reason)`，设备封禁及解除时间 |
 | `user_sessions_mb` | `id`，会话主体、设备、访问及刷新哈希、有效期、撤销状态 |
 | `account_device_ip_stats_mb` | `(user_uid, device_id, ip)`，账号、设备与 IP 关系统计；账号或设备删除时级联清理 |
 | `user_session_refresh_history_mb` | `(session_id, token_hash)`，唯一刷新哈希及对应会话，用于重放判断 |
 | `device_login_policy_mb` | 单行策略，管理设备上限及超额处理 |
+| `security_policy_settings_mb` | 单行官方订阅安全策略，控制只记录或要求环境安全后下发 |
 | `user_device_login_limits_mb` | `user_id`，用户级设备上限 |
 | `login_device_challenges_mb` | `challenge_hash`，登录挑战及会话快照、有效期与使用状态 |
 | `api_rate_limits_mb` | `(bucket_key, window_start)`，接口限流窗口与累计次数 |
@@ -70,7 +71,7 @@ Worker 使用 Cloudflare D1，Linux 使用 Node.js 内置 SQLite。两端通过 
 
 v38 用新的三元主键替代旧 `(user_uid, ip)` 汇总。旧汇总无法可靠拆分到历史设备，因此迁移删除旧汇总并从零开始记录新统计，不从日志猜测设备或回填次数。v39 从 `user_devices_mb` 移除账号归属并将 `created_at` 改为 `first_seen_at`；当前会话由 `user_sessions_mb` 确认，历史绑定由 `device_account_links_mb` 记录。迁移保留设备、会话、绑定、封禁与 IP 统计数据，并为用户及设备删除建立 IP 统计级联清理。迁移前应按维护流程备份 USERS_DB；迁移不会清理 LOGS_DB 或其他业务数据。每个版本的 DDL 与版本号在同一个数据库批处理中应用；失败会回滚该版本的结构和版本标记。
 
-v40 为 `client_security_reports_mb` 增加 `user_uid` 外键，用户删除时级联清理对应上报；迁移尝试从当前会话或最近历史绑定回填旧上报的 UID，新上报始终写入已验证会话的 UID。没有可关联账号的旧上报保留空 UID。设备异常列表按设备分页返回完整 finding 明细；封禁、忽略及解封由管理员人工审批。
+v40 为 `client_security_reports_mb` 增加 `user_uid` 外键，用户删除时级联清理对应上报；迁移尝试从当前会话或最近历史绑定回填旧上报的 UID，新上报始终写入已验证会话的 UID。没有可关联账号的旧上报保留空 UID。设备异常列表按设备分页返回完整 finding 明细；封禁、忽略及解封由管理员人工审批。v41 为物理设备增加最近安检状态和时间，并创建默认 `record_only` 的官方订阅安全策略。官方目录和托管订阅请求提交本次检测；安全结果只更新时间，危险结果记录异常。`require_clean` 模式拦截未通过当前检测的请求，已封禁设备始终无法获取官方配置或订阅。
 
 Wrangler 通过各库的 `d1_migrations` 记录已执行 SQL，Linux 通过 `linux_backend_migrations` 记录共享 SQL。旧数据工具为已核验的每个库记录一条 `storage_cutover_receipt`。这些是部署和迁移记录。
 

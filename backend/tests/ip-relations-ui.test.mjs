@@ -39,6 +39,8 @@ test("历史 IP 关联管理 API 保持兼容入口", () => {
 });
 
 test("环境异常按设备分页展示全部异常并提供设备级审批", () => {
+  assert.match(securityPanel, /id="subscriptionSecurityMode"/);
+  assert.match(securityPanel, /id="saveSubscriptionSecurityPolicy"/);
   assert.match(securityPanel, /id="clientSecurityReportStatus"/);
   assert.match(securityPanel, /id="clientSecurityReportFindingCode"/);
   assert.match(securityPanel, /id="clientSecurityReportQuery"/);
@@ -47,6 +49,8 @@ test("环境异常按设备分页展示全部异常并提供设备级审批", ()
   assert.match(securityClient, /CLIENT_SECURITY_REPORT_PAGE_SIZE/);
   assert.match(securityClient, /findingCode: filters\.findingCode/);
   assert.match(securityClient, /findings\.map/);
+  assert.match(securityClient, /lastSecurityCheckAt/);
+  assert.match(securityClient, /security\/policy/);
   assert.match(securityClient, /data-device-review-action/);
   assert.match(securityClient, /忽略此异常/);
   assert.match(securityClient, /全部忽略/);
