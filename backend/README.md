@@ -42,13 +42,13 @@ Worker 绑定 `USERS_DB`、`SUBSCRIPTIONS_DB` 和 `LOGS_DB`。两份 Wrangler �
 
 ## 数据库初始化
 
-Worker 的 `/health` 检查用户库版本与绑定。空用户库通过 `schema.sql` 初始化，当前版本为 v38。Linux 在启动时应用用户、订阅和日志库迁移。已有安装先在维护窗口运行独立迁移工具并验证备份。[数据库表结构、旧数据迁移和回滚](docs/storage.md)
+Worker 的 `/health` 检查用户库版本与绑定。空用户库通过 `schema.sql` 初始化，当前版本为 v39。Linux 在启动时应用用户、订阅和日志库迁移。已有安装先在维护窗口运行独立迁移工具并验证备份。[数据库表结构、旧数据迁移和回滚](docs/storage.md)
 
 ## 兼容性说明
 
 配套 Android 客户端使用 `POST /api/account/register` 或 `/api/account/login` 获取会话，并用 Access Token 调用 `/api/account/sync`。升级安装需要重新登录，旧客户端的设备 ID 同步流程已移除。部署入口为 `backend/serverless.js`。[本地初始化与升级顺序](docs/client-auth.md#本地初始化和部署顺序)
 
-仍运行旧版 schema v25 的独立 Worker 可以在备份后使用 `migrations/users/0028_remove_guests_legacy.sql` 清理游客并禁止再创建空邮箱账号。该脚本保留 v25 版本号，后续升级时通过存储迁移工具按序应用正式迁移。
+仍运行旧版 schema v25 的独立 Worker 可以在备份后使用 `migrations/users/0028_remove_guests_legacy.sql` 清理游客并禁止再创建空邮箱账号。该脚本保留 v25 版本号。v38 用户库的设备归属迁移脚本为 `migrations/users/0029_account_device_ip_stats_and_device_cleanup.sql`；正常部署由用户库 schema 迁移器按序应用对应结构改造。
 
 ## 用户关联 IP
 

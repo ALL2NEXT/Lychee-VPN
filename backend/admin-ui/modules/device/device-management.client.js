@@ -7,7 +7,6 @@ import { show } from "../../shared/components/status.client.js";
 let adminDeviceData = null;
 let adminDeviceLoading = false;
 let adminDeviceBatchBusy = false;
-let refreshAdminAccountsAfterDeviceChange = function() { return Promise.resolve(true); };
 const adminDeviceSelection = new Set();
 
 function unlinkedAdminDevices() {
@@ -26,7 +25,9 @@ function unlinkedAdminDevices() {
       device.androidVersion,
       device.androidSdk,
       device.appVersion,
-      device.activeBans,
+      Array.isArray(device.activeBans) ? device.activeBans.map(function(ban) {
+        return [ban.sourceUid, ban.reason, ban.bannedAt].join(' ');
+      }).join(' ') : '',
     ].join(' ').toLowerCase();
     return searchable.indexOf(search) >= 0;
   });
@@ -35,11 +36,11 @@ function unlinkedAdminDevices() {
 function adminDeviceBanLabels(device) {
   const activeBans = Array.isArray(device.activeBans) ? device.activeBans : [];
   return activeBans.map(function(value) {
-    const parts = String(value || '').split(':');
-    const reason = parts.slice(1).join(':');
+    const reason = String(value && value.reason || '');
+    const sourceUid = String(value && value.sourceUid || '');
     if (reason === 'admin_device_ban') return '设备管理封禁';
     if (reason === 'client_security_report') return '安全上报封禁';
-    return reason || parts[0] || '未知来源';
+    return [reason || '未知来源', sourceUid].filter(Boolean).join(' · ');
   });
 }
 
@@ -152,13 +153,12 @@ async function batchSetAdminDeviceBan(action) {
     }
     adminDeviceSelection.clear();
     const refreshed = await loadAdminDevices(true);
-    const accountsRefreshed = await refreshAdminAccountsAfterDeviceChange();
     const changed = Number(data.changedDeviceCount) || 0;
     if (changed === 0 && !banning) {
       show('未发现可解除的设备管理封禁；其他来源的封禁仍保持有效', false);
     } else {
       show((banning ? '设备封禁完成：' : '设备解封完成：') + changed + ' 台' +
-        (refreshed && accountsRefreshed ? '' : '；设备状态刷新失败'), !(refreshed && accountsRefreshed));
+        (refreshed ? '' : '；设备状态刷新失败'), !refreshed);
     }
     return true;
   } catch (error) {
@@ -218,9 +218,7 @@ export function resetAdminDevices() {
   updateAdminDeviceSelectionControls();
 }
 
-export function initializeAdminDevices(options) {
-  const config = options || {};
-  if (typeof config.refreshAccounts === 'function') refreshAdminAccountsAfterDeviceChange = config.refreshAccounts;
+export function initializeAdminDevices() {
   bindActions('input', 'data-device-action', {'render-unlinked': renderUnlinkedAdminDevices});
   bindActions('change', 'data-device-action', {'select-device': toggleAdminDeviceSelection});
   bindActions('click', 'data-device-action', {

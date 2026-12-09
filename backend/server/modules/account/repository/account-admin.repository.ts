@@ -1,97 +1,142 @@
 import type { Database } from "../../../infrastructure/storage/contracts.ts";
 import { cleanText } from "../../../shared/values.ts";
-import type { UserRow } from "./account.rows.ts";
-import { publicAdminUser } from "./account.repository.ts";
+import { bytesToMegabytes } from "../../../shared/traffic-bytes.ts";
 
-export async function readAdminUserList(db: Database, day: string, month: string) {
-  const [query, ipQuery] = await Promise.all([
-    db.prepare(`WITH usage_stats AS (
-      SELECT
-        user_id,
-        SUM(CASE WHEN usage_day = ? THEN upload_bytes ELSE 0 END) AS today_upload_bytes,
-        SUM(CASE WHEN usage_day = ? THEN download_bytes ELSE 0 END) AS today_download_bytes,
-        MAX(CASE WHEN usage_day = ? THEN 1 ELSE 0 END) AS active_today,
-        SUM(CASE WHEN substr(usage_day, 1, 7) = ? THEN upload_bytes ELSE 0 END) AS month_upload_bytes,
-        SUM(CASE WHEN substr(usage_day, 1, 7) = ? THEN download_bytes ELSE 0 END) AS month_download_bytes,
-        MAX(CASE WHEN substr(usage_day, 1, 7) = ? THEN 1 ELSE 0 END) AS active_this_month,
-        MAX(ended_at) AS last_report_at,
-        SUM(upload_bytes) AS total_upload_bytes,
-        SUM(download_bytes) AS total_download_bytes
-      FROM user_usage_mb
-      GROUP BY user_id
-    )
-    SELECT
-      u.*,
-      d.brand AS device_brand,
-      d.model AS device_model,
-      d.android_version AS device_android_version,
-      d.android_sdk AS device_android_sdk,
-      d.app_version AS device_app_version,
-      COALESCE(s.today_upload_bytes, 0) AS today_upload_bytes,
-      COALESCE(s.today_download_bytes, 0) AS today_download_bytes,
-      COALESCE(s.active_today, 0) AS active_today,
-      COALESCE(s.month_upload_bytes, 0) AS month_upload_bytes,
-      COALESCE(s.month_download_bytes, 0) AS month_download_bytes,
-      COALESCE(s.active_this_month, 0) AS active_this_month,
-      s.last_report_at AS last_report_at,
-      COALESCE(s.total_upload_bytes, 0) AS total_upload_bytes,
-      COALESCE(s.total_download_bytes, 0) AS total_download_bytes
-      FROM users_mb u
-      LEFT JOIN user_devices_mb d ON d.id = (
-        SELECT id FROM user_devices_mb WHERE user_id = u.id
-        ORDER BY last_seen_at DESC, id DESC LIMIT 1
-      )
-      LEFT JOIN usage_stats s ON s.user_id = u.id
-      ORDER BY u.created_at DESC`).bind(day, day, day, month, month, month).all<UserRow>(),
-    db.prepare(
-      `SELECT user_uid, ip, COUNT(DISTINCT device_id) AS device_count,
-          SUM(request_count) AS request_count,
-          SUM(subscription_count) AS subscription_count,
-          SUM(login_count) AS login_count,
-          MIN(first_seen_at) AS first_seen_at,
-          MAX(last_seen_at) AS last_seen_at
-       FROM account_device_ip_stats_mb
-       GROUP BY user_uid, ip
-       ORDER BY user_uid ASC, last_seen_at DESC, ip ASC`,
-    ).all<{
-      user_uid: string;
-      ip: string;
-      device_count: number;
-      request_count: number;
-      subscription_count: number;
-      login_count: number;
-      first_seen_at: string;
-      last_seen_at: string;
-    }>(),
-  ]);
-  const relationsByUser = new Map<string, Array<Record<string, string | number>>>();
-  for (const row of ipQuery.results || []) {
-    const userUid = cleanText(row.user_uid);
-    const ip = cleanText(row.ip);
-    if (!userUid || !ip) continue;
-    const relations = relationsByUser.get(userUid) || [];
-    relations.push({
-      ip,
-      deviceCount: Number(row.device_count) || 0,
-      requestCount: Number(row.request_count) || 0,
-      subscriptionCount: Number(row.subscription_count) || 0,
-      loginCount: Number(row.login_count) || 0,
-      firstSeenAt: cleanText(row.first_seen_at),
-      lastSeenAt: cleanText(row.last_seen_at),
-    });
-    relationsByUser.set(userUid, relations);
+export interface AdminUserListCursor {
+  createdAt: string;
+  id: number;
+}
+
+export interface AdminUserListFilters {
+  limit: number;
+  status: "active" | "banned" | "";
+  identityType: "human" | "bot" | "";
+  q: string;
+  cursor: AdminUserListCursor | null;
+  now: string;
+}
+
+interface AdminUserListRow {
+  id: number;
+  uid: string;
+  nickname: string;
+  email: string | null;
+  status: string;
+  identity_type: string;
+  created_at: string;
+  vip_expires_at: string | null;
+  active_session_count: number;
+  device_limit: number | null;
+  total_bytes: number;
+}
+
+interface AdminUserCountRow {
+  total: number;
+}
+
+export async function readAdminUserList(db: Database, filters: AdminUserListFilters) {
+  const conditions: string[] = [];
+  const filterValues: Array<string | number> = [];
+  if (filters.status) {
+    conditions.push("u.status = ?");
+    filterValues.push(filters.status);
   }
-  return (query.results || []).map((row) => {
-    const associatedIpDetails = relationsByUser.get(cleanText(row.uid)) || [];
-    const associatedIps = associatedIpDetails.map((relation) => String(relation.ip));
-    return {
-      ...publicAdminUser(row),
-      registrationIp: cleanText(row.registration_ip),
-      associatedIps,
-      associatedIpCount: associatedIps.length,
-      associatedIpDetails,
-    };
-  });
+  if (filters.identityType) {
+    conditions.push("u.identity_type = ?");
+    filterValues.push(filters.identityType);
+  }
+  if (filters.q) {
+    const escaped = filters.q.replace(/[\\%_]/g, (character) => `\\${character}`);
+    conditions.push(`(u.uid LIKE ? ESCAPE '\\' COLLATE NOCASE
+      OR u.nickname LIKE ? ESCAPE '\\' COLLATE NOCASE
+      OR u.email LIKE ? ESCAPE '\\' COLLATE NOCASE)`);
+    filterValues.push(`%${escaped}%`, `%${escaped}%`, `%${escaped}%`);
+  }
+  const countConditions = [...conditions];
+  const countValues = [...filterValues];
+  if (filters.cursor) {
+    conditions.push("(u.created_at < ? OR (u.created_at = ? AND u.id < ?))");
+    filterValues.push(filters.cursor.createdAt, filters.cursor.createdAt, filters.cursor.id);
+  }
+  const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+  const countWhere = countConditions.length ? `WHERE ${countConditions.join(" AND ")}` : "";
+  const [count, query] = await db.batch<AdminUserCountRow | AdminUserListRow>([
+    db.prepare(`SELECT COUNT(*) AS total FROM users_mb u ${countWhere}`).bind(...countValues),
+    db.prepare(
+      `SELECT u.id, u.uid, u.nickname, u.email, u.status, u.identity_type, u.created_at,
+         u.vip_expires_at,
+         (SELECT COUNT(DISTINCT s.device_row_id) FROM user_sessions_mb s
+          JOIN user_devices_mb d ON d.id = s.device_row_id
+          WHERE s.user_id = u.id AND s.revoked_at IS NULL
+            AND julianday(s.refresh_expires_at) > julianday(?)
+            AND julianday(s.absolute_expires_at) > julianday(?)
+            AND NOT EXISTS (SELECT 1 FROM device_bans_mb b
+              WHERE b.device_row_id = d.id AND b.lifted_at IS NULL)) AS active_session_count,
+         CASE WHEN p.enabled = 0 THEN NULL
+           WHEN o.max_devices IS NOT NULL THEN o.max_devices
+           WHEN u.vip_expires_at IS NOT NULL AND julianday(u.vip_expires_at) > julianday(?)
+             THEN p.vip_max_devices
+           ELSE p.standard_max_devices END AS device_limit,
+         COALESCE((SELECT SUM(r.upload_bytes + r.download_bytes)
+           FROM user_usage_mb r WHERE r.user_id = u.id), 0) AS total_bytes
+       FROM users_mb u
+       LEFT JOIN device_login_policy_mb p ON p.id = 1
+       LEFT JOIN user_device_login_limits_mb o ON o.user_id = u.id
+       ${where}
+       ORDER BY u.created_at DESC, u.id DESC
+       LIMIT ?`,
+    ).bind(filters.now, filters.now, filters.now, ...filterValues, filters.limit + 1),
+  ]);
+  const countRow = count.results?.[0] as AdminUserCountRow | undefined;
+  const queryRows = (query.results || []) as AdminUserListRow[];
+  const totalCount = Number(countRow?.total) || 0;
+  const rows = queryRows.slice(0, filters.limit);
+  const users = rows.map((row) => ({
+    uid: cleanText(row.uid),
+    nickname: cleanText(row.nickname),
+    email: cleanText(row.email),
+    status: cleanText(row.status),
+    accountType: row.status === "banned" ? "banned" : "formal",
+    identityType: row.identity_type === "bot" ? "bot" : "human",
+    createdAt: cleanText(row.created_at),
+    vipExpiresAt: cleanText(row.vip_expires_at) || null,
+    vipActive: Boolean(row.vip_expires_at && Date.parse(String(row.vip_expires_at)) > Date.parse(filters.now)),
+    activeSessionCount: Number(row.active_session_count) || 0,
+    deviceLimit: row.device_limit === null ? null : Number(row.device_limit),
+    totalBytes: Number(row.total_bytes) || 0,
+    totalMb: bytesToMegabytes(row.total_bytes),
+  }));
+  return {
+    users,
+    totalCount,
+    hasMore: queryRows.length > filters.limit,
+    last: rows.at(-1) ? { createdAt: cleanText(rows.at(-1)!.created_at), id: Number(rows.at(-1)!.id) } : null,
+  };
+}
+
+export async function readAdminUserIpRelations(db: Database, uid: string) {
+  const query = await db.prepare(
+    `SELECT ip, device_id, request_count, subscription_count, login_count, first_seen_at, last_seen_at
+     FROM account_device_ip_stats_mb WHERE user_uid = ?
+     ORDER BY last_seen_at DESC, ip ASC, device_id ASC`,
+  ).bind(uid).all<{
+    ip: string;
+    device_id: string;
+    request_count: number;
+    subscription_count: number;
+    login_count: number;
+    first_seen_at: string;
+    last_seen_at: string;
+  }>();
+  return (query.results || []).map((row) => ({
+    ip: cleanText(row.ip),
+    deviceId: cleanText(row.device_id),
+    requestCount: Number(row.request_count) || 0,
+    subscriptionCount: Number(row.subscription_count) || 0,
+    loginCount: Number(row.login_count) || 0,
+    firstSeenAt: cleanText(row.first_seen_at),
+    lastSeenAt: cleanText(row.last_seen_at),
+  }));
 }
 
 export async function updateUsersStatus(db: Database, accountIds: string[], status: string) {
@@ -134,10 +179,17 @@ export async function writeUserAndDevicePatch(
     statements.push(db.prepare(
       `UPDATE user_devices_mb SET ${assignments.join(", ")}
          WHERE id = (
-           SELECT id FROM user_devices_mb WHERE user_id = ?
-           ORDER BY last_seen_at DESC, id DESC LIMIT 1
+           SELECT COALESCE(
+             (SELECT s.device_row_id FROM user_sessions_mb s
+              WHERE s.user_id = ? AND s.revoked_at IS NULL
+                AND julianday(s.refresh_expires_at) > julianday('now')
+                AND julianday(s.absolute_expires_at) > julianday('now')
+              ORDER BY s.last_used_at DESC, s.id DESC LIMIT 1),
+             (SELECT l.device_row_id FROM device_account_links_mb l
+              WHERE l.user_id = ? ORDER BY l.last_bound_at DESC, l.id DESC LIMIT 1)
+           )
          )`,
-    ).bind(...deviceFields.map(([, value]) => value), userId));
+    ).bind(...deviceFields.map(([, value]) => value), userId, userId));
   }
   const result = await db.batch(statements);
   return result.reduce((total, item) => total + Number(item?.meta?.changes || 0), 0);

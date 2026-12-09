@@ -52,8 +52,11 @@ export async function writeUserIpLink(
        )
        SELECT u.uid, d.device_id, ?, 1, ?, ?, ?, ?
        FROM users_mb u
-       JOIN user_devices_mb d ON d.device_id = ? AND d.user_id = u.id
-       WHERE u.id = ? AND u.uid = ?
+       JOIN user_devices_mb d ON d.device_id = ?
+       JOIN device_account_links_mb l ON l.device_row_id = d.id AND l.user_id = u.id AND l.user_uid = u.uid
+       JOIN user_sessions_mb s ON s.device_row_id = d.id AND s.user_id = u.id
+       WHERE u.id = ? AND u.uid = ? AND s.revoked_at IS NULL
+         AND julianday(s.access_expires_at) > julianday(?)
        ON CONFLICT(user_uid, device_id, ip) DO UPDATE SET
          first_seen_at = MIN(account_device_ip_stats_mb.first_seen_at, excluded.first_seen_at),
          last_seen_at = MAX(account_device_ip_stats_mb.last_seen_at, excluded.last_seen_at),
@@ -69,6 +72,7 @@ export async function writeUserIpLink(
       deviceId,
       identity.userId,
       uid,
+      occurredAt,
     ).run();
   } catch {
     console.error(JSON.stringify({ message: "user_ip_link_write_failed" }));

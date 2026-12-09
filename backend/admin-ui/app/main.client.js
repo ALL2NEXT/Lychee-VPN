@@ -25,7 +25,7 @@ initializeSystemLogs({
 initializeApiStatistics();
 initializeAdminUsers();
 initializeAdminDeviceLoginPolicy();
-initializeAdminDevices({refreshAccounts: function() { return loadAdminUsers(true); }});
+initializeAdminDevices();
 initializeDashboard();
 initializeSubscriptionManager(function() { markSettingsDirty('subscriptions'); });
 initializeRegistrationCodes();

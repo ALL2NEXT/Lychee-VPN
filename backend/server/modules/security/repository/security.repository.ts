@@ -40,7 +40,12 @@ export async function readSecurityAccounts(db: Database) {
            d.android_sdk,
            d.app_version,
            d.last_seen_at,
-           CASE WHEN d.user_id = l.user_id THEN 1 ELSE 0 END AS is_current,
+           EXISTS (
+             SELECT 1 FROM user_sessions_mb s
+             WHERE s.device_row_id = d.id AND s.user_id = l.user_id AND s.revoked_at IS NULL
+               AND julianday(s.refresh_expires_at) > julianday('now')
+               AND julianday(s.absolute_expires_at) > julianday('now')
+           ) AS is_current,
            EXISTS (
              SELECT 1 FROM device_bans_mb b
              WHERE b.device_row_id = d.id AND b.lifted_at IS NULL
@@ -110,7 +115,13 @@ export async function readClientReports(db: Database) {
          r.status
        FROM client_security_reports_mb r
        LEFT JOIN user_devices_mb d ON d.device_id = r.device_id
-       LEFT JOIN users_mb u ON u.id = d.user_id
+       LEFT JOIN users_mb u ON u.id = (
+         SELECT s.user_id FROM user_sessions_mb s
+         WHERE s.device_row_id = d.id AND s.revoked_at IS NULL
+           AND julianday(s.refresh_expires_at) > julianday('now')
+           AND julianday(s.absolute_expires_at) > julianday('now')
+         ORDER BY s.last_used_at DESC, s.id DESC LIMIT 1
+       )
        WHERE r.status IN ('pending', 'banned')
        ORDER BY r.last_reported_at DESC, r.id DESC
        LIMIT 500`,

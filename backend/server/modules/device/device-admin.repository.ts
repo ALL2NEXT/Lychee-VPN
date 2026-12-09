@@ -20,7 +20,12 @@ export async function readDeviceRelations(db: Database, limit: number) {
          l.first_bound_at,
          l.last_bound_at,
          d.last_seen_at,
-         CASE WHEN d.user_id = l.user_id THEN 1 ELSE 0 END AS is_current,
+         EXISTS (
+           SELECT 1 FROM user_sessions_mb s
+           WHERE s.device_row_id = d.id AND s.user_id = l.user_id AND s.revoked_at IS NULL
+             AND julianday(s.refresh_expires_at) > julianday('now')
+             AND julianday(s.absolute_expires_at) > julianday('now')
+         ) AS is_current,
          EXISTS (
            SELECT 1 FROM device_bans_mb b
            WHERE b.device_row_id = d.id AND b.lifted_at IS NULL
@@ -62,7 +67,9 @@ export async function readDeviceInventory(db: Database, limit: number) {
          SELECT
            device_row_id,
            COUNT(*) AS active_ban_count,
-           GROUP_CONCAT(source_uid || ':' || reason) AS active_bans
+           json_group_array(json_object(
+             'sourceUid', source_uid, 'reason', reason, 'bannedAt', banned_at
+           )) AS active_bans
          FROM device_bans_mb
          WHERE lifted_at IS NULL
          GROUP BY device_row_id
@@ -74,7 +81,7 @@ export async function readDeviceInventory(db: Database, limit: number) {
          d.android_version,
          d.android_sdk,
          d.app_version,
-         d.created_at,
+         d.first_seen_at,
          d.last_seen_at,
          u.uid AS current_uid,
          u.status AS current_account_status,
@@ -83,7 +90,13 @@ export async function readDeviceInventory(db: Database, limit: number) {
          COALESCE(b.active_ban_count, 0) AS active_ban_count,
          COALESCE(b.active_bans, '') AS active_bans
        FROM user_devices_mb d
-       LEFT JOIN users_mb u ON u.id = d.user_id
+       LEFT JOIN users_mb u ON u.id = (
+         SELECT s.user_id FROM user_sessions_mb s
+         WHERE s.device_row_id = d.id AND s.revoked_at IS NULL
+           AND julianday(s.refresh_expires_at) > julianday('now')
+           AND julianday(s.absolute_expires_at) > julianday('now')
+         ORDER BY s.last_used_at DESC, s.id DESC LIMIT 1
+       )
        LEFT JOIN link_stats l ON l.device_row_id = d.id
        LEFT JOIN active_bans b ON b.device_row_id = d.id
        ORDER BY d.last_seen_at DESC, d.id DESC
@@ -95,7 +108,7 @@ export async function readDeviceInventory(db: Database, limit: number) {
     currentAccountStatus: cleanText(row.current_account_status) || null,
     blocked: Number(row.active_ban_count) > 0,
     activeBanCount: Number(row.active_ban_count) || 0,
-    activeBans: cleanText(row.active_bans).split(",").filter(Boolean),
+    activeBansJson: cleanText(row.active_bans),
     historicalAccountCount: Number(row.historical_account_count) || 0,
     linkedUids: cleanText(row.linked_uids).split(",").filter(Boolean),
     brand: cleanText(row.brand),
@@ -103,7 +116,7 @@ export async function readDeviceInventory(db: Database, limit: number) {
     androidVersion: cleanText(row.android_version),
     androidSdk: normalizeAndroidSdk(row.android_sdk),
     appVersion: cleanText(row.app_version),
-    createdAt: cleanText(row.created_at),
+    firstSeenAt: cleanText(row.first_seen_at),
     lastSeenAt: cleanText(row.last_seen_at),
   }));
 }

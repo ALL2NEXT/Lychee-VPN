@@ -67,8 +67,8 @@ test("客户端按会话获取可用订阅，下载时再次校验完整权限",
   let humanToken = humanRegistration.session.accessToken;
   const robotToken = robotRegistration.session.accessToken;
   const usersDb = await mf.getD1Database("USERS_DB");
-  await usersDb.prepare("UPDATE users_mb SET identity_type = 'bot', email = 'robot@example.com', vip_expires_at = ? WHERE id = (SELECT user_id FROM user_devices_mb WHERE device_id = ?)")
-    .bind(new Date(Date.now() + 86_400_000).toISOString(), robotDevice).run();
+  await usersDb.prepare("UPDATE users_mb SET identity_type = 'bot', vip_expires_at = ? WHERE uid = ?")
+    .bind(new Date(Date.now() + 86_400_000).toISOString(), robotRegistration.account.uid).run();
   await call("/local-admin/api/state", { method: "PUT", admin: true, body: state });
   const list = async (accessToken) => (await call("/api/client", { accessToken })).data;
 
@@ -111,16 +111,16 @@ test("客户端按会话获取可用订阅，下载时再次校验完整权限",
   });
 
   await t.test("账号或设备封禁后拒绝订阅请求", async () => {
-    await usersDb.prepare("INSERT INTO device_bans_mb (device_row_id, source_uid, reason, banned_at) SELECT d.id, u.uid, 'test_device_ban', ? FROM user_devices_mb d JOIN users_mb u ON u.id = d.user_id WHERE d.device_id = ?")
+    await usersDb.prepare("INSERT INTO device_bans_mb (device_row_id, source_uid, reason, banned_at) SELECT d.id, u.uid, 'test_device_ban', ? FROM user_devices_mb d JOIN user_sessions_mb s ON s.device_row_id = d.id JOIN users_mb u ON u.id = s.user_id WHERE d.device_id = ?")
       .bind(new Date().toISOString(), humanDevice).run();
     assert.equal((await call("/api/client", { accessToken: humanToken, status: 403 })).data.error, "device_banned");
     await usersDb.prepare("UPDATE device_bans_mb SET lifted_at = ? WHERE reason = 'test_device_ban'")
       .bind(new Date().toISOString()).run();
     assert.equal((await call("/api/client", { accessToken: humanToken, status: 401 })).data.error, "session_revoked");
     humanToken = (await call("/api/account/login", { method: "POST", body: humanCredentials })).data.session.accessToken;
-    await usersDb.prepare("UPDATE users_mb SET status = 'banned' WHERE id = (SELECT user_id FROM user_devices_mb WHERE device_id = ?)").bind(humanDevice).run();
+    await usersDb.prepare("UPDATE users_mb SET status = 'banned' WHERE uid = ?").bind(humanRegistration.account.uid).run();
     assert.equal((await call("/api/client", { accessToken: humanToken, status: 403 })).data.error, "account_banned");
-    await usersDb.prepare("UPDATE users_mb SET status = 'active' WHERE id = (SELECT user_id FROM user_devices_mb WHERE device_id = ?)").bind(humanDevice).run();
+    await usersDb.prepare("UPDATE users_mb SET status = 'active' WHERE uid = ?").bind(humanRegistration.account.uid).run();
     assert.equal((await call("/api/client", { accessToken: humanToken, status: 401 })).data.error, "session_revoked");
     humanToken = (await call("/api/account/login", { method: "POST", body: humanCredentials })).data.session.accessToken;
   });

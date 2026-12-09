@@ -16,6 +16,7 @@ export type NormalizedDeviceProfile = {
 
 export interface AccountDeviceInfo {
   id: number;
+  deviceId: string;
   brand: string;
   model: string;
   androidVersion: string;

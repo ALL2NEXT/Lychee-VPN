@@ -34,13 +34,9 @@ export async function insertRegistration(
            AND NOT EXISTS (
              SELECT 1 FROM user_devices_mb d JOIN device_bans_mb b ON b.device_row_id = d.id
              WHERE d.device_id = ? AND b.lifted_at IS NULL
-           )
-           AND NOT EXISTS (
-             SELECT 1 FROM user_devices_mb d JOIN users_mb u ON u.id = d.user_id
-             WHERE d.device_id = ? AND u.status = 'banned'
            )`,
     ).bind(uid, nickname, email, passwordHash, now, registrationIp,
-      registrationCode || null, registrationCode || null, registrationCode || null, deviceId, deviceId),
+      registrationCode || null, registrationCode || null, registrationCode || null, deviceId),
   ];
   if (registrationCode) {
     statements.push(db.prepare(
@@ -53,10 +49,9 @@ export async function insertRegistration(
   statements.push(
     db.prepare(
       `INSERT INTO user_devices_mb
-             (user_id, device_id, brand, model, android_version, android_sdk, app_version, created_at, last_seen_at)
-           SELECT id, ?, ?, ?, ?, ?, ?, ?, ? FROM users_mb WHERE uid = ?
+             (device_id, brand, model, android_version, android_sdk, app_version, first_seen_at, last_seen_at)
+           SELECT ?, ?, ?, ?, ?, ?, ?, ? FROM users_mb WHERE uid = ?
            ON CONFLICT(device_id) DO UPDATE SET
-             user_id = excluded.user_id,
              brand = CASE WHEN excluded.brand <> '' THEN excluded.brand ELSE brand END,
              model = CASE WHEN excluded.model <> '' THEN excluded.model ELSE model END,
              android_version = CASE WHEN excluded.android_version <> '' THEN excluded.android_version ELSE android_version END,
@@ -71,10 +66,10 @@ export async function insertRegistration(
     db.prepare(
       `INSERT INTO device_account_links_mb (device_row_id, user_id, user_uid, first_bound_at, last_bound_at)
            SELECT d.id, u.id, u.uid, ?, ? FROM user_devices_mb d
-           JOIN users_mb u ON u.id = d.user_id WHERE d.device_id = ? AND u.uid = ? AND changes() > 0
+           JOIN users_mb u ON u.uid = ? WHERE d.device_id = ? AND changes() > 0
            ON CONFLICT(device_row_id, user_uid) DO UPDATE SET
              user_id = excluded.user_id, last_bound_at = excluded.last_bound_at`,
-    ).bind(now, now, deviceId, uid),
+    ).bind(now, now, uid, deviceId),
     sessionInsert,
   );
   const results = await db.batch<{ user_id: number }>(statements);

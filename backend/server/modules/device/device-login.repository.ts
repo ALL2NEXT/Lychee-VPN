@@ -1,6 +1,6 @@
 import type { Database, PreparedStatement } from "../../infrastructure/storage/contracts.ts";
 import { cleanText } from "../../shared/values.ts";
-import { normalizeAndroidSdk } from "./device.domain.ts";
+import { normalizeAndroidSdk, normalizeDeviceId } from "./device.domain.ts";
 import type { AccountDeviceInfo, DeviceLoginPolicy, DeviceLoginQuota } from "./device.types.ts";
 
 interface DeviceLoginPolicyRow {
@@ -19,6 +19,7 @@ interface DeviceLoginQuotaRow extends DeviceLoginPolicyRow {
 
 interface ActiveDeviceRow {
   id: number;
+  device_id: string;
   brand: string | null;
   model: string | null;
   android_version: string | null;
@@ -34,7 +35,7 @@ const ACTIVE_DEVICE_COUNT_SQL = `
   SELECT COUNT(DISTINCT s.device_row_id)
   FROM user_sessions_mb s
   JOIN user_devices_mb d ON d.id = s.device_row_id
-  WHERE s.user_id = u.id AND d.user_id = u.id
+  WHERE s.user_id = u.id
     AND s.revoked_at IS NULL
     AND julianday(s.refresh_expires_at) > julianday(?)
     AND julianday(s.absolute_expires_at) > julianday(?)
@@ -107,7 +108,7 @@ export async function readDeviceLoginQuota(
        CASE WHEN ? <> '' AND EXISTS (
          SELECT 1 FROM user_devices_mb target
          JOIN user_sessions_mb target_session ON target_session.device_row_id = target.id
-         WHERE target.device_id = ? AND target.user_id = u.id AND target_session.user_id = u.id
+         WHERE target.device_id = ? AND target_session.user_id = u.id
            AND target_session.revoked_at IS NULL
            AND julianday(target_session.refresh_expires_at) > julianday(?)
            AND julianday(target_session.absolute_expires_at) > julianday(?)
@@ -149,18 +150,18 @@ export async function readActiveSessionDevices(
 ): Promise<AccountDeviceInfo[]> {
   const excludedClause = excludedDeviceId ? "AND d.device_id <> ?" : "";
   const rows = await db.prepare(
-    `SELECT d.id, d.brand, d.model, d.android_version, d.android_sdk, d.app_version,
+    `SELECT d.id, d.device_id, d.brand, d.model, d.android_version, d.android_sdk, d.app_version,
        strftime('%Y-%m-%dT%H:%M:%fZ', MAX(julianday(s.created_at))) AS login_at,
        strftime('%Y-%m-%dT%H:%M:%fZ', MAX(julianday(s.last_used_at))) AS last_active_at,
        d.last_seen_at,
        CASE WHEN d.id = ? THEN 1 ELSE 0 END AS is_current_device
      FROM user_devices_mb d
-     JOIN users_mb u ON u.id = d.user_id AND u.status = 'active'
-     JOIN user_sessions_mb s ON s.device_row_id = d.id AND s.user_id = u.id
+     JOIN user_sessions_mb s ON s.device_row_id = d.id
+     JOIN users_mb u ON u.id = s.user_id AND u.status = 'active'
        AND s.revoked_at IS NULL
        AND julianday(s.refresh_expires_at) > julianday(?)
        AND julianday(s.absolute_expires_at) > julianday(?)
-     WHERE d.user_id = ? AND u.email IS NOT NULL AND trim(u.email) <> ''
+     WHERE s.user_id = ? AND u.email IS NOT NULL AND trim(u.email) <> ''
        AND NOT EXISTS (
          SELECT 1 FROM device_bans_mb b WHERE b.device_row_id = d.id AND b.lifted_at IS NULL
        ) ${excludedClause}
@@ -170,6 +171,7 @@ export async function readActiveSessionDevices(
     .all<ActiveDeviceRow>();
   return rows.results.map((row) => ({
     id: Number(row.id),
+    deviceId: normalizeDeviceId(row.device_id),
     brand: cleanText(row.brand),
     model: cleanText(row.model),
     androidVersion: cleanText(row.android_version),
@@ -194,8 +196,8 @@ export async function revokeDeviceSessions(
      WHERE user_id = ? AND device_row_id = ? AND revoked_at IS NULL
        AND julianday(refresh_expires_at) > julianday(?)
        AND julianday(absolute_expires_at) > julianday(?)
-       AND EXISTS (SELECT 1 FROM user_devices_mb d WHERE d.id = ? AND d.user_id = ?)`,
-  ).bind(now, reason, userId, deviceRowId, now, now, deviceRowId, userId).run();
+       AND EXISTS (SELECT 1 FROM user_devices_mb d WHERE d.id = ?)`,
+  ).bind(now, reason, userId, deviceRowId, now, now, deviceRowId).run();
   return Number(result.meta?.changes) || 0;
 }
 
@@ -212,8 +214,8 @@ export async function revokeOtherDeviceSessions(
        AND julianday(refresh_expires_at) > julianday(?)
        AND julianday(absolute_expires_at) > julianday(?)
        AND EXISTS (SELECT 1 FROM user_devices_mb d
-                   WHERE d.id = user_sessions_mb.device_row_id AND d.user_id = ?)` ,
-  ).bind(now, reason, userId, currentDeviceRowId, now, now, userId).run();
+                   WHERE d.id = user_sessions_mb.device_row_id)` ,
+  ).bind(now, reason, userId, currentDeviceRowId, now, now).run();
   return Number(result.meta?.changes) || 0;
 }
 
@@ -246,11 +248,11 @@ export function consumeLoginDeviceChallenge(
          SELECT COUNT(DISTINCT d.id)
          FROM json_each(?) chosen
          JOIN user_devices_mb d ON d.id = CAST(chosen.value AS INTEGER)
-         JOIN user_sessions_mb s ON s.device_row_id = d.id AND s.user_id = d.user_id
+         JOIN user_sessions_mb s ON s.device_row_id = d.id AND s.user_id = login_device_challenges_mb.user_id
          JOIN json_each(login_device_challenges_mb.session_snapshot) snapshot
            ON CAST(json_extract(snapshot.value, '$.deviceRowId') AS INTEGER) = d.id
            AND json_extract(snapshot.value, '$.sessionId') = s.id
-         WHERE d.user_id = login_device_challenges_mb.user_id
+         WHERE s.user_id = login_device_challenges_mb.user_id
            AND d.device_id <> login_device_challenges_mb.device_id
            AND s.revoked_at IS NULL
            AND julianday(s.refresh_expires_at) > julianday(?)
@@ -263,9 +265,8 @@ export function consumeLoginDeviceChallenge(
          EXISTS (SELECT 1 FROM device_login_policy_mb WHERE id = 1 AND enabled = 0)
          OR EXISTS (
            SELECT 1 FROM user_devices_mb target
-           JOIN user_sessions_mb s ON s.device_row_id = target.id AND s.user_id = target.user_id
+           JOIN user_sessions_mb s ON s.device_row_id = target.id AND s.user_id = login_device_challenges_mb.user_id
            WHERE target.device_id = login_device_challenges_mb.device_id
-             AND target.user_id = login_device_challenges_mb.user_id
              AND s.revoked_at IS NULL
              AND julianday(s.refresh_expires_at) > julianday(?)
              AND julianday(s.absolute_expires_at) > julianday(?)
@@ -277,7 +278,7 @@ export function consumeLoginDeviceChallenge(
            (
              SELECT COUNT(DISTINCT s.device_row_id)
              FROM user_sessions_mb s JOIN user_devices_mb d ON d.id = s.device_row_id
-             WHERE s.user_id = login_device_challenges_mb.user_id AND d.user_id = s.user_id
+             WHERE s.user_id = login_device_challenges_mb.user_id
                AND s.revoked_at IS NULL
                AND julianday(s.refresh_expires_at) > julianday(?)
                AND julianday(s.absolute_expires_at) > julianday(?)
@@ -288,11 +289,11 @@ export function consumeLoginDeviceChallenge(
              SELECT COUNT(DISTINCT d.id)
              FROM json_each(?) chosen
              JOIN user_devices_mb d ON d.id = CAST(chosen.value AS INTEGER)
-             JOIN user_sessions_mb s ON s.device_row_id = d.id AND s.user_id = d.user_id
+             JOIN user_sessions_mb s ON s.device_row_id = d.id AND s.user_id = login_device_challenges_mb.user_id
              JOIN json_each(login_device_challenges_mb.session_snapshot) snapshot
                ON CAST(json_extract(snapshot.value, '$.deviceRowId') AS INTEGER) = d.id
                AND json_extract(snapshot.value, '$.sessionId') = s.id
-             WHERE d.user_id = login_device_challenges_mb.user_id
+             WHERE s.user_id = login_device_challenges_mb.user_id
                AND d.device_id <> login_device_challenges_mb.device_id
                AND s.revoked_at IS NULL
                AND julianday(s.refresh_expires_at) > julianday(?)
@@ -351,8 +352,8 @@ export function loginCapacityAllowsSql() {
     EXISTS (SELECT 1 FROM device_login_policy_mb p WHERE p.id = 1 AND p.enabled = 0)
     OR EXISTS (
       SELECT 1 FROM user_devices_mb target
-      JOIN user_sessions_mb s ON s.device_row_id = target.id AND s.user_id = target.user_id
-      WHERE target.device_id = ? AND target.user_id = users_mb.id
+      JOIN user_sessions_mb s ON s.device_row_id = target.id AND s.user_id = users_mb.id
+      WHERE target.device_id = ?
         AND s.revoked_at IS NULL
         AND julianday(s.refresh_expires_at) > julianday(?)
         AND julianday(s.absolute_expires_at) > julianday(?)
@@ -363,7 +364,7 @@ export function loginCapacityAllowsSql() {
     OR (
       SELECT COUNT(DISTINCT s.device_row_id)
       FROM user_sessions_mb s JOIN user_devices_mb d ON d.id = s.device_row_id
-      WHERE s.user_id = users_mb.id AND d.user_id = users_mb.id
+      WHERE s.user_id = users_mb.id
         AND s.revoked_at IS NULL
         AND julianday(s.refresh_expires_at) > julianday(?)
         AND julianday(s.absolute_expires_at) > julianday(?)

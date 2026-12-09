@@ -111,13 +111,10 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
   await expectError(api.sync(refreshedOffsetSession.session), 401, "session_expired");
   await expectError(api.refresh(refreshedOffsetSession.session), 401, "session_expired");
   await db.prepare("DELETE FROM users_mb WHERE uid = ?").bind(offsetSessionAccount.account.uid).run();
-  await assert.rejects(
-    db.prepare("DELETE FROM user_devices_mb WHERE device_id = ?").bind(deviceD).run(),
-    /FOREIGN KEY/,
-  );
-  assert.equal((await db.prepare("SELECT user_id FROM user_devices_mb WHERE device_id = ?").bind(deviceD).first()).user_id, null);
+  await db.prepare("DELETE FROM user_devices_mb WHERE device_id = ?").bind(deviceD).run();
+  assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM user_devices_mb WHERE device_id = ?").bind(deviceD).first()).total, 0);
   assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM account_device_ip_stats_mb WHERE user_uid = ? AND device_id = ?")
-    .bind(offsetSessionAccount.account.uid, deviceD).first()).total > 0, true);
+    .bind(offsetSessionAccount.account.uid, deviceD).first()).total, 0);
 
   await expectError(api.login({ ...credentials, password: "incorrect-password" }), 401, "invalid_login_credentials");
   await expectError(call("/api/client"), 401, "access_token_required");
@@ -197,7 +194,7 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
     await expectError(api.sync(first), 401, "session_revoked");
     await expectError(api.refresh(first), 401, "session_revoked");
     assert.equal((await find(first)).revoke_reason, "logout");
-    assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM user_devices_mb").first("n"), 4);
+    assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM user_devices_mb").first("n"), 3);
     assert.equal((await api.sync(other)).account.traffic.total.totalBytes, 192);
 
     first = (await api.login()).session;
@@ -250,13 +247,9 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
     await db.prepare("UPDATE user_sessions_mb SET refresh_expires_at = ? WHERE id = ?")
       .bind(new Date(Date.now() - 1_000).toISOString(), otherRow.id).run();
     await expectError(api.refresh(other), 401, "refresh_token_expired");
-    await assert.rejects(
-      db.prepare("DELETE FROM user_devices_mb WHERE id = ?").bind(otherRow.device_row_id).run(),
-      /FOREIGN KEY/,
-    );
+    await db.prepare("DELETE FROM user_devices_mb WHERE id = ?").bind(otherRow.device_row_id).run();
     assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM user_devices_mb WHERE id = ?")
-      .bind(otherRow.device_row_id).first()).total, 1);
-    await db.prepare("DELETE FROM user_sessions_mb WHERE id = ?").bind(otherRow.id).run();
+      .bind(otherRow.device_row_id).first()).total, 0);
     assert.equal(await find(other), null);
     const deleted = await call("/api/account/delete", { method: "POST", access: bob.session.accessToken,
       body: { uid: alice.uid, deviceId: deviceA, password } });
@@ -328,6 +321,8 @@ test("Linux entry on SQLite migrates v31, rotates and revokes sessions, and rate
   db.exec(`DROP TRIGGER trg_user_sessions_record_refresh_mb;
     DROP TRIGGER trg_user_sessions_replace_device_mb;
     DROP INDEX idx_user_sessions_mb_refresh_expiry;
+    ALTER TABLE user_devices_mb ADD COLUMN created_at TEXT NOT NULL DEFAULT '';
+    UPDATE user_devices_mb SET created_at = first_seen_at;
     ALTER TABLE login_device_challenges_mb DROP COLUMN session_snapshot;
     UPDATE app_schema_mb SET version = 31 WHERE component = 'users';
     INSERT INTO system_log_payload_parts_mb VALUES ('old', '2026-01-01', 0, 1, 'old raw capture');`);
@@ -428,9 +423,9 @@ test("Linux entry on SQLite migrates v31, rotates and revokes sessions, and rate
   const sqliteUserId = db.prepare("SELECT id FROM users_mb WHERE uid = ?").get(account.uid).id;
   const sqliteDeviceCount = db.prepare(`SELECT COUNT(DISTINCT s.device_row_id) AS n
     FROM user_sessions_mb s JOIN user_devices_mb d ON d.id = s.device_row_id
-    WHERE s.user_id = ? AND d.user_id = ? AND s.revoked_at IS NULL
+    WHERE s.user_id = ? AND s.revoked_at IS NULL
       AND julianday(s.refresh_expires_at) > julianday(?) AND julianday(s.absolute_expires_at) > julianday(?)`).get(
-    sqliteUserId, sqliteUserId, new Date().toISOString(), new Date().toISOString(),
+    sqliteUserId, new Date().toISOString(), new Date().toISOString(),
   ).n;
   assert.equal(sqliteDeviceCount, 2);
 
@@ -448,9 +443,9 @@ test("Linux entry on SQLite migrates v31, rotates and revokes sessions, and rate
   assert.deepEqual(challengeReplies.map((reply) => reply.status).sort(), [200, 410]);
   const finalSqliteDeviceCount = db.prepare(`SELECT COUNT(DISTINCT s.device_row_id) AS n
     FROM user_sessions_mb s JOIN user_devices_mb d ON d.id = s.device_row_id
-    WHERE s.user_id = ? AND d.user_id = ? AND s.revoked_at IS NULL
+    WHERE s.user_id = ? AND s.revoked_at IS NULL
       AND julianday(s.refresh_expires_at) > julianday(?) AND julianday(s.absolute_expires_at) > julianday(?)`).get(
-    sqliteUserId, sqliteUserId, new Date().toISOString(), new Date().toISOString(),
+    sqliteUserId, new Date().toISOString(), new Date().toISOString(),
   ).n;
   assert.equal(finalSqliteDeviceCount, 1);
 });

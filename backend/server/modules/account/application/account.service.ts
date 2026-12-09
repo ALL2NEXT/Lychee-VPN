@@ -191,7 +191,8 @@ export async function listOwnAccountDevices(env: Env, auth: AuthContext) {
   if (!devices.some((device) => device.isCurrentDevice)) {
     return { ok: false, error: "session_revoked" } as const;
   }
-  return { ok: true, devices, quota } as const;
+  const publicDevices = devices.map(({ deviceId: _deviceId, ...device }) => device);
+  return { ok: true, devices: publicDevices, quota } as const;
 }
 
 export async function readOwnAccountDeviceQuota(env: Env, auth: AuthContext) {

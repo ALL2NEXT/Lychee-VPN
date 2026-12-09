@@ -266,9 +266,9 @@ test("device login quotas, challenge completion, session lists and admin control
   assert.equal(concurrentReplies.filter((reply) => reply.status === 409).length, 6);
   const concurrentDeviceCount = await db.prepare(`SELECT COUNT(DISTINCT s.device_row_id)
     FROM user_sessions_mb s JOIN user_devices_mb d ON d.id = s.device_row_id
-    WHERE s.user_id = ? AND d.user_id = ? AND s.revoked_at IS NULL
+    WHERE s.user_id = ? AND s.revoked_at IS NULL
       AND s.refresh_expires_at > ? AND s.absolute_expires_at > ?`)
-    .bind(concurrentUserId, concurrentUserId, new Date().toISOString(), new Date().toISOString())
+    .bind(concurrentUserId, new Date().toISOString(), new Date().toISOString())
     .first("COUNT(DISTINCT s.device_row_id)");
   assert.equal(concurrentDeviceCount, 3);
   const challengeStale = await api.register("challenge-stale@example.test", device("challenge-stale-1"));

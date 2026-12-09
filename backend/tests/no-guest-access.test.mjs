@@ -33,8 +33,8 @@ test("残留的空邮箱记录不能用于设备同步、资料修改或订阅",
   await db.batch([
     db.prepare(`INSERT INTO users_mb (id, uid, nickname, email, created_at)
       VALUES (1, '11111111-1111-4111-8111-111111111111', 'legacy', '', '2026-01-01')`),
-    db.prepare(`INSERT INTO user_devices_mb (user_id, device_id, created_at, last_seen_at)
-      VALUES (1, ?, '2026-01-01', '2026-01-01')`).bind(deviceId),
+    db.prepare(`INSERT INTO user_devices_mb (device_id, first_seen_at, last_seen_at)
+      VALUES (?, '2026-01-01', '2026-01-01')`).bind(deviceId),
   ]);
 
   async function request(path, method = "GET", body) {

@@ -21,6 +21,8 @@
 
 `middleware/authenticate.ts` 从 Session 得到用户和设备，并将可信 `AuthContext` 交给路由。登录和注册将 Session 插入附加到设备绑定批处理。注册、卡密和安全复核等操作在发起业务流程的模块仓储中执行跨表批处理。跨表统计使用所属模块内的查询和投影类型。
 
+`user_devices_mb` 只保存物理设备资料。账号历史绑定由 `device_account_links_mb` 保存，当前账号与设备关系由未撤销的 `user_sessions_mb` 确认；服务端不得再从设备表读取账号归属。后台用户总表使用服务端游标分页，设备会话和账号 IP 统计在打开单个用户详情时按需读取。
+
 `security` 的账户—设备—IP 关联统计由 `USERS_DB` 自主管理。写入只接受已验证账户及其当前绑定设备；查询、去重统计和分页在同一 USERS_DB 中完成，不依赖 `system-log`、`LOGS_DB` 或日志保留策略。
 
 ## 源码依赖图

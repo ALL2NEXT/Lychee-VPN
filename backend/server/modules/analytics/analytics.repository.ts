@@ -74,9 +74,11 @@ export async function readDashboardProfiles(db: Database) {
          COALESCE(d.app_version, '') AS app_version
        FROM users_mb u
        LEFT JOIN user_devices_mb d ON d.id = (
-         SELECT id FROM user_devices_mb
-         WHERE user_id = u.id
-         ORDER BY last_seen_at DESC, id DESC LIMIT 1
+         SELECT s.device_row_id FROM user_sessions_mb s
+         WHERE s.user_id = u.id AND s.revoked_at IS NULL
+           AND julianday(s.refresh_expires_at) > julianday('now')
+           AND julianday(s.absolute_expires_at) > julianday('now')
+         ORDER BY s.last_used_at DESC, s.id DESC LIMIT 1
        )
        ORDER BY u.created_at DESC`,
   ).all<{ uid: string; brand: string; android_version: string; app_version: string }>();

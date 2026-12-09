@@ -135,6 +135,18 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     await call(`/api/subscription/1?deviceId=${deviceId}`, { accessToken: loggedIn.data.session.accessToken, status: 403 });
   });
 
+  await t.test("用户总表使用分页筛选且详情接口按需读取", async () => {
+    const { data } = await call(`/local-admin/api/users?limit=1&q=${encodeURIComponent(uid)}&status=active&identityType=human`, { admin: true });
+    assert.equal(data.limit, 1);
+    assert.equal(data.totalCount, 1);
+    assert.equal(data.users.length, 1);
+    assert.equal(data.users[0].uid, uid);
+    assert.equal(Object.hasOwn(data.users[0], "ipRelations"), false);
+    assert.equal(Object.hasOwn(data.users[0], "ips"), false);
+    assert.equal((await call("/local-admin/api/users?limit=0", { admin: true, status: 400 })).data.error, "invalid_user_list_query");
+    assert.equal((await call("/local-admin/api/users?cursor=not-a-cursor", { admin: true, status: 400 })).data.error, "invalid_cursor");
+  });
+
   await t.test("设备列表排除封禁和转移到账户外的设备", async () => {
     const db = await mf.getD1Database("USERS_DB");
     const secondRow = await db.prepare("SELECT id FROM user_devices_mb WHERE device_id = ?")

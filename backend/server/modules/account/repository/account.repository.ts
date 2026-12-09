@@ -15,6 +15,16 @@ import { isFutureTimestamp, usagePeriodKeys } from "../../../shared/time.ts";
 import { cleanText } from "../../../shared/values.ts";
 import { usersDb } from "../../../infrastructure/storage/user-schema.ts";
 
+const ACCOUNT_DEVICE_ROW_ID_SQL = `COALESCE(
+  (SELECT s.device_row_id FROM user_sessions_mb s
+   WHERE s.user_id = u.id AND s.revoked_at IS NULL
+     AND julianday(s.refresh_expires_at) > julianday('now')
+     AND julianday(s.absolute_expires_at) > julianday('now')
+   ORDER BY s.last_used_at DESC, s.id DESC LIMIT 1),
+  (SELECT l.device_row_id FROM device_account_links_mb l
+   WHERE l.user_id = u.id ORDER BY l.last_bound_at DESC, l.id DESC LIMIT 1)
+)`;
+
 export async function resolveUserIdentity(env: Env, reference: unknown) {
   const normalized = normalizeUserReference(reference);
   if (!normalized) return null;
@@ -25,9 +35,21 @@ export async function resolveUserIdentity(env: Env, reference: unknown) {
       .bind(normalized).first<{ user_id: number; uid: string }>();
   } else {
     row = await db.prepare(
-      "SELECT u.id AS user_id, u.uid FROM users_mb u " +
-      "JOIN user_devices_mb d ON d.user_id = u.id WHERE d.device_id = ?",
+      `SELECT u.id AS user_id, u.uid FROM user_sessions_mb s
+       JOIN users_mb u ON u.id = s.user_id
+       JOIN user_devices_mb d ON d.id = s.device_row_id
+       WHERE d.device_id = ? AND s.revoked_at IS NULL
+         AND julianday(s.access_expires_at) > julianday('now')
+       ORDER BY s.last_used_at DESC, s.id DESC LIMIT 1`,
     ).bind(normalized).first<{ user_id: number; uid: string }>();
+    if (!row) {
+      row = await db.prepare(
+        `SELECT u.id AS user_id, u.uid FROM device_account_links_mb l
+         JOIN users_mb u ON u.id = l.user_id AND u.uid = l.user_uid
+         JOIN user_devices_mb d ON d.id = l.device_row_id
+         WHERE d.device_id = ? ORDER BY l.last_bound_at DESC, l.id DESC LIMIT 1`,
+      ).bind(normalized).first<{ user_id: number; uid: string }>();
+    }
   }
   return row
     ? { userId: Number(row.user_id), uid: normalizeStoredUid(row.uid) }
@@ -39,13 +61,11 @@ export async function readUser(env: Env, userId: number) {
   const normalizedUserId = Number(userId);
   if (!Number.isInteger(normalizedUserId) || normalizedUserId <= 0) return null;
   const row = await db.prepare(
-    "SELECT u.*, d.brand AS device_brand, d.model AS device_model, " +
-    "d.android_version AS device_android_version, d.android_sdk AS device_android_sdk, " +
-    "d.app_version AS device_app_version " +
-    "FROM users_mb u LEFT JOIN user_devices_mb d ON d.id = (" +
-    "SELECT id FROM user_devices_mb WHERE user_id = u.id " +
-    "ORDER BY last_seen_at DESC, id DESC LIMIT 1" +
-    ") WHERE u.id = ?",
+    `SELECT u.*, d.brand AS device_brand, d.model AS device_model,
+       d.android_version AS device_android_version, d.android_sdk AS device_android_sdk,
+       d.app_version AS device_app_version
+     FROM users_mb u LEFT JOIN user_devices_mb d ON d.id = ${ACCOUNT_DEVICE_ROW_ID_SQL}
+     WHERE u.id = ?`,
   ).bind(normalizedUserId).first<UserRow>();
   return row ? rowToUser(row) : null;
 }
@@ -75,11 +95,7 @@ export async function readUserWithTraffic(env: Env, userId: number, now = new Da
        COALESCE(SUM(r.download_bytes), 0) AS total_download_bytes,
        MAX(r.reported_at) AS last_report_at
      FROM users_mb u
-     LEFT JOIN user_devices_mb d ON d.id = (
-       SELECT id FROM user_devices_mb
-       WHERE user_id = u.id
-       ORDER BY last_seen_at DESC, id DESC LIMIT 1
-     )
+     LEFT JOIN user_devices_mb d ON d.id = ${ACCOUNT_DEVICE_ROW_ID_SQL}
      LEFT JOIN user_usage_mb r ON r.user_id = u.id
      WHERE u.id = ?
      GROUP BY u.id`,

@@ -6,16 +6,17 @@ Worker 使用 Cloudflare D1，Linux 使用 Node.js 内置 SQLite。两端通过 
 
 ### USERS_DB · users.sqlite
 
-用户库 schema 为 v38。下表列出全部运行时表，DDL 包含完整字段、约束、索引及触发器。[用户库 schema.sql](../schema.sql) · [迁移实现](../server/infrastructure/storage/user-schema.ts)
+用户库 schema 为 v39。下表列出全部运行时表，DDL 包含完整字段、约束、索引及触发器。[用户库 schema.sql](../schema.sql) · [迁移实现](../server/infrastructure/storage/user-schema.ts)
 
 | 表 | 主键及职责 |
 | --- | --- |
 | `app_schema_mb` | `component`，记录用户库结构版本 |
 | `users_mb` | `id`，唯一 UID 与邮箱，保存身份、密码哈希、封禁状态、VIP 截止时间及注册 IP |
-| `user_devices_mb` | `id`，唯一设备 ID、当前绑定、设备资料及最后活动时间 |
-| `device_account_links_mb` | `id`，唯一 `(device_row_id, user_uid)`，记录设备历史绑定 |
+| `user_devices_mb` | `id`，唯一设备 ID、设备资料、首次和最后活动时间 |
+| `device_account_links_mb` | `id`，唯一 `(device_row_id, user_uid)`，记录历史账号绑定；删除账号时级联清理 |
 | `device_bans_mb` | `(device_row_id, source_uid, reason)`，设备封禁及解除时间 |
 | `user_sessions_mb` | `id`，会话主体、设备、访问及刷新哈希、有效期、撤销状态 |
+| `account_device_ip_stats_mb` | `(user_uid, device_id, ip)`，账号、设备与 IP 关系统计；账号或设备删除时级联清理 |
 | `user_session_refresh_history_mb` | `(session_id, token_hash)`，唯一刷新哈希及对应会话，用于重放判断 |
 | `device_login_policy_mb` | 单行策略，管理设备上限及超额处理 |
 | `user_device_login_limits_mb` | `user_id`，用户级设备上限 |
@@ -65,9 +66,9 @@ Worker 使用 Cloudflare D1，Linux 使用 Node.js 内置 SQLite。两端通过 
 
 请求使用同一份记录策略进行请求采集、出站采集及写入。独立出站任务按需读取策略。读取失败或异步查询超过 1 秒时跳过该请求的详细采集，日志写入失败由观测层处理。日志按现有规则记录原始内容。默认保留 30 天，定时任务和后台删除通过日志主键清理明细。日志正文块通过 `log_id` 外键级联删除。[日志库迁移](../migrations/logs/0001_system_logs.sql)
 
-账户—设备—IP 统计只读写 `USERS_DB.account_device_ip_stats_mb`，不读取 `LOGS_DB`。三种查询维度及其去重统计、排序和分页均由 USERS_DB 执行；日志关闭、清理或不可用不会影响关联记录。用户删除会级联清理 `user_usage_mb`、登录会话、用户设备上限和公告已读记录。设备绑定历史使用 `user_uid` 保留身份，设备封禁与安全报告按设备身份保留；删除账户只会解除设备的当前 `user_id`，不会删除历史关联或自动解除设备封禁。
+账户—设备—IP 统计只读写 `USERS_DB.account_device_ip_stats_mb`，不读取 `LOGS_DB`。三种查询维度及其去重统计、排序和分页均由 USERS_DB 执行；日志关闭、清理或不可用不会影响关联记录。用户删除会级联清理 IP 统计、设备绑定关系、流量、登录会话、用户设备上限和公告已读记录。设备封禁与安全报告按物理设备身份保留；删除账户不会自动解除设备封禁。
 
-v38 用新的三元主键替代旧 `(user_uid, ip)` 汇总。旧汇总无法可靠拆分到历史设备，因此迁移删除旧汇总并从零开始记录新统计，不从日志猜测设备或回填次数。迁移前应按维护流程备份 USERS_DB；迁移不会清理 LOGS_DB 或其他业务数据。`user_usage_mb` 重建时仅保留仍关联有效用户的记录，并改为 `user_id NOT NULL ON DELETE CASCADE`。每个版本的 DDL 与版本号在同一个数据库批处理中应用；失败会回滚该版本的结构和版本标记。
+v38 用新的三元主键替代旧 `(user_uid, ip)` 汇总。旧汇总无法可靠拆分到历史设备，因此迁移删除旧汇总并从零开始记录新统计，不从日志猜测设备或回填次数。v39 从 `user_devices_mb` 移除账号归属并将 `created_at` 改为 `first_seen_at`；当前会话由 `user_sessions_mb` 确认，历史绑定由 `device_account_links_mb` 记录。迁移保留设备、会话、绑定、封禁与 IP 统计数据，并为用户及设备删除建立 IP 统计级联清理。迁移前应按维护流程备份 USERS_DB；迁移不会清理 LOGS_DB 或其他业务数据。每个版本的 DDL 与版本号在同一个数据库批处理中应用；失败会回滚该版本的结构和版本标记。
 
 Wrangler 通过各库的 `d1_migrations` 记录已执行 SQL，Linux 通过 `linux_backend_migrations` 记录共享 SQL。旧数据工具为已核验的每个库记录一条 `storage_cutover_receipt`。这些是部署和迁移记录。
 

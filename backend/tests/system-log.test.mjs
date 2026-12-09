@@ -453,6 +453,7 @@ test("入站与出站网络日志共用配置、采集、详情存储和删除�
       for (const version of [14, 16, 20, 21, 22, 24]) {
         for (const sql of USER_SCHEMA_MIGRATIONS[version]) db.exec(sql);
       }
+      db.exec("ALTER TABLE user_devices_mb ADD COLUMN created_at TEXT NOT NULL DEFAULT ''; UPDATE user_devices_mb SET created_at = first_seen_at");
       db.prepare("INSERT INTO system_logs_mb (id, occurred_at, category, request_id, method, path, message) VALUES (1, ?, 'request', 'legacy-trace', 'GET', '/legacy', 'legacy')")
         .run("2026-12-08T00:00:00+08:00");
       db.prepare("INSERT INTO system_log_payload_parts_mb VALUES ('legacy-trace', ?, 0, 1, 'old capture')")

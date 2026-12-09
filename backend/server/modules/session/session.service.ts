@@ -72,7 +72,6 @@ export async function readLoginDeviceChallenge(db: Database, token: unknown) {
 }
 
 function sessionError(row: SessionRow, now: number) {
-  if (row.bound_user_id !== row.user_id) return "session_revoked";
   if (row.device_banned) return "device_banned";
   if (row.status !== "active") return "account_banned";
   if (row.revoked_at) return "session_revoked";

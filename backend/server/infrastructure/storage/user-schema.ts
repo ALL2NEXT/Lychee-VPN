@@ -92,7 +92,8 @@ const ACCOUNT_DEVICE_IP_STATS_SCHEMA_STATEMENTS = [
     first_seen_at TEXT NOT NULL,
     last_seen_at TEXT NOT NULL,
     PRIMARY KEY (user_uid, device_id, ip),
-    FOREIGN KEY (device_id) REFERENCES user_devices_mb(device_id) ON DELETE RESTRICT
+    FOREIGN KEY (user_uid) REFERENCES users_mb(uid) ON DELETE CASCADE,
+    FOREIGN KEY (device_id) REFERENCES user_devices_mb(device_id) ON DELETE CASCADE
   )`,
   `CREATE INDEX IF NOT EXISTS idx_account_device_ip_stats_ip
     ON account_device_ip_stats_mb(ip, last_seen_at DESC)`,
@@ -162,7 +163,7 @@ const USER_EMAIL_REQUIRED_TRIGGERS = [
    BEGIN SELECT RAISE(ABORT, 'user_email_required'); END`,
 ];
 
-export const USER_SCHEMA_VERSION = 38;
+export const USER_SCHEMA_VERSION = 39;
 const CLIENT_TRANSPORT_SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS client_transport_nonces (id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_client_transport_nonces_expiry ON client_transport_nonces(expires_at)`,
@@ -240,13 +241,6 @@ const USER_SESSIONS_SCHEMA_STATEMENTS = [
      UPDATE user_sessions_mb SET revoked_at = COALESCE(revoked_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
        revoke_reason = CASE WHEN revoked_at IS NULL THEN 'password_changed' ELSE revoke_reason END
      WHERE user_id = NEW.id AND revoked_at IS NULL;
-   END`,
-  `CREATE TRIGGER IF NOT EXISTS trg_user_sessions_revoke_device_switch_mb
-   AFTER UPDATE OF user_id ON user_devices_mb WHEN NEW.user_id IS NOT OLD.user_id
-   BEGIN
-     UPDATE user_sessions_mb SET revoked_at = COALESCE(revoked_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-       revoke_reason = CASE WHEN revoked_at IS NULL THEN 'device_account_switch' ELSE revoke_reason END
-     WHERE device_row_id = NEW.id AND revoked_at IS NULL;
    END`,
   `CREATE TRIGGER IF NOT EXISTS trg_user_sessions_revoke_device_ban_mb
    AFTER INSERT ON device_bans_mb WHEN NEW.lifted_at IS NULL
@@ -342,7 +336,6 @@ export const USER_SCHEMA_STATEMENTS = [
   REGISTRATION_CODE_USAGE_COUNT_TRIGGER,
   `CREATE TABLE IF NOT EXISTS user_devices_mb (
     id INTEGER PRIMARY KEY,
-    user_id INTEGER,
     device_id TEXT NOT NULL UNIQUE,
     brand TEXT NOT NULL DEFAULT '',
     model TEXT NOT NULL DEFAULT '',
@@ -350,12 +343,9 @@ export const USER_SCHEMA_STATEMENTS = [
     android_sdk INTEGER NOT NULL DEFAULT 0
       CHECK (android_sdk BETWEEN 0 AND 1000),
     app_version TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL,
-    last_seen_at TEXT NOT NULL,
-    FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE SET NULL
+    first_seen_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL
   )`,
-  `CREATE INDEX IF NOT EXISTS idx_user_devices_mb_user_seen
-    ON user_devices_mb(user_id, last_seen_at DESC, id DESC)`,
   `CREATE TABLE IF NOT EXISTS device_account_links_mb (
     id INTEGER PRIMARY KEY,
     device_row_id INTEGER NOT NULL,
@@ -365,7 +355,7 @@ export const USER_SCHEMA_STATEMENTS = [
     last_bound_at TEXT NOT NULL,
     UNIQUE (device_row_id, user_uid),
     FOREIGN KEY (device_row_id) REFERENCES user_devices_mb(id) ON DELETE CASCADE,
-    FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE SET NULL
+    FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE CASCADE
   )`,
   `CREATE INDEX IF NOT EXISTS idx_device_account_links_mb_user
     ON device_account_links_mb(user_id, device_row_id)
@@ -712,6 +702,138 @@ export const USER_SCHEMA_MIGRATIONS: Record<number, string[]> = {
       ON user_usage_mb(user_id, ended_at DESC)`,
     `CREATE INDEX IF NOT EXISTS idx_user_usage_mb_day_user
       ON user_usage_mb(usage_day, user_id)`,
+  ],
+  39: [
+    `PRAGMA defer_foreign_keys = ON`,
+    `DELETE FROM account_device_ip_stats_mb
+      WHERE user_uid NOT IN (SELECT uid FROM users_mb)
+         OR device_id NOT IN (SELECT device_id FROM user_devices_mb)`,
+    `DELETE FROM device_account_links_mb
+      WHERE user_uid NOT IN (SELECT uid FROM users_mb)`,
+    `DROP TRIGGER IF EXISTS trg_user_sessions_revoke_device_switch_mb`,
+    `DROP TRIGGER IF EXISTS trg_user_sessions_revoke_banned_mb`,
+    `DROP TRIGGER IF EXISTS trg_user_sessions_revoke_password_mb`,
+    `DROP TRIGGER IF EXISTS trg_user_sessions_revoke_device_ban_mb`,
+    `DROP TRIGGER IF EXISTS trg_user_sessions_revoke_device_reban_mb`,
+    `DROP TRIGGER IF EXISTS trg_user_sessions_record_refresh_mb`,
+    `DROP TRIGGER IF EXISTS trg_user_sessions_replace_device_mb`,
+    `DROP INDEX IF EXISTS idx_user_devices_mb_user_seen`,
+    `DROP INDEX IF EXISTS idx_device_account_links_mb_user`,
+    `DROP INDEX IF EXISTS idx_device_account_links_last_bound`,
+    `DROP INDEX IF EXISTS idx_device_bans_mb_active`,
+    `DROP INDEX IF EXISTS idx_account_device_ip_stats_ip`,
+    `DROP INDEX IF EXISTS idx_account_device_ip_stats_device`,
+    `DROP INDEX IF EXISTS idx_account_device_ip_stats_user`,
+    `DROP INDEX IF EXISTS idx_user_sessions_mb_user_active`,
+    `DROP INDEX IF EXISTS idx_user_sessions_mb_device_active`,
+    `DROP INDEX IF EXISTS idx_user_sessions_mb_expiry`,
+    `DROP INDEX IF EXISTS idx_user_sessions_mb_refresh_expiry`,
+    `ALTER TABLE user_devices_mb RENAME TO user_devices_mb_v38`,
+    `CREATE TABLE user_devices_mb (
+      id INTEGER PRIMARY KEY,
+      device_id TEXT NOT NULL UNIQUE,
+      brand TEXT NOT NULL DEFAULT '',
+      model TEXT NOT NULL DEFAULT '',
+      android_version TEXT NOT NULL DEFAULT '',
+      android_sdk INTEGER NOT NULL DEFAULT 0 CHECK (android_sdk BETWEEN 0 AND 1000),
+      app_version TEXT NOT NULL DEFAULT '',
+      first_seen_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL
+    )`,
+    `INSERT INTO user_devices_mb (
+      id, device_id, brand, model, android_version, android_sdk, app_version, first_seen_at, last_seen_at
+    ) SELECT id, device_id, brand, model, android_version, android_sdk, app_version, created_at, last_seen_at
+      FROM user_devices_mb_v38`,
+    `ALTER TABLE device_account_links_mb RENAME TO device_account_links_mb_v38`,
+    `CREATE TABLE device_account_links_mb (
+      id INTEGER PRIMARY KEY,
+      device_row_id INTEGER NOT NULL,
+      user_id INTEGER,
+      user_uid TEXT NOT NULL,
+      first_bound_at TEXT NOT NULL,
+      last_bound_at TEXT NOT NULL,
+      UNIQUE (device_row_id, user_uid),
+      FOREIGN KEY (device_row_id) REFERENCES user_devices_mb(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE CASCADE
+    )`,
+    `INSERT INTO device_account_links_mb (id, device_row_id, user_id, user_uid, first_bound_at, last_bound_at)
+      SELECT l.id, l.device_row_id, u.id, l.user_uid, l.first_bound_at, l.last_bound_at
+      FROM device_account_links_mb_v38 l
+      JOIN users_mb u ON u.uid = l.user_uid
+      JOIN user_devices_mb d ON d.id = l.device_row_id`,
+    `DROP TABLE device_account_links_mb_v38`,
+    `ALTER TABLE device_bans_mb RENAME TO device_bans_mb_v38`,
+    `CREATE TABLE device_bans_mb (
+      device_row_id INTEGER NOT NULL,
+      source_uid TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      banned_at TEXT NOT NULL,
+      lifted_at TEXT,
+      PRIMARY KEY (device_row_id, source_uid, reason),
+      FOREIGN KEY (device_row_id) REFERENCES user_devices_mb(id) ON DELETE CASCADE
+    )`,
+    `INSERT INTO device_bans_mb SELECT * FROM device_bans_mb_v38`,
+    `DROP TABLE device_bans_mb_v38`,
+    `ALTER TABLE account_device_ip_stats_mb RENAME TO account_device_ip_stats_mb_v38`,
+    `CREATE TABLE account_device_ip_stats_mb (
+      user_uid TEXT NOT NULL,
+      device_id TEXT NOT NULL,
+      ip TEXT NOT NULL,
+      request_count INTEGER NOT NULL DEFAULT 0 CHECK (request_count >= 0),
+      subscription_count INTEGER NOT NULL DEFAULT 0 CHECK (subscription_count >= 0),
+      login_count INTEGER NOT NULL DEFAULT 0 CHECK (login_count >= 0),
+      first_seen_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      PRIMARY KEY (user_uid, device_id, ip),
+      FOREIGN KEY (user_uid) REFERENCES users_mb(uid) ON DELETE CASCADE,
+      FOREIGN KEY (device_id) REFERENCES user_devices_mb(device_id) ON DELETE CASCADE
+    )`,
+    `INSERT INTO account_device_ip_stats_mb
+      SELECT s.user_uid, s.device_id, s.ip, s.request_count, s.subscription_count,
+        s.login_count, s.first_seen_at, s.last_seen_at
+      FROM account_device_ip_stats_mb_v38 s
+      JOIN users_mb u ON u.uid = s.user_uid
+      JOIN user_devices_mb d ON d.device_id = s.device_id`,
+    `DROP TABLE account_device_ip_stats_mb_v38`,
+    `ALTER TABLE user_session_refresh_history_mb RENAME TO user_session_refresh_history_mb_v38`,
+    `ALTER TABLE user_sessions_mb RENAME TO user_sessions_mb_v38`,
+    `CREATE TABLE user_sessions_mb (
+      id TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      device_row_id INTEGER NOT NULL,
+      access_token_hash TEXT NOT NULL UNIQUE,
+      refresh_token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      access_expires_at TEXT NOT NULL,
+      refresh_expires_at TEXT NOT NULL,
+      absolute_expires_at TEXT NOT NULL,
+      last_used_at TEXT NOT NULL,
+      revoked_at TEXT,
+      revoke_reason TEXT NOT NULL DEFAULT '',
+      FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE CASCADE,
+      FOREIGN KEY (device_row_id) REFERENCES user_devices_mb(id) ON DELETE CASCADE
+    )`,
+    `INSERT INTO user_sessions_mb SELECT * FROM user_sessions_mb_v38`,
+    `CREATE TABLE user_session_refresh_history_mb (
+      session_id TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      used_at TEXT NOT NULL,
+      PRIMARY KEY (session_id, token_hash),
+      FOREIGN KEY (session_id) REFERENCES user_sessions_mb(id) ON DELETE CASCADE
+    )`,
+    `INSERT INTO user_session_refresh_history_mb SELECT * FROM user_session_refresh_history_mb_v38`,
+    `DROP TABLE user_session_refresh_history_mb_v38`,
+    `DROP TABLE user_sessions_mb_v38`,
+    `DROP TABLE user_devices_mb_v38`,
+    `CREATE INDEX IF NOT EXISTS idx_device_account_links_mb_user
+      ON device_account_links_mb(user_id, device_row_id) WHERE user_id IS NOT NULL`,
+    `CREATE INDEX IF NOT EXISTS idx_device_account_links_last_bound
+      ON device_account_links_mb(last_bound_at DESC, device_row_id DESC)`,
+    `CREATE INDEX IF NOT EXISTS idx_device_bans_mb_active
+      ON device_bans_mb(device_row_id) WHERE lifted_at IS NULL`,
+    ...ACCOUNT_DEVICE_IP_STATS_SCHEMA_STATEMENTS.slice(1),
+    ...USER_SESSIONS_SCHEMA_STATEMENTS,
+    ...USER_SESSION_LIFECYCLE_STATEMENTS,
   ],
 };
 

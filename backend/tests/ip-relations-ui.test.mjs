@@ -18,13 +18,15 @@ test("独立 IP 关联页面没有进入当前管理后台", () => {
   assert.doesNotMatch(adminDocument + adminPanels.join(""), /ipRelations|data-panel=["']ip-relations["']/);
 });
 
-test("用户总表继续展示后端提供的关联 IP", () => {
+test("用户总表仅加载轻量字段，按行加载设备会话和 IP 明细", () => {
   assert.match(usersPanel, /data-panel="users"/);
-  assert.match(userManagement, /function adminUserAssociatedIpCell\(user\)/);
-  assert.match(userManagement, /user\.associatedIps/);
-  assert.match(userManagement, /user\.associatedIpDetails/);
-  assert.match(userManagement, /relation\.deviceCount/);
-  assert.match(userManagement, /关联 IP \/ 设备/);
+  assert.match(usersPanel, /id="userAdminPrevious"/);
+  assert.match(usersPanel, /id="userAdminNext"/);
+  assert.match(usersPanel, /id="userAdminIdentityFilter"/);
+  assert.match(userManagement, /const ADMIN_USER_PAGE_SIZE = 50/);
+  assert.match(userManagement, /\/users\/\$\{reference\}\/device-sessions/);
+  assert.match(userManagement, /\/users\/\$\{reference\}\/ip-relations/);
+  assert.doesNotMatch(userManagement, /user\.associatedIps|user\.associatedIpDetails/);
 });
 
 test("历史 IP 关联管理 API 保持兼容入口", () => {

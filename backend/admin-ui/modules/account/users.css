@@ -16,6 +16,8 @@
      .user-admin-table [data-admin-user-column][hidden] { display: none !important; }
      .user-admin-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 340px); align-items: start; gap: 14px; margin-top: 12px; }
      .user-admin-sidebar, .user-admin-workspace { min-width: 0; }
+     .user-admin-pagination { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 10px; }
+     .user-admin-pagination span { color: #5f6368; font-size: 13px; }
      .user-admin-sidebar { display: grid; align-content: start; gap: 12px; }
      .user-admin-control-panel { min-width: 0; padding: 14px; background: #f8fafd; border: 1px solid #dadce0; border-radius: 10px; }
      .user-admin-session-content { display: grid; gap: 12px; }
@@ -128,6 +130,8 @@
      .settings-save-bar > div { display: flex; flex-wrap: wrap; gap: 8px; }
      .settings-save-bar button { margin: 0; }
      .user-admin-table { width: max-content; min-width: 100%; }
+     .user-admin-table tbody tr[data-account-action="open-user-details"] { cursor: pointer; }
+     .user-admin-table tbody tr[data-account-action="open-user-details"]:hover td { background: #f5f8ff; }
      .user-admin-table th:first-child, .user-admin-table td:first-child { box-sizing: border-box; width: 46px; min-width: 46px; max-width: 46px; }
      .user-admin-table th:nth-child(2), .user-admin-table td:nth-child(2) { min-width: 200px; max-width: 320px; }
      .user-admin-table td button { margin: 0; }

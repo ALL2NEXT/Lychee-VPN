@@ -1,21 +1,55 @@
 import type { Env } from "../../../infrastructure/runtime/env.ts";
 import { usersDb } from "../../../infrastructure/storage/user-schema.ts";
-import { beijingTimestamp, usagePeriodKeys } from "../../../shared/time.ts";
+import { beijingTimestamp } from "../../../shared/time.ts";
 import {
   getDeviceLoginPolicy, getUserDeviceLimitOverride, normalizeDeviceProfile, readDeviceSessions, readLoginQuota,
   revokeUserDeviceSessions, revokeUserSessions, saveDeviceLoginPolicy, saveUserDeviceLimit,
 } from "../../device/index.ts";
 import { normalizeNickname, normalizeUserIdentityType } from "../domain/account.domain.ts";
 import { deleteUser, publicAccount, readUser, resolveUserIdentity } from "../repository/account.repository.ts";
-import { deleteUsers, readAdminUserList, updateUserStatus, updateUsersStatus, writeUserAndDevicePatch } from "../repository/account-admin.repository.ts";
+import {
+  deleteUsers, readAdminUserIpRelations as readIpRelations, readAdminUserList, updateUserStatus,
+  updateUsersStatus, writeUserAndDevicePatch,
+} from "../repository/account-admin.repository.ts";
+import type { AdminUserListCursor } from "../repository/account-admin.repository.ts";
 
 export { resolveUserIdentity };
 
-export async function listAdminUsers(env: Env) {
-  const db = usersDb(env);
-  const { day, month } = usagePeriodKeys(new Date());
-  const users = await readAdminUserList(db, day, month);
-  return { ok: true, date: day, month, users, generatedAt: beijingTimestamp() };
+export async function listAdminUsers(
+  env: Env,
+  filters: { limit: number; status: "active" | "banned" | ""; identityType: "human" | "bot" | ""; q: string; cursor: string },
+) {
+  let cursor: AdminUserListCursor | null = null;
+  if (filters.cursor) {
+    const separator = filters.cursor.lastIndexOf("~");
+    const createdAt = separator > 0 ? filters.cursor.slice(0, separator) : "";
+    const id = Number(separator > 0 ? filters.cursor.slice(separator + 1) : NaN);
+    if (!createdAt || !Number.isFinite(Date.parse(createdAt)) || !Number.isSafeInteger(id) || id < 1) {
+      return { ok: false, error: "invalid_cursor" } as const;
+    }
+    cursor = { createdAt, id };
+  }
+  const page = await readAdminUserList(usersDb(env), {
+    ...filters,
+    cursor,
+    now: new Date().toISOString(),
+  });
+  const last = page.last;
+  return {
+    ok: true,
+    limit: filters.limit,
+    totalCount: page.totalCount,
+    users: page.users,
+    nextCursor: page.hasMore && last ? `${last.createdAt}~${last.id}` : null,
+    generatedAt: beijingTimestamp(),
+  } as const;
+}
+
+export async function readAdminUserIpRelations(env: Env, reference: string) {
+  const identity = await resolveUserIdentity(env, reference);
+  if (!identity) return null;
+  const relations = await readIpRelations(usersDb(env), identity.uid);
+  return { ok: true, uid: identity.uid, relations };
 }
 
 export async function changeUsersStatus(env: Env, accountIds: string[], status: string) {

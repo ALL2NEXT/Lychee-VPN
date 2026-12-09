@@ -17,7 +17,6 @@ export interface SessionRow {
   identity_type: "human" | "bot";
   vip_expires_at: string | null;
   device_id: string;
-  bound_user_id: number | null;
   app_version: string;
   device_banned: number;
 }
@@ -51,7 +50,7 @@ export function insertLoginDeviceChallenge(
      SELECT ?, u.id, ?, ?, ?, ?, COALESCE((
        SELECT json_group_array(json_object('deviceRowId', d.id, 'sessionId', s.id))
        FROM user_sessions_mb s JOIN user_devices_mb d ON d.id = s.device_row_id
-       WHERE s.user_id = u.id AND d.user_id = u.id AND s.revoked_at IS NULL
+       WHERE s.user_id = u.id AND s.revoked_at IS NULL
          AND julianday(s.refresh_expires_at) > julianday(?)
          AND julianday(s.absolute_expires_at) > julianday(?)
          AND NOT EXISTS (
@@ -107,12 +106,13 @@ export function sessionInsert(db: Database, id: string, uid: string, deviceId: s
     `INSERT INTO user_sessions_mb (id, user_id, device_row_id, access_token_hash, refresh_token_hash,
         created_at, access_expires_at, refresh_expires_at, absolute_expires_at, last_used_at)
      SELECT ?, u.id, d.id, ?, ?, ?, ?, ?, ?, ?
-     FROM users_mb u JOIN user_devices_mb d ON d.user_id = u.id
-     WHERE u.uid = ? AND u.status = 'active' AND d.device_id = ? AND changes() > 0
+     FROM users_mb u JOIN user_devices_mb d ON d.device_id = ?
+     JOIN device_account_links_mb l ON l.device_row_id = d.id AND l.user_id = u.id
+     WHERE u.uid = ? AND u.status = 'active' AND changes() > 0
        AND NOT EXISTS (SELECT 1 FROM device_bans_mb WHERE device_row_id = d.id AND lifted_at IS NULL)
      RETURNING user_id`,
   ).bind(id, issue.accessHash, issue.refreshHash, now, issue.accessExpiresAt,
-    issue.tokens.refreshExpiresAt, issue.tokens.absoluteExpiresAt, now, uid, deviceId);
+    issue.tokens.refreshExpiresAt, issue.tokens.absoluteExpiresAt, now, deviceId, uid);
 }
 
 export function findSession(db: Database, type: "access" | "refresh", hash: string) {
@@ -121,7 +121,7 @@ export function findSession(db: Database, type: "access" | "refresh", hash: stri
     `SELECT s.id, s.user_id, s.device_row_id, s.access_expires_at, s.refresh_expires_at,
        s.absolute_expires_at, s.last_used_at, s.revoked_at,
        u.uid, u.status, u.identity_type, u.vip_expires_at, d.device_id,
-       d.user_id AS bound_user_id, d.app_version,
+       d.app_version,
        EXISTS (SELECT 1 FROM device_bans_mb WHERE device_row_id = d.id AND lifted_at IS NULL) AS device_banned
      FROM user_sessions_mb s
      JOIN users_mb u ON u.id = s.user_id
@@ -138,8 +138,8 @@ export async function rotateSession(db: Database, id: string, oldHash: string, n
      WHERE id = ? AND refresh_token_hash = ? AND revoked_at IS NULL
        AND julianday(refresh_expires_at) > julianday(?)
        AND julianday(absolute_expires_at) > julianday(?)
-       AND EXISTS (SELECT 1 FROM users_mb u JOIN user_devices_mb d ON d.user_id = u.id
-                   WHERE u.id = user_sessions_mb.user_id AND d.id = user_sessions_mb.device_row_id
+       AND EXISTS (SELECT 1 FROM users_mb u JOIN user_devices_mb d ON d.id = user_sessions_mb.device_row_id
+                   WHERE u.id = user_sessions_mb.user_id
                      AND u.status = 'active'
                      AND NOT EXISTS (SELECT 1 FROM device_bans_mb WHERE device_row_id = d.id AND lifted_at IS NULL))
      RETURNING id`,

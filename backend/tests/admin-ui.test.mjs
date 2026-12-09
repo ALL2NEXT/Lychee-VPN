@@ -66,24 +66,42 @@ function harness(t) {
   const documentEvents = new Map();
   const timers = new Map();
   let timerId = 0;
-  const serverUsers = [{uid: 'a', nickname: 'Alice', accountType: 'formal', email: 'alice@example.test'}, {uid: 'b', nickname: 'Bob', accountType: 'banned', email: 'bob@example.test'}];
-  const serverSecurityAccounts = [
-    {uid: 'a', devices: [{deviceId: 'device-linked-a', brand: 'Fixture', model: 'Phone', current: true, blocked: false}]},
-    {uid: 'b', devices: [{deviceId: 'device-banned', brand: 'Fixture', model: 'Watch', current: true, blocked: true}]},
+  const serverUsers = [
+    {id: 1, uid: 'a', nickname: 'Alice', email: 'alice@example.test', accountType: 'formal', status: 'active', identityType: 'human', createdAt: '2026-01-01T00:00:00Z', activeSessionCount: 1, deviceLimit: 4, totalMb: 1.5},
+    {id: 2, uid: 'b', nickname: 'Bob', email: 'bob@example.test', accountType: 'banned', status: 'banned', identityType: 'human', createdAt: '2026-01-01T00:00:00Z', activeSessionCount: 0, deviceLimit: null, totalMb: 0},
+    ...Array.from({length: 51}, (_, index) => ({
+      id: index + 3, uid: `user-${index + 3}`, nickname: `User ${index + 3}`, email: `user-${index + 3}@example.test`,
+      accountType: 'formal', status: 'active', identityType: index === 0 ? 'bot' : 'human',
+      createdAt: '2026-01-01T00:00:00Z', activeSessionCount: index % 2, deviceLimit: 4, totalMb: index,
+    })),
   ];
   const serverDevices = [
-    {deviceId: 'device-linked-a', currentUid: 'a', currentAccountStatus: 'active', linkedUids: ['a', 'b'], historicalAccountCount: 2, activeBans: ['security:client_security_report'], activeBanCount: 1, blocked: true, brand: 'Fixture', model: 'Phone', androidVersion: '15', androidSdk: 35, appVersion: '1.0.0', createdAt: '2026-01-01', lastSeenAt: '2026-01-02'},
+    {deviceId: 'device-linked-a', currentUid: 'a', currentAccountStatus: 'active', linkedUids: ['a', 'b'], historicalAccountCount: 2, activeBans: [{sourceUid: 'a', reason: 'client_security_report', bannedAt: '2026-01-02'}], activeBanCount: 1, blocked: true, brand: 'Fixture', model: 'Phone', androidVersion: '15', androidSdk: 35, appVersion: '1.0.0', createdAt: '2026-01-01', lastSeenAt: '2026-01-02'},
     {deviceId: 'device-orphan', currentUid: null, currentAccountStatus: null, linkedUids: [], historicalAccountCount: 0, activeBans: [], activeBanCount: 0, brand: 'Fixture', model: 'Tablet', androidVersion: '14', androidSdk: 34, appVersion: '0.9.0', createdAt: '2025-01-01', lastSeenAt: '2025-01-02'},
-    {deviceId: 'device-banned', currentUid: 'b', currentAccountStatus: 'banned', linkedUids: ['b'], historicalAccountCount: 1, activeBans: ['admin:admin_device_ban'], activeBanCount: 1, blocked: true, brand: 'Fixture', model: 'Watch', androidVersion: '13', androidSdk: 33, appVersion: '0.8.0', createdAt: '2024-01-01', lastSeenAt: '2024-01-02'},
+    {deviceId: 'device-banned', currentUid: 'b', currentAccountStatus: 'banned', linkedUids: ['b'], historicalAccountCount: 1, activeBans: [{sourceUid: 'admin', reason: 'admin_device_ban', bannedAt: '2024-01-02'}], activeBanCount: 1, blocked: true, brand: 'Fixture', model: 'Watch', androidVersion: '13', androidSdk: 33, appVersion: '0.8.0', createdAt: '2024-01-01', lastSeenAt: '2024-01-02'},
   ];
   const deviceOperations = [];
   let deviceLoginPolicy = {enabled: true, standardMaxDevices: 4, vipMaxDevices: 8};
   const vipCodes = [{code: 'fixture-vip-code', used: false, durationDays: 30, createdAt: '2026-01-01'}];
-  const filterState = {enabled: false, status: 'active'};
   async function requestHandler(url, options) {
     if (url.endsWith('/state')) return {state: JSON.parse(options.body)};
-    if (url.endsWith('/security/accounts')) return {accounts: serverSecurityAccounts};
-    if (url.endsWith('/users')) return {users: serverUsers};
+    const parsedUrl = new URL(url, 'https://worker.test');
+    if (parsedUrl.pathname.endsWith('/users') && !parsedUrl.pathname.endsWith('/users/batch')) {
+      const params = parsedUrl.searchParams;
+      const limit = Number(params.get('limit') || 50);
+      const query = (params.get('q') || '').toLowerCase();
+      const status = params.get('status') || '';
+      const identityType = params.get('identityType') || '';
+      const offset = Number((params.get('cursor') || '').replace(/^page:/, '')) || 0;
+      const filtered = serverUsers.filter(user =>
+        (!status || user.status === status) && (!identityType || user.identityType === identityType) &&
+        (!query || [user.uid, user.nickname, user.email].some(value => value.toLowerCase().includes(query))))
+        .sort((a, b) => b.id - a.id);
+      const users = filtered.slice(offset, offset + limit);
+      return {users, totalCount: filtered.length, nextCursor: offset + limit < filtered.length ? `page:${offset + limit}` : null};
+    }
+    if (parsedUrl.pathname.endsWith('/users/a/device-sessions')) return {devices: [{id: 1, deviceId: 'device-linked-a', brand: 'Fixture', model: 'Phone', androidVersion: '15', appVersion: '1.0.0', loginAt: '2026-01-01', lastActiveAt: '2026-01-02'}], quota: {currentDevices: 1, maxDevices: 4, enabled: true}, userMaxDevices: null};
+    if (parsedUrl.pathname.endsWith('/users/a/ip-relations')) return {relations: [{ip: '192.0.2.1', deviceId: 'device-linked-a', requestCount: 2, subscriptionCount: 1, loginCount: 1, firstSeenAt: '2026-01-01', lastSeenAt: '2026-01-02'}]};
     if (url.endsWith('/devices?limit=1000')) return {devices: serverDevices};
     if (url.endsWith('/device-login-policy') && options.method === 'PATCH') {
       deviceLoginPolicy = JSON.parse(options.body);
@@ -112,17 +130,16 @@ function harness(t) {
   const context = vm.createContext({
     confirm: () => true,
     URL,
+    URLSearchParams,
     setTimeout(callback) { timers.set(++timerId, callback); return timerId; },
     clearTimeout(id) { timers.delete(id); },
     document: {
       getElementById: get,
       querySelector(selector) {
-        if (selector === '[data-admin-user-filter-toggle="status"]') return {checked: filterState.enabled};
         return panels.get(selector.match(/^\[data-panel="(.+)"\]$/)?.[1]) || null;
       },
       querySelectorAll(selector) {
         if (selector === '[data-settings-discard]') return [...panels.values()].map(panel => panel.querySelector(selector));
-        if (selector === '[data-admin-user-filter="status"]:checked') return [{value: filterState.status}];
         return [];
       },
       addEventListener(type, handler) {
@@ -148,13 +165,13 @@ function harness(t) {
   const modules = context.modules;
   modules.initializeAdminUsers();
   modules.initializeAdminDeviceLoginPolicy();
-  modules.initializeAdminDevices({refreshAccounts: () => modules.loadAdminUsers(true)});
+  modules.initializeAdminDevices();
   modules.initializeVipCodes();
   modules.initializeSettingsDrafts();
   modules.fillState({subscriptionGroups: [], settings: {}});
   t.after(() => modules.clearSavedSettings());
   return {
-    get, panels, calls, windowEvents, modules, filterState, deviceOperations,
+    get, panels, calls, windowEvents, modules, deviceOperations,
     dispatchAction(type, attribute, action, dataset = {}, checked = false) {
       const actionElement = {
         dataset, checked,
@@ -163,10 +180,7 @@ function harness(t) {
       dispatch(type, {closest(selector) { return selector === '[' + attribute + ']' ? actionElement : null; }});
       return actionElement;
     },
-    changeUserFilter() {
-      const control = { getAttribute: () => 'render' };
-      dispatch('change', { closest: selector => selector === '[data-account-action]' ? control : null });
-    },
+    changeUserFilter() { this.dispatchAction('change', 'data-account-action', 'server-filter'); },
     edit(section) {
       dispatch('input', {
         closest: selector => selector === '.tab-panel[data-panel]' ? panels.get(section) || {dataset: {panel: section}} : null,
@@ -363,20 +377,38 @@ test('导航保留多个展开分组、按页面展开当前分组并更新选�
   assert.equal(userGroup.querySelector('.nav-submenu').hidden, false);
 });
 
-test('用户总表直接显示设备列表，账户操作区支持单台和批量封禁及解封', async () => {
+test('用户总表使用服务端游标分页和筛选，详情按需加载，设备管理独立运行', async () => {
   const h = harness({after() {}});
   assert.equal(await h.modules.loadAdminUsers(), true);
-  assert.equal(await h.modules.loadAdminDevices(true), true);
-  assert.match(h.get('userAdminTable').innerHTML, /class="user-admin-device-list"/);
-  assert.match(h.get('userAdminTable').innerHTML, /data-device-action="select-device" data-device-id="device-linked-a"/);
-  assert.match(h.get('userAdminTable').innerHTML, /data-device-action="select-device" data-device-id="device-banned"/);
-  assert.match(h.get('userAdminTable').innerHTML, /设备 ID：device-linked-a/);
-  assert.match(h.get('adminUnlinkedDevices').innerHTML, /device-orphan/);
+  assert.match(h.get('userAdminTable').innerHTML, /data-admin-user-row="user-53"/);
+  assert.doesNotMatch(h.get('userAdminTable').innerHTML, /data-admin-user-row="a"/);
+  assert.equal(h.get('userAdminNext').disabled, false);
+  const firstPage = h.calls.find(call => new URL(call.url, 'https://worker.test').pathname.endsWith('/users'));
+  assert.equal(new URL(firstPage.url, 'https://worker.test').searchParams.get('limit'), '50');
+  assert.equal(h.calls.some(call => call.url.endsWith('/security/accounts')), false);
 
-  h.get('userAdminSearch').value = 'device-linked-a';
-  h.changeUserFilter();
+  h.dispatchAction('click', 'data-account-action', 'next-page');
+  await new Promise(resolve => setImmediate(resolve));
+  const secondPage = h.calls.filter(call => new URL(call.url, 'https://worker.test').pathname.endsWith('/users')).at(-1);
+  assert.equal(new URL(secondPage.url, 'https://worker.test').searchParams.get('cursor'), 'page:50');
   assert.match(h.get('userAdminTable').innerHTML, /data-admin-user-row="a"/);
-  assert.doesNotMatch(h.get('userAdminTable').innerHTML, /data-admin-user-row="b"/);
+  h.dispatchAction('click', 'data-account-action', 'previous-page');
+  await new Promise(resolve => setImmediate(resolve));
+
+  h.get('userAdminSearch').value = 'Alice';
+  h.changeUserFilter();
+  await new Promise(resolve => setImmediate(resolve));
+  const searchRequest = h.calls.filter(call => new URL(call.url, 'https://worker.test').pathname.endsWith('/users')).at(-1);
+  assert.equal(new URL(searchRequest.url, 'https://worker.test').searchParams.get('q'), 'Alice');
+  assert.match(h.get('userAdminTable').innerHTML, /data-admin-user-row="a"/);
+  h.dispatchAction('click', 'data-account-action', 'open-user-details', {userUid: 'a'});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(h.calls.some(call => call.url.endsWith('/users/a/device-sessions')));
+  assert.ok(h.calls.some(call => call.url.endsWith('/users/a/ip-relations')));
+  assert.match(h.get('userAdminDeviceSessionContent').innerHTML, /192\.0\.2\.1/);
+
+  assert.equal(await h.modules.loadAdminDevices(true), true);
+  assert.match(h.get('adminUnlinkedDevices').innerHTML, /device-orphan/);
 
   h.get('adminDeviceSearch').value = 'device-orphan';
   h.dispatchAction('input', 'data-device-action', 'render-unlinked');
@@ -459,18 +491,34 @@ test('注册状态筛选已移除，封禁状态筛选仍可用', async t => {
   const document = readFileSync(new URL('../admin-ui/layout/document.html', import.meta.url), 'utf8');
   const html = document.replace('<!-- __ADMIN_PANELS__ -->', () => panels.join(''));
   assert.equal(html.includes('data-admin-user-filter-toggle="type"'), false);
+  assert.match(html, /id="userAdminIdentityFilter"/);
+  assert.match(html, /id="userAdminStatusFilter"/);
   const subscriptions = readFileSync(new URL('subscription/subscriptions.client.js', pages), 'utf8');
   assert.equal(subscriptions.includes('data-field="allowedAccountTypes"'), false);
   assert.equal(await h.modules.loadAdminUsers(), true);
-  h.filterState.enabled = true;
-  h.filterState.status = 'banned';
+  h.get('userAdminStatusFilter').value = 'banned';
   h.changeUserFilter();
+  await new Promise(resolve => setImmediate(resolve));
   assert.match(h.get('userAdminTable').innerHTML, /data-admin-user-row="b"/);
   assert.doesNotMatch(h.get('userAdminTable').innerHTML, /data-admin-user-row="a"/);
-  h.filterState.status = 'active';
+  const bannedRequest = h.calls.filter(call => new URL(call.url, 'https://worker.test').pathname.endsWith('/users')).at(-1);
+  assert.equal(new URL(bannedRequest.url, 'https://worker.test').searchParams.get('status'), 'banned');
+  h.get('userAdminSearch').value = 'Alice';
+  h.get('userAdminStatusFilter').value = 'active';
   h.changeUserFilter();
+  await new Promise(resolve => setImmediate(resolve));
   assert.match(h.get('userAdminTable').innerHTML, /data-admin-user-row="a"/);
   assert.doesNotMatch(h.get('userAdminTable').innerHTML, /data-admin-user-row="b"/);
+  const activeRequest = h.calls.filter(call => new URL(call.url, 'https://worker.test').pathname.endsWith('/users')).at(-1);
+  assert.equal(new URL(activeRequest.url, 'https://worker.test').searchParams.get('q'), 'Alice');
+  h.get('userAdminStatusFilter').value = '';
+  h.get('userAdminSearch').value = '';
+  h.get('userAdminIdentityFilter').value = 'bot';
+  h.changeUserFilter();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(h.get('userAdminTable').innerHTML, /data-admin-user-row="user-3"/);
+  const identityRequest = h.calls.filter(call => new URL(call.url, 'https://worker.test').pathname.endsWith('/users')).at(-1);
+  assert.equal(new URL(identityRequest.url, 'https://worker.test').searchParams.get('identityType'), 'bot');
 });
 
 test('保存关于页时保留未提交的版本更新草稿', async t => {

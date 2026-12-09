@@ -106,7 +106,6 @@ END;
 
 CREATE TABLE user_devices_mb (
   id INTEGER PRIMARY KEY,
-  user_id INTEGER,
   device_id TEXT NOT NULL UNIQUE,
   brand TEXT NOT NULL DEFAULT '',
   model TEXT NOT NULL DEFAULT '',
@@ -114,13 +113,9 @@ CREATE TABLE user_devices_mb (
   android_sdk INTEGER NOT NULL DEFAULT 0
     CHECK (android_sdk BETWEEN 0 AND 1000),
   app_version TEXT NOT NULL DEFAULT '',
-  created_at TEXT NOT NULL,
-  last_seen_at TEXT NOT NULL,
-  FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE SET NULL
+  first_seen_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL
 );
-
-CREATE INDEX idx_user_devices_mb_user_seen
-ON user_devices_mb(user_id, last_seen_at DESC, id DESC);
 
 CREATE TABLE device_account_links_mb (
   id INTEGER PRIMARY KEY,
@@ -131,7 +126,7 @@ CREATE TABLE device_account_links_mb (
   last_bound_at TEXT NOT NULL,
   UNIQUE (device_row_id, user_uid),
   FOREIGN KEY (device_row_id) REFERENCES user_devices_mb(id) ON DELETE CASCADE,
-  FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE SET NULL
+  FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE CASCADE
 );
 
 CREATE INDEX idx_device_account_links_mb_user
@@ -204,7 +199,8 @@ CREATE TABLE account_device_ip_stats_mb (
   first_seen_at TEXT NOT NULL,
   last_seen_at TEXT NOT NULL,
   PRIMARY KEY (user_uid, device_id, ip),
-  FOREIGN KEY (device_id) REFERENCES user_devices_mb(device_id) ON DELETE RESTRICT
+  FOREIGN KEY (user_uid) REFERENCES users_mb(uid) ON DELETE CASCADE,
+  FOREIGN KEY (device_id) REFERENCES user_devices_mb(device_id) ON DELETE CASCADE
 );
 
 CREATE INDEX idx_account_device_ip_stats_ip
@@ -293,14 +289,6 @@ CREATE TRIGGER trg_user_sessions_revoke_password_mb
      UPDATE user_sessions_mb SET revoked_at = COALESCE(revoked_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
        revoke_reason = CASE WHEN revoked_at IS NULL THEN 'password_changed' ELSE revoke_reason END
      WHERE user_id = NEW.id AND revoked_at IS NULL;
-   END;
-
-CREATE TRIGGER trg_user_sessions_revoke_device_switch_mb
-   AFTER UPDATE OF user_id ON user_devices_mb WHEN NEW.user_id IS NOT OLD.user_id
-   BEGIN
-     UPDATE user_sessions_mb SET revoked_at = COALESCE(revoked_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-       revoke_reason = CASE WHEN revoked_at IS NULL THEN 'device_account_switch' ELSE revoke_reason END
-     WHERE device_row_id = NEW.id AND revoked_at IS NULL;
    END;
 
 CREATE TRIGGER trg_user_sessions_revoke_device_ban_mb

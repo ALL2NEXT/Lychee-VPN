@@ -81,10 +81,50 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     const legacy = await mf.getD1Database("LEGACY_DB");
     await initializeUserSchemaDatabase(legacy);
     await legacy.batch([
+      legacy.prepare("DROP TABLE user_session_refresh_history_mb"),
+      legacy.prepare("DROP TABLE user_sessions_mb"),
+      legacy.prepare("DROP TABLE account_device_ip_stats_mb"),
+      legacy.prepare("DROP TABLE device_account_links_mb"),
+      legacy.prepare("DROP TABLE device_bans_mb"),
+      legacy.prepare("DROP TABLE user_devices_mb"),
+      legacy.prepare(`CREATE TABLE user_devices_mb (
+        id INTEGER PRIMARY KEY, user_id INTEGER, device_id TEXT NOT NULL UNIQUE,
+        brand TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '', android_version TEXT NOT NULL DEFAULT '',
+        android_sdk INTEGER NOT NULL DEFAULT 0, app_version TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE SET NULL
+      )`),
+      legacy.prepare(`CREATE TABLE device_account_links_mb (
+        id INTEGER PRIMARY KEY, device_row_id INTEGER NOT NULL, user_id INTEGER, user_uid TEXT NOT NULL,
+        first_bound_at TEXT NOT NULL, last_bound_at TEXT NOT NULL, UNIQUE (device_row_id, user_uid),
+        FOREIGN KEY (device_row_id) REFERENCES user_devices_mb(id) ON DELETE CASCADE,
+        FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE SET NULL
+      )`),
+      legacy.prepare("CREATE INDEX idx_device_account_links_mb_user ON device_account_links_mb(user_id, device_row_id) WHERE user_id IS NOT NULL"),
+      legacy.prepare(`CREATE TABLE device_bans_mb (
+        device_row_id INTEGER NOT NULL, source_uid TEXT NOT NULL, reason TEXT NOT NULL, banned_at TEXT NOT NULL,
+        lifted_at TEXT, PRIMARY KEY (device_row_id, source_uid, reason),
+        FOREIGN KEY (device_row_id) REFERENCES user_devices_mb(id) ON DELETE CASCADE
+      )`),
+      legacy.prepare(`CREATE TABLE user_sessions_mb (
+        id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, device_row_id INTEGER NOT NULL,
+        access_token_hash TEXT NOT NULL UNIQUE, refresh_token_hash TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL, access_expires_at TEXT NOT NULL, refresh_expires_at TEXT NOT NULL,
+        absolute_expires_at TEXT NOT NULL, last_used_at TEXT NOT NULL, revoked_at TEXT,
+        revoke_reason TEXT NOT NULL DEFAULT '',
+        FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE CASCADE,
+        FOREIGN KEY (device_row_id) REFERENCES user_devices_mb(id) ON DELETE CASCADE
+      )`),
+      legacy.prepare(`CREATE TABLE user_session_refresh_history_mb (
+        session_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, used_at TEXT NOT NULL,
+        PRIMARY KEY (session_id, token_hash),
+        FOREIGN KEY (session_id) REFERENCES user_sessions_mb(id) ON DELETE CASCADE
+      )`),
       legacy.prepare("INSERT INTO users_mb (id, uid, nickname, email, password_hash, created_at) VALUES (1, 'legacy-uid', 'Legacy', 'legacy@example.com', '', '2026-10-01T00:00:00+08:00')"),
       legacy.prepare("INSERT INTO user_devices_mb (id, user_id, device_id, created_at, last_seen_at) VALUES (1, 1, ?, '2026-10-01T00:00:00+08:00', '2026-10-01T00:00:00+08:00')").bind("a".repeat(64)),
-      legacy.prepare("DROP TABLE account_device_ip_stats_mb"),
-      legacy.prepare("DROP INDEX idx_device_account_links_last_bound"),
+      legacy.prepare("INSERT INTO device_account_links_mb VALUES (1, 1, 1, 'legacy-uid', '2026-10-01T00:00:00+08:00', '2026-10-02T00:00:00+08:00')"),
+      legacy.prepare("INSERT INTO user_sessions_mb VALUES ('legacy-session', 1, 1, 'access-hash', 'refresh-hash', '2026-10-01T00:00:00+08:00', '2026-10-02T00:00:00+08:00', '2026-11-01T00:00:00+08:00', '2026-11-01T00:00:00+08:00', '2026-10-01T00:00:00+08:00', NULL, '')"),
+      legacy.prepare("INSERT INTO user_session_refresh_history_mb VALUES ('legacy-session', 'old-refresh-hash', '2026-10-01T01:00:00+08:00')"),
       legacy.prepare("DROP INDEX idx_user_usage_mb_user_ended"),
       legacy.prepare("DROP INDEX idx_user_usage_mb_day_user"),
       legacy.prepare("ALTER TABLE user_usage_mb RENAME TO user_usage_mb_v38_fixture"),
@@ -127,6 +167,13 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     assert.equal((await legacy.prepare("SELECT COUNT(*) AS count FROM sqlite_schema WHERE type = 'table' AND name = 'user_ip_links_mb'").first()).count, 0);
     assert.equal((await legacy.prepare("SELECT COUNT(*) AS count FROM account_device_ip_stats_mb").first()).count, 0);
     assert.deepEqual((await legacy.prepare("SELECT session_id FROM user_usage_mb").all()).results.map(result => result.session_id), ["valid-session"]);
+    assert.equal((await legacy.prepare("SELECT COUNT(*) AS count FROM user_sessions_mb WHERE id = 'legacy-session'").first()).count, 1);
+    assert.equal((await legacy.prepare("SELECT COUNT(*) AS count FROM user_session_refresh_history_mb WHERE token_hash = 'old-refresh-hash'").first()).count, 1);
+    assert.equal((await legacy.prepare("SELECT COUNT(*) AS count FROM device_account_links_mb WHERE user_uid = 'legacy-uid'").first()).count, 1);
+    const deviceColumns = (await legacy.prepare("PRAGMA table_info(user_devices_mb)").all()).results;
+    assert.equal(deviceColumns.some(column => column.name === "user_id" || column.name === "created_at"), false);
+    assert.equal(deviceColumns.some(column => column.name === "first_seen_at"), true);
+    assert.equal((await legacy.prepare("SELECT first_seen_at FROM user_devices_mb WHERE id = 1").first()).first_seen_at, "2026-10-01T00:00:00+08:00");
     const usageUserColumn = (await legacy.prepare("PRAGMA table_info(user_usage_mb)").all()).results.find(column => column.name === "user_id");
     assert.equal(Number(usageUserColumn.notnull), 1);
     assert.equal((await legacy.prepare("PRAGMA foreign_key_list(user_usage_mb)").all()).results[0].on_delete, "CASCADE");
@@ -141,6 +188,11 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
       "idx_account_device_ip_stats_user",
     ]));
     assert.equal((await legacy.prepare("PRAGMA index_list(device_account_links_mb)").all()).results.some(index => index.name === "idx_device_account_links_last_bound"), true);
+    const linkForeignKeys = (await legacy.prepare("PRAGMA foreign_key_list(device_account_links_mb)").all()).results;
+    assert.equal(linkForeignKeys.some(key => key.from === "user_id" && key.on_delete === "CASCADE"), true);
+    const statsForeignKeys = (await legacy.prepare("PRAGMA foreign_key_list(account_device_ip_stats_mb)").all()).results;
+    assert.equal(statsForeignKeys.some(key => key.from === "user_uid" && key.on_delete === "CASCADE"), true);
+    assert.equal(statsForeignKeys.some(key => key.from === "device_id" && key.on_delete === "CASCADE"), true);
     assert.equal(await initializeUserSchemaDatabase(legacy), USER_SCHEMA_VERSION);
   });
 
@@ -241,6 +293,13 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     const retained = await call(logsPath, { admin: true });
     assert.equal(retained.total, logs.total - 1);
     assert.equal(retained.records.length, retained.total);
+    const userPage = await call(`/local-admin/api/users?limit=1&q=${encodeURIComponent(uidA)}&status=active&identityType=human`, { admin: true });
+    assert.equal(userPage.totalCount, 1);
+    assert.equal(userPage.users[0].uid, uidA);
+    assert.equal(Object.hasOwn(userPage.users[0], "ipRelations"), false);
+    const userIpRelations = await call(`/local-admin/api/users/${encodeURIComponent(uidA)}/ip-relations`, { admin: true });
+    assert.equal(userIpRelations.relations.length, 2);
+    assert.deepEqual(new Set(userIpRelations.relations.map(relation => relation.ip)), new Set([ip1, ip2]));
   });
 
   await t.test("失败登录不关联目标账户，成功切换账户保留当次身份与旧关系", async () => {
@@ -345,7 +404,7 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     assert.equal(relation.subscription_count, 1);
   });
 
-  await t.test("删除用户后保留历史关联并明确标记为已删除", async () => {
+  await t.test("单删和批量删除用户时级联清理账号 IP 统计与绑定", async () => {
     const device = await db.prepare("SELECT id FROM user_devices_mb WHERE device_id = ?").bind(deviceB).first();
     const user = await db.prepare("SELECT id FROM users_mb WHERE uid = ?").bind(uidA).first();
     await db.batch([
@@ -361,16 +420,32 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
       method: "POST", accessToken: tokenA, body: { password: "ip-test-password-123" },
     });
     const history = await links("?uid=" + uidA);
-    assert.ok(history.total >= 2);
-    assert.ok(history.relations.every(link => link.accountStatus === "deleted"));
-    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM account_device_ip_stats_mb WHERE user_uid = ?").bind(uidA).first()).total >= 2, true);
+    assert.equal(history.total, 0);
+    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM account_device_ip_stats_mb WHERE user_uid = ?").bind(uidA).first()).total, 0);
     assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM user_usage_mb WHERE session_id = 'cascade-session'").first()).total, 0);
     assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM user_sessions_mb WHERE user_id = ?").bind(user.id).first()).total, 0);
     assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM user_device_login_limits_mb WHERE user_id = ?").bind(user.id).first()).total, 0);
     assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM notification_reads_mb WHERE notification_id = ?").bind(notification.id).first()).total, 0);
-    assert.equal((await db.prepare("SELECT user_id FROM user_devices_mb WHERE id = ?").bind(device.id).first()).user_id, null);
-    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM device_account_links_mb WHERE device_row_id = ? AND user_uid = ? AND user_id IS NULL").bind(device.id, uidA).first()).total, 1);
+    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM user_devices_mb WHERE id = ?").bind(device.id).first()).total, 1);
+    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM device_account_links_mb WHERE device_row_id = ? AND user_uid = ?").bind(device.id, uidA).first()).total, 0);
     assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM device_bans_mb WHERE device_row_id = ? AND source_uid = ? AND lifted_at IS NULL").bind(device.id, uidA).first()).total, 1);
+
+    await call(`/local-admin/api/users/${uidB}`, { method: "DELETE", admin: true });
+    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM account_device_ip_stats_mb WHERE user_uid = ?").bind(uidB).first()).total, 0);
+    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM device_account_links_mb WHERE user_uid = ?").bind(uidB).first()).total, 0);
+
+    const batchDevice = "c".repeat(64);
+    const batchUser = await call("/api/account/register", { method: "POST", body: {
+      deviceId: batchDevice, email: "cascade-batch@example.com", password: "ip-test-password-123",
+    } });
+    const batchUid = batchUser.account.uid;
+    await db.prepare(`INSERT INTO account_device_ip_stats_mb
+      (user_uid, device_id, ip, first_seen_at, last_seen_at)
+      VALUES (?, ?, '203.0.113.201', '2026-10-01T00:00:00+08:00', '2026-10-01T00:00:00+08:00')`)
+      .bind(batchUid, batchDevice).run();
+    await call("/local-admin/api/users/batch", { method: "DELETE", admin: true, body: { uids: [batchUid] } });
+    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM account_device_ip_stats_mb WHERE user_uid = ?").bind(batchUid).first()).total, 0);
+    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM device_account_links_mb WHERE user_uid = ?").bind(batchUid).first()).total, 0);
   });
 
   await t.test("关联存储异常只记录采集故障，不传播到业务请求", async (t) => {

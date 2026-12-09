@@ -28,9 +28,9 @@ export interface DeviceInventoryRow extends DeviceFields {
   current_uid: string | null;
   current_account_status: string | null;
   active_ban_count: number;
-  active_bans: string;
+  active_bans: string | null;
   historical_account_count: number;
   linked_uids: string;
-  created_at: string;
+  first_seen_at: string;
   last_seen_at: string;
 }
