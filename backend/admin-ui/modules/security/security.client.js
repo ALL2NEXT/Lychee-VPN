@@ -10,6 +10,8 @@ let clientSecurityReportsReloadQueued = false;
 let clientSecurityReportPage = 0;
 let clientSecurityReportFilterTimer = null;
 let clientSecurityReportControlsInitialized = false;
+let clientSecurityReportDialogDeviceId = null;
+let clientSecurityReportDialogReturnFocus = null;
 let subscriptionSecurityPolicyLoaded = false;
 let subscriptionSecurityPolicyLoading = false;
 let subscriptionSecurityPolicyControlsInitialized = false;
@@ -75,6 +77,123 @@ function deviceSecurityStatusLabel(status) {
   if (status === 'clean') return '安全';
   if (status === 'flagged') return '异常';
   return '未检测';
+}
+
+function deviceSecurityStatusClass(status) {
+  if (status === 'clean') return 'security-status-clean';
+  if (status === 'flagged') return 'security-status-flagged';
+  return 'security-status-unknown';
+}
+
+function reportStatusClass(status) {
+  if (status === 'banned') return 'security-status-banned';
+  if (status === 'dismissed') return 'security-status-dismissed';
+  if (status === 'pending') return 'security-status-pending';
+  return 'security-status-unknown';
+}
+
+function deviceReviewStatus(device) {
+  if (device.blocked) return 'banned';
+  const findings = Array.isArray(device.findings) ? device.findings : [];
+  if (findings.some(function(finding) { return finding.status === 'pending'; })) return 'pending';
+  if (findings.some(function(finding) { return finding.status === 'banned'; })) return 'banned';
+  if (findings.length && findings.every(function(finding) { return finding.status === 'dismissed'; })) return 'dismissed';
+  return '';
+}
+
+function deviceName(device) {
+  return [device.brand, device.model].filter(Boolean).join(' ') || '未知设备';
+}
+
+function shortDeviceId(deviceId) {
+  const value = String(deviceId || '');
+  return value.length > 18 ? value.slice(0, 8) + '…' + value.slice(-6) : value || '未知设备 ID';
+}
+
+function compactSecurityTimestamp(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleString('zh-CN', {
+    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+  });
+}
+
+function currentClientSecurityDevice(deviceId) {
+  const devices = Array.isArray(clientSecurityReportData?.devices) ? clientSecurityReportData.devices : [];
+  return devices.find(function(device) { return device.deviceId === deviceId; }) || null;
+}
+
+function closeClientSecurityReportDialog() {
+  const dialog = el('clientSecurityReportDialog');
+  if (dialog?.open) dialog.close();
+  clientSecurityReportDialogDeviceId = null;
+  const returnFocus = clientSecurityReportDialogReturnFocus;
+  clientSecurityReportDialogReturnFocus = null;
+  if (returnFocus?.isConnected !== false && typeof returnFocus?.focus === 'function') returnFocus.focus();
+}
+
+function openClientSecurityReportDialog(deviceId, opener) {
+  const device = currentClientSecurityDevice(deviceId);
+  const dialog = el('clientSecurityReportDialog');
+  if (!device || !dialog) return;
+  clientSecurityReportDialogDeviceId = deviceId;
+  clientSecurityReportDialogReturnFocus = opener || document.activeElement || null;
+  renderClientSecurityReportDialog(device);
+  if (typeof dialog.showModal === 'function') dialog.showModal();
+  else {
+    dialog.open = true;
+    dialog.setAttribute('open', '');
+  }
+}
+
+function handleClientSecurityReportClick(event) {
+  const target = event.target;
+  const reviewButton = target?.closest?.('[data-device-review-action]');
+  if (reviewButton) {
+    event.preventDefault();
+    void reviewClientSecurityDevice(reviewButton.dataset.deviceId, reviewButton.dataset.deviceReviewAction);
+    return;
+  }
+  const detailsButton = target?.closest?.('[data-security-open-details]');
+  if (detailsButton) {
+    event.preventDefault();
+    openClientSecurityReportDialog(detailsButton.dataset.deviceId, detailsButton);
+    return;
+  }
+  if (target?.closest?.('[data-security-row-actions]')) return;
+  const row = target?.closest?.('[data-security-report-row]');
+  if (row) openClientSecurityReportDialog(row.dataset.deviceId, row);
+}
+
+function handleClientSecurityReportKeydown(event) {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  const target = event.target;
+  if (target?.closest?.('[data-security-row-actions]')) return;
+  const row = target?.closest?.('[data-security-report-row]');
+  if (!row) return;
+  event.preventDefault();
+  openClientSecurityReportDialog(row.dataset.deviceId, row);
+}
+
+function handleClientSecurityDialogClick(event) {
+  const dialog = el('clientSecurityReportDialog');
+  const target = event.target;
+  if (target?.closest?.('[data-security-dialog-close]') || target === dialog) {
+    closeClientSecurityReportDialog();
+    return;
+  }
+  const reviewButton = target?.closest?.('[data-device-review-action]');
+  if (reviewButton) {
+    event.preventDefault();
+    void reviewClientSecurityDevice(reviewButton.dataset.deviceId, reviewButton.dataset.deviceReviewAction);
+    return;
+  }
+  const dismissButton = target?.closest?.('[data-client-report-action="dismiss"]');
+  if (dismissButton) {
+    event.preventDefault();
+    void dismissClientSecurityFinding(Number(dismissButton.dataset.clientReportId));
+  }
 }
 
 function initializeSubscriptionSecurityPolicyControls() {
@@ -156,6 +275,8 @@ function queueClientSecurityReportReload() {
 function initializeClientSecurityReportControls() {
   if (clientSecurityReportControlsInitialized) return;
   clientSecurityReportControlsInitialized = true;
+  const host = el('clientSecurityReports');
+  const dialog = el('clientSecurityReportDialog');
   const status = el('clientSecurityReportStatus');
   const findingCode = el('clientSecurityReportFindingCode');
   const query = el('clientSecurityReportQuery');
@@ -164,6 +285,17 @@ function initializeClientSecurityReportControls() {
   if (status) status.addEventListener('change', queueClientSecurityReportReload);
   if (findingCode) findingCode.addEventListener('input', queueClientSecurityReportReload);
   if (query) query.addEventListener('input', queueClientSecurityReportReload);
+  if (host) {
+    host.addEventListener('click', handleClientSecurityReportClick);
+    host.addEventListener('keydown', handleClientSecurityReportKeydown);
+  }
+  if (dialog) {
+    dialog.addEventListener('click', handleClientSecurityDialogClick);
+    dialog.addEventListener('cancel', function(event) {
+      event.preventDefault();
+      closeClientSecurityReportDialog();
+    });
+  }
   if (previous) previous.addEventListener('click', function() {
     if (clientSecurityReportPage < 1) return;
     clientSecurityReportPage -= 1;
@@ -209,75 +341,116 @@ function renderClientSecurityReports() {
     host.innerHTML = '<div class="security-device-empty">没有符合筛选条件的异常设备</div>';
     return;
   }
-  const cards = devices.map(function(device) {
-    const name = [device.brand, device.model].filter(Boolean).join(' ') || '未知设备';
-    const platform = [
-      device.androidVersion ? 'Android ' + device.androidVersion : '',
-      device.androidSdk ? 'SDK ' + device.androidSdk : '',
-      device.appVersion ? 'App ' + device.appVersion : '',
-    ].filter(Boolean).join(' · ') || '版本未知';
+  const rows = devices.map(function(device) {
+    const name = deviceName(device);
+    const deviceId = String(device.deviceId || '');
     const accounts = Array.isArray(device.accounts) ? device.accounts : [];
-    const accountDetails = accounts.length
-      ? accounts.map(function(account) {
-        return '<li><code>' + esc(account.uid) + '</code>' +
-          (account.nickname ? ' · ' + esc(account.nickname) : '') +
-          (account.reported ? ' <span class="security-badge">触发上报</span>' : '') + '</li>';
-      }).join('')
-      : '<li>没有可用的关联账号记录</li>';
-    const reportUids = Array.isArray(device.reportUserUids) ? device.reportUserUids : [];
+    const primaryUid = device.userUid ||
+      (accounts.find(function(account) { return account.reported; }) || accounts[0] || {}).uid || '';
+    const primaryAccount = accounts.find(function(account) { return account.uid === primaryUid; });
+    const primaryLabel = primaryAccount?.nickname
+      ? primaryAccount.nickname + ' · ' + shortDeviceId(primaryUid)
+      : primaryUid || '暂无关联账号';
+    const additionalAccounts = Math.max(0, accounts.length - (primaryUid ? 1 : 0));
     const findings = Array.isArray(device.findings) ? device.findings : [];
-    const findingItems = findings.map(function(finding) {
-      const canDismiss = finding.status === 'pending';
-      return '<li class="security-finding-item">' +
-        '<div class="security-finding-heading"><strong>' + esc(clientSecurityFindingLabel(finding.findingCode)) + '</strong>' +
-          '<code>' + esc(finding.findingCode) + '</code>' +
-          '<span class="security-badge ' + (finding.status === 'banned' ? 'banned' : finding.status === 'dismissed' ? 'security-status-dismissed' : '') + '">' +
-            esc(clientSecurityStatusLabel(finding.status)) + '</span>' +
-          '<span>×' + esc(finding.reportCount) + '</span></div>' +
-        '<div class="security-finding-times"><span>首次：' + esc(finding.firstReportedAt || '—') + '</span>' +
-          '<span>最近：' + esc(finding.lastReportedAt || '—') + '</span>' +
-          '<span>审核：' + esc(finding.reviewedAt || '—') + '</span>' +
-          (finding.userUid ? '<span>上报 UID：<code>' + esc(finding.userUid) + '</code></span>' : '') +
-          '<span>报告 #' + esc(finding.reportId) + '</span></div>' +
-        (canDismiss ? '<div class="security-finding-actions"><button class="secondary" type="button" data-client-report-action="dismiss" data-client-report-id="' +
-          esc(finding.reportId) + '">忽略此异常</button></div>' : '') +
-      '</li>';
-    }).join('');
+    const representative = findings[0];
     const pendingCount = findings.filter(function(finding) { return finding.status === 'pending'; }).length;
-    const deviceAction = device.blocked
-      ? '<button class="secondary" type="button" data-device-review-action="unban" data-device-id="' + esc(device.deviceId) + '">解除拉黑</button>'
-      : '<button class="danger" type="button" data-device-review-action="ban" data-device-id="' + esc(device.deviceId) + '">拉黑设备</button>';
-    const dismissAll = pendingCount > 0
-      ? '<button class="secondary" type="button" data-device-review-action="dismiss" data-device-id="' + esc(device.deviceId) + '">全部忽略</button>'
+    const reviewStatus = deviceReviewStatus(device);
+    const reviewLabel = reviewStatus ? clientSecurityStatusLabel(reviewStatus) : '无待审批项';
+    const anomalyLabel = findings.length + ' 项 · ' + (Number(device.totalReportCount) || 0) + ' 次';
+    const representativeHtml = representative
+      ? '<span class="security-report-representative" title="' + esc(representative.findingCode) + '">' +
+        esc(clientSecurityFindingLabel(representative.findingCode)) + '</span>' +
+        (findings.length > 1 ? '<span class="security-report-more">+' + (findings.length - 1) + '</span>' : '')
       : '';
-    return '<article class="security-device-card"><header class="security-device-card-header">' +
-      '<div><h4>' + esc(name) + '</h4><code>' + esc(device.deviceId) + '</code></div>' +
-      '<span class="security-badge ' + (device.blocked ? 'banned' : '') + '">' + (device.blocked ? '设备已封禁' : '设备未封禁') + '</span>' +
-      '</header><div class="security-device-meta"><span>' + esc(platform) + '</span>' +
-        '<span>总上报次数：' + esc(device.totalReportCount) + '</span>' +
-        '<span>最近上报：' + esc(device.latestReportedAt || '—') + '</span>' +
-        '<span>最近安检：' + esc(deviceSecurityStatusLabel(device.lastSecurityStatus)) +
-          ' · ' + esc(device.lastSecurityCheckAt || '—') + '</span>' +
-        '<span>最新上报 UID：' + esc(device.userUid || '—') + '</span></div>' +
-      '<section class="security-device-accounts"><strong>关联账号</strong>' +
-        (reportUids.length ? '<div>触发上报的 UID：' + reportUids.map(function(uid) { return '<code>' + esc(uid) + '</code>'; }).join('、') + '</div>' : '') +
-        '<ul>' + accountDetails + '</ul></section>' +
-      '<section><strong>全部异常项（' + findings.length + '）</strong>' +
-        '<ul class="security-findings-list">' + findingItems + '</ul></section>' +
-      '<div class="security-device-actions">' + deviceAction + dismissAll + '</div>' +
-      '</article>';
+    const deviceAction = device.blocked
+      ? '<button class="secondary" type="button" data-device-review-action="unban" data-device-id="' + esc(deviceId) + '">解除拉黑</button>'
+      : '<button class="danger" type="button" data-device-review-action="ban" data-device-id="' + esc(deviceId) + '">拉黑</button>';
+    return '<tr data-security-report-row data-device-id="' + esc(deviceId) + '" tabindex="0" aria-label="打开设备详情：' +
+      esc(name + ' ' + deviceId) + '">' +
+      '<td><span class="security-report-device-cell" title="' + esc(name + ' · ' + deviceId) + '">' +
+        esc(name) + ' · ' + esc(shortDeviceId(deviceId)) + '</span></td>' +
+      '<td><span class="security-report-account-cell" title="' + esc(primaryLabel) + '">' + esc(primaryLabel) +
+        (additionalAccounts ? '<span class="security-report-more">+' + additionalAccounts + '</span>' : '') + '</span></td>' +
+      '<td><span class="security-badge ' + deviceSecurityStatusClass(device.lastSecurityStatus) + '">' +
+        esc(deviceSecurityStatusLabel(device.lastSecurityStatus)) + '</span></td>' +
+      '<td><span class="security-report-anomaly-count" title="' + esc(anomalyLabel) + '">' + esc(anomalyLabel) + '</span>' +
+        representativeHtml + '</td>' +
+      '<td><span class="security-badge ' + reportStatusClass(reviewStatus) + '">' + esc(reviewLabel) + '</span></td>' +
+      '<td><time title="' + esc(device.latestReportedAt || '—') + '">' +
+        esc(compactSecurityTimestamp(device.latestReportedAt)) + '</time></td>' +
+      '<td data-security-row-actions><div class="security-report-row-actions">' +
+        '<button class="secondary" type="button" data-security-open-details data-device-id="' + esc(deviceId) + '">详情</button>' +
+        deviceAction +
+        '<button class="secondary" type="button" data-device-review-action="dismiss" data-device-id="' + esc(deviceId) + '"' +
+          (pendingCount ? '' : ' disabled') + '>忽略</button>' +
+      '</div></td></tr>';
   }).join('');
-  host.innerHTML = '<div class="security-device-list">' + cards + '</div>';
-  host.querySelectorAll('[data-device-review-action]').forEach(function(button) {
-    button.onclick = function() {
-      void reviewClientSecurityDevice(button.dataset.deviceId, button.dataset.deviceReviewAction);
-    };
-  });
-  host.querySelectorAll('[data-client-report-action="dismiss"]').forEach(function(button) {
-    button.onclick = function() {
-      void dismissClientSecurityFinding(Number(button.dataset.clientReportId));
-    };
-  });
+  host.innerHTML = '<div class="security-report-table-scroll"><table class="security-report-table">' +
+    '<colgroup><col class="security-col-device"><col class="security-col-account"><col class="security-col-check">' +
+    '<col class="security-col-anomaly"><col class="security-col-review"><col class="security-col-reported">' +
+    '<col class="security-col-actions"></colgroup><thead><tr><th scope="col">设备</th><th scope="col">关联账号</th>' +
+    '<th scope="col">最近安检</th><th scope="col">异常汇总</th><th scope="col">审批状态</th>' +
+    '<th scope="col">最近上报</th><th scope="col">操作</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+}
+
+function renderClientSecurityReportDialog(device) {
+  const title = el('clientSecurityReportDialogTitle');
+  const content = el('clientSecurityReportDialogContent');
+  const actions = el('clientSecurityReportDialogActions');
+  if (!content || !actions) return;
+  const findings = Array.isArray(device.findings) ? device.findings : [];
+  const accounts = Array.isArray(device.accounts) ? device.accounts : [];
+  if (title) title.textContent = deviceName(device);
+  const accountItems = accounts.length ? accounts.map(function(account) {
+    return '<li class="security-detail-account"><code class="security-detail-code">' + esc(account.uid || '—') + '</code>' +
+      '<span class="security-detail-account-name">' + esc(account.nickname || '未设置昵称') + '</span>' +
+      (account.reported ? '<span class="security-badge security-status-pending">触发上报</span>' : '') + '</li>';
+  }).join('') : '<li class="security-detail-empty">没有可用的关联账号记录</li>';
+  const findingItems = findings.map(function(finding) {
+    return '<li class="security-detail-finding"><header class="security-detail-finding-header">' +
+      '<div><strong>' + esc(clientSecurityFindingLabel(finding.findingCode)) + '</strong>' +
+      '<code class="security-detail-code">' + esc(finding.findingCode || '—') + '</code></div>' +
+      '<span class="security-badge ' + reportStatusClass(finding.status) + '">' +
+        esc(clientSecurityStatusLabel(finding.status)) + '</span></header>' +
+      '<dl class="security-detail-grid">' +
+        '<dt>上报次数</dt><dd>' + esc(finding.reportCount ?? 0) + '</dd>' +
+        '<dt>首次上报</dt><dd>' + esc(finding.firstReportedAt || '—') + '</dd>' +
+        '<dt>最近上报</dt><dd>' + esc(finding.lastReportedAt || '—') + '</dd>' +
+        '<dt>审核时间</dt><dd>' + esc(finding.reviewedAt || '—') + '</dd>' +
+        '<dt>触发账号 UID</dt><dd><code class="security-detail-code">' + esc(finding.userUid || '—') + '</code></dd>' +
+        '<dt>报告 ID</dt><dd>' + esc(finding.reportId ?? '—') + '</dd>' +
+      '</dl><button class="secondary" type="button" data-client-report-action="dismiss" data-client-report-id="' +
+        esc(finding.reportId) + '" aria-label="忽略此异常 ' + esc(finding.findingCode) + '"' +
+        (finding.status === 'pending' ? '' : ' disabled') + '>忽略此异常</button></li>';
+  }).join('');
+  const findingsContent = findings.length
+    ? '<ol class="security-detail-findings">' + findingItems + '</ol>'
+    : '<p class="security-detail-empty">该设备没有异常明细。</p>';
+  content.innerHTML = '<section class="security-detail-section"><h4>设备信息</h4>' +
+    '<dl class="security-detail-grid security-detail-device-grid">' +
+      '<dt>设备 ID</dt><dd><code class="security-detail-code security-full-device-id">' + esc(device.deviceId || '—') + '</code></dd>' +
+      '<dt>品牌</dt><dd>' + esc(device.brand || '—') + '</dd>' +
+      '<dt>型号</dt><dd>' + esc(device.model || '—') + '</dd>' +
+      '<dt>Android 版本</dt><dd>' + esc(device.androidVersion || '—') + '</dd>' +
+      '<dt>Android SDK</dt><dd>' + esc(device.androidSdk ?? '—') + '</dd>' +
+      '<dt>App 版本</dt><dd>' + esc(device.appVersion || '—') + '</dd>' +
+      '<dt>设备封禁</dt><dd>' + (device.blocked ? '已拉黑' : '未拉黑') + '</dd>' +
+      '<dt>最近安检</dt><dd><span class="security-badge ' + deviceSecurityStatusClass(device.lastSecurityStatus) + '">' +
+        esc(deviceSecurityStatusLabel(device.lastSecurityStatus)) + '</span> · ' + esc(device.lastSecurityCheckAt || '—') + '</dd>' +
+      '<dt>异常总次数</dt><dd>' + esc(device.totalReportCount ?? 0) + '</dd>' +
+      '<dt>最近上报</dt><dd>' + esc(device.latestReportedAt || '—') + '</dd>' +
+    '</dl></section>' +
+    '<section class="security-detail-section"><h4>关联账号（' + accounts.length + '）</h4>' +
+      '<ul class="security-detail-accounts">' + accountItems + '</ul></section>' +
+    '<section class="security-detail-section"><h4>全部异常明细（' + findings.length + '）</h4>' + findingsContent + '</section>';
+  const pendingCount = findings.filter(function(finding) { return finding.status === 'pending'; }).length;
+  actions.innerHTML = '<button class="danger" type="button" data-device-review-action="ban" data-device-id="' +
+    esc(device.deviceId) + '"' + (device.blocked ? ' disabled' : '') + '>拉黑设备</button>' +
+    '<button class="secondary" type="button" data-device-review-action="dismiss" data-device-id="' +
+    esc(device.deviceId) + '"' + (pendingCount ? '' : ' disabled') + '>全部忽略</button>' +
+    '<button class="secondary" type="button" data-device-review-action="unban" data-device-id="' +
+    esc(device.deviceId) + '"' + (device.blocked ? '' : ' disabled') + '>解除拉黑</button>';
 }
 
 export async function loadClientSecurityReports(force) {
@@ -323,6 +496,15 @@ export async function loadClientSecurityReports(force) {
   }
 }
 
+async function refreshClientSecurityReportDevice(deviceId) {
+  await loadClientSecurityReports(true);
+  const dialog = el('clientSecurityReportDialog');
+  if (!dialog?.open || clientSecurityReportDialogDeviceId !== deviceId) return;
+  const device = currentClientSecurityDevice(deviceId);
+  if (device) renderClientSecurityReportDialog(device);
+  else closeClientSecurityReportDialog();
+}
+
 async function reviewClientSecurityDevice(deviceId, action) {
   if (!deviceId || !['ban', 'dismiss', 'unban'].includes(action)) return;
   const prompt = action === 'ban' ? '确认拉黑这台设备及其所有待审批异常吗？'
@@ -336,7 +518,7 @@ async function reviewClientSecurityDevice(deviceId, action) {
     );
     const data = parseResponseJson(await response.text());
     if (!response.ok) throw new Error(data.error || ('HTTP ' + response.status));
-    await loadClientSecurityReports(true);
+    await refreshClientSecurityReportDevice(deviceId);
     show(action === 'ban' ? '设备已拉黑，待审批异常已更新'
       : action === 'unban' ? '设备封禁已解除'
         : '设备待审批异常已全部忽略');
@@ -355,7 +537,7 @@ async function dismissClientSecurityFinding(reportId) {
     );
     const data = parseResponseJson(await response.text());
     if (!response.ok) throw new Error(data.error || ('HTTP ' + response.status));
-    await loadClientSecurityReports(true);
+    await refreshClientSecurityReportDevice(clientSecurityReportDialogDeviceId || '');
     show('已忽略该异常项');
   } catch (error) {
     show('忽略异常项失败：' + (error.message || error), true);

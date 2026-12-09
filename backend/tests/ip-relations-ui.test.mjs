@@ -14,6 +14,7 @@ const usersPanel = read(pages + "account/users.html");
 const userManagement = read("../admin-ui/modules/account/user-management.client.js");
 const securityPanel = read(pages + "security/environment-anomalies.html");
 const securityClient = read(pages + "security/security.client.js");
+const securityCss = read(pages + "security/security.css");
 
 test("独立 IP 关联页面没有进入当前管理后台", () => {
   assert.doesNotMatch(adminUiSource, /ip-relations\.client\.js/);
@@ -46,7 +47,12 @@ test("环境异常按设备分页展示全部异常并提供设备级审批", ()
   assert.match(securityPanel, /id="clientSecurityReportQuery"/);
   assert.match(securityPanel, /id="clientSecurityReportPrevious"/);
   assert.match(securityPanel, /id="clientSecurityReportNext"/);
+  assert.match(securityPanel, /<dialog id="clientSecurityReportDialog"/);
+  assert.match(securityPanel, /id="clientSecurityReportDialogContent"/);
+  assert.match(securityPanel, /data-security-dialog-close/);
   assert.match(securityClient, /CLIENT_SECURITY_REPORT_PAGE_SIZE/);
+  assert.match(securityClient, /<table class="security-report-table"/);
+  assert.match(securityClient, /data-security-report-row/);
   assert.match(securityClient, /findingCode: filters\.findingCode/);
   assert.match(securityClient, /findings\.map/);
   assert.match(securityClient, /lastSecurityCheckAt/);
@@ -56,4 +62,9 @@ test("环境异常按设备分页展示全部异常并提供设备级审批", ()
   assert.match(securityClient, /全部忽略/);
   assert.match(securityClient, /解除拉黑/);
   assert.doesNotMatch(securityClient, /groupClientSecurityReports|blacklistedPackages/);
+  assert.doesNotMatch(securityClient, /security-device-card/);
+  assert.match(securityCss, /\.security-report-table[^\n]*table-layout: fixed/);
+  assert.match(securityCss, /height: 58px; max-height: 58px/);
+  assert.match(securityCss, /white-space: nowrap; text-overflow: ellipsis/);
+  assert.match(securityCss, /\.security-report-dialog::backdrop/);
 });

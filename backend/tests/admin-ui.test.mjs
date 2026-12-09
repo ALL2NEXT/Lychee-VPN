@@ -13,6 +13,7 @@ const { outputFiles: [testBundle] } = await build({
       export { initializeSettingsDrafts, fillState, clearSavedSettings, hasUnsavedAdminChanges } from "./admin-ui/app/settings.client.js";
       export { initializeAdminDevices, isAdminDeviceBatchBusy, loadAdminDevices, resetAdminDevices } from "./admin-ui/modules/device/index.client.js";
       export { initializeVipCodes, loadVipCodes, openVipCodes } from "./admin-ui/modules/membership/index.client.js";
+      export { loadClientSecurityReports } from "./admin-ui/modules/security/index.client.js";
       export { activateTab, initializeNavigation } from "./admin-ui/app/navigation.client.js";
       export { setAdminToken } from "./admin-ui/core/session/admin-session.client.js";
     `,
@@ -41,7 +42,7 @@ function element() {
     addEventListener(type, handler) { this.listeners[type] = handler; },
     setAttribute(name, value) { this.attributes[name] = String(value); },
     getAttribute(name) { return this.attributes[name] ?? null; },
-    removeAttribute(name) { delete this.attributes[name]; }, focus() {},
+    removeAttribute(name) { delete this.attributes[name]; }, focus() { this.focused = true; },
     showModal() { this.open = true; }, close() { this.open = false; },
   };
 }
@@ -81,11 +82,66 @@ function harness(t) {
     {deviceId: 'device-banned', currentUid: 'b', currentAccountStatus: 'banned', linkedUids: ['b'], historicalAccountCount: 1, activeBans: [{sourceUid: 'admin', reason: 'admin_device_ban', bannedAt: '2024-01-02'}], activeBanCount: 1, blocked: true, brand: 'Fixture', model: 'Watch', androidVersion: '13', androidSdk: 33, appVersion: '0.8.0', createdAt: '2024-01-01', lastSeenAt: '2024-01-02'},
   ];
   const deviceOperations = [];
+  const clientSecurityDevice = {
+    deviceId: 'security-device-full-fixture-123456789', brand: 'Xiaomi', model: '22041216C',
+    androidVersion: '15', androidSdk: 35, appVersion: '2.4.1', lastSecurityStatus: 'flagged',
+    lastSecurityCheckAt: '2026-02-03T04:05:06.000Z', blocked: false, totalReportCount: 10,
+    latestReportedAt: '2026-02-03T04:05:07.000Z', userUid: 'user-trigger',
+    accounts: [
+      {uid: 'user-trigger', nickname: 'Trigger User', reported: true},
+      {uid: 'user-linked', nickname: 'Linked User', reported: false},
+      {uid: 'user-third', nickname: 'Third User', reported: false},
+    ],
+    findings: [
+      {reportId: 401, userUid: 'user-trigger', findingCode: 'frida_maps', reportCount: 3, status: 'pending', firstReportedAt: '2026-02-01T01:00:00.000Z', lastReportedAt: '2026-02-03T04:05:07.000Z', reviewedAt: null},
+      {reportId: 402, userUid: 'user-linked', findingCode: 'http_proxy_configured', reportCount: 5, status: 'dismissed', firstReportedAt: '2026-01-30T01:00:00.000Z', lastReportedAt: '2026-02-02T04:05:07.000Z', reviewedAt: '2026-02-02T05:00:00.000Z'},
+      {reportId: 403, userUid: 'user-third', findingCode: 'blacklisted_package:com.example.bad', reportCount: 2, status: 'pending', firstReportedAt: '2026-02-02T01:00:00.000Z', lastReportedAt: '2026-02-03T03:05:07.000Z', reviewedAt: null},
+    ],
+  };
+  let securityPolicy = {subscriptionSecurityMode: 'record_only'};
+  const securityOperations = [];
   let deviceLoginPolicy = {enabled: true, standardMaxDevices: 4, vipMaxDevices: 8};
   const vipCodes = [{code: 'fixture-vip-code', used: false, durationDays: 30, createdAt: '2026-01-01'}];
   async function requestHandler(url, options) {
     if (url.endsWith('/state')) return {state: JSON.parse(options.body)};
     const parsedUrl = new URL(url, 'https://worker.test');
+    if (parsedUrl.pathname.endsWith('/security/policy') && options.method === 'PUT') {
+      securityPolicy = JSON.parse(options.body);
+      return securityPolicy;
+    }
+    if (parsedUrl.pathname.endsWith('/security/policy')) return securityPolicy;
+    const reportReviewPath = parsedUrl.pathname.match(/\/security\/client-reports\/(\d+)\/review$/);
+    if (reportReviewPath && options.method === 'POST') {
+      const reportId = Number(reportReviewPath[1]);
+      const finding = clientSecurityDevice.findings.find(item => item.reportId === reportId);
+      const payload = JSON.parse(options.body);
+      securityOperations.push({scope: 'finding', reportId, action: payload.action});
+      if (finding && payload.action === 'dismiss' && finding.status === 'pending') {
+        finding.status = 'dismissed';
+        finding.reviewedAt = '2026-02-04T00:00:00.000Z';
+      }
+      return {ok: true};
+    }
+    if (parsedUrl.pathname.endsWith('/security/client-reports')) {
+      const limit = Number(parsedUrl.searchParams.get('limit') || 25);
+      const offset = Number(parsedUrl.searchParams.get('offset') || 0);
+      return {devices: [clientSecurityDevice], totalCount: 1, page: Math.floor(offset / limit) + 1, totalPages: 1, hasPrevious: false, hasNext: false, generatedAt: '2026-02-04T00:00:00.000Z'};
+    }
+    const deviceReviewPath = parsedUrl.pathname.match(/\/security\/devices\/([^/]+)\/review$/);
+    if (deviceReviewPath && options.method === 'POST') {
+      const payload = JSON.parse(options.body);
+      securityOperations.push({scope: 'device', deviceId: decodeURIComponent(deviceReviewPath[1]), action: payload.action});
+      if (payload.action === 'ban') {
+        clientSecurityDevice.blocked = true;
+        for (const finding of clientSecurityDevice.findings) if (finding.status === 'pending') finding.status = 'banned';
+      } else if (payload.action === 'dismiss') {
+        for (const finding of clientSecurityDevice.findings) if (finding.status === 'pending') finding.status = 'dismissed';
+      } else if (payload.action === 'unban') {
+        clientSecurityDevice.blocked = false;
+        for (const finding of clientSecurityDevice.findings) if (finding.status === 'banned') finding.status = 'dismissed';
+      }
+      return {ok: true};
+    }
     if (parsedUrl.pathname.endsWith('/users') && !parsedUrl.pathname.endsWith('/users/batch')) {
       const params = parsedUrl.searchParams;
       const limit = Number(params.get('limit') || 50);
@@ -171,7 +227,7 @@ function harness(t) {
   modules.fillState({subscriptionGroups: [], settings: {}});
   t.after(() => modules.clearSavedSettings());
   return {
-    get, panels, calls, windowEvents, modules, deviceOperations,
+    get, panels, calls, windowEvents, modules, deviceOperations, securityOperations, clientSecurityDevice,
     dispatchAction(type, attribute, action, dataset = {}, checked = false) {
       const actionElement = {
         dataset, checked,
@@ -559,4 +615,103 @@ test('离开提示只检查未保存的设置', t => {
   h.modules.resetAdminUsers();
   h.modules.clearSavedSettings();
   assert.equal(h.modules.hasUnsavedAdminChanges(), false);
+});
+
+test('security anomaly list is a compact table and its modal includes every device, account, and finding detail', async () => {
+  const h = harness({after() {}});
+  assert.equal(await h.modules.loadClientSecurityReports(true), true);
+  await new Promise(resolve => setImmediate(resolve));
+
+  const host = h.get('clientSecurityReports');
+  const dialog = h.get('clientSecurityReportDialog');
+  const content = h.get('clientSecurityReportDialogContent');
+  assert.match(host.innerHTML, /<table class="security-report-table"/);
+  assert.match(host.innerHTML, /Xiaomi 22041216C/);
+  assert.match(host.innerHTML, /\+2/);
+  assert.match(host.innerHTML, /3.{0,20}10/);
+  assert.doesNotMatch(host.innerHTML, /user-linked|user-third|http_proxy_configured|blacklisted_package/);
+
+  const row = {dataset: {deviceId: h.clientSecurityDevice.deviceId}, focus() { this.focused = true; }};
+  const rowClick = () => host.listeners.click({target: {closest(selector) {
+    return selector === '[data-security-report-row]' ? row : null;
+  }}});
+  rowClick();
+  assert.equal(dialog.open, true);
+  for (const value of [
+    'security-device-full-fixture-123456789', 'Xiaomi', '22041216C', 'Android',
+    'user-trigger', 'user-linked', 'user-third', 'frida_maps', 'http_proxy_configured',
+    'blacklisted_package:com.example.bad', '401', '402', '403',
+    '2026-02-01T01:00:00.000Z', '2026-02-02T05:00:00.000Z',
+  ]) assert.ok(content.innerHTML.includes(value), 'missing complete detail value: ' + value);
+  assert.match(content.innerHTML, /security-status-flagged/);
+  assert.match(h.get('clientSecurityReportDialogActions').innerHTML, /data-device-review-action="ban"/);
+  assert.match(h.get('clientSecurityReportDialogActions').innerHTML, /data-device-review-action="dismiss"/);
+  assert.match(h.get('clientSecurityReportDialogActions').innerHTML, /data-device-review-action="unban"/);
+
+  let prevented = false;
+  dialog.listeners.cancel({preventDefault() { prevented = true; }});
+  assert.equal(prevented, true);
+  assert.equal(dialog.open, false);
+  rowClick();
+  dialog.listeners.click({target: dialog});
+  assert.equal(dialog.open, false);
+  rowClick();
+  const closeButton = {closest(selector) { return selector === '[data-security-dialog-close]' ? closeButton : null; }};
+  dialog.listeners.click({target: closeButton});
+  assert.equal(dialog.open, false);
+});
+
+test('security anomaly modal updates after individual and device-level reviews', async () => {
+  const h = harness({after() {}});
+  await h.modules.loadClientSecurityReports(true);
+  await new Promise(resolve => setImmediate(resolve));
+  const host = h.get('clientSecurityReports');
+  const dialog = h.get('clientSecurityReportDialog');
+  const deviceId = h.clientSecurityDevice.deviceId;
+  host.listeners.click({preventDefault() {}, target: {closest(selector) {
+    return selector === '[data-security-open-details]' ? {dataset: {deviceId}} : null;
+  }}});
+  assert.equal(dialog.open, true);
+
+  const clickDialogAction = (action, reportId) => dialog.listeners.click({
+    preventDefault() {},
+    target: {closest(selector) {
+      if (selector === '[data-device-review-action]' && action !== 'finding') {
+        return {dataset: {deviceId, deviceReviewAction: action}};
+      }
+      if (selector === '[data-client-report-action="dismiss"]' && action === 'finding') {
+        return {dataset: {clientReportId: String(reportId)}};
+      }
+      return null;
+    }},
+  });
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve));
+  };
+
+  clickDialogAction('finding', 401);
+  await settle();
+  assert.deepEqual(h.securityOperations.at(-1), {scope: 'finding', reportId: 401, action: 'dismiss'});
+  assert.equal(h.clientSecurityDevice.findings.find(item => item.reportId === 401).status, 'dismissed');
+  assert.match(h.get('clientSecurityReportDialogContent').innerHTML, /2026-02-04T00:00:00.000Z/);
+
+  clickDialogAction('dismiss');
+  await settle();
+  assert.deepEqual(h.securityOperations.at(-1), {scope: 'device', deviceId, action: 'dismiss'});
+  assert.equal(h.clientSecurityDevice.findings.every(item => item.status === 'dismissed'), true);
+  assert.match(host.innerHTML, /user-trigger/);
+  assert.equal(dialog.open, true);
+
+  clickDialogAction('ban');
+  await settle();
+  assert.deepEqual(h.securityOperations.at(-1), {scope: 'device', deviceId, action: 'ban'});
+  assert.equal(h.clientSecurityDevice.blocked, true);
+  assert.match(h.get('clientSecurityReportDialogActions').innerHTML, /data-device-review-action="unban"/);
+
+  clickDialogAction('unban');
+  await settle();
+  assert.deepEqual(h.securityOperations.at(-1), {scope: 'device', deviceId, action: 'unban'});
+  assert.equal(h.clientSecurityDevice.blocked, false);
+  assert.equal(h.clientSecurityDevice.findings.every(item => item.status === 'dismissed'), true);
+  assert.equal(dialog.open, true);
 });

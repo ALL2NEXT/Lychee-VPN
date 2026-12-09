@@ -16,24 +16,71 @@
      .security-report-filters label { color: #5f6368; font-size: 13px; }
      .security-report-filters input, .security-report-filters select { min-height: 36px; max-width: 230px; }
      .security-report-pagination { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 16px 0 4px; }
-     .security-device-list { display: grid; gap: 14px; }
-     .security-device-card { padding: 16px; border: 1px solid #dadce0; border-radius: 10px; background: #fff; }
-     .security-device-card-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; }
-     .security-device-card-header h4 { margin: 0 0 6px; }
-     .security-device-card-header code { overflow-wrap: anywhere; }
-     .security-device-meta { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 12px 0; color: #5f6368; font-size: 13px; }
-     .security-device-accounts { margin: 12px 0; padding: 10px 12px; background: #f8f9fa; border-radius: 8px; }
-     .security-device-accounts ul, .security-findings-list { display: grid; gap: 8px; margin: 8px 0 0; padding-left: 20px; }
-     .security-finding-item { padding: 10px; border: 1px solid #e0e3e7; border-radius: 8px; }
-     .security-finding-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-     .security-finding-times { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 6px; color: #5f6368; font-size: 12px; }
-     .security-finding-actions, .security-device-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-     .security-device-actions { margin-top: 14px; }
+     .security-report-table-wrap { max-width: 100%; }
+     .security-report-table-scroll { max-width: 100%; overflow-x: auto; border: 1px solid #dadce0; border-radius: 8px; background: #fff; }
+     .security-report-table { width: 100%; min-width: 1120px; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
+     .security-report-table .security-col-device { width: 215px; }
+     .security-report-table .security-col-account { width: 190px; }
+     .security-report-table .security-col-check { width: 115px; }
+     .security-report-table .security-col-anomaly { width: 225px; }
+     .security-report-table .security-col-review { width: 120px; }
+     .security-report-table .security-col-reported { width: 125px; }
+     .security-report-table .security-col-actions { width: 230px; }
+     .security-report-table th, .security-report-table td { box-sizing: border-box; height: 58px; max-height: 58px; padding: 8px 10px; overflow: hidden; border-bottom: 1px solid #e0e3e7; text-align: left; vertical-align: middle; white-space: nowrap; text-overflow: ellipsis; }
+     .security-report-table th { position: sticky; top: 0; z-index: 1; color: #5f6368; background: #f1f3f4; font-weight: 700; }
+     .security-report-table tbody tr { height: 58px; }
+     .security-report-table tbody tr:last-child td { border-bottom: 0; }
+     .security-report-table tbody tr[data-security-report-row] { cursor: pointer; }
+     .security-report-table tbody tr[data-security-report-row]:hover { background: #f8f9fa; }
+     .security-report-table tbody tr[data-security-report-row]:focus-visible { outline: 2px solid #1a73e8; outline-offset: -2px; }
+     .security-report-device-cell, .security-report-account-cell, .security-report-anomaly-count, .security-report-representative { display: inline-block; max-width: 100%; overflow: hidden; vertical-align: middle; white-space: nowrap; text-overflow: ellipsis; }
+     .security-report-more { display: inline-flex; align-items: center; margin-left: 5px; padding: 2px 6px; border-radius: 999px; color: #46536a; background: #edf1f7; font-size: 11px; font-weight: 700; }
+     .security-report-representative { max-width: 105px; margin-left: 7px; color: #5f6368; font-size: 12px; }
+     .security-report-row-actions { display: flex; align-items: center; gap: 4px; overflow: hidden; white-space: nowrap; }
+     .security-report-row-actions button { flex: 0 0 auto; min-height: 30px; padding: 4px 7px; font-size: 12px; line-height: 1.2; }
+     .security-report-row-actions button:disabled { opacity: .5; }
      .security-status-dismissed { color: #5f6368; background: #f1f3f4; }
+     .security-status-pending { color: #8a4b08; background: #fff4e5; }
+     .security-status-banned { color: #b3261e; background: #fce8e6; }
+     .security-status-clean { color: #137333; background: #e6f4ea; }
+     .security-status-flagged { color: #b3261e; background: #fce8e6; }
+     .security-status-unknown { color: #5f6368; background: #f1f3f4; }
+     .security-report-dialog { width: min(920px, calc(100vw - 32px)); max-width: 920px; max-height: min(90vh, 900px); padding: 0; overflow: hidden; border: 1px solid #dadce0; border-radius: 12px; color: #202124; background: #fff; box-shadow: 0 18px 55px rgb(32 33 36 / 28%); }
+     .security-report-dialog::backdrop { background: rgb(32 33 36 / 52%); backdrop-filter: blur(2px); }
+     .security-report-dialog-shell { display: flex; max-height: min(90vh, 900px); flex-direction: column; }
+     .security-report-dialog-header { display: flex; flex: 0 0 auto; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 18px 22px; border-bottom: 1px solid #e0e3e7; background: #fff; }
+     .security-report-dialog-header p { margin: 0 0 4px; color: #5f6368; font-size: 12px; }
+     .security-report-dialog-header h3 { margin: 0; overflow-wrap: anywhere; }
+     .security-dialog-close { flex: 0 0 auto; }
+     .security-report-dialog-content { min-height: 0; padding: 8px 22px 20px; overflow: auto; }
+     .security-detail-section { margin-top: 16px; }
+     .security-detail-section h4 { margin: 0 0 10px; }
+     .security-detail-grid { display: grid; grid-template-columns: minmax(115px, 160px) minmax(0, 1fr); gap: 8px 14px; margin: 0; }
+     .security-detail-grid dt { color: #5f6368; }
+     .security-detail-grid dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+     .security-detail-code { white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+     .security-full-device-id { display: block; }
+     .security-detail-accounts, .security-detail-findings { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+     .security-detail-account { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(100px, 1fr) auto; align-items: center; gap: 8px 12px; padding: 10px 12px; border: 1px solid #e0e3e7; border-radius: 8px; }
+     .security-detail-account-name { overflow-wrap: anywhere; }
+     .security-detail-finding { display: grid; gap: 12px; padding: 14px; border: 1px solid #e0e3e7; border-radius: 8px; background: #fff; }
+     .security-detail-finding-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+     .security-detail-finding-header > div { display: grid; min-width: 0; gap: 5px; }
+     .security-detail-findings .security-detail-grid { grid-template-columns: minmax(115px, 145px) minmax(0, 1fr); font-size: 13px; }
+     .security-detail-finding > button { justify-self: start; }
+     .security-detail-empty { padding: 12px; color: #5f6368; border: 1px dashed #dadce0; border-radius: 8px; }
+     .security-report-dialog-actions { display: flex; flex: 0 0 auto; justify-content: flex-end; gap: 8px; padding: 14px 22px; border-top: 1px solid #e0e3e7; background: #f8f9fa; }
+     .security-report-dialog-actions button:disabled { opacity: .5; }
 
      @media (max-width: 760px) {
        .security-risk-section-heading { align-items: flex-start; }
        .security-report-filters { width: 100%; }
        .security-report-filters input, .security-report-filters select { flex: 1 1 160px; max-width: none; }
-       .security-device-card { padding: 12px; }
+       .security-report-table { min-width: 1120px; }
+       .security-report-dialog { width: calc(100vw - 16px); max-width: none; max-height: 94vh; }
+       .security-report-dialog-shell { max-height: 94vh; }
+       .security-report-dialog-header, .security-report-dialog-content, .security-report-dialog-actions { padding-right: 14px; padding-left: 14px; }
+       .security-detail-account { grid-template-columns: 1fr; }
+       .security-report-dialog-actions { justify-content: stretch; flex-wrap: wrap; }
+       .security-report-dialog-actions button { flex: 1 1 auto; }
      }

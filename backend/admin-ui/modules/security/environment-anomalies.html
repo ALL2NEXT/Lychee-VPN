@@ -22,7 +22,7 @@
       <div class="security-risk-section-heading">
         <div>
           <h3 id="clientSecurityReportsTitle">环境异常设备</h3>
-          <p>按设备聚合客户端上报，所有异常项均在设备卡片中列出。</p>
+          <p>表格显示设备摘要，点击行或详情查看完整设备、账号和异常记录。</p>
         </div>
         <div class="security-report-filters">
           <label for="clientSecurityReportStatus">状态</label>
@@ -39,7 +39,7 @@
         </div>
       </div>
       <p id="clientSecurityReportsSummary" role="status" aria-live="polite">尚未读取环境异常</p>
-      <div id="clientSecurityReports" class="traffic-detail-wrap">
+      <div id="clientSecurityReports" class="security-report-table-wrap">
         <div class="loading-state">进入环境异常页后读取设备异常</div>
       </div>
       <div class="security-report-pagination" aria-label="环境异常分页">
@@ -48,4 +48,18 @@
         <button id="clientSecurityReportNext" class="secondary" type="button" disabled>下一页</button>
       </div>
     </section>
+
+    <dialog id="clientSecurityReportDialog" class="security-report-dialog" aria-labelledby="clientSecurityReportDialogTitle">
+      <div class="security-report-dialog-shell">
+        <header class="security-report-dialog-header">
+          <div>
+            <p>设备异常详情</p>
+            <h3 id="clientSecurityReportDialogTitle">设备详情</h3>
+          </div>
+          <button class="secondary security-dialog-close" type="button" data-security-dialog-close aria-label="关闭设备异常详情">关闭</button>
+        </header>
+        <div id="clientSecurityReportDialogContent" class="security-report-dialog-content"></div>
+        <footer id="clientSecurityReportDialogActions" class="security-report-dialog-actions"></footer>
+      </div>
+    </dialog>
   </section>
