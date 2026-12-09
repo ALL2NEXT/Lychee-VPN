@@ -153,6 +153,7 @@ WHERE lifted_at IS NULL;
 CREATE TABLE client_security_reports_mb (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   device_id TEXT NOT NULL,
+  user_uid TEXT REFERENCES users_mb(uid) ON DELETE CASCADE,
   finding_code TEXT NOT NULL CHECK (length(finding_code) BETWEEN 1 AND 200),
   first_reported_at TEXT NOT NULL,
   last_reported_at TEXT NOT NULL,
@@ -165,6 +166,12 @@ CREATE TABLE client_security_reports_mb (
 
 CREATE INDEX idx_client_security_reports_pending_mb
 ON client_security_reports_mb(status, last_reported_at DESC, id DESC);
+
+CREATE INDEX idx_client_security_reports_device_status_mb
+ON client_security_reports_mb(device_id, status, last_reported_at DESC, id DESC);
+
+CREATE INDEX idx_client_security_reports_finding_device_mb
+ON client_security_reports_mb(finding_code, device_id);
 
 CREATE TABLE user_usage_mb (
   user_id INTEGER NOT NULL,
@@ -371,7 +378,7 @@ CREATE INDEX idx_api_rate_limits_mb_expiry
     ON api_rate_limits_mb(expires_at);
 
 INSERT INTO app_schema_mb (component, version, applied_at)
-VALUES ('users', 38, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+VALUES ('users', 40, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
 
 CREATE TABLE IF NOT EXISTS app_display_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),

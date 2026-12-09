@@ -1,10 +1,33 @@
 
   <section class="card tab-panel" role="tabpanel" data-panel="environment-anomalies" aria-labelledby="dashboardTitle">
     <section class="security-risk-section" aria-labelledby="clientSecurityReportsTitle">
-      <div class="security-risk-section-heading"><h3 id="clientSecurityReportsTitle">客户端检测上报</h3></div>
-      <p id="clientSecurityReportsSummary" role="status" aria-live="polite">尚未读取客户端上报</p>
+      <div class="security-risk-section-heading">
+        <div>
+          <h3 id="clientSecurityReportsTitle">环境异常设备</h3>
+          <p>按设备聚合客户端上报，所有异常项均在设备卡片中列出。</p>
+        </div>
+        <div class="security-report-filters">
+          <label for="clientSecurityReportStatus">状态</label>
+          <select id="clientSecurityReportStatus">
+            <option value="">全部</option>
+            <option value="pending">待审批</option>
+            <option value="banned">已拉黑</option>
+            <option value="dismissed">已忽略</option>
+          </select>
+          <label for="clientSecurityReportFindingCode">异常代码</label>
+          <input id="clientSecurityReportFindingCode" type="search" maxlength="200" placeholder="精确筛选异常代码">
+          <label for="clientSecurityReportQuery">关键词</label>
+          <input id="clientSecurityReportQuery" type="search" maxlength="200" placeholder="设备 ID 或 UID">
+        </div>
+      </div>
+      <p id="clientSecurityReportsSummary" role="status" aria-live="polite">尚未读取环境异常</p>
       <div id="clientSecurityReports" class="traffic-detail-wrap">
-        <div class="loading-state">进入环境异常页后读取待审核上报</div>
+        <div class="loading-state">进入环境异常页后读取设备异常</div>
+      </div>
+      <div class="security-report-pagination" aria-label="环境异常分页">
+        <button id="clientSecurityReportPrevious" class="secondary" type="button" disabled>上一页</button>
+        <span id="clientSecurityReportPage" aria-live="polite">第 1 页</span>
+        <button id="clientSecurityReportNext" class="secondary" type="button" disabled>下一页</button>
       </div>
     </section>
   </section>

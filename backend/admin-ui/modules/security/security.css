@@ -11,3 +11,29 @@
      .security-badge.banned { color: #b3261e; background: #fce8e6; }
 
      .security-device-empty { margin-top: 14px; padding: 12px; color: #5f6368; border: 1px dashed #dadce0; border-radius: 8px; }
+
+     .security-report-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+     .security-report-filters label { color: #5f6368; font-size: 13px; }
+     .security-report-filters input, .security-report-filters select { min-height: 36px; max-width: 230px; }
+     .security-report-pagination { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 16px 0 4px; }
+     .security-device-list { display: grid; gap: 14px; }
+     .security-device-card { padding: 16px; border: 1px solid #dadce0; border-radius: 10px; background: #fff; }
+     .security-device-card-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; }
+     .security-device-card-header h4 { margin: 0 0 6px; }
+     .security-device-card-header code { overflow-wrap: anywhere; }
+     .security-device-meta { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 12px 0; color: #5f6368; font-size: 13px; }
+     .security-device-accounts { margin: 12px 0; padding: 10px 12px; background: #f8f9fa; border-radius: 8px; }
+     .security-device-accounts ul, .security-findings-list { display: grid; gap: 8px; margin: 8px 0 0; padding-left: 20px; }
+     .security-finding-item { padding: 10px; border: 1px solid #e0e3e7; border-radius: 8px; }
+     .security-finding-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+     .security-finding-times { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 6px; color: #5f6368; font-size: 12px; }
+     .security-finding-actions, .security-device-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+     .security-device-actions { margin-top: 14px; }
+     .security-status-dismissed { color: #5f6368; background: #f1f3f4; }
+
+     @media (max-width: 760px) {
+       .security-risk-section-heading { align-items: flex-start; }
+       .security-report-filters { width: 100%; }
+       .security-report-filters input, .security-report-filters select { flex: 1 1 160px; max-width: none; }
+       .security-device-card { padding: 12px; }
+     }

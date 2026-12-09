@@ -12,6 +12,8 @@ const adminPanels = readdirSync(new URL(pages, import.meta.url), { recursive: tr
   .map(path => read(pages + path.replaceAll("\\", "/")));
 const usersPanel = read(pages + "account/users.html");
 const userManagement = read("../admin-ui/modules/account/user-management.client.js");
+const securityPanel = read(pages + "security/environment-anomalies.html");
+const securityClient = read(pages + "security/security.client.js");
 
 test("独立 IP 关联页面没有进入当前管理后台", () => {
   assert.doesNotMatch(adminUiSource, /ip-relations\.client\.js/);
@@ -34,4 +36,20 @@ test("历史 IP 关联管理 API 保持兼容入口", () => {
   const apiTests = read("./ip-relations.test.mjs");
   assert.match(adminSecurityRoute, /path === "\/api\/ip-relations"/);
   assert.match(apiTests, /api\/ip-relations/);
+});
+
+test("环境异常按设备分页展示全部异常并提供设备级审批", () => {
+  assert.match(securityPanel, /id="clientSecurityReportStatus"/);
+  assert.match(securityPanel, /id="clientSecurityReportFindingCode"/);
+  assert.match(securityPanel, /id="clientSecurityReportQuery"/);
+  assert.match(securityPanel, /id="clientSecurityReportPrevious"/);
+  assert.match(securityPanel, /id="clientSecurityReportNext"/);
+  assert.match(securityClient, /CLIENT_SECURITY_REPORT_PAGE_SIZE/);
+  assert.match(securityClient, /findingCode: filters\.findingCode/);
+  assert.match(securityClient, /findings\.map/);
+  assert.match(securityClient, /data-device-review-action/);
+  assert.match(securityClient, /忽略此异常/);
+  assert.match(securityClient, /全部忽略/);
+  assert.match(securityClient, /解除拉黑/);
+  assert.doesNotMatch(securityClient, /groupClientSecurityReports|blacklistedPackages/);
 });

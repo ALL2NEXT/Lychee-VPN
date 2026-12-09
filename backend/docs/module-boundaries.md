@@ -9,7 +9,7 @@
 | `account` | 账号身份、密码验证、资料、设备同步和管理读模型 | `routes.ts` 提供登录、同步、删除、资料和用户管理。`index.ts` 提供账号投影、密码和注册所用的默认值。`policy.ts` 提供 `normalizeAccountType` |
 | `device` | 设备身份和资料、当前绑定、历史关联、设备读模型 | `routes.ts` 提供设备及关联列表。`index.ts` 提供 `readDeviceStatus`、`bindLoginDevice`、`syncUserDevice` 以及设备字段归一化 |
 | `session` | Opaque Token、会话、刷新与重放检测、认证端点限流 | `index.ts` 提供发证准备、Access Token 验证、清理、限流及 `AuthContext`。`routes.ts` 提供刷新和退出 |
-| `security` | 风控上报、审核、封禁、用户 IP 关联 | `routes.ts` 提供环境上报、复核、设备封禁、安全账号和历史 IP 关联。`index.ts` 提供 `writeUserIpLink` |
+| `security` | 风控上报、人工审核、设备级异常聚合与封禁、用户 IP 关联 | `routes.ts` 提供环境上报、设备异常分页与复核、设备封禁、安全账号和历史 IP 关联。`index.ts` 提供 `writeUserIpLink` |
 | `registration` | 注册、注册码发放及核销 | `routes.ts` 提供 `handleRegistration` 和 `handleAdminRegistrationCodes` |
 | `membership` | VIP 兑换、权益有效期、卡密管理 | `routes.ts` 提供 `handleMembershipActivation` 和 `handleAdminVipCodes` |
 | `subscription` | 分组、来源、访问权限、格式转换、正文快照、刷新租约及版本 | `routes.ts` 提供下载、流量查询和刷新。`index.ts` 提供客户端目录、后台目录读写及分组归一化 |
@@ -23,7 +23,7 @@
 
 `user_devices_mb` 只保存物理设备资料。账号历史绑定由 `device_account_links_mb` 保存，当前账号与设备关系由未撤销的 `user_sessions_mb` 确认；服务端不得再从设备表读取账号归属。后台用户总表使用服务端游标分页，设备会话和账号 IP 统计在打开单个用户详情时按需读取。
 
-`security` 的账户—设备—IP 关联统计由 `USERS_DB` 自主管理。写入只接受已验证账户及其当前绑定设备；查询、去重统计和分页在同一 USERS_DB 中完成，不依赖 `system-log`、`LOGS_DB` 或日志保留策略。
+`security` 的账户—设备—IP 关联统计与客户端风控上报由 `USERS_DB` 自主管理。客户端上报只记录异常及上报账号，不自动调整账号身份或封禁状态；设备异常按设备分页，设备审批及单项忽略由后台人工触发。查询、去重统计和分页在同一 USERS_DB 中完成，不依赖 `system-log`、`LOGS_DB` 或日志保留策略。
 
 ## 源码依赖图
 

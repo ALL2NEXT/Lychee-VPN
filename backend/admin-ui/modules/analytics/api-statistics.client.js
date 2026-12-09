@@ -53,6 +53,7 @@ const API_ENDPOINT_INVENTORY = [
   ['PUT', '/api/notifications/:id', true],
   ['GET', '/api/security/client-reports', true],
   ['POST', '/api/security/client-reports/:id/review', true],
+  ['POST', '/api/security/devices/:deviceId/review', true],
   ['GET', '/api/ip-relations', true],
   ['GET', '/api/device-relations', true],
   ['PATCH', '/api/devices/batch', true],

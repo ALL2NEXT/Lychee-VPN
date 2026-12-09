@@ -3,7 +3,9 @@ import { normalizeStoredUid } from "../../../shared/identifiers.ts";
 import { cleanText } from "../../../shared/values.ts";
 import { describeAccountIdentity } from "../../account/index.ts";
 import { normalizeAndroidSdk, normalizeDeviceId } from "../../device/index.ts";
-import type { SecurityDevice, SecurityAccountRow, SecurityDeviceRow } from "./security.types.ts";
+import type {
+  ClientReportFilters, SecurityAccountRow, SecurityDevice, SecurityDeviceRow,
+} from "./security.types.ts";
 
 export async function readSecurityAccounts(db: Database) {
   const results = await db.batch([
@@ -92,84 +94,200 @@ export async function readSecurityAccounts(db: Database) {
   });
 }
 
-export async function readClientReports(db: Database) {
-  const query = await db.prepare(
-    `SELECT
-         r.id,
-         r.device_id,
-         r.finding_code,
-         r.first_reported_at,
-         r.last_reported_at,
-         r.report_count,
+const CLIENT_REPORT_FILTER = `
+  (? = '' OR EXISTS (
+    SELECT 1 FROM client_security_reports_mb rs
+     WHERE rs.device_id = r.device_id AND rs.status = ?
+  ))
+  AND (? = '' OR EXISTS (
+    SELECT 1 FROM client_security_reports_mb rf
+     WHERE rf.device_id = r.device_id AND rf.finding_code = ?
+  ))
+  AND (? = '' OR instr(lower(r.device_id), lower(?)) > 0
+    OR EXISTS (
+      SELECT 1 FROM client_security_reports_mb rq
+      JOIN users_mb qu ON qu.uid = rq.user_uid
+       WHERE rq.device_id = r.device_id
+         AND instr(lower(qu.uid), lower(?)) > 0
+    )
+    OR EXISTS (
+      SELECT 1 FROM device_account_links_mb ql
+      JOIN user_devices_mb qd ON qd.id = ql.device_row_id
+       WHERE qd.device_id = r.device_id
+         AND instr(lower(ql.user_uid), lower(?)) > 0
+    ))`;
+
+function clientReportFilterBindings(filters: ClientReportFilters) {
+  return [
+    filters.status, filters.status,
+    filters.findingCode, filters.findingCode,
+    filters.q, filters.q, filters.q, filters.q,
+  ];
+}
+
+export async function readClientReports(db: Database, filters: ClientReportFilters) {
+  const filterBindings = clientReportFilterBindings(filters);
+  const results = await db.batch([
+    db.prepare(
+      `WITH filtered_devices AS (
+         SELECT DISTINCT r.device_id
+           FROM client_security_reports_mb r
+          WHERE ${CLIENT_REPORT_FILTER}
+       )
+       SELECT COUNT(*) AS total_count FROM filtered_devices`,
+    ).bind(...filterBindings),
+    db.prepare(
+      `WITH filtered_devices AS (
+         SELECT DISTINCT r.device_id
+           FROM client_security_reports_mb r
+          WHERE ${CLIENT_REPORT_FILTER}
+       )
+       SELECT
+         f.device_id,
          d.brand,
          d.model,
          d.android_version,
          d.android_sdk,
          d.app_version,
-         u.uid,
-         u.nickname,
          EXISTS (
            SELECT 1 FROM device_bans_mb b
-           WHERE b.device_row_id = d.id AND b.lifted_at IS NULL
+            WHERE b.device_row_id = d.id AND b.lifted_at IS NULL
          ) AS blocked,
-         r.status
-       FROM client_security_reports_mb r
-       LEFT JOIN user_devices_mb d ON d.device_id = r.device_id
-       LEFT JOIN users_mb u ON u.id = (
-         SELECT s.user_id FROM user_sessions_mb s
-         WHERE s.device_row_id = d.id AND s.revoked_at IS NULL
-           AND julianday(s.refresh_expires_at) > julianday('now')
-           AND julianday(s.absolute_expires_at) > julianday('now')
-         ORDER BY s.last_used_at DESC, s.id DESC LIMIT 1
-       )
-       WHERE r.status IN ('pending', 'banned')
-       ORDER BY r.last_reported_at DESC, r.id DESC
-       LIMIT 500`,
-  ).all<{
-    id: number;
+         (SELECT COALESCE(SUM(rs.report_count), 0)
+            FROM client_security_reports_mb rs WHERE rs.device_id = f.device_id) AS total_report_count,
+         (SELECT rs.last_reported_at
+            FROM client_security_reports_mb rs
+           WHERE rs.device_id = f.device_id
+           ORDER BY julianday(rs.last_reported_at) DESC, rs.id DESC LIMIT 1) AS latest_reported_at
+       FROM filtered_devices f
+       LEFT JOIN user_devices_mb d ON d.device_id = f.device_id
+       ORDER BY julianday(latest_reported_at) DESC, f.device_id DESC
+       LIMIT ? OFFSET ?`,
+    ).bind(...filterBindings, filters.limit, filters.offset),
+  ]);
+  const totalCount = Number((results[0] as DatabaseResult<{ total_count: number }>).results[0]?.total_count) || 0;
+  const deviceRows = (results[1] as DatabaseResult<{
     device_id: string;
-    finding_code: string;
-    first_reported_at: string;
-    last_reported_at: string;
-    report_count: number;
     brand: string | null;
     model: string | null;
     android_version: string | null;
     android_sdk: number | null;
     app_version: string | null;
-    uid: string | null;
-    nickname: string | null;
     blocked: number;
+    total_report_count: number;
+    latest_reported_at: string | null;
+  }>).results;
+  const deviceIds = deviceRows.map((row) => row.device_id);
+  if (deviceIds.length === 0) return { devices: [], totalCount };
+
+  const packedDeviceIds = JSON.stringify(deviceIds);
+  const detailResults = await db.batch([
+    db.prepare(
+      `SELECT device_id, id, user_uid, finding_code, report_count, status,
+              first_reported_at, last_reported_at, reviewed_at
+         FROM client_security_reports_mb
+        WHERE device_id IN (SELECT value FROM json_each(?))
+        ORDER BY device_id, julianday(last_reported_at) DESC, id DESC`,
+    ).bind(packedDeviceIds),
+    db.prepare(
+      `SELECT device_id, uid, nickname, status, MAX(is_report_user) AS is_report_user
+         FROM (
+           SELECT r.device_id, u.uid, u.nickname, u.status, 1 AS is_report_user
+             FROM client_security_reports_mb r
+             JOIN users_mb u ON u.uid = r.user_uid
+            WHERE r.device_id IN (SELECT value FROM json_each(?))
+           UNION ALL
+           SELECT d.device_id, u.uid, u.nickname, u.status, 0 AS is_report_user
+             FROM device_account_links_mb l
+             JOIN user_devices_mb d ON d.id = l.device_row_id
+             JOIN users_mb u ON u.uid = l.user_uid
+            WHERE d.device_id IN (SELECT value FROM json_each(?))
+         ) identities
+        GROUP BY device_id, uid
+        ORDER BY device_id, is_report_user DESC, uid`,
+    ).bind(packedDeviceIds, packedDeviceIds),
+  ]);
+  const findingRows = (detailResults[0] as DatabaseResult<{
+    device_id: string;
+    id: number;
+    user_uid: string | null;
+    finding_code: string;
+    report_count: number;
     status: string;
-  }>();
-  return (query.results || []).map((row) => ({
-    id: Number(row.id),
-    deviceId: normalizeDeviceId(row.device_id),
-    findingCode: cleanText(row.finding_code),
-    firstReportedAt: cleanText(row.first_reported_at),
-    lastReportedAt: cleanText(row.last_reported_at),
-    reportCount: Number(row.report_count) || 0,
-    brand: cleanText(row.brand),
-    model: cleanText(row.model),
-    androidVersion: cleanText(row.android_version),
-    androidSdk: normalizeAndroidSdk(row.android_sdk),
-    appVersion: cleanText(row.app_version),
-    uid: normalizeStoredUid(row.uid) || null,
-    nickname: cleanText(row.nickname),
-    blocked: Number(row.blocked) === 1,
-    status: cleanText(row.status),
-  }));
+    first_reported_at: string;
+    last_reported_at: string;
+    reviewed_at: string | null;
+  }>).results;
+  const accountRows = (detailResults[1] as DatabaseResult<{
+    device_id: string;
+    uid: string;
+    nickname: string;
+    status: string;
+    is_report_user: number;
+  }>).results;
+  const findingsByDevice = new Map<string, typeof findingRows>();
+  for (const row of findingRows) {
+    const findings = findingsByDevice.get(row.device_id) || [];
+    findings.push(row);
+    findingsByDevice.set(row.device_id, findings);
+  }
+  const accountsByDevice = new Map<string, typeof accountRows>();
+  for (const row of accountRows) {
+    const accounts = accountsByDevice.get(row.device_id) || [];
+    accounts.push(row);
+    accountsByDevice.set(row.device_id, accounts);
+  }
+
+  return {
+    totalCount,
+    devices: deviceRows.map((row) => {
+      const findings = findingsByDevice.get(row.device_id) || [];
+      const reportUserUids = Array.from(new Set(findings
+        .map((finding) => normalizeStoredUid(finding.user_uid) || "")
+        .filter(Boolean)));
+      const accounts = accountsByDevice.get(row.device_id) || [];
+      const latestFinding = findings.find((finding) => finding.user_uid) || null;
+      return {
+        deviceId: normalizeDeviceId(row.device_id),
+        brand: cleanText(row.brand),
+        model: cleanText(row.model),
+        androidVersion: cleanText(row.android_version),
+        androidSdk: normalizeAndroidSdk(row.android_sdk),
+        appVersion: cleanText(row.app_version),
+        blocked: Number(row.blocked) === 1,
+        userUid: normalizeStoredUid(latestFinding?.user_uid) || null,
+        reportUserUids,
+        accounts: accounts.map((account) => ({
+          uid: normalizeStoredUid(account.uid),
+          nickname: cleanText(account.nickname),
+          status: cleanText(account.status),
+          reported: Number(account.is_report_user) === 1,
+        })),
+        findings: findings.map((finding) => ({
+          reportId: Number(finding.id),
+          userUid: normalizeStoredUid(finding.user_uid) || null,
+          findingCode: cleanText(finding.finding_code),
+          reportCount: Number(finding.report_count) || 0,
+          status: cleanText(finding.status),
+          firstReportedAt: cleanText(finding.first_reported_at),
+          lastReportedAt: cleanText(finding.last_reported_at),
+          reviewedAt: cleanText(finding.reviewed_at),
+        })),
+        totalReportCount: Number(row.total_report_count) || 0,
+        latestReportedAt: cleanText(row.latest_reported_at),
+      };
+    }),
+  };
 }
 
-export async function writeClientReport(db: Database, userId: number, deviceId: string, codes: string[], reportedAt: string) {
+export async function writeClientReport(db: Database, userUid: string, deviceId: string, codes: string[], reportedAt: string) {
   await db.batch([
-    db.prepare("UPDATE users_mb SET identity_type = 'bot' WHERE id = ?")
-      .bind(userId),
     ...codes.map((code) => db.prepare(
       `INSERT INTO client_security_reports_mb (
-             device_id, finding_code, first_reported_at, last_reported_at, report_count, status
-           ) VALUES (?, ?, ?, ?, 1, 'pending')
+             device_id, user_uid, finding_code, first_reported_at, last_reported_at, report_count, status
+           ) VALUES (?, ?, ?, ?, ?, 1, 'pending')
            ON CONFLICT(device_id, finding_code) DO UPDATE SET
+             user_uid = excluded.user_uid,
              last_reported_at = excluded.last_reported_at,
              report_count = MIN(client_security_reports_mb.report_count + 1, 1000000000),
              status = CASE
@@ -181,7 +299,7 @@ export async function writeClientReport(db: Database, userId: number, deviceId: 
                  THEN client_security_reports_mb.reviewed_at
                ELSE NULL
              END`,
-    ).bind(deviceId, code, reportedAt, reportedAt)),
+    ).bind(deviceId, userUid, code, reportedAt, reportedAt)),
   ]);
 }
 
@@ -226,57 +344,59 @@ export function findReportedDevice(db: Database, deviceId: string) {
     .bind(deviceId).first<{ id: number }>();
 }
 
-export async function liftReportBan(db: Database, deviceRowId: number, deviceId: string, reviewedAt: string) {
-  await db.batch([
-    db.prepare(
-      "UPDATE device_bans_mb SET lifted_at = ? " +
-        "WHERE device_row_id = ? AND source_uid = 'native_security_review' " +
-        "AND reason = 'client_security_report' AND lifted_at IS NULL",
-    ).bind(reviewedAt, deviceRowId),
+export async function dismissReport(db: Database, reportId: number, reviewedAt: string) {
+  const result = await db.prepare(
+    "UPDATE client_security_reports_mb SET status = 'dismissed', reviewed_at = ? " +
+      "WHERE id = ? AND status = 'pending'",
+  ).bind(reviewedAt, reportId).run();
+  return Number(result.meta && result.meta.changes || 0);
+}
+
+export async function reviewDeviceClientReports(
+  db: Database,
+  deviceRowId: number,
+  deviceId: string,
+  action: "ban" | "dismiss" | "unban",
+  reviewedAt: string,
+) {
+  if (action === "ban") {
+    const results = await db.batch([
+      db.prepare(
+        `INSERT INTO device_bans_mb (device_row_id, source_uid, reason, banned_at, lifted_at)
+           VALUES (?, 'native_security_review', 'client_security_report', ?, NULL)
+           ON CONFLICT(device_row_id, source_uid, reason) DO UPDATE SET
+             banned_at = excluded.banned_at,
+             lifted_at = NULL`,
+      ).bind(deviceRowId, reviewedAt),
+      db.prepare(
+        "UPDATE client_security_reports_mb SET status = 'banned', reviewed_at = ? " +
+          "WHERE device_id = ? AND status = 'pending'",
+      ).bind(reviewedAt, deviceId),
+    ]);
+    return {
+      changedBanCount: Number(results[0].meta && results[0].meta.changes || 0),
+      changedReportCount: Number(results[1].meta && results[1].meta.changes || 0),
+    };
+  }
+
+  if (action === "dismiss") {
+    const result = await db.prepare(
+      "UPDATE client_security_reports_mb SET status = 'dismissed', reviewed_at = ? " +
+        "WHERE device_id = ? AND status = 'pending'",
+    ).bind(reviewedAt, deviceId).run();
+    return { changedBanCount: 0, changedReportCount: Number(result.meta && result.meta.changes || 0) };
+  }
+
+  const results = await db.batch([
+    db.prepare("UPDATE device_bans_mb SET lifted_at = ? WHERE device_row_id = ? AND lifted_at IS NULL")
+      .bind(reviewedAt, deviceRowId),
     db.prepare(
       "UPDATE client_security_reports_mb SET status = 'dismissed', reviewed_at = ? " +
         "WHERE device_id = ? AND status = 'banned'",
     ).bind(reviewedAt, deviceId),
   ]);
-}
-
-export async function dismissReport(
-  db: Database, reportId: number, deviceId: string, reviewedAt: string, isBlacklistedPackage: boolean,
-) {
-  const dismissReport = isBlacklistedPackage
-    ? db.prepare(
-      "UPDATE client_security_reports_mb SET status = 'dismissed', reviewed_at = ? " +
-        "WHERE device_id = ? AND status = 'pending' " +
-        "AND substr(finding_code, 1, length('blacklisted_package:')) = 'blacklisted_package:'",
-    ).bind(reviewedAt, deviceId)
-    : db.prepare(
-      "UPDATE client_security_reports_mb SET status = 'dismissed', reviewed_at = ? " +
-        "WHERE id = ? AND status = 'pending'",
-    ).bind(reviewedAt, reportId);
-  await dismissReport.run();
-}
-
-export async function banReportedDevice(
-  db: Database, reportId: number, deviceRowId: number, deviceId: string, reviewedAt: string, isBlacklistedPackage: boolean,
-) {
-  const markReportReviewed = isBlacklistedPackage
-    ? db.prepare(
-      "UPDATE client_security_reports_mb SET status = 'banned', reviewed_at = ? " +
-        "WHERE device_id = ? AND status = 'pending' " +
-        "AND substr(finding_code, 1, length('blacklisted_package:')) = 'blacklisted_package:'",
-    ).bind(reviewedAt, deviceId)
-    : db.prepare(
-      "UPDATE client_security_reports_mb SET status = 'banned', reviewed_at = ? " +
-        "WHERE id = ? AND status = 'pending'",
-    ).bind(reviewedAt, reportId);
-  await db.batch([
-    db.prepare(
-      `INSERT INTO device_bans_mb (device_row_id, source_uid, reason, banned_at, lifted_at)
-         VALUES (?, 'native_security_review', 'client_security_report', ?, NULL)
-         ON CONFLICT(device_row_id, source_uid, reason) DO UPDATE SET
-           banned_at = excluded.banned_at,
-           lifted_at = NULL`,
-    ).bind(deviceRowId, reviewedAt),
-    markReportReviewed,
-  ]);
+  return {
+    changedBanCount: Number(results[0].meta && results[0].meta.changes || 0),
+    changedReportCount: Number(results[1].meta && results[1].meta.changes || 0),
+  };
 }

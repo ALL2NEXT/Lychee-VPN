@@ -81,6 +81,9 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     const legacy = await mf.getD1Database("LEGACY_DB");
     await initializeUserSchemaDatabase(legacy);
     await legacy.batch([
+      legacy.prepare("DROP INDEX IF EXISTS idx_client_security_reports_device_status_mb"),
+      legacy.prepare("DROP INDEX IF EXISTS idx_client_security_reports_finding_device_mb"),
+      legacy.prepare("ALTER TABLE client_security_reports_mb DROP COLUMN user_uid"),
       legacy.prepare("DROP TABLE user_session_refresh_history_mb"),
       legacy.prepare("DROP TABLE user_sessions_mb"),
       legacy.prepare("DROP TABLE account_device_ip_stats_mb"),

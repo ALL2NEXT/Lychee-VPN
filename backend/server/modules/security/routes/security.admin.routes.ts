@@ -3,10 +3,54 @@ import { readJsonObject } from "../../../infrastructure/http/request.ts";
 import { json } from "../../../infrastructure/http/responses.ts";
 import { cleanText } from "../../../shared/values.ts";
 import { normalizeDeviceId } from "../../device/index.ts";
-import { changeManagedDeviceBans, listClientReports, listSecurityAccounts, readUserIpLinks, reviewSecurityReport } from "../application/security.service.ts";
+import {
+  changeManagedDeviceBans, listClientReports, listSecurityAccounts, readUserIpLinks,
+  reviewSecurityDevice, reviewSecurityReport,
+} from "../application/security.service.ts";
 
 export async function handleAdminSecurity(path: string, request: Request, env: Env) {
-  if (path === "/api/security/client-reports" && request.method === "GET") return json(await listClientReports(env));
+  if (path === "/api/security/client-reports" && request.method === "GET") {
+    const url = new URL(request.url);
+    const status = cleanText(url.searchParams.get("status"));
+    const findingCode = cleanText(url.searchParams.get("findingCode"));
+    const q = cleanText(url.searchParams.get("q"));
+    const limit = url.searchParams.has("limit") ? Number(url.searchParams.get("limit")) : 25;
+    const offset = url.searchParams.has("offset") ? Number(url.searchParams.get("offset")) : 0;
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 ||
+        !Number.isSafeInteger(offset) || offset < 0 || offset > 1_000_000 ||
+        (status && status !== "pending" && status !== "banned" && status !== "dismissed") ||
+        findingCode.length > 200 || q.length > 200) {
+      return json({ ok: false, error: "invalid_client_report_query" }, 400);
+    }
+    return json(await listClientReports(env, {
+      limit,
+      offset,
+      status: status as "pending" | "banned" | "dismissed" | "",
+      findingCode,
+      q,
+    }));
+  }
+
+  const deviceReviewMatch = path.match(/^\/api\/security\/devices\/([^/]+)\/review$/);
+  if (deviceReviewMatch && request.method === "POST") {
+    let deviceId = "";
+    try {
+      deviceId = normalizeDeviceId(decodeURIComponent(deviceReviewMatch[1]));
+    } catch {
+      deviceId = "";
+    }
+    if (!deviceId) return json({ ok: false, error: "invalid_device_id" }, 400);
+    const body = await readJsonObject(request);
+    const action = cleanText(body && body.action);
+    if (action !== "ban" && action !== "dismiss" && action !== "unban") {
+      return json({ ok: false, error: "invalid_security_report_action" }, 400);
+    }
+    const result = await reviewSecurityDevice(env, deviceId, action);
+    const status = result.ok ? 200
+      : result.error === "reported_device_not_found" ? 404
+        : 409;
+    return json(result, status);
+  }
 
   const reportReviewMatch = path.match(/^\/api\/security\/client-reports\/(\d+)\/review$/);
   if (reportReviewMatch && request.method === "POST") {

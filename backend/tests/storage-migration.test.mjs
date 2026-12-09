@@ -41,6 +41,9 @@ test("Legacy migration verifies a frozen backup, resumes after failure and prese
   for (const version of [14, 16, 20, 21, 22, 24]) {
     for (const sql of USER_SCHEMA_MIGRATIONS[version]) legacyUsers.database.exec(sql);
   }
+  legacyUsers.database.exec(`DROP INDEX idx_client_security_reports_device_status_mb;
+    DROP INDEX idx_client_security_reports_finding_device_mb;
+    ALTER TABLE client_security_reports_mb DROP COLUMN user_uid`);
   legacyUsers.database.exec("ALTER TABLE user_devices_mb ADD COLUMN created_at TEXT NOT NULL DEFAULT ''; UPDATE user_devices_mb SET created_at = first_seen_at");
   legacyUsers.database.exec("UPDATE app_schema_mb SET version = 34 WHERE component = 'users'");
   legacyUsers.database.prepare(`INSERT INTO users_mb (uid, nickname, email, created_at)

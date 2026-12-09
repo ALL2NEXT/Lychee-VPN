@@ -37,3 +37,13 @@ export interface SecurityDeviceRow {
   is_current: number;
   blocked: number;
 }
+
+export type SecurityReportStatus = "pending" | "banned" | "dismissed";
+
+export interface ClientReportFilters {
+  limit: number;
+  offset: number;
+  status: SecurityReportStatus | "";
+  findingCode: string;
+  q: string;
+}

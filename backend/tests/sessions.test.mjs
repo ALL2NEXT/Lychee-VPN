@@ -318,7 +318,10 @@ test("Linux entry on SQLite migrates v31, rotates and revokes sessions, and rate
   for (const version of [14, 16, 20, 21, 22, 24]) {
     for (const sql of USER_SCHEMA_MIGRATIONS[version]) db.exec(sql);
   }
-  db.exec(`DROP TRIGGER trg_user_sessions_record_refresh_mb;
+  db.exec(`DROP INDEX idx_client_security_reports_device_status_mb;
+    DROP INDEX idx_client_security_reports_finding_device_mb;
+    ALTER TABLE client_security_reports_mb DROP COLUMN user_uid;
+    DROP TRIGGER trg_user_sessions_record_refresh_mb;
     DROP TRIGGER trg_user_sessions_replace_device_mb;
     DROP INDEX idx_user_sessions_mb_refresh_expiry;
     ALTER TABLE user_devices_mb ADD COLUMN created_at TEXT NOT NULL DEFAULT '';
