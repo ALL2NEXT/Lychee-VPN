@@ -1,6 +1,6 @@
 import type { Env } from "../../../infrastructure/runtime/env.ts";
 import { observeRequestUser } from "../../../infrastructure/runtime/observability.ts";
-import { ensureUserSchema } from "../../../infrastructure/storage/user-schema.ts";
+import { usersDb } from "../../../infrastructure/storage/user-schema.ts";
 import { cleanText } from "../../../shared/values.ts";
 import { isFutureTimestamp } from "../../../shared/time.ts";
 import {
@@ -34,7 +34,7 @@ async function deviceLimitResponse(
 
 async function createDeviceLimitChallenge(
   env: Env,
-  db: Awaited<ReturnType<typeof ensureUserSchema>>,
+  db: ReturnType<typeof usersDb>,
   userId: number,
   uid: string,
   deviceId: string,
@@ -56,7 +56,7 @@ async function createDeviceLimitChallenge(
 }
 
 export async function loginAccount(env: Env, deviceId: string, email: string, password: string, profile: DeviceProfile) {
-  const db = await ensureUserSchema(env);
+  const db = usersDb(env);
   const row = await readLoginCredentials(db, email);
   if (!row || !(await verifyAccountPassword(password, cleanText(row.password_hash)))) {
     return { ok: false, error: "invalid_login_credentials" } as const;
@@ -92,7 +92,7 @@ export async function completeLoginWithDeviceSelection(
   selectedDeviceRowIds: number[],
   profile: DeviceProfile,
 ) {
-  const db = await ensureUserSchema(env);
+  const db = usersDb(env);
   const challenge = await readLoginDeviceChallenge(db, challengeToken);
   const now = Date.now();
   if (!challenge || challenge.used_at || !isFutureTimestamp(challenge.expires_at, now)) {
@@ -165,7 +165,7 @@ export async function completeLoginWithDeviceSelection(
 }
 
 export async function deleteOwnAccount(env: Env, auth: AuthContext, password: string) {
-  const db = await ensureUserSchema(env);
+  const db = usersDb(env);
   const stored = await readStoredPassword(db, auth.userId);
   if (!stored || !isFormalAccount(stored) || !(await verifyAccountPassword(password, cleanText(stored.password_hash)))) {
     return { ok: false, error: "invalid_account_password" } as const;
@@ -178,7 +178,7 @@ export async function deleteOwnAccount(env: Env, auth: AuthContext, password: st
 
 export async function updateOwnProfile(env: Env, auth: AuthContext, nickname: string) {
   if (!nickname) return { ok: false, error: "invalid_profile" } as const;
-  const db = await ensureUserSchema(env);
+  const db = usersDb(env);
   if (!await updateNickname(db, auth.userId, nickname)) return { ok: false, error: "account_not_found" } as const;
   return { ok: true, account: publicAccount(await readUserWithTraffic(env, auth.userId)) } as const;
 }

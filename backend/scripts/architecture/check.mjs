@@ -25,8 +25,9 @@ const repositoryFile = /(?:\/repository\/|\.repository\.ts$|\.rows\.ts$)/;
 const routeFile = /(?:\/routes\/|\.routes\.ts$|\/routes\.ts$)/;
 const domainFile = /(?:\/(?:domain|format)\/|\.domain\.ts$|\/policy\.ts$)/;
 const applicationFile = /(?:\/application\/|\.service\.ts$)/;
-const runtimeBinding = /^(?:USERS_DB|SUBSCRIPTIONS_DB|CONFIG)$/;
+const runtimeBinding = /^(?:USERS_DB|SUBSCRIPTIONS_DB|LOGS_DB|CONFIG)$/;
 const platformType = /^(?:D1Database|D1PreparedStatement|KVNamespace|CloudflareBindings|ExecutionContext)$/;
+const nativeStorageType = /^(?:D1Database(?:Session)?|D1PreparedStatement|D1Result|DatabaseSync|StatementSync|SQLInputValue)$/;
 const httpType = /^(?:Request|RequestInit|Response|ResponseInit|Headers)$/;
 
 function sourceFiles(root) {
@@ -162,6 +163,9 @@ export function checkArchitecture(root = backend) {
       const path = target ? sourcePath(root, target) : sourcePath(root, physicalPath);
       if (!target && path === ".wrangler/admin-ui.bundle.client.js" && from === "admin-ui/app/render.ts") return;
       const platformModule = isBuiltin(specifier) || /^(?:cloudflare:|@cloudflare\/)/.test(specifier);
+      if (from.startsWith("server/modules/") && /^(?:node:sqlite|sqlite)$/.test(specifier)) {
+        report("platform-boundary", from, specifier);
+      }
       if (platformModule && (domainFile.test(from) || from.startsWith("contracts/") ||
         from.startsWith("admin-ui/") || from.startsWith("server/shared/"))) {
         report("platform-boundary", from, specifier);
@@ -202,6 +206,13 @@ export function checkArchitecture(root = backend) {
           const name = (node.propertyName ?? node.name).getText(source).replace(/^["']|["']$/g, "");
           if (runtimeBinding.test(name)) report("route-storage", from, name);
         }
+      }
+      if (ts.isIdentifier(node) && from.startsWith("server/") &&
+          /^(?:CONFIG|KVNamespace|ConfigStore|CloudflareConfigStore|SqliteConfigStore)$/.test(node.text)) {
+        report("legacy-storage", from, node.text);
+      }
+      if (ts.isIdentifier(node) && from.startsWith("server/modules/") && nativeStorageType.test(node.text)) {
+        report("platform-boundary", from, node.text);
       }
       if (ts.isIdentifier(node) && (domainFile.test(from) || from.startsWith("contracts/")) &&
           (httpType.test(node.text) || platformType.test(node.text))) {

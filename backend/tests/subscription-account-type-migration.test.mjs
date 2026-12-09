@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { initializeWorkerDatabases, workerDatabases, applyD1Migration, migrationFiles } from "./support/storage.mjs";
+import { prepareSubscriptionBody } from "../server/modules/subscription/domain/subscription-body.ts";
+import { replaceSubscriptionBody } from "../server/modules/subscription/repository/subscription-body.repository.ts";
 
 test("旧分组权限在移除账户类型字段前后保持一致", async (t) => {
   const buildDir = fileURLToPath(new URL("../.wrangler/build/", import.meta.url));
@@ -17,23 +20,18 @@ test("旧分组权限在移除账户类型字段前后保持一致", async (t) =
     ],
     compatibilityDate: "2026-08-14",
     compatibilityFlags: ["nodejs_compat"],
-    kvNamespaces: ["CONFIG"],
-    d1Databases: ["USERS_DB", "SUBSCRIPTIONS_DB"],
+    d1Databases: workerDatabases,
     bindings: { ADMIN_PATH: "local-admin", ADMIN_TOKEN: "local-test-token" },
   }));
   t.after(() => mf.dispose());
+  await initializeWorkerDatabases(mf, { subscriptions: false });
 
   const db = await mf.getD1Database("SUBSCRIPTIONS_DB");
-  const migrationsDir = fileURLToPath(new URL("../migrations/subscriptions/", import.meta.url));
-  const migrations = readdirSync(migrationsDir).filter((name) => name.endsWith(".sql")).sort();
-  const accountTypeRemoval = migrations.findIndex((name) => name.startsWith("0009_"));
+  const migrations = migrationFiles("subscriptions");
+  const accountTypeRemoval = migrations.findIndex((file) => /0009_remove_account_type_access\.sql$/.test(file));
   assert.notEqual(accountTypeRemoval, -1);
-  async function apply(name) {
-    const statements = readFileSync(join(migrationsDir, name), "utf8").split(";")
-      .map((sql) => sql.trim()).filter(Boolean);
-    await db.batch(statements.map((sql) => db.prepare(sql)));
-  }
-  for (const name of migrations.slice(0, accountTypeRemoval)) await apply(name);
+  const apply = (file) => applyD1Migration(db, file);
+  for (const file of migrations.slice(0, accountTypeRemoval)) await apply(file);
   await db.prepare("INSERT INTO subscription_store_meta(key, value) VALUES ('legacy_kv_imported', '1')").run();
   const groups = [
     ["formal", '["formal"]'],
@@ -77,6 +75,8 @@ test("旧分组权限在移除账户类型字段前后保持一致", async (t) =
   assert.equal(columns.some((column) => column.name === "allowed_account_types_json"), false);
 
   for (const name of migrations.slice(accountTypeRemoval + 1)) await apply(name);
+  const inline = (await db.prepare("SELECT id, content FROM subscription_sources WHERE source_type = 'content'").all()).results;
+  for (const row of inline) await db.batch(replaceSubscriptionBody(db, row.id, await prepareSubscriptionBody(row.content)));
   const after = await state();
   assert.deepEqual(after.subscriptionGroups.map((group) => group.enabled), [true, false, false, false]);
   assert.ok(after.subscriptionGroups.every((group) => !Object.hasOwn(group, "allowedAccountTypes")));

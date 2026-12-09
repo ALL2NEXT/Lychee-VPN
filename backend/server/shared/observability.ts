@@ -24,6 +24,8 @@ export interface SystemLogRecordingSchedule {
 }
 
 export interface SystemLogRecordingSettings {
+  recordingEnabled: boolean;
+  detailsEnabled: boolean;
   categories: Record<SystemLogCategory, boolean>;
   details: SystemLogDetailsByCategory;
   schedule: SystemLogRecordingSchedule;

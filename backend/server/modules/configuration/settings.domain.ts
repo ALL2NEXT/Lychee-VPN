@@ -31,6 +31,18 @@ export function normalizeSettings(value: unknown): Settings {
   };
 }
 
+export function normalizeSettingsPatch(value: unknown): Partial<Settings> {
+  if (!plainObject(value)) throw new Error("invalid_app_settings");
+  const settings = normalizeSettings(value);
+  if (Object.hasOwn(value, "latestAppVersion") !== Object.hasOwn(value, "appDownloadUrl")) {
+    throw new Error("incomplete_app_update_config");
+  }
+  return Object.fromEntries(Object.entries(settings).filter(([field]) =>
+    Object.hasOwn(value, field) ||
+    (field === "registrationEnabled" && Object.hasOwn(value, "formalRegistrationEnabled")),
+  ));
+}
+
 function normalizeAppDownloadUrl(value: unknown) {
   const raw = cleanText(value);
   if (!raw) return "";
@@ -56,15 +68,4 @@ function normalizeLatestAppVersion(value: unknown) {
   } catch {
     throw new Error("invalid_latest_app_version");
   }
-}
-
-export function publicClientSettings(settings: Settings) {
-  return normalizeSettings(settings);
-}
-
-export function publicAppUpdate(settings: Settings) {
-  return {
-    latestAppVersion: settings.latestAppVersion,
-    appDownloadUrl: settings.appDownloadUrl,
-  };
 }

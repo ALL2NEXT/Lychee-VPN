@@ -12,9 +12,9 @@
 | `security` | 风控上报、审核、封禁、用户 IP 关联 | `routes.ts` 提供环境上报、复核、设备封禁、安全账号和历史 IP 关联。`index.ts` 提供 `writeUserIpLink` |
 | `registration` | 注册、注册码发放及核销 | `routes.ts` 提供 `handleRegistration` 和 `handleAdminRegistrationCodes` |
 | `membership` | VIP 兑换、权益有效期、卡密管理 | `routes.ts` 提供 `handleMembershipActivation` 和 `handleAdminVipCodes` |
-| `subscription` | 分组、资源、访问权限、格式转换、上游缓存、版本和历史快照 | `routes.ts` 提供下载、流量查询和刷新。`index.ts` 提供 `readClientSubscriptionCatalog`、`readAppSettings`、`readAdminState`、`saveAdminState` |
+| `subscription` | 分组、来源、访问权限、格式转换、正文快照、刷新租约及版本 | `routes.ts` 提供下载、流量查询和刷新。`index.ts` 提供客户端目录、后台目录读写及分组归一化 |
 | `traffic` | 流量上报、会话用量更新、输入单位兼容 | `routes.ts` 提供 `handleTrafficReport` |
-| `configuration` | 应用设置、客户端公开配置和代理应用包名单 | `routes.ts` 提供 `handleProxyAppList`。`policy.ts` 提供 `normalizeSettings`、`publicClientSettings`、`publicAppUpdate`、`Settings` |
+| `configuration` | 应用展示、APP 更新、注册策略和代理应用包名单 | `index.ts` 提供设置读写和注册策略。`routes.ts` 提供 `handleProxyAppList`，`policy.ts` 提供设置归一化 |
 | `notification` | 公告创建、更新、可见性和已读 | `routes.ts` 提供 `handleAdminNotifications` 和 `handleClientNotifications` |
 | `analytics` | 用户增长、活跃、流量与设备画像聚合 | `routes.ts` 提供 `handleAdminAnalytics` |
 | `system-log` | 日志存储查询、记录策略、详情和清理 | `routes.ts` 提供日志管理。`index.ts` 提供 `readSystemLogRecordingSettings`、`isSystemLogEntryRecordingEnabled`、`writeSystemLogs`、`pruneSystemLogs` 与记录设置类型 |
@@ -53,14 +53,15 @@ flowchart LR
   registration --> account
   registration --> device
   registration --> session
-  registration --> subscription
+  registration --> configuration
   membership --> account
   membership --> session
   traffic --> session
   notification --> session
-  subscription --> configuration
   subscription --> session
   subscription --> account
+  subscription --> systemLog
+  configuration --> systemLog
   security --> session
   security --> device
   account --> device
@@ -69,7 +70,7 @@ flowchart LR
   systemLog["system-log"]
 ```
 
-图中 `analytics` 与 `system-log` 由应用装配，使用同层公共基础设施。Web 的 `analytics` 使用 `system-log/index.client.js` 读取和更新端点记录状态。应用初始化时把统计面板的展示回调交给日志页面。
+应用组装多模块 API。出站请求经 `system-log` 使用统一的日志策略与公共观测基础设施。Web 的 `analytics` 使用 `system-log/index.client.js` 读取和更新端点记录状态。应用初始化时把统计面板的展示回调交给日志页面。
 
 ## Web 管理模块
 
@@ -96,6 +97,7 @@ flowchart LR
 | 文件与模块环 | 文件依赖或聚合后的业务模块图形成环，含类型依赖 |
 | 领域纯度 | Domain 引用存储、HTTP、平台、仓储、服务或路由。跨模块运行时调用限于公开纯策略 |
 | 路由存储 | 路由引用存储层、仓储或数据库绑定，或出现 SQL 执行方法调用 |
+| 存储适配 | 业务模块引用 SQLite 或 D1 原生类型，或服务端重新引入旧 KV 存储类型 |
 | 内部分层 | Repository 引用 Application 或 Routes，或 Application 引用 HTTP 类型、HTTP 工具和 Routes |
 | 浏览器模块 | `*.client.js` 缺少 ES Module 声明 |
 | 可追踪导入 | 依赖无法解析或需要在运行时计算路径 |

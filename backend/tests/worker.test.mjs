@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-import { SYSTEM_LOG_SETTINGS_KEY } from "../server/modules/system-log/system-log-settings.repository.ts";
+import { initializeWorkerDatabases, workerDatabases, seedLogSettings } from "./support/storage.mjs";
 import { USER_SCHEMA_VERSION } from "../server/infrastructure/storage/user-schema.ts";
 
 test("本地 Worker 的账号、订阅和管理接口", async (t) => {
@@ -19,11 +19,11 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     ],
     compatibilityDate: "2026-08-14",
     compatibilityFlags: ["nodejs_compat"],
-    kvNamespaces: ["CONFIG"],
-    d1Databases: ["USERS_DB"],
+    d1Databases: workerDatabases,
     bindings: { ADMIN_PATH: "local-admin", ADMIN_TOKEN: "local-test-token" },
   }));
   t.after(() => mf.dispose());
+  const { LOGS_DB: logsDb } = await initializeWorkerDatabases(mf);
 
   async function call(path, { method = "GET", body, admin = false, accessToken, extraHeaders = {}, status = 200 } = {}) {
     const response = await mf.dispatchFetch("https://worker.test" + path, {
@@ -52,7 +52,7 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
   let uid;
   let accessToken;
 
-  await t.test("健康检查初始化当前 schema，CORS 和管理资源可用", async () => {
+  await t.test("健康检查读取当前 schema，CORS 和管理资源可用", async () => {
     const { data } = await call("/health");
     assert.equal(data.service, "vpn-backend");
     assert.equal(data.database.initialized, true);
@@ -79,7 +79,7 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     assert.deepEqual((await call("/local-admin/api/users", { admin: true })).data.users, []);
   });
 
-  await t.test("管理鉴权、KV 保存和账号访问控制", async () => {
+  await t.test("管理鉴权、配置保存和账号访问控制", async () => {
     await call("/local-admin/api/state", { status: 401 });
     await call("/local-admin/api/state", {
       method: "PUT", admin: true,
@@ -220,16 +220,14 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
   });
 
   await t.test("开启详细请求日志时原样记录登录、认证和订阅接口内容", async () => {
-    const kv = await mf.getKVNamespace("CONFIG");
-    const db = await mf.getD1Database("USERS_DB");
     const requestDetails = {
       requestUrl: true, requestHeaders: true, requestBody: true,
       responseHeaders: true, responseBody: true,
     };
-    await kv.put(SYSTEM_LOG_SETTINGS_KEY, JSON.stringify({
+    await seedLogSettings(logsDb, {
       categories: { request: true, outbound: false },
       details: { request: requestDetails, outbound: Object.fromEntries(Object.keys(requestDetails).map((key) => [key, false])) },
-    }));
+    });
     const password = "fixture-password-not-real";
     await call("/api/account/login?trace=fixture-login-query", { method: "POST", status: 401, body: {
       deviceId, email: "user@example.com", password,
@@ -243,7 +241,7 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     async function captureForPath(path) {
       let rows = [];
       for (let attempt = 0; attempt < 50 && !rows.length; attempt += 1) {
-        rows = (await db.prepare(
+        rows = (await logsDb.prepare(
           "SELECT l.log_id, p.part_index, p.content FROM system_log_payload_parts_mb p JOIN system_logs_mb l ON l.log_id = p.log_id WHERE l.path = ? ORDER BY l.id DESC, p.part_index ASC",
         ).bind(path).all()).results;
         if (!rows.length) await new Promise((resolve) => setTimeout(resolve, 20));
@@ -267,7 +265,7 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     const subscriptionCapture = (await captureForPath("/api/subscription/1"))[0];
     assert.ok(subscriptionCapture.request.url.includes("trace=fixture-subscription-query"));
     assert.equal(subscriptionCapture.response.body.data, source);
-    await kv.delete(SYSTEM_LOG_SETTINGS_KEY);
+    await seedLogSettings(logsDb, {});
   });
 
   await t.test("重复上报以会话最大值更新，报表 SQL 和账号流量一致", async () => {

@@ -60,6 +60,6 @@ Android 通过邮箱和密码登录或注册。UID 表示公开账号身份，De
 
 ## 本地初始化和部署顺序
 
-1. 现有用户库先备份。Worker 的 `/health` 和 Linux 服务启动会自动创建或迁移至用户 schema v32。v31 至 v32 保留账户、设备、绑定历史、用量和日志元数据，并清理旧版可包含原始请求头的详细报文附件。全新用户库也可一次性执行 `backend/schema.sql`。
-2. 本地重建时选择新的存储目录。Worker 使用 `npx wrangler dev --local --persist-to .wrangler/auth-dev`，通过本机 `/health` 验证初始化。Linux 从 `backend/` 执行 `npm run linux:build`，将 `LINUX_DATA_DIR` 指向新目录并启动 `npm run linux:start`。订阅库迁移独立执行。
+1. 现有部署先进入维护窗口，按手册备份并迁移配置、订阅和历史日志。用户库当前版本为 v37。[存储与升级](storage.md)
+2. Worker 本地环境依照[初始化命令](../README.md#本地验证)准备三库。Linux 使用空的 `LINUX_DATA_DIR` 启动完成初始化。通过 `/health` 核对用户库版本及绑定。
 3. 配套发布时在目标环境保留原有部署资源及绑定，配置 `CLIENT_TRANSPORT_PRIVATE_KEY` 和 HTTPS。先完成后端迁移和本地或测试环境的登录、刷新和退出验证，再发布配套 Android APK。升级后的客户端通过邮箱和密码重新登录，原有正式账户和设备可继续使用。[部署说明](../README.md)

@@ -9,7 +9,7 @@ import type { SystemLogDraft, SystemLogHttpCapture, RequestUserIdentity } from "
 import { createObservedEnv, formatError } from "../infrastructure/runtime/observability.ts";
 import { captureHttpRequest, captureHttpResponse } from "../infrastructure/runtime/http-capture.ts";
 import {
-  isSystemLogEntryRecordingEnabled, readSystemLogRecordingSettings, writeSystemLogs,
+  isSystemLogEntryRecordingEnabled, readRequestLogSettings, writeSystemLogs,
 } from "../modules/system-log/index.ts";
 
 function requestIp(request: Request) {
@@ -36,14 +36,10 @@ export async function observeRequest(
   const adminBasePath = resolveAdminBasePath(env.ADMIN_PATH);
   const isAdminApi = Boolean(adminBasePath && path.startsWith(`${adminBasePath}${ADMIN_API_PREFIX}/`));
   const requestId = request.headers.get("cf-ray") || crypto.randomUUID();
-  let recordingSettings;
-  try {
-    recordingSettings = await readSystemLogRecordingSettings(env);
-  } catch {
-    recordingSettings = undefined;
-  }
+  const policyPath = path === `${adminBasePath}${ADMIN_API_PREFIX}/system-log-settings` ? undefined : path;
+  const recordingSettings = await readRequestLogSettings(env, policyPath);
   const startedAt = performance.now();
-  const details = recordingSettings?.details.request;
+  const details = recordingSettings?.detailsEnabled ? recordingSettings.details.request : undefined;
   const captureDetails = Boolean(recordingSettings && details &&
     isSystemLogEntryRecordingEnabled(recordingSettings, { category: "request", path, occurredAt }));
   const captureRequestDetails = captureDetails && details && hasRequestDetails(details);
@@ -108,7 +104,7 @@ export async function observeRequest(
         ...diagnostics,
         failedEntry,
       ];
-      await writeSystemLogs(env, entries);
+      await writeSystemLogs(env, entries, recordingSettings);
     })();
     if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(persistFailure);
     else await persistFailure;
@@ -168,7 +164,7 @@ export async function observeRequest(
       requestEntry,
     ];
     await Promise.all([
-      writeSystemLogs(env, entries),
+      writeSystemLogs(env, entries, recordingSettings),
       // 用户 IP 关联独立记录，不受系统网络日志开关和保留期影响。
       writeUserIpLink(env, requestContext.user, {
         ip: requestIp(request),

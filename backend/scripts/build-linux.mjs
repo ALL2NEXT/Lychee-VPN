@@ -19,9 +19,11 @@ export async function buildLinux(outputDirectory = "dist/linux") {
     outfile: `${outputDirectory}/server.mjs`,
   });
 
-  const migrationsOutput = `${outputDirectory}/migrations/subscriptions`;
+  const migrationsOutput = `${outputDirectory}/migrations`;
   mkdirSync(migrationsOutput, { recursive: true });
-  cpSync("migrations/subscriptions", migrationsOutput, { recursive: true });
+  for (const database of ["subscriptions", "logs"]) {
+    cpSync(`migrations/${database}`, `${migrationsOutput}/${database}`, { recursive: true });
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

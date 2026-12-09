@@ -160,12 +160,11 @@ async function rememberRequest(env: Env, packet: Uint8Array<ArrayBuffer>, timest
   const id = base64(new Uint8Array(await crypto.subtle.digest("SHA-256", packet)));
   // A database uniqueness constraint works across Worker isolates and Linux processes.
   const results = await db.batch([
-    db.prepare("CREATE TABLE IF NOT EXISTS client_transport_nonces (id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)"),
     db.prepare("DELETE FROM client_transport_nonces WHERE expires_at < ?").bind(Date.now()),
     db.prepare("INSERT OR IGNORE INTO client_transport_nonces (id, expires_at) VALUES (?, ?)")
       .bind(id, timestamp + clockWindowMs),
   ]);
-  if (results[2]?.meta?.changes !== 1) throw new Error("replayed_request");
+  if (results[1]?.meta?.changes !== 1) throw new Error("replayed_request");
 }
 
 async function encryptedResponse(

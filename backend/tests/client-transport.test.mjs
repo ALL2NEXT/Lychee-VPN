@@ -8,6 +8,7 @@ import { createInterface } from "node:readline";
 import { once } from "node:events";
 import test from "node:test";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { initializeWorkerDatabases, workerDatabases } from "./support/storage.mjs";
 import {
   handleClientTransport, openRequestPacket, sealResponsePacket,
 } from "../server/infrastructure/transport/client-transport.ts";
@@ -71,13 +72,14 @@ test("客户端加密传输覆盖账号、查询参数、错误响应和持久�
       ...assets.map((name) => ({ type: "Text", path: join(buildDir, name) })),
     ],
     compatibilityDate: "2026-08-14", compatibilityFlags: ["nodejs_compat"],
-    kvNamespaces: ["CONFIG"], d1Databases: ["USERS_DB"],
+    d1Databases: workerDatabases,
     bindings: {
       ADMIN_PATH: "local-admin", ADMIN_TOKEN: "local-test-token",
       CLIENT_TRANSPORT_PRIVATE_KEY: generated.privateKey.toString("base64"),
     },
   }));
   t.after(() => mf.dispose());
+  await initializeWorkerDatabases(mf);
   const send = (packet, contentType = mediaType, headers = {}) => mf.dispatchFetch("https://worker.test/api/transport", {
     method: "POST", headers: { "content-type": contentType, "user-agent": "Lychee", ...headers }, body: packet,
   });

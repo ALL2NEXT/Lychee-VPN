@@ -1,5 +1,5 @@
 import type { Env } from "../../../infrastructure/runtime/env.ts";
-import { ensureUserSchema, usersDb } from "../../../infrastructure/storage/user-schema.ts";
+import { usersDb } from "../../../infrastructure/storage/user-schema.ts";
 import { beijingTimestamp } from "../../../shared/time.ts";
 import { cleanText } from "../../../shared/values.ts";
 import type { AuthContext } from "../../session/index.ts";
@@ -18,17 +18,17 @@ export async function submitSecurityReport(env: Env, auth: AuthContext, codes: s
 }
 
 export async function listClientReports(env: Env) {
-  const reports = await readClientReports(await ensureUserSchema(env));
+  const reports = await readClientReports(usersDb(env));
   return { ok: true, reports, generatedAt: beijingTimestamp() };
 }
 
 export async function listSecurityAccounts(env: Env) {
-  const accounts = await readSecurityAccounts(await ensureUserSchema(env));
+  const accounts = await readSecurityAccounts(usersDb(env));
   return { ok: true, accounts, generatedAt: beijingTimestamp() };
 }
 
 export async function reviewSecurityReport(env: Env, reportId: number, action: "ban" | "dismiss" | "unban") {
-  const db = await ensureUserSchema(env);
+  const db = usersDb(env);
   const report = await findSecurityReport(db, reportId);
   if (!report) return { ok: false, error: "security_report_not_found" } as const;
   const reportStatus = cleanText(report.status);
@@ -53,7 +53,7 @@ export async function reviewSecurityReport(env: Env, reportId: number, action: "
 }
 
 export async function changeManagedDeviceBans(env: Env, deviceIds: string[], action: "ban" | "unban") {
-  const db = await ensureUserSchema(env);
+  const db = usersDb(env);
   const changedDeviceCount = await writeManagedDeviceBans(db, deviceIds, action, beijingTimestamp());
   return { ok: true, action, requestedDeviceCount: deviceIds.length, changedDeviceCount };
 }

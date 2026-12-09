@@ -1,29 +1,31 @@
-import type { Env } from "../infrastructure/runtime/env.ts";
+import type { BackendExecutionContext, Env } from "../infrastructure/runtime/env.ts";
 import { json } from "../infrastructure/http/responses.ts";
-import { publicAppUpdate, publicClientSettings } from "../modules/configuration/policy.ts";
+import { readAppSettingsRecord, readAppUpdateSettings, readRegistrationPolicy } from "../modules/configuration/index.ts";
 import type { AuthContext } from "../modules/session/index.ts";
-import { readAppSettings, readClientSubscriptionCatalog } from "../modules/subscription/index.ts";
+import { readClientSubscriptionCatalog } from "../modules/subscription/index.ts";
 import { beijingTimestamp } from "../shared/time.ts";
 
-export async function handleClientConfiguration(request: Request, env: Env, auth: AuthContext) {
+export async function handleClientConfiguration(request: Request, env: Env, auth: AuthContext, ctx?: BackendExecutionContext) {
   const url = new URL(request.url);
-  const result = await readClientSubscriptionCatalog(env, auth);
+  const [result, { settings }] = await Promise.all([
+    readClientSubscriptionCatalog(env, auth, ctx),
+    readAppSettingsRecord(env),
+  ]);
   return json({
     subscriptionVersions: result.subscriptionVersions,
     subscriptions: result.subscriptions.map((source) => ({
       ...source,
       url: `${url.origin}/api/subscription/${encodeURIComponent(source.id)}`,
     })),
-    settings: publicClientSettings(result.settings),
+    settings,
     generatedAt: beijingTimestamp(),
   });
 }
 
 export async function handleAppUpdate(env: Env) {
-  return json(publicAppUpdate(await readAppSettings(env)));
+  return json(await readAppUpdateSettings(env));
 }
 
 export async function handleRegistrationSettings(env: Env) {
-  const { registrationEnabled, requireAdminRegistrationCode } = await readAppSettings(env);
-  return json({ registrationEnabled, requireAdminRegistrationCode });
+  return json(await readRegistrationPolicy(env));
 }

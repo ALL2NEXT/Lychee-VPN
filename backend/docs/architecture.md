@@ -1,99 +1,43 @@
 # 后台源码架构
 
-后台是模块化单体。Worker 和 Linux 入口共享服务端应用与业务模块。管理界面使用原生 JavaScript ES Modules，页面资源在服务端应用的管理入口组合。
+后台是模块化单体。Cloudflare Worker 和 Linux 入口适配数据库及 HTTP 运行环境，业务代码、管理页面和 API 契约由两端共享。
 
-## 重构前后
-
-本次对比基线为 `ef80be74`。以下路径以 `backend/` 为根。
-
-| 范围 | 重构前 | 重构后 |
-| --- | --- | --- |
-| 服务端 | `src/{entry,app,middleware,modules,infrastructure,shared}/` | `server/{entry,app,middleware,modules,infrastructure,shared}/` |
-| 设备管理 | `src/modules/account/device/` 及安全路由 | `server/modules/device/` 负责设备和绑定，`security/` 负责封禁 |
-| Web 管理后台 | `src/admin-ui/{app,layout,pages,services,styles}/` | `admin-ui/{app,layout,modules,core,shared}/` |
-| 前后端协议 | 管理 API 路径分散定义 | `contracts/admin-api.ts` 持有共享路径 |
-| 工程验证 | `tests/` 和 Worker dry-run | `tests/`、`scripts/architecture/`、两种 Worker dry-run 与 Linux 构建 |
-
-```text
-backend/
-├── server/
-│   ├── entry/{worker,linux}/
-│   ├── app/
-│   ├── middleware/
-│   ├── modules/
-│   │   ├── account/          device/        security/      registration/
-│   │   ├── membership/       subscription/  traffic/       configuration/
-│   │   └── notification/     analytics/     system-log/
-│   ├── infrastructure/{storage,http,transport,runtime}/
-│   └── shared/
-├── admin-ui/
-│   ├── app/
-│   ├── layout/
-│   ├── modules/
-│   │   ├── dashboard/        account/       device/        security/
-│   │   ├── registration/     membership/    subscription/  configuration/
-│   │   └── notification/     analytics/     system-log/
-│   ├── core/{network,session}/
-│   └── shared/{components,styles,util}/
-├── contracts/
-├── migrations/
-├── tests/
-├── scripts/architecture/
-├── docs/
-└── serverless.js、Wrangler 配置、构建配置、schema.sql 和 deploy/
-```
-
-`entry/` 将 D1、KV 或 SQLite 适配为统一的 `Env`。`app/bootstrap.ts` 依次组装客户端加密传输、请求观测与业务路由。`middleware/` 将已解析的请求身份和日志草稿交给相应模块，并沿用入口的执行上下文。
-
-Worker 从 `serverless.js` 进入 `server/entry/worker/`。Linux 构建从 `server/entry/linux/server.ts` 生成 `dist/linux/server.mjs`，并复制订阅迁移。Wrangler 的构建钩子和 Linux 构建共用 `scripts/build-admin-ui.mjs`。esbuild 产出一个内嵌的浏览器模块脚本，`server/app/admin-ui.ts` 是服务端与页面资源的集成点。
-
-## 综合接口和事务
-
-- 管理端 `GET/PUT /<ADMIN_PATH>/api/state` 由 `server/app/admin-state.ts` 组装。订阅模块负责历史快照的 KV 双键、D1 导入与版本协调，配置模块负责设置字段归一化。页面的应用层汇总各模块表单，并按已有的草稿版本和保存顺序提交。
-- `GET /api/client` 由应用层组合订阅目录、访问授权和公开设置。`GET /api/app/update` 从同一快照读取配置。订阅正文下载在订阅模块独立校验当前设备及分组权限。
-- 注册将创建用户、消耗注册码、绑定设备、写入历史关联和签发会话放在一个 `db.batch` 中。登录确认密码后由设备模块在绑定批处理内签发会话。会话刷新通过条件更新和触发器同时轮换凭证和记录已使用的刷新哈希。管理员编辑用户资料与设备字段仍调用一个批处理。[客户端接口与升级步骤](client-auth.md)
-- VIP 兑换在一个批处理中核销卡密并延长账户有效期。安全上报和复核各自保留报告、账号标记或设备封禁的同批写入。仓储内的条件更新和 `changes()` 依赖原有语句顺序。
-- `server/infrastructure/storage/user-schema.ts` 持有用户库 v32 的引导和迁移，`schema.sql` 是供全新数据库使用的快照。`migrations/subscriptions/` 持有订阅库迁移。账户与设备、会话、流量和安全统计使用同一用户库中的 JOIN 或事务投影。
-
-## 文件迁移与拆分
-
-| 基线路径 | 当前归属 |
+| 路径 | 职责 |
 | --- | --- |
-| `src/entry/`、`src/app/`、`src/middleware/` | `server/` 下的同名目录。应用新增管理资源、综合状态与客户端配置的组装文件 |
-| `src/infrastructure/`、`src/shared/` | `server/` 下的同名目录。请求身份观测由 HTTP 请求工具迁入运行时观测，公共值工具承载存储标识和时间计算 |
-| `src/modules/account/account*.ts` | `server/modules/account/{routes,application,domain,repository,types}/`。登录、删除、资料、用户表和批量操作拆出应用流程与仓储 |
-| `src/modules/account/device/device.repository.ts` | `server/modules/device/` 的设备仓储、绑定服务、设备模型和公开接口。设备总表与历史关系查询从旧安全路由迁入设备模块 |
-| `src/modules/security/security.*.routes.ts`、`user-ip.repository.ts` | `server/modules/security/{routes,application,domain,repository}/`。集中客户端访问判定、风险上报、封禁复核和 IP 关联 |
-| `src/modules/registration/registration.*.routes.ts` | `server/modules/registration/{routes,application,domain,repository}/`。账号注册批处理和注册码查询分别由各自仓储维护 |
-| `src/modules/membership/membership.*.routes.ts` | `server/modules/membership/` 的卡密路由、服务和仓储 |
-| `src/modules/traffic/traffic.routes.ts` | `server/modules/traffic/` 的上报路由、服务、流量归一化和会话用量 UPSERT |
-| `src/modules/configuration/settings.*.ts`、`proxy-packages.routes.ts` | `server/modules/configuration/` 的设置策略与代理应用名单适配 |
-| `src/modules/subscription/{client.routes.ts,state.*.ts,subscription.*.ts,access,cache,format}` | `server/modules/subscription/` 的路由、目录及刷新流程、状态归一化、KV/D1 仓储、原格式转换器和上游请求适配。综合 HTTP 入口在 `server/app/` |
-| `src/modules/analytics/analytics.admin.routes.ts` | `server/modules/analytics/` 的聚合仓储、服务及路由。领域计算使用业务样本类型 |
-| `src/modules/notification/notification.service.ts` | `server/modules/notification/` 的公告规则、访问流程及通知仓储 |
-| `src/modules/system-log/system-log*.ts` | `server/modules/system-log/` 的记录策略、管理服务与日志存储。观测与调度经 `index.ts` 使用记录能力 |
-| `src/admin-ui/pages/{users,devices,registration-codes,vip-codes,subscriptions,settings,notifications,system-logs}/` | `admin-ui/modules/{account,device,registration,membership,subscription,configuration,notification,system-log}/`。VIP 片段在注册控制面板中组合 |
-| `src/admin-ui/pages/{dashboard,security,analytics}/` | `admin-ui/modules/` 下的同名模块。API 统计片段和样式归 `analytics/`，记录控制面板由应用组装 |
-| `src/admin-ui/{app/core.client.js,app/session.client.js,services/admin-api.client.js}` | `admin-ui/core/{network,session}/`、`app/session.client.js`、`shared/{util,components}/`。看板与日志状态移入业务模块 |
-| `src/admin-ui/{layout/panels.ts,styles/index.ts,app/scripts.ts}` | `admin-ui/app/{panels.ts,styles.ts,main.client.js}` 和 `scripts/build-admin-ui.mjs`。共享样式位于 `admin-ui/shared/styles/` |
-| 旧设置表单、配置填充与草稿脚本 | 字段读写归前端业务模块，综合状态及草稿保存归 `admin-ui/app/settings.client.js` |
-| `serverless.js`、`scripts/build-linux.mjs`、`tsconfig.json`、两份 Wrangler 配置 | 指向新入口和页面构建脚本。`tests/` 导入新路径并通过模块公开动作验证浏览器逻辑 |
+| `server/entry/worker/`、`serverless.js` | Worker 入口、D1 绑定适配、定时任务 |
+| `server/entry/linux/` | Node.js HTTP 服务、SQLite 连接、启动迁移及服务生命周期 |
+| `server/app/` | 客户端传输、业务路由、管理页面资源和多模块 API 组装 |
+| `server/middleware/` | 会话认证、请求级观测和身份关联 |
+| `server/modules/` | 账户、设备、会话、注册、会员、公告、流量、安全、订阅、配置、日志和统计 |
+| `server/infrastructure/`、`server/shared/` | 数据库契约、用户库 schema、加密传输、HTTP 和共享业务值 |
+| `admin-ui/` | Web 管理页面、模块状态、会话和浏览器构建 |
+| `contracts/` | 管理 API 的共享路径和其他线协议常量 |
+| `migrations/`、`schema.sql` | 订阅库和日志库迁移、空用户库的可执行 DDL |
+| `scripts/storage/` | 独立的备份、迁移、重试及核验工具 |
+| `scripts/architecture/`、`tests/` | 模块边界检查、业务回归和双环境验证 |
 
-## 已解决的问题
+`app/bootstrap.ts` 组装客户端加密传输、请求观测和业务路由。`app/admin-ui.ts` 集成管理页面。Wrangler 和 Linux 构建共用 `scripts/build-admin-ui.mjs`。Linux 产物包含 `dist/linux/server.mjs` 与订阅、日志两组迁移 SQL。
 
-初始扫描记录了 145 条架构诊断，其中包括 31 条分层方向、69 条私有路径、1 条前后端边界、26 条路由存储引用、17 条路由 SQL 调用及 1 条领域层数据库行类型引用。12 个路由文件执行 SQL。迁移将 SQL 和数据库行类型移入仓储，把设备身份、账号生命周期和安全授权按所有权拆开。浏览器交互通过模块初始化和绑定的 DOM 事件执行。
+## 数据库所有权
 
-模块所有权、公开接口、依赖图和检查规则见[模块边界](module-boundaries.md)。
+- `USERS_DB` 保存账号、设备、会话、注册、VIP、用户流量、用户 IP 关联、公告及应用设置。注册使用同一批处理核对当前策略、创建用户、核销注册码、绑定设备和签发会话。设备额度、会话刷新、账号复核和 VIP 兑换沿用各自的用户库事务。
+- `SUBSCRIPTIONS_DB` 保存分组、访问条件、来源、版本、正文分块、远程缓存和刷新租约。正文与新版本同批提交。目录只读取元数据，并调度已获授权的到期来源。订阅下载再次校验权限。
+- `LOGS_DB` 保存网络日志、详细正文和采集策略。请求观测复用同一份策略，日志故障由观测层隔离。用户 IP 关联独立采集及查询。
 
-## 验证结果
+`GET/PUT /<ADMIN_PATH>/api/state` 在应用层组合订阅目录与设置。管理前端按页面提交特定区块。应用配置更新以字段为单位，版本号与下载地址在同一行中更新。旧综合请求的跨库写入按订阅、设置顺序提交，客户端可以用相同请求重试未完成的保存。
 
-| 实际执行 | 结果 |
+Worker 通过 D1 主库直接执行查询及批处理。Linux 通过 SQLite WAL 和事务适配同一接口。用户库升级由独立工具或 Linux 启动处理。订阅和日志使用共享 SQL 迁移。迁移与部署说明涵盖完整表结构、正式切换和回滚。[存储与升级](storage.md) · [模块边界](module-boundaries.md)
+
+## 本次改动
+
+| 范围 | 文件 |
 | --- | --- |
-| `npm run architecture` | 通过。文件和模块依赖图均无循环 |
-| `npm test` | 69 项通过、0 项失败、0 项跳过。包含严格 TypeScript 检查、主 Worker dry-run、2 项架构规则自测和 3 项 C++ 与 WebCrypto 互通测试 |
-| `npm run build:tiered` | 通过。分层 Worker dry-run 包含当前 CONFIG 与 USERS_DB 绑定 |
-| 从仓库根目录用 `--config backend/wrangler*.jsonc` 分别执行 dry-run | 两种 Worker 配置均通过，管理资源从对应的后端目录构建 |
-| `npm run linux:build` | 通过。生成 `dist/linux/server.mjs` 与订阅迁移目录 |
-| 本地 Node.js 24 / SQLite 与无头 Edge 冒烟 | 通过。覆盖 schema v31 初始化、管理登录退出、看板、用户和设备筛选、日志分析、注册码使用记录、并发卡密核销、设置保存和跨页草稿 |
+| 应用配置和注册 | 新增 [configuration/settings.repository.ts](../server/modules/configuration/settings.repository.ts) 和 [configuration-schema.ts](../server/infrastructure/storage/configuration-schema.ts)。调整 [综合管理接口](../server/app/admin-state.ts)、[客户端配置接口](../server/app/client-configuration.ts)、[注册事务](../server/modules/registration/repository/registration.repository.ts) 及 [管理页面分区保存](../admin-ui/app/settings.client.js) |
+| 订阅 | 新增 [0012 正文快照迁移](../migrations/subscriptions/0012_subscription_snapshots.sql) 和 [正文仓储](../server/modules/subscription/repository/subscription-body.repository.ts)。重写 [目录仓储](../server/modules/subscription/repository/subscription.repository.ts)、[缓存仓储](../server/modules/subscription/repository/subscription-cache.repository.ts) 和 [刷新服务](../server/modules/subscription/application/subscription.service.ts) |
+| 日志与 IP 关联 | 新增 [日志库迁移](../migrations/logs/0001_system_logs.sql)。调整 [日志设置仓储](../server/modules/system-log/system-log-settings.repository.ts)、[日志仓储](../server/modules/system-log/system-log.repository.ts)、[请求观测](../server/middleware/observe-request.ts) 及 [用户 IP 仓储](../server/modules/security/repository/user-ip.repository.ts) |
+| 入口和部署 | 更新 [Worker 存储适配](../server/entry/worker/storage.ts)、[Linux 存储适配](../server/entry/linux/storage.ts)、[Linux 构建](../scripts/build-linux.mjs)、[主 Wrangler 配置](../wrangler.jsonc)、[分层配置](../wrangler.tiered.jsonc) 和 [GitHub Actions](../../.github/workflows/backend.yml) |
+| 迁移与验证 | 新增 [独立迁移工具](../scripts/storage/migrate.mjs)、[旧数据迁移测试](../tests/storage-migration.test.mjs) 和 [订阅存储测试](../tests/subscription-storage.test.mjs)。更新 [架构检查脚本](../scripts/architecture/check.mjs) 和 [Worker 数据库测试初始化](../tests/support/storage.mjs) |
 
-测试使用临时 D1、KV 和 SQLite 数据。Node/SQLite 运行验证在 Windows 主机完成。Ubuntu 上的 GitHub Actions 构建等待远端工作流触发，Cloudflare 发布及 Linux 主机部署属于当前本地验证范围之外的环境。
+## 工程验证
+
+`npm test` 运行模块边界检查、严格 TypeScript、主 Worker dry-run 和测试。GitHub Actions 在本地 D1 上试跑三个数据库的初始化，另外执行 `npm run build:tiered` 与 `npm run linux:build`。测试使用临时的 Miniflare D1 和 SQLite 数据，包括旧配置导入、完整性检查、断点重试、大文本分块、刷新并发、注册与会话、日志故障隔离和客户端传输。[后台检查工作流](../../.github/workflows/backend.yml)

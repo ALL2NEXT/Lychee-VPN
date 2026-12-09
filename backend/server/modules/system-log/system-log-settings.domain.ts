@@ -124,6 +124,8 @@ export function normalizeSystemLogRecordingSettings(value: unknown): SystemLogRe
     details.request && typeof details.request === "object" || details.outbound && typeof details.outbound === "object",
   );
   return {
+    recordingEnabled: stored.recordingEnabled !== false,
+    detailsEnabled: stored.detailsEnabled !== false,
     categories: {
       request: categories.request !== false,
       outbound: categories.outbound !== false,
@@ -175,6 +177,7 @@ export function isSystemLogScheduleActive(
 }
 
 export function isSystemLogEntryRecordingEnabled(settings: SystemLogRecordingSettings, entry: Pick<SystemLogDraft, "category" | "path" | "occurredAt">) {
+  if (!settings.recordingEnabled) return false;
   if (!SYSTEM_LOG_CATEGORIES.includes(entry.category)) return false;
   if (!settings.categories[entry.category]) return false;
   if (!isSystemLogEndpointRecordingEnabled(settings, entry.category, entry.path || "/")) return false;

@@ -15,14 +15,14 @@ export function createObservedEnv(
   env: Env,
   sink: (entry: SystemLogDraft) => void,
   userSink?: (identity: RequestUserIdentity) => void,
-  settings?: SystemLogRecordingSettings,
+  settings?: SystemLogRecordingSettings | null,
   taskSink?: (task: Promise<unknown>) => void,
 ): Env {
   return new Proxy(env, {
     get(target, property, receiver) {
       if (property === "__systemLogSink") return sink;
       if (property === "__systemLogTaskSink" && taskSink) return taskSink;
-      if (property === "__systemLogRecordingSettings" && settings) return settings;
+      if (property === "__systemLogRecordingSettings" && settings !== undefined) return settings;
       if (property === "__requestUserSink" && userSink) return userSink;
       return Reflect.get(target, property, receiver);
     },

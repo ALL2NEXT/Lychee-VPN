@@ -4,7 +4,7 @@ import { normalizeStoredUid } from "../../../shared/identifiers.ts";
 import { normalizeDeviceId } from "../../device/index.ts";
 import { normalizeClientIp } from "../../../infrastructure/http/client-ip.ts";
 import { beijingTimestamp } from "../../../shared/time.ts";
-import { ensureUserSchema } from "../../../infrastructure/storage/user-schema.ts";
+import { usersDb } from "../../../infrastructure/storage/user-schema.ts";
 
 interface UserIpLinkRow {
   parent_key: string;
@@ -38,7 +38,7 @@ export async function writeUserIpLink(
   const deviceId = normalizeDeviceId(identity.deviceId);
   if (!ip || !uid || !deviceId || !Number.isInteger(identity.userId) || identity.userId <= 0) return;
   try {
-    const db = await ensureUserSchema(env);
+    const db = usersDb(env);
     await db.prepare(
       `INSERT INTO user_ip_links_mb (
          user_id, user_uid, ip, first_seen_at, last_seen_at, last_device_id,
@@ -78,13 +78,7 @@ export async function readUserIpLinks(
     ? Math.min(200, Math.max(1, Math.floor(filters.limit!))) : 50;
   const offset = Number.isFinite(filters.offset)
     ? Math.min(1_000_000, Math.max(0, Math.floor(filters.offset!))) : 0;
-  const conditions = [
-    "category = 'request'",
-    "status BETWEEN 200 AND 299",
-    "ip <> ''",
-    "user_uid <> ''",
-    "device_id <> ''",
-  ];
+  const conditions: string[] = [];
   const bindings: string[] = [];
   if (ip) {
     conditions.push("ip = ?");
@@ -108,18 +102,10 @@ export async function readUserIpLinks(
     conditions.push(`(${searchConditions.join(" OR ")})`);
     bindings.push(`%${escapedSearch}%`, `%${escapedSearch}%`);
   }
-  const eligibleLogs = `eligible_logs AS (
-    SELECT id, ip, user_uid, device_id, occurred_at, path, identity_source
-    FROM system_logs_mb
-    WHERE ${conditions.join(" AND ")}
-  )`;
-  const aggregatedLogs = `aggregated_logs AS (
-    SELECT ip, user_uid, MIN(occurred_at) AS first_seen_at,
-      MAX(occurred_at) AS last_seen_at, COUNT(*) AS request_count,
-      SUM(CASE WHEN path LIKE '/api/subscription/%' THEN 1 ELSE 0 END) AS subscription_count,
-      SUM(CASE WHEN identity_source = 'login' THEN 1 ELSE 0 END) AS login_count
-    FROM eligible_logs
-    GROUP BY ip, user_uid
+  const eligibleLinks = `eligible_links AS (
+    SELECT ip, user_uid, first_seen_at, last_seen_at, last_device_id, request_count, subscription_count, login_count
+    FROM user_ip_links_mb
+    ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""}
   )`;
   const parentGroups = `parent_groups AS (
     SELECT ${parentKey} AS parent_key, COUNT(*) AS child_count,
@@ -128,49 +114,38 @@ export async function readUserIpLinks(
       SUM(login_count) AS group_login_count,
       MIN(first_seen_at) AS group_first_seen_at,
       MAX(last_seen_at) AS group_last_seen_at
-    FROM aggregated_logs
+    FROM eligible_links
     GROUP BY ${parentKey}
   )`;
-  const db = await ensureUserSchema(env);
+  const db = usersDb(env);
   const results = await db.batch([
     db.prepare(
-      `WITH ${eligibleLogs}, ${aggregatedLogs}, ${parentGroups}
+      `WITH ${eligibleLinks}, ${parentGroups}
        SELECT COUNT(*) AS group_count,
-         (SELECT COUNT(*) FROM aggregated_logs) AS relation_count,
-         (SELECT COUNT(DISTINCT ip) FROM aggregated_logs) AS ip_count,
-         (SELECT COUNT(DISTINCT user_uid) FROM aggregated_logs) AS user_count,
-         (SELECT COALESCE(SUM(request_count), 0) FROM aggregated_logs) AS request_count
+         (SELECT COUNT(*) FROM eligible_links) AS relation_count,
+         (SELECT COUNT(DISTINCT ip) FROM eligible_links) AS ip_count,
+         (SELECT COUNT(DISTINCT user_uid) FROM eligible_links) AS user_count,
+         (SELECT COALESCE(SUM(request_count), 0) FROM eligible_links) AS request_count
        FROM parent_groups`,
     ).bind(...bindings),
     db.prepare(
-      `WITH ${eligibleLogs}, ${aggregatedLogs}, latest_devices AS (
-         SELECT ip, user_uid, device_id,
-           ROW_NUMBER() OVER (
-             PARTITION BY ip, user_uid ORDER BY occurred_at DESC, id DESC
-           ) AS device_rank
-         FROM eligible_logs
-       ), ${parentGroups}, page_groups AS (
-         SELECT * FROM parent_groups
+      `WITH ${eligibleLinks}, ${parentGroups}, page_groups AS (
+         SELECT parent_key, child_count, group_request_count, group_subscription_count,
+           group_login_count, group_first_seen_at, group_last_seen_at
+         FROM parent_groups
          ORDER BY group_last_seen_at DESC, parent_key ASC LIMIT ? OFFSET ?
        )
        SELECT page_groups.parent_key, page_groups.child_count,
          page_groups.group_request_count, page_groups.group_subscription_count,
          page_groups.group_login_count, page_groups.group_first_seen_at,
-         page_groups.group_last_seen_at,
-         aggregated_logs.ip, aggregated_logs.user_uid, users_mb.nickname,
-         users_mb.status AS account_status, aggregated_logs.first_seen_at,
-         aggregated_logs.last_seen_at, latest_devices.device_id AS last_device_id,
-         aggregated_logs.request_count, aggregated_logs.subscription_count,
-         aggregated_logs.login_count
+         page_groups.group_last_seen_at, links.ip, links.user_uid, users_mb.nickname,
+         users_mb.status AS account_status, links.first_seen_at, links.last_seen_at, links.last_device_id,
+         links.request_count, links.subscription_count, links.login_count
        FROM page_groups
-       JOIN aggregated_logs ON aggregated_logs.${parentKey} = page_groups.parent_key
-       LEFT JOIN latest_devices ON latest_devices.ip = aggregated_logs.ip
-         AND latest_devices.user_uid = aggregated_logs.user_uid
-         AND latest_devices.device_rank = 1
-       LEFT JOIN users_mb ON users_mb.uid = aggregated_logs.user_uid
+       JOIN eligible_links links ON links.${parentKey} = page_groups.parent_key
+       LEFT JOIN users_mb ON users_mb.uid = links.user_uid
        ORDER BY page_groups.group_last_seen_at DESC, page_groups.parent_key ASC,
-         aggregated_logs.request_count DESC, aggregated_logs.last_seen_at DESC,
-         aggregated_logs.user_uid ASC, aggregated_logs.ip ASC`,
+         links.request_count DESC, links.last_seen_at DESC, links.user_uid ASC, links.ip ASC`,
     ).bind(...bindings, limit, offset),
   ]);
   const stats = results[0].results?.[0] as Record<string, number | null> | undefined;

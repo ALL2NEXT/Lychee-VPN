@@ -1,6 +1,6 @@
 import type { Env } from "../../infrastructure/runtime/env.ts";
 import type { Database } from "../../infrastructure/storage/contracts.ts";
-import { ensureUserSchema } from "../../infrastructure/storage/user-schema.ts";
+import { usersDb } from "../../infrastructure/storage/user-schema.ts";
 import { isFutureTimestamp } from "../../shared/time.ts";
 import {
   hashSecret, isOpaqueToken, issueOpaqueSecret, issueTokens, LAST_USE_INTERVAL_MS, SESSION_TTL_MS,
@@ -82,7 +82,7 @@ function sessionError(row: SessionRow, now: number) {
 
 export async function authenticateAccessToken(env: Env, token: string) {
   if (!isOpaqueToken(token)) return { error: "invalid_access_token" } as const;
-  const db = await ensureUserSchema(env);
+  const db = usersDb(env);
   const row = await findSession(db, "access", await hashSecret(token));
   if (!row) return { error: "invalid_access_token" } as const;
   const now = Date.now();
@@ -106,7 +106,7 @@ export async function authenticateAccessToken(env: Env, token: string) {
 
 export async function refreshSession(env: Env, token: unknown) {
   if (!isOpaqueToken(token)) return { error: "invalid_refresh_token" } as const;
-  const db = await ensureUserSchema(env);
+  const db = usersDb(env);
   const hash = await hashSecret(token);
   const row = await findSession(db, "refresh", hash);
   if (!row) return detectRefreshReplay(db, hash);
@@ -133,7 +133,7 @@ async function detectRefreshReplay(db: Database, hash: string) {
 }
 
 export async function logoutSession(env: Env, id: string) {
-  await revoke(await ensureUserSchema(env), id, new Date().toISOString(), "logout");
+  await revoke(usersDb(env), id, new Date().toISOString(), "logout");
 }
 
 export async function rateLimitAuth(env: Env, path: string, ip: string, limit: number) {
@@ -142,10 +142,10 @@ export async function rateLimitAuth(env: Env, path: string, ip: string, limit: n
   const start = Math.floor(now / windowMs) * windowMs;
   const end = start + windowMs;
   const key = `${path}:${await hashSecret(ip || "unknown")}`;
-  const allowed = await recordRateLimit(await ensureUserSchema(env), key, start, end, limit);
+  const allowed = await recordRateLimit(usersDb(env), key, start, end, limit);
   return allowed ? 0 : Math.ceil((end - now) / 1_000);
 }
 
 export async function pruneSessionData(env: Env) {
-  if (env.USERS_DB) await pruneSessions(await ensureUserSchema(env), Date.now());
+  if (env.USERS_DB) await pruneSessions(usersDb(env), Date.now());
 }

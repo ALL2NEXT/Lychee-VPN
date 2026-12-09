@@ -1,6 +1,6 @@
 import type { Env } from "../../infrastructure/runtime/env.ts";
 import type { Database, PreparedStatement } from "../../infrastructure/storage/contracts.ts";
-import { ensureUserSchema } from "../../infrastructure/storage/user-schema.ts";
+import { usersDb } from "../../infrastructure/storage/user-schema.ts";
 import { beijingTimestamp } from "../../shared/time.ts";
 import { normalizeDeviceLoginPolicy, normalizeDeviceProfile } from "./device.domain.ts";
 import { readDeviceBindingStatus, updateBoundDevice, writeLoginBinding } from "./device.repository.ts";
@@ -13,7 +13,7 @@ import {
 import type { AccountDeviceInfo, DeviceProfile } from "./device.types.ts";
 
 export async function readDeviceStatus(env: Env, deviceId: string) {
-  return readDeviceBindingStatus(await ensureUserSchema(env), deviceId);
+  return readDeviceBindingStatus(usersDb(env), deviceId);
 }
 
 export async function listAccountDevices(
@@ -22,7 +22,7 @@ export async function listAccountDevices(
   currentDeviceRowId: number,
 ): Promise<AccountDeviceInfo[]> {
   return readActiveSessionDevices(
-    await ensureUserSchema(env), userId, currentDeviceRowId, new Date().toISOString(),
+    usersDb(env), userId, currentDeviceRowId, new Date().toISOString(),
   );
 }
 
@@ -42,56 +42,56 @@ export function bindLoginDevice(
 }
 
 export async function readLoginQuota(env: Env, userId: number, deviceId: string) {
-  return readQuota(await ensureUserSchema(env), userId, deviceId, new Date().toISOString());
+  return readQuota(usersDb(env), userId, deviceId, new Date().toISOString());
 }
 
 export async function readDeviceSessions(
   env: Env, userId: number, currentDeviceRowId = 0, excludedDeviceId = "",
 ) {
   return readActiveSessionDevices(
-    await ensureUserSchema(env), userId, currentDeviceRowId, new Date().toISOString(), excludedDeviceId,
+    usersDb(env), userId, currentDeviceRowId, new Date().toISOString(), excludedDeviceId,
   );
 }
 
 export async function getDeviceLoginPolicy(env: Env) {
-  return readPolicy(await ensureUserSchema(env));
+  return readPolicy(usersDb(env));
 }
 
 export async function saveDeviceLoginPolicy(env: Env, value: unknown) {
   const policy = normalizeDeviceLoginPolicy(value);
   if (!policy) return false;
-  return writePolicy(await ensureUserSchema(env), policy, new Date().toISOString());
+  return writePolicy(usersDb(env), policy, new Date().toISOString());
 }
 
 export async function saveUserDeviceLimit(env: Env, userId: number, maxDevices: number | null) {
-  return writeUserDeviceLimitOverride(await ensureUserSchema(env), userId, maxDevices, new Date().toISOString());
+  return writeUserDeviceLimitOverride(usersDb(env), userId, maxDevices, new Date().toISOString());
 }
 
 export async function getUserDeviceLimitOverride(env: Env, userId: number) {
-  return readUserDeviceLimitOverride(await ensureUserSchema(env), userId);
+  return readUserDeviceLimitOverride(usersDb(env), userId);
 }
 
 export async function revokeUserDeviceSessions(env: Env, userId: number, deviceRowId: number, reason = "admin_revoke") {
   return revokeDeviceSessionsFromDb(
-    await ensureUserSchema(env), userId, deviceRowId, new Date().toISOString(), reason,
+    usersDb(env), userId, deviceRowId, new Date().toISOString(), reason,
   );
 }
 
 export async function revokeUserSessions(env: Env, userId: number, reason = "admin_revoke") {
   return revokeOtherDeviceSessionsFromDb(
-    await ensureUserSchema(env), userId, 0, new Date().toISOString(), reason,
+    usersDb(env), userId, 0, new Date().toISOString(), reason,
   );
 }
 
 export async function revokeOwnDeviceSessions(env: Env, userId: number, deviceRowId: number) {
   return revokeDeviceSessionsFromDb(
-    await ensureUserSchema(env), userId, deviceRowId, new Date().toISOString(), "remote_logout",
+    usersDb(env), userId, deviceRowId, new Date().toISOString(), "remote_logout",
   );
 }
 
 export async function revokeOwnOtherDeviceSessions(env: Env, userId: number, currentDeviceRowId: number) {
   return revokeOtherDeviceSessionsFromDb(
-    await ensureUserSchema(env), userId, currentDeviceRowId, new Date().toISOString(), "remote_logout",
+    usersDb(env), userId, currentDeviceRowId, new Date().toISOString(), "remote_logout",
   );
 }
 
@@ -137,6 +137,6 @@ export async function syncUserDevice(
   profile: DeviceProfile,
 ) {
   return updateBoundDevice(
-    await ensureUserSchema(env), userId, deviceRowId, deviceId, normalizeDeviceProfile(profile), beijingTimestamp(),
+    usersDb(env), userId, deviceRowId, deviceId, normalizeDeviceProfile(profile), beijingTimestamp(),
   );
 }

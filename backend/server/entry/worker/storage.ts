@@ -1,20 +1,19 @@
 import type {
-  ConfigStore,
   Database,
-  DatabaseExecResult,
   DatabaseResult,
   PreparedStatement,
 } from "../../infrastructure/storage/contracts.ts";
 
 class CloudflarePreparedStatement implements PreparedStatement {
-  constructor(private readonly statement: D1PreparedStatement) {}
+  constructor(private readonly database: D1Database, private readonly statement: D1PreparedStatement) {}
 
-  nativeStatement() {
+  nativeStatement(database: D1Database) {
+    if (database !== this.database) throw new TypeError("cloudflare_batch_received_foreign_statement");
     return this.statement;
   }
 
   bind(...values: unknown[]): PreparedStatement {
-    return new CloudflarePreparedStatement(this.statement.bind(...values));
+    return new CloudflarePreparedStatement(this.database, this.statement.bind(...values));
   }
 
   first<T = Record<string, unknown>>(columnName?: string): Promise<T | null> {
@@ -38,7 +37,7 @@ class CloudflareDatabase implements Database {
   constructor(private readonly database: D1Database) {}
 
   prepare(query: string): PreparedStatement {
-    return new CloudflarePreparedStatement(this.database.prepare(query));
+    return new CloudflarePreparedStatement(this.database, this.database.prepare(query));
   }
 
   async batch<T = unknown>(statements: PreparedStatement[]): Promise<DatabaseResult<T>[]> {
@@ -46,7 +45,7 @@ class CloudflareDatabase implements Database {
       if (!(statement instanceof CloudflarePreparedStatement)) {
         throw new TypeError("cloudflare_batch_received_foreign_statement");
       }
-      return statement.nativeStatement();
+      return statement.nativeStatement(this.database);
     });
     const results = await this.database.batch<T>(nativeStatements);
     return results.map((result) => ({
@@ -54,47 +53,9 @@ class CloudflareDatabase implements Database {
       meta: { changes: result.meta.changes },
     }));
   }
-
-  exec(query: string): Promise<DatabaseExecResult> {
-    return this.database.exec(query);
-  }
-}
-
-class CloudflareConfigStore implements ConfigStore {
-  constructor(private readonly namespace: KVNamespace) {}
-
-  get(key: string): Promise<string | null>;
-  get<T = unknown>(key: string, type: "json"): Promise<T | null>;
-  get<T = unknown>(key: string, type?: "json"): Promise<string | T | null> {
-    return type === "json"
-      ? this.namespace.get<T>(key, "json")
-      : this.namespace.get(key, "text");
-  }
-
-  put(key: string, value: string, options?: { expiration?: number; expirationTtl?: number }) {
-    return this.namespace.put(key, value, options);
-  }
-
-  delete(key: string) {
-    return this.namespace.delete(key);
-  }
-
-  async listKeys(prefix: string) {
-    const keys: string[] = [];
-    let cursor: string | undefined;
-    do {
-      const page = await this.namespace.list({ prefix, cursor, limit: 1000 });
-      keys.push(...page.keys.map((key) => key.name));
-      cursor = page.list_complete ? undefined : page.cursor;
-    } while (cursor);
-    return keys;
-  }
 }
 
 export interface WorkerBindings extends Omit<Partial<CloudflareBindings>, "SERVICE_NAME"> {
-  CONFIG?: KVNamespace;
-  USERS_DB?: D1Database;
-  SUBSCRIPTIONS_DB?: D1Database;
   ADMIN_PATH?: string;
   ADMIN_TOKEN?: string;
   SERVICE_NAME?: string;
@@ -103,11 +64,11 @@ export interface WorkerBindings extends Omit<Partial<CloudflareBindings>, "SERVI
 
 export function createWorkerEnv(bindings: WorkerBindings) {
   return {
-    ...(bindings.CONFIG ? { CONFIG: new CloudflareConfigStore(bindings.CONFIG) } : {}),
     ...(bindings.USERS_DB ? { USERS_DB: new CloudflareDatabase(bindings.USERS_DB) } : {}),
     ...(bindings.SUBSCRIPTIONS_DB
       ? { SUBSCRIPTIONS_DB: new CloudflareDatabase(bindings.SUBSCRIPTIONS_DB) }
       : {}),
+    ...(bindings.LOGS_DB ? { LOGS_DB: new CloudflareDatabase(bindings.LOGS_DB) } : {}),
     ADMIN_PATH: bindings.ADMIN_PATH,
     ADMIN_TOKEN: bindings.ADMIN_TOKEN,
     SERVICE_NAME: bindings.SERVICE_NAME,

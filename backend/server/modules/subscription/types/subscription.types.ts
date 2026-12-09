@@ -6,8 +6,7 @@ export interface SubscriptionSource {
   id: string;
   name: string;
   url: string;
-  sourceType?: "url" | "content";
-  contentKey?: string;
+  sourceType: "url" | "content";
   enabled: boolean;
   updateEnabled: boolean;
   cacheMinutes: number;

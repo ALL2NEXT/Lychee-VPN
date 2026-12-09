@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { initializeWorkerDatabases, workerDatabases } from "./support/storage.mjs";
 
 test("客户端按会话获取可用订阅，下载时再次校验完整权限", async (t) => {
   const buildDir = fileURLToPath(new URL("../.wrangler/build/", import.meta.url));
@@ -17,19 +19,11 @@ test("客户端按会话获取可用订阅，下载时再次校验完整权限",
     ],
     compatibilityDate: "2026-08-14",
     compatibilityFlags: ["nodejs_compat"],
-    kvNamespaces: ["CONFIG"],
-    d1Databases: ["USERS_DB", "SUBSCRIPTIONS_DB"],
+    d1Databases: workerDatabases,
     bindings: { ADMIN_PATH: "local-admin", ADMIN_TOKEN: "local-test-token" },
   }));
   t.after(() => mf.dispose());
-
-  const subscriptionsDb = await mf.getD1Database("SUBSCRIPTIONS_DB");
-  const migrationsDir = fileURLToPath(new URL("../migrations/subscriptions/", import.meta.url));
-  for (const file of readdirSync(migrationsDir).filter((name) => name.endsWith(".sql")).sort()) {
-    const statements = readFileSync(join(migrationsDir, file), "utf8").split(";")
-      .map((sql) => sql.trim()).filter(Boolean);
-    await subscriptionsDb.batch(statements.map((sql) => subscriptionsDb.prepare(sql)));
-  }
+  await initializeWorkerDatabases(mf);
 
   async function call(path, { method = "GET", body, admin = false, accessToken, status = 200 } = {}) {
     const response = await mf.dispatchFetch("https://worker.test" + path, {
@@ -141,5 +135,25 @@ test("客户端按会话获取可用订阅，下载时再次校验完整权限",
     assert.equal(empty.settings.websiteUrl, "https://example.com");
     assert.equal(Object.hasOwn(empty, "notice"), false);
     assert.equal(Object.hasOwn(empty, "appUpdate"), false);
+  });
+
+  await t.test("Worker D1 stores a subscription larger than a D1 row and returns intact UTF-8", async () => {
+    const uri = "vless://id@example.com:443#";
+    const partBytes = 1024 * 1024;
+    const large = uri + "a".repeat(partBytes - uri.length - 1) + "🙂" + "b".repeat(partBytes - 3);
+    await call("/local-admin/api/state", {
+      method: "PUT", admin: true,
+      body: { subscriptionGroups: [{ id: "large", subscriptions: [{ id: "101", content: large }] }] },
+    });
+    const catalog = await list(humanToken);
+    assert.equal(catalog.subscriptionVersions["101"], 1);
+    const response = await call("/api/subscription/101", { accessToken: humanToken });
+    const digest = (value) => createHash("sha256").update(value).digest("hex");
+    assert.equal(digest(response.data), digest(large));
+    const db = await mf.getD1Database("SUBSCRIPTIONS_DB");
+    const chunks = await db.prepare(
+      "SELECT length(CAST(content AS BLOB)) AS size FROM subscription_body_parts WHERE source_id = '101' ORDER BY part_index",
+    ).all();
+    assert.deepEqual(chunks.results.map((chunk) => chunk.size), [partBytes - 1, partBytes, 1]);
   });
 });

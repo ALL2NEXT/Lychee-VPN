@@ -1,5 +1,6 @@
 import type { Env } from "../runtime/env.ts";
 import type { Database } from "./contracts.ts";
+import { CONFIGURATION_SCHEMA_STATEMENTS } from "./configuration-schema.ts";
 
 import { beijingTimestamp } from "../../shared/time.ts";
 
@@ -48,14 +49,6 @@ const VIP_ACTIVATION_CODE_SCHEMA = `CREATE TABLE IF NOT EXISTS vip_activation_co
 )`;
 const VIP_ACTIVATION_CODE_INDEX = `CREATE INDEX IF NOT EXISTS idx_vip_activation_codes_mb_status
   ON vip_activation_codes_mb(used_at, created_at DESC, id DESC)`;
-const SYSTEM_LOG_PAYLOADS_SCHEMA = `CREATE TABLE IF NOT EXISTS system_log_payload_parts_mb (
-  log_id TEXT NOT NULL,
-  occurred_at TEXT NOT NULL,
-  part_index INTEGER NOT NULL CHECK (part_index >= 0),
-  part_count INTEGER NOT NULL CHECK (part_count > 0),
-  content TEXT NOT NULL,
-  PRIMARY KEY (log_id, part_index)
-)`;
 const SYSTEM_LOG_PAYLOADS_SCHEMA_LEGACY = `CREATE TABLE IF NOT EXISTS system_log_payload_parts_mb (
   request_id TEXT NOT NULL,
   occurred_at TEXT NOT NULL,
@@ -149,7 +142,11 @@ const USER_EMAIL_REQUIRED_TRIGGERS = [
    BEGIN SELECT RAISE(ABORT, 'user_email_required'); END`,
 ];
 
-export const USER_SCHEMA_VERSION = 36;
+export const USER_SCHEMA_VERSION = 37;
+const CLIENT_TRANSPORT_SCHEMA_STATEMENTS = [
+  `CREATE TABLE IF NOT EXISTS client_transport_nonces (id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_client_transport_nonces_expiry ON client_transport_nonces(expires_at)`,
+];
 const DEVICE_LOGIN_LIMIT_SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS device_login_policy_mb (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -385,36 +382,6 @@ export const USER_SCHEMA_STATEMENTS = [
     ON user_usage_mb(user_id, ended_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_user_usage_mb_day_user
     ON user_usage_mb(usage_day, user_id)`,
-  `CREATE TABLE IF NOT EXISTS system_logs_mb (
-    id INTEGER PRIMARY KEY,
-    log_id TEXT NOT NULL DEFAULT '',
-    host TEXT NOT NULL DEFAULT '',
-    occurred_at TEXT NOT NULL,
-    category TEXT NOT NULL CHECK (category IN ('request', 'outbound')),
-    request_id TEXT NOT NULL DEFAULT '',
-    actor TEXT NOT NULL DEFAULT '',
-    method TEXT NOT NULL DEFAULT '',
-    path TEXT NOT NULL DEFAULT '',
-    status INTEGER,
-    duration_ms INTEGER,
-    ip TEXT NOT NULL DEFAULT '',
-    user_uid TEXT NOT NULL DEFAULT '',
-    device_id TEXT NOT NULL DEFAULT '',
-    identity_source TEXT NOT NULL DEFAULT '',
-    user_agent TEXT NOT NULL DEFAULT '',
-    message TEXT NOT NULL,
-    details TEXT NOT NULL DEFAULT ''
-  )`,
-  `CREATE INDEX IF NOT EXISTS idx_system_logs_mb_occurred
-    ON system_logs_mb(occurred_at DESC, id DESC)`,
-  `CREATE INDEX IF NOT EXISTS idx_system_logs_mb_category_occurred
-    ON system_logs_mb(category, occurred_at DESC, id DESC)`,
-  SYSTEM_LOG_REQUEST_INDEX,
-  SYSTEM_LOG_LOG_ID_INDEX,
-  SYSTEM_LOG_PAYLOADS_SCHEMA,
-  SYSTEM_LOG_PAYLOADS_INDEX,
-  SYSTEM_LOG_USER_INDEX,
-  SYSTEM_LOG_IP_INDEX,
   ...NOTIFICATION_SCHEMA_STATEMENTS,
   ...USER_IP_LINKS_SCHEMA_STATEMENTS,
   CLIENT_SECURITY_REPORTS_SCHEMA,
@@ -423,6 +390,8 @@ export const USER_SCHEMA_STATEMENTS = [
   ...USER_SESSION_LIFECYCLE_STATEMENTS,
   ...API_RATE_LIMIT_SCHEMA_STATEMENTS,
   ...DEVICE_LOGIN_LIMIT_SCHEMA_STATEMENTS,
+  ...CONFIGURATION_SCHEMA_STATEMENTS,
+  ...CLIENT_TRANSPORT_SCHEMA_STATEMENTS,
   `INSERT OR IGNORE INTO app_schema_mb (component, version, applied_at)
     VALUES ('users', ${USER_SCHEMA_VERSION}, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`,
 ];
@@ -681,58 +650,35 @@ export const USER_SCHEMA_MIGRATIONS: Record<number, string[]> = {
     `UPDATE system_logs_mb SET log_id = 'legacy-' || id WHERE log_id = ''`,
     `ALTER TABLE system_logs_mb ADD COLUMN host TEXT NOT NULL DEFAULT ''`,
     SYSTEM_LOG_LOG_ID_INDEX,
-    // 旧详情按共享 request_id 关联，无法安全区分同一请求下的多条日志。
-    `DELETE FROM system_log_payload_parts_mb`,
-    `ALTER TABLE system_log_payload_parts_mb RENAME COLUMN request_id TO log_id`,
+    // 旧详情仍按 request_id 保存，由独立迁移工具核实关联关系。
   ],
+  37: [...CONFIGURATION_SCHEMA_STATEMENTS, ...CLIENT_TRANSPORT_SCHEMA_STATEMENTS],
 };
-let userSchemaReady = false;
-let userSchemaInitialization: Promise<number> | null = null;
 
 export function usersDb(env: Env) {
-  if (!env.USERS_DB) throw new Error("Missing D1 binding USERS_DB");
+  if (!env.USERS_DB) throw new Error("Missing database USERS_DB");
   return env.USERS_DB;
 }
 
-export async function ensureUserSchema(env: Env) {
-  const db = usersDb(env);
-  if (userSchemaReady) return db;
-  await initializeUserSchema(env);
-  return db;
-}
-
-export async function initializeUserSchema(env: Env) {
-  const db = usersDb(env);
-  if (userSchemaReady) return USER_SCHEMA_VERSION;
-  if (!userSchemaInitialization) {
-    userSchemaInitialization = initializeUserSchemaDatabase(db);
-  }
+export async function readUserSchemaVersion(db: Database) {
   try {
-    const version = await userSchemaInitialization;
-    userSchemaReady = true;
-    return version;
+    const schema = await db.prepare(
+      "SELECT version FROM app_schema_mb WHERE component = 'users'",
+    ).first<{ version: number }>();
+    return schema?.version ?? null;
   } catch (error) {
-    userSchemaInitialization = null;
-    throw error;
+    const message = String(error instanceof Error ? error.message : error);
+    if (!/no such table[^]*app_schema_mb/i.test(message)) throw error;
+    return null;
   }
 }
 
 export async function initializeUserSchemaDatabase(db: Database) {
   await restoreUsageCompatibilityColumns(db);
 
-  let schema;
-  try {
-    schema = await db.prepare(
-      "SELECT version FROM app_schema_mb WHERE component = 'users'",
-    ).first<{ version: number }>();
-  } catch (error) {
-    const message = String(error instanceof Error ? error.message : error);
-    if (!/no such table[^]*app_schema_mb/i.test(message)) throw error;
-    schema = null;
-  }
-
-  if (schema) {
-    let version = Number(schema.version);
+  const currentVersion = await readUserSchemaVersion(db);
+  if (currentVersion !== null) {
+    let version = Number(currentVersion);
     if (!Number.isInteger(version) || version < 1 || version > USER_SCHEMA_VERSION) {
       throw new Error("users_db_schema_version_mismatch");
     }

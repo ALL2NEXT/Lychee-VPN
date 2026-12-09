@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { initializeWorkerDatabases, workerDatabases } from "./support/storage.mjs";
 
 const password = "sample-password-123";
 const device = (value) => createHash("sha256").update(value).digest("hex");
@@ -53,11 +54,11 @@ test("device login quotas, challenge completion, session lists and admin control
     ],
     compatibilityDate: "2026-08-14",
     compatibilityFlags: ["nodejs_compat"],
-    kvNamespaces: ["CONFIG"],
-    d1Databases: ["USERS_DB"],
+    d1Databases: workerDatabases,
     bindings: { ADMIN_PATH: "local-admin", ADMIN_TOKEN: "sample-admin-key" },
   }));
   t.after(() => worker.dispose());
+  await initializeWorkerDatabases(worker);
   const db = await worker.getD1Database("USERS_DB");
   const call = dispatcher((...args) => worker.dispatchFetch(...args));
   const api = accountApi(call);

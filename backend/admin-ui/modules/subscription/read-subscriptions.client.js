@@ -6,7 +6,6 @@ function readSubscriptionSource(row, index) {
     const content = row.querySelector('[data-field="content"]').value.trim();
     return {
       id: row.dataset.sourceId || undefined,
-      contentKey: row.dataset.contentKey || undefined,
       name: row.querySelector('[data-field="name"]').value.trim() || '订阅' + (index + 1),
       url: sourceType === 'url' ? url : '',
       sourceType: sourceType,

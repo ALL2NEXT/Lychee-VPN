@@ -1,66 +1,20 @@
 import assert from "node:assert/strict";
-import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import { openSqliteDatabase } from "../server/entry/linux/storage.ts";
 import test from "node:test";
 import { observeRequest } from "../server/middleware/observe-request.ts";
 import { MAX_SYSTEM_LOG_BODY_BYTES, captureHttpRequest, captureHttpResponse, outboundTargetPath } from "../server/infrastructure/runtime/http-capture.ts";
-import { initializeUserSchemaDatabase, USER_SCHEMA_STATEMENTS, USER_SCHEMA_VERSION } from "../server/infrastructure/storage/user-schema.ts";
+import { initializeUserSchemaDatabase, USER_SCHEMA_MIGRATIONS, USER_SCHEMA_STATEMENTS } from "../server/infrastructure/storage/user-schema.ts";
 import { isSystemLogEntryRecordingEnabled, normalizeSystemLogRecordingSettings } from "../server/modules/system-log/system-log-settings.domain.ts";
 import { readSystemLogPayload, readSystemLogs, deleteSystemLogs, deleteAllSystemLogs } from "../server/modules/system-log/system-log.repository.ts";
 import { observedFetch } from "../server/modules/system-log/observed-fetch.ts";
 import { writeSystemLogs } from "../server/modules/system-log/system-log.service.ts";
 import { readSystemLogRecordingSettings, updateSystemLogSettings } from "../server/modules/system-log/system-log-settings.service.ts";
 
-class SqliteStatement {
-  constructor(database, sql, values = []) { this.database = database; this.sql = sql; this.values = values; }
-  bind(...values) { return new SqliteStatement(this.database, this.sql, values); }
-  async first(column) {
-    const row = this.database.prepare(this.sql).get(...this.values) || null;
-    return column && row ? row[column] : row;
-  }
-  async all() { return { results: this.database.prepare(this.sql).all(...this.values) }; }
-  async run() {
-    const result = this.database.prepare(this.sql).run(...this.values);
-    return { results: [], meta: { changes: Number(result.changes) || 0 } };
-  }
-}
-
-class SqliteDatabase {
-  constructor(database) { this.database = database; }
-  prepare(sql) { return new SqliteStatement(this.database, sql); }
-  async batch(statements) {
-    this.database.exec("BEGIN");
-    try {
-      const results = [];
-      for (const statement of statements) results.push(await statement.run());
-      this.database.exec("COMMIT");
-      return results;
-    } catch (error) {
-      this.database.exec("ROLLBACK");
-      throw error;
-    }
-  }
-  async exec(sql) { this.database.exec(sql); return { count: 0, duration: 0 }; }
-}
-
-function memoryConfig(initial = new Map()) {
-  return {
-    values: initial,
-    async get(key, type) {
-      const value = initial.get(key);
-      if (value == null) return null;
-      return type === "json" ? JSON.parse(value) : value;
-    },
-    async put(key, value) { initial.set(key, value); },
-    async delete(key) { initial.delete(key); },
-    async listKeys(prefix) { return Array.from(initial.keys()).filter((key) => key.startsWith(prefix)).sort(); },
-  };
-}
-
-function createDatabase() {
-  const sqlite = new DatabaseSync(":memory:");
-  sqlite.exec("PRAGMA foreign_keys = ON");
-  for (const statement of USER_SCHEMA_STATEMENTS) sqlite.exec(statement);
-  return { sqlite, adapter: new SqliteDatabase(sqlite) };
+function createUserDatabase() {
+  const adapter = openSqliteDatabase(":memory:");
+  for (const sql of USER_SCHEMA_STATEMENTS) adapter.database.exec(sql);
+  return adapter;
 }
 
 const details = {
@@ -69,12 +23,62 @@ const details = {
 };
 const DETAIL_KEYS = Object.keys(details);
 
+test("Request-scoped policy is reused for inbound and outbound logging and isolates database failures", async (t) => {
+  const LOGS_DB = openSqliteDatabase(":memory:");
+  t.after(() => LOGS_DB.close());
+  LOGS_DB.database.exec(readFileSync(new URL("../migrations/logs/0001_system_logs.sql", import.meta.url), "utf8"));
+  const env = { LOGS_DB };
+  await updateSystemLogSettings(env, { category: "outbound", detail: "responseBody", enabled: true });
+  await updateSystemLogSettings(env, { category: "request", detail: "responseBody", enabled: true });
+  const upstream = t.mock.method(globalThis, "fetch", async () => new Response("upstream"));
+  let reads = 0;
+  let failRead = false;
+  let stallRead = false;
+  const db = {
+    prepare(sql) {
+      if (sql.includes("SELECT recording_enabled")) {
+        reads++;
+        if (failRead) throw new Error("settings unavailable");
+      }
+      return LOGS_DB.prepare(sql);
+    },
+    batch(statements) {
+      return stallRead ? new Promise(() => {}) : LOGS_DB.batch(statements);
+    },
+  };
+  const dispatch = async (_request, observed) => {
+    assert.equal(await (await observedFetch(observed, "https://fixture.example/")).text(), "upstream");
+    return new Response("business response");
+  };
+  const request = () => new Request("https://fixture.example/api");
+  const run = () => observeRequest(request(), { LOGS_DB: db }, dispatch);
+  assert.equal(await (await run()).text(), "business response");
+  assert.equal(reads, 1);
+  assert.equal((await readSystemLogs(env)).total, 2);
+  failRead = true;
+  assert.equal(await (await run()).text(), "business response");
+  assert.equal(reads, 2);
+  assert.equal((await readSystemLogs(env)).total, 2);
+  failRead = false;
+  stallRead = true;
+  assert.equal(await (await run()).text(), "business response");
+  assert.equal(reads, 3);
+  stallRead = false;
+  LOGS_DB.database.exec("DROP TABLE system_log_payload_parts_mb");
+  t.mock.method(console, "error", () => undefined);
+  assert.equal(await (await run()).text(), "business response");
+  assert.equal(reads, 4);
+  assert.equal(upstream.mock.callCount(), 4);
+  assert.equal((await readSystemLogs(env)).total, 2);
+});
+
 test("入站与出站网络日志共用配置、采集、详情存储和删除流程", async (t) => {
-  const { sqlite, adapter } = createDatabase();
-  const config = memoryConfig();
-  const env = { CONFIG: config, USERS_DB: adapter };
-  await initializeUserSchemaDatabase(adapter);
-  t.after(() => sqlite.close());
+  const users = createUserDatabase();
+  const LOGS_DB = openSqliteDatabase(":memory:");
+  const sqlite = LOGS_DB.database;
+  sqlite.exec(readFileSync(new URL("../migrations/logs/0001_system_logs.sql", import.meta.url), "utf8"));
+  const env = { USERS_DB: users, LOGS_DB };
+  t.after(() => { users.close(); LOGS_DB.close(); });
 
   await t.test("旧扁平配置保留入站选项，出站详细内容默认关闭", async () => {
     const settings = normalizeSystemLogRecordingSettings({ details: { requestBody: true } });
@@ -88,8 +92,8 @@ test("入站与出站网络日志共用配置、采集、详情存储和删除�
       assert.deepEqual(saved.details.outbound, Object.fromEntries(DETAIL_KEYS.map((item) => [item, false])));
       await updateSystemLogSettings(env, { category: "request", detail: key, enabled: false });
     }
-    const failingConfig = Object.assign({}, config, { async put() { throw new Error("settings_write_failed"); } });
-    await assert.rejects(updateSystemLogSettings({ CONFIG: failingConfig }, { category: "outbound", enabled: false }), /settings_write_failed/);
+    const failingDb = { prepare() { throw new Error("settings_write_failed"); } };
+    await assert.rejects(updateSystemLogSettings({ LOGS_DB: failingDb }, { category: "outbound", enabled: false }), /settings_write_failed/);
   });
 
   await t.test("并发保存不同配置不会互相覆盖，重新读取与保存响应一致", async () => {
@@ -132,7 +136,7 @@ test("入站与出站网络日志共用配置、采集、详情存储和删除�
     for (const [requestEnabled, outboundEnabled] of [[true, true], [true, false], [false, true], [false, false]]) {
       await updateSystemLogSettings(env, { category: "request", enabled: requestEnabled });
       await updateSystemLogSettings(env, { category: "outbound", enabled: outboundEnabled });
-      await writeSystemLogs(env, entries.map((entry) => ({ ...entry, logId: crypto.randomUUID() })));
+      await writeSystemLogs(env, entries.map((entry) => ({ ...entry, logId: crypto.randomUUID() })), await readSystemLogRecordingSettings(env));
       const result = await readSystemLogs(env, { limit: 20 });
       assert.equal(result.records.some((record) => record.category === "request"), requestEnabled);
       assert.equal(result.records.some((record) => record.category === "outbound"), outboundEnabled);
@@ -432,32 +436,34 @@ test("入站与出站网络日志共用配置、采集、详情存储和删除�
     }
   });
 
-  await t.test("删除全部只清理网络日志和对应详情，版本迁移保留账户并清除旧关联详情", async () => {
+  await t.test("删除全部只清理日志库，用户库迁移保留账户和旧日志详情", async () => {
     const beforeLogs = await readSystemLogs(env, { limit: 1 });
     assert.ok(beforeLogs.records.length > 0);
-    const unrelated = sqlite.prepare("SELECT COUNT(*) AS n FROM users_mb").get().n;
+    const unrelated = users.database.prepare("SELECT COUNT(*) AS n FROM users_mb").get().n;
     await deleteAllSystemLogs(env);
     assert.equal((await readSystemLogs(env, { limit: 1 })).total, 0);
     assert.equal((await sqlite.prepare("SELECT COUNT(*) AS n FROM system_log_payload_parts_mb").get()).n, 0);
-    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM users_mb").get().n, unrelated);
+    assert.equal(users.database.prepare("SELECT COUNT(*) AS n FROM users_mb").get().n, unrelated);
 
-    const migration = createDatabase();
+    const migration = createUserDatabase();
     try {
-      const db = migration.sqlite;
+      const db = migration.database;
       db.prepare("INSERT INTO users_mb (uid, nickname, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)")
         .run("kept-user", "Kept", "kept@example.test", "hash", "2026-12-08T00:00:00+08:00");
-      db.exec("DROP INDEX idx_system_logs_mb_log_id; ALTER TABLE system_logs_mb DROP COLUMN log_id; ALTER TABLE system_logs_mb DROP COLUMN host; ALTER TABLE system_log_payload_parts_mb RENAME COLUMN log_id TO request_id;");
+      for (const version of [14, 16, 20, 21, 22, 24]) {
+        for (const sql of USER_SCHEMA_MIGRATIONS[version]) db.exec(sql);
+      }
       db.prepare("INSERT INTO system_logs_mb (id, occurred_at, category, request_id, method, path, message) VALUES (1, ?, 'request', 'legacy-trace', 'GET', '/legacy', 'legacy')")
         .run("2026-12-08T00:00:00+08:00");
       db.prepare("INSERT INTO system_log_payload_parts_mb VALUES ('legacy-trace', ?, 0, 1, 'old capture')")
         .run("2026-12-08T00:00:00+08:00");
-      db.prepare("UPDATE app_schema_mb SET version = ? WHERE component = 'users'").run(USER_SCHEMA_VERSION - 2);
-      await initializeUserSchemaDatabase(migration.adapter);
+      db.prepare("UPDATE app_schema_mb SET version = ? WHERE component = 'users'").run(34);
+      await initializeUserSchemaDatabase(migration);
       assert.equal(db.prepare("SELECT uid FROM users_mb WHERE uid = 'kept-user'").get().uid, "kept-user");
       assert.equal(db.prepare("SELECT log_id FROM system_logs_mb WHERE id = 1").get().log_id, "legacy-1");
-      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM system_log_payload_parts_mb").get().n, 0);
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM system_log_payload_parts_mb").get().n, 1);
     } finally {
-      migration.sqlite.close();
+      migration.close();
     }
   });
 });

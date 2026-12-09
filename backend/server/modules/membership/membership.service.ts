@@ -1,5 +1,5 @@
 import type { Env } from "../../infrastructure/runtime/env.ts";
-import { ensureUserSchema } from "../../infrastructure/storage/user-schema.ts";
+import { usersDb } from "../../infrastructure/storage/user-schema.ts";
 import { beijingTimestamp } from "../../shared/time.ts";
 import { randomCode } from "../../shared/random-code.ts";
 import { publicAccount, readUserWithTraffic } from "../account/index.ts";
@@ -7,7 +7,7 @@ import type { AuthContext } from "../session/index.ts";
 import { findUnusedCard, insertVipCodes, readVipCodes, redeemCard } from "./membership.repository.ts";
 
 export async function activateMembership(env: Env, auth: AuthContext, code: string) {
-  const db = await ensureUserSchema(env);
+  const db = usersDb(env);
   const card = await findUnusedCard(db, code);
   if (!card) return { ok: false, error: "invalid_or_used_vip_card" } as const;
 
@@ -22,7 +22,7 @@ export async function activateMembership(env: Env, auth: AuthContext, code: stri
 }
 
 export async function openVipCodes(env: Env) {
-  const db = await ensureUserSchema(env);
+  const db = usersDb(env);
   return {
     async list(limit: number) {
       const codes = await readVipCodes(db, limit);

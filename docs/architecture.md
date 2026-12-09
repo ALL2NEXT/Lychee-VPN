@@ -19,14 +19,14 @@
 
 | 目录 | 查找内容 |
 | --- | --- |
-| `backend/serverless.js`、`backend/server/entry/` | Worker D1/KV 与 Linux Node/SQLite 入口及绑定适配 |
+| `backend/serverless.js`、`backend/server/entry/` | Worker D1 与 Linux Node/SQLite 入口及数据库适配 |
 | `backend/server/app/`、`server/middleware/` | 加密传输、请求观测、路由分发与综合 API 组装 |
 | `backend/server/modules/` | 账号、设备、安全、注册、会员、订阅、流量、配置、通知、分析和系统日志 |
 | `backend/server/infrastructure/`、`server/shared/` | 可移植存储、HTTP、传输、数据库引导和公共工具 |
 | `backend/contracts/` | 服务端与管理页使用的 API 契约 |
 | `backend/migrations/`、`backend/schema.sql` | 订阅迁移、历史用户迁移和用户 schema 副本 |
 
-服务以模块化单体运行。应用使用业务模块的 `routes.ts` 组装 HTTP 入口，跨模块能力通过 `index.ts` 与 `policy.ts` 公开。设备模块管理身份、绑定和历史关联，安全模块作出客户端授权决定。综合状态接口在应用层组合。快照与旧 KV 数据兼容由订阅模块维护，设置字段由配置模块维护。[后台架构与迁移清单](../backend/docs/architecture.md) · [模块边界和依赖图](../backend/docs/module-boundaries.md)
+服务以模块化单体运行。应用使用业务模块的 `routes.ts` 组装 HTTP 入口，跨模块能力通过 `index.ts` 与 `policy.ts` 公开。设备模块管理身份、绑定和历史关联，安全模块作出客户端授权决定。综合状态接口在应用层组合。订阅模块维护正文快照与来源版本。配置模块保存应用展示、版本和注册策略。历史数据由独立的存储迁移工具导入。[后台架构与迁移清单](../backend/docs/architecture.md) · [模块边界和依赖图](../backend/docs/module-boundaries.md)
 
 ## Web 管理后台
 

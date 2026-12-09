@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { isUsableNode, toStandardUris } from "../server/modules/subscription/format/index.ts";
@@ -7,7 +6,10 @@ import { decodeBase64, encodeBase64 } from "../server/modules/subscription/forma
 import { decodeExternalSubscriptionContent } from "../server/modules/subscription/format/content.ts";
 import { readExternalSubscription } from "../server/modules/subscription/application/subscription.service.ts";
 import { fetchExternalSubscription } from "../server/modules/subscription/upstream/subscription-fetch.ts";
-import { subscriptionCacheKey } from "../server/modules/subscription/repository/subscription-content-cache.repository.ts";
+import { applyD1Migration, migrationFiles } from "./support/storage.mjs";
+import { normalizeSubscriptionGroups } from "../server/modules/subscription/domain/subscription-normalization.ts";
+import { readSubscriptionCatalog, saveSubscriptionCatalog } from "../server/modules/subscription/repository/subscription.repository.ts";
+import { readSubscriptionContent } from "../server/modules/subscription/repository/subscription-body.repository.ts";
 import { MAX_MANAGED_SUBSCRIPTION_BYTES } from "../server/modules/subscription/domain/subscription.constants.ts";
 
 const uuid = "11111111-1111-1111-1111-111111111111";
@@ -90,20 +92,17 @@ test("元数据命名保留标题原文，认证订阅以 Basic Auth 获取", as
   assert.equal((await fetchExternalSubscription("https://user:pass@example.com/sub")).name, "Fallback");
 });
 
-test("远程格式自动尝试 User-Agent，更新及 KV 缓存仍使用同一转换器", async t => {
+test("远程格式自动尝试 User-Agent，更新及 D1 缓存仍使用同一转换器", async t => {
   const mf = new Miniflare(convertV4MiniflareOptions({
     modules: true,
     script: "export default {}",
-    kvNamespaces: ["CONFIG"],
     d1Databases: ["SUBSCRIPTIONS_DB"],
   }));
   t.after(() => mf.dispose());
   const env = {
-    CONFIG: await mf.getKVNamespace("CONFIG"),
     SUBSCRIPTIONS_DB: await mf.getD1Database("SUBSCRIPTIONS_DB"),
   };
-  const cacheSchema = readFileSync(new URL("../migrations/subscriptions/0007_subscription_runtime_cache.sql", import.meta.url), "utf8");
-  await env.SUBSCRIPTIONS_DB.prepare(cacheSchema).run();
+  for (const file of migrationFiles("subscriptions")) await applyD1Migration(env.SUBSCRIPTIONS_DB, file);
   let calls = 0;
   t.mock.method(globalThis, "fetch", async (_, options) => {
     calls++;
@@ -114,9 +113,13 @@ test("远程格式自动尝试 User-Agent，更新及 KV 缓存仍使用同一�
   assert.equal(remote.name, "example.com");
   assert.equal(calls, 2);
   assert.equal(remote.content, decodeExternalSubscriptionContent(encodeBase64(encodeBase64(yaml))));
-  const source = { id: "1", url: "https://example.com/sub", cacheMinutes: 30 };
+  const groups = normalizeSubscriptionGroups({ subscriptionGroups: [{ subscriptions: [
+    { id: "1", url: "https://example.com/sub", updateEnabled: true }
+  ] }] });
+  const [source] = groups[0].subscriptions;
+  await saveSubscriptionCatalog(env, await readSubscriptionCatalog(env), { groups, localBodies: new Map() });
   assert.equal(await readExternalSubscription(env, source), remote.content);
-  assert.equal(await env.CONFIG.get(subscriptionCacheKey(source)), remote.content);
+  assert.equal(await readSubscriptionContent(env, source), remote.content);
   assert.equal(await readExternalSubscription(env, source), remote.content);
   assert.equal(calls, 4);
 });

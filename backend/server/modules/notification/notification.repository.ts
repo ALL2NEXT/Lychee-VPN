@@ -1,5 +1,5 @@
 import type { Env } from "../../infrastructure/runtime/env.ts";
-import { ensureUserSchema } from "../../infrastructure/storage/user-schema.ts";
+import { usersDb } from "../../infrastructure/storage/user-schema.ts";
 import type { NotificationInput, NotificationLevel, NotificationStatus } from "./notification.domain.ts";
 
 function visibleNotificationSql() {
@@ -9,7 +9,7 @@ function visibleNotificationSql() {
 }
 
 export async function readClientNotifications(env: Env, userId: number, now = new Date().toISOString()) {
-  const db = await ensureUserSchema(env);
+  const db = usersDb(env);
   const visibility = visibleNotificationSql();
   const [items, unread] = await Promise.all([
     db.prepare(
@@ -61,7 +61,7 @@ export async function markClientNotificationRead(
   notificationId: number,
   now = new Date().toISOString(),
 ) {
-  const db = await ensureUserSchema(env);
+  const db = usersDb(env);
   // 只记录当前仍对用户可见的通知，避免客户端对已撤回或过期内容写入已读状态。
   const result = await db.prepare(
     `INSERT OR IGNORE INTO notification_reads_mb (notification_id, user_id, read_at)
@@ -76,7 +76,7 @@ export async function markAllClientNotificationsRead(
   userId: number,
   now = new Date().toISOString(),
 ) {
-  const db = await ensureUserSchema(env);
+  const db = usersDb(env);
   const result = await db.prepare(
     `INSERT OR IGNORE INTO notification_reads_mb (notification_id, user_id, read_at)
      SELECT id, ?, ? FROM notifications_mb WHERE ${visibleNotificationSql()}`,
@@ -85,7 +85,7 @@ export async function markAllClientNotificationsRead(
 }
 
 export async function listAdminNotifications(env: Env) {
-  const db = await ensureUserSchema(env);
+  const db = usersDb(env);
   const result = await db.prepare(
     `SELECT id, title, body, level, status, starts_at, expires_at, published_at, created_at, updated_at
      FROM notifications_mb
@@ -121,7 +121,7 @@ export async function listAdminNotifications(env: Env) {
 }
 
 export async function createAdminNotification(env: Env, input: NotificationInput, now: string) {
-  const db = await ensureUserSchema(env);
+  const db = usersDb(env);
   await db.prepare(
     `INSERT INTO notifications_mb
        (title, body, level, status, starts_at, expires_at, published_at, created_at, updated_at)
@@ -146,7 +146,7 @@ export async function updateAdminNotification(
   input: NotificationInput,
   now: string,
 ) {
-  const db = await ensureUserSchema(env);
+  const db = usersDb(env);
   const result = await db.prepare(
     `UPDATE notifications_mb
      SET title = ?, body = ?, level = ?,

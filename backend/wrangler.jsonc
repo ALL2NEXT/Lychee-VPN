@@ -30,18 +30,23 @@
     }
   ],
 
-  "kv_namespaces": [
-    {
-      "binding": "CONFIG",
-      "id": "48a7d790b3ee4941a424443f74043dda"
-    }
-  ],
-
   "d1_databases": [
     {
       "binding": "USERS_DB",
       "database_name": "lychee-backend-users",
       "database_id": "44d4ac07-d0d3-410b-b73c-af48460ebc8b"
+    },
+    {
+      "binding": "SUBSCRIPTIONS_DB",
+      "database_name": "lychee-backend-subscriptions",
+      "database_id": "1be402a0-9d3c-4894-b65f-4dd9569ab220",
+      "migrations_dir": "migrations/subscriptions"
+    },
+    {
+      "binding": "LOGS_DB",
+      "database_name": "lychee-backend-logs",
+      "database_id": "c6b0cc71-0326-4fe4-ae73-d3d6778cc7f9",
+      "migrations_dir": "migrations/logs"
     }
   ],
 

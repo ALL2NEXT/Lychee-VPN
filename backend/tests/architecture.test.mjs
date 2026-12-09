@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
+import ts from "typescript";
 import { checkArchitecture } from "../scripts/architecture/check.mjs";
 
 function fixture(t, files) {
@@ -56,12 +57,13 @@ test("architecture reports forbidden edges, storage in routes and cycles", (t) =
     "server/modules/account/account.repository.ts": `
       export type UserRow = { id: number };
       import "./account.service.ts";
+      import type { DatabaseSync } from "node:sqlite";
     `,
     "server/modules/account/account.service.ts": "export function save(request: Request) {}",
     "server/modules/account/account.routes.ts": `
       import { db } from "../../infrastructure/storage/db.ts";
       export function run(env: unknown) {
-        const { USERS_DB: connection } = env;
+        const { USERS_DB: connection, LOGS_DB } = env;
         connection["prepare"]("SELECT 1");
       }
     `,
@@ -74,6 +76,7 @@ test("architecture reports forbidden edges, storage in routes and cycles", (t) =
       import "node:sqlite";
       import "../../infrastructure/storage/db.ts";
       type Database = D1Database;
+      type Legacy = KVNamespace;
     `,
     "admin-ui/app/main.client.js": 'export { db } from "#server/infrastructure/storage/db.ts";',
     "admin-ui/core/session/legacy.client.js": "let token;",
@@ -83,15 +86,29 @@ test("architecture reports forbidden edges, storage in routes and cycles", (t) =
   const rules = new Set(violations.map(({ rule }) => rule));
   for (const rule of [
     "application-boundary", "application-http", "browser-module", "computed-import",
-    "domain-purity", "file-cycle", "layer-direction", "module-cycle", "platform-boundary",
+    "domain-purity", "file-cycle", "layer-direction", "legacy-storage", "module-cycle", "platform-boundary",
     "private-module", "public-storage-type", "public-wildcard", "repository-direction",
     "route-sql", "route-storage",
   ]) {
     assert.ok(rules.has(rule), "Missing rule: " + rule);
   }
   assert.ok(violations.some(({ rule, detail }) => rule === "route-storage" && detail === "USERS_DB"));
+  assert.ok(violations.some(({ rule, detail }) => rule === "route-storage" && detail === "LOGS_DB"));
+  assert.ok(violations.some(({ rule, detail }) => rule === "platform-boundary" && detail === "DatabaseSync"));
   assert.ok(violations.some(({ rule, from, detail }) =>
     rule === "application-boundary" && from === "admin-ui/app/main.client.js" &&
     detail === "server/infrastructure/storage/db.ts"
   ));
+});
+
+test("Worker configurations use the same three databases", () => {
+  const configs = ["wrangler.jsonc", "wrangler.tiered.jsonc"].map((name) => {
+    const source = readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
+    const { config, error } = ts.parseConfigFileTextToJson(name, source);
+    assert.equal(error, undefined);
+    assert.equal(Object.hasOwn(config, "kv_namespaces"), false);
+    assert.deepEqual(config.d1_databases.map(({ binding }) => binding), ["USERS_DB", "SUBSCRIPTIONS_DB", "LOGS_DB"]);
+    return config;
+  });
+  assert.deepEqual(configs[0], configs[1]);
 });

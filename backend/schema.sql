@@ -191,54 +191,6 @@ ON user_usage_mb(user_id, ended_at DESC);
 CREATE INDEX idx_user_usage_mb_day_user
 ON user_usage_mb(usage_day, user_id);
 
-CREATE TABLE system_logs_mb (
-  id INTEGER PRIMARY KEY,
-  log_id TEXT NOT NULL DEFAULT '',
-  host TEXT NOT NULL DEFAULT '',
-  occurred_at TEXT NOT NULL,
-  category TEXT NOT NULL CHECK (category IN ('request', 'outbound')),
-  request_id TEXT NOT NULL DEFAULT '',
-  actor TEXT NOT NULL DEFAULT '',
-  method TEXT NOT NULL DEFAULT '',
-  path TEXT NOT NULL DEFAULT '',
-  status INTEGER,
-  duration_ms INTEGER,
-  ip TEXT NOT NULL DEFAULT '',
-  user_uid TEXT NOT NULL DEFAULT '',
-  device_id TEXT NOT NULL DEFAULT '',
-  identity_source TEXT NOT NULL DEFAULT '',
-  user_agent TEXT NOT NULL DEFAULT '',
-  message TEXT NOT NULL,
-  details TEXT NOT NULL DEFAULT ''
-);
-
-CREATE INDEX idx_system_logs_mb_occurred
-ON system_logs_mb(occurred_at DESC, id DESC);
-
-CREATE INDEX idx_system_logs_mb_category_occurred
-ON system_logs_mb(category, occurred_at DESC, id DESC);
-
-CREATE INDEX idx_system_logs_mb_request_id
-ON system_logs_mb(request_id);
-
-CREATE UNIQUE INDEX idx_system_logs_mb_log_id
-ON system_logs_mb(log_id);
-
-CREATE TABLE system_log_payload_parts_mb (
-  log_id TEXT NOT NULL,
-  occurred_at TEXT NOT NULL,
-  part_index INTEGER NOT NULL CHECK (part_index >= 0),
-  part_count INTEGER NOT NULL CHECK (part_count > 0),
-  content TEXT NOT NULL,
-  PRIMARY KEY (log_id, part_index)
-);
-
-CREATE INDEX idx_system_log_payload_parts_occurred_mb
-ON system_log_payload_parts_mb(occurred_at);
-
-CREATE INDEX idx_system_logs_mb_user_occurred
-ON system_logs_mb(user_uid, occurred_at DESC, id DESC) WHERE user_uid <> '';
-
 CREATE TABLE user_ip_links_mb (
   user_uid TEXT NOT NULL,
   ip TEXT NOT NULL,
@@ -261,10 +213,6 @@ ON user_ip_links_mb(user_uid, last_seen_at DESC, ip);
 
 CREATE INDEX idx_user_ip_links_mb_seen
 ON user_ip_links_mb(last_seen_at DESC, user_uid, ip);
-
-CREATE INDEX idx_system_logs_mb_ip_occurred
-  ON system_logs_mb(ip, occurred_at DESC)
-  WHERE category = 'request' AND user_uid <> '' AND device_id <> '';
 
 CREATE TABLE notifications_mb (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -433,4 +381,38 @@ CREATE INDEX idx_api_rate_limits_mb_expiry
     ON api_rate_limits_mb(expires_at);
 
 INSERT INTO app_schema_mb (component, version, applied_at)
-VALUES ('users', 34, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+VALUES ('users', 37, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+
+CREATE TABLE IF NOT EXISTS app_display_settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    website_url TEXT NOT NULL DEFAULT '',
+    feedback_email TEXT NOT NULL DEFAULT '',
+    feedback_url TEXT NOT NULL DEFAULT '',
+    github_url TEXT NOT NULL DEFAULT '',
+    telegram_url TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT ''
+  );
+
+CREATE TABLE IF NOT EXISTS app_update_settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    latest_app_version TEXT NOT NULL DEFAULT '',
+    app_download_url TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT '',
+    CHECK ((latest_app_version = '') = (app_download_url = ''))
+  );
+
+CREATE TABLE IF NOT EXISTS registration_settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    registration_enabled INTEGER NOT NULL DEFAULT 1 CHECK (registration_enabled IN (0, 1)),
+    require_admin_registration_code INTEGER NOT NULL DEFAULT 0 CHECK (require_admin_registration_code IN (0, 1)),
+    updated_at TEXT NOT NULL DEFAULT ''
+  );
+
+INSERT OR IGNORE INTO app_display_settings (id) VALUES (1);
+
+INSERT OR IGNORE INTO app_update_settings (id) VALUES (1);
+
+INSERT OR IGNORE INTO registration_settings (id) VALUES (1);
+
+CREATE TABLE client_transport_nonces (id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
+CREATE INDEX idx_client_transport_nonces_expiry ON client_transport_nonces(expires_at);

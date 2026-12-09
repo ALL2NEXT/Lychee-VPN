@@ -27,7 +27,12 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
-      - name: Check boundaries and test the Worker
+      - name: Rehearse all three D1 schemas locally
+        run: |
+          npx wrangler d1 execute USERS_DB --local --file schema.sql --persist-to "$RUNNER_TEMP/lychee-d1"
+          npx wrangler d1 migrations apply SUBSCRIPTIONS_DB --local --persist-to "$RUNNER_TEMP/lychee-d1"
+          npx wrangler d1 migrations apply LOGS_DB --local --persist-to "$RUNNER_TEMP/lychee-d1"
+      - name: Check boundaries and run Worker and SQLite tests
         run: npm test
       - name: Build the tiered Worker
         run: npm run build:tiered

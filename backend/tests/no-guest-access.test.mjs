@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { initializeWorkerDatabases, workerDatabases } from "./support/storage.mjs";
 import { USER_SCHEMA_STATEMENTS } from "../server/infrastructure/storage/user-schema.ts";
 
 test("残留的空邮箱记录不能用于设备同步、资料修改或订阅", async (t) => {
@@ -18,10 +19,10 @@ test("残留的空邮箱记录不能用于设备同步、资料修改或订阅",
     ],
     compatibilityDate: "2026-08-14",
     compatibilityFlags: ["nodejs_compat"],
-    kvNamespaces: ["CONFIG"],
-    d1Databases: ["USERS_DB"],
+    d1Databases: workerDatabases,
   }));
   t.after(() => mf.dispose());
+  await initializeWorkerDatabases(mf, { users: false });
   const db = await mf.getD1Database("USERS_DB");
   // Simulate a malformed legacy database that still contains an unregistered user.
   const schema = USER_SCHEMA_STATEMENTS

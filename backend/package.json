@@ -19,6 +19,7 @@
     "build:tiered": "npm run typecheck && wrangler deploy --dry-run --config wrangler.tiered.jsonc --outdir .wrangler/build-tiered",
     "linux:build": "npm run typecheck && node scripts/build-linux.mjs",
     "linux:start": "node dist/linux/server.mjs",
+    "db:migrate": "node scripts/storage/migrate.mjs",
     "dev": "npm run types && wrangler dev --local",
     "test": "npm run architecture && npm run build && node --test tests/*.test.mjs"
   },

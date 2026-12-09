@@ -5,10 +5,10 @@ import { fileURLToPath } from "node:url";
 import { setTimeout } from "node:timers/promises";
 import test from "node:test";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { initializeWorkerDatabases, workerDatabases, seedLogSettings } from "./support/storage.mjs";
 import { normalizeClientIp } from "../server/infrastructure/http/client-ip.ts";
 import { initializeUserSchemaDatabase } from "../server/infrastructure/storage/user-schema.ts";
 import { writeUserIpLink } from "../server/modules/security/repository/user-ip.repository.ts";
-import { SYSTEM_LOG_SETTINGS_KEY } from "../server/modules/system-log/system-log-settings.repository.ts";
 import { USER_SCHEMA_VERSION } from "../server/infrastructure/storage/user-schema.ts";
 
 test("IP 规范化合并 IPv6 别名，并拒绝无效地址和转发链", () => {
@@ -33,11 +33,11 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     ],
     compatibilityDate: "2026-08-14",
     compatibilityFlags: ["nodejs_compat"],
-    kvNamespaces: ["CONFIG"],
-    d1Databases: ["USERS_DB", "LEGACY_DB"],
+    d1Databases: [...workerDatabases, "LEGACY_DB"],
     bindings: { ADMIN_PATH: "local-admin", ADMIN_TOKEN: "local-test-token" },
   }));
   t.after(() => mf.dispose());
+  const { LOGS_DB: logsDb } = await initializeWorkerDatabases(mf);
   const db = await mf.getD1Database("USERS_DB");
   const ip1 = "192.0.2.65";
   const ip2 = "198.51.100.2";
@@ -120,7 +120,7 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     await call("/api/subscription/11", { accessToken: tokenA });
     await call("/api/client", { ip: ip2, accessToken: tokenA });
     await eventually(async () => Number((await row(uidA, ip1))?.request_count) === 3 && Boolean(await row(uidA, ip2)) && Boolean(await row(uidB, ip1)));
-    await eventually(async () => (await db.prepare(
+    await eventually(async () => (await logsDb.prepare(
       "SELECT COUNT(*) AS total FROM system_logs_mb WHERE category = 'request' AND user_uid IN (?, ?)",
     ).bind(uidA, uidB).first()).total === 5);
     await call("/local-admin/api/ip-relations", { status: 401 });
@@ -148,7 +148,7 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     assert.equal(logs.records.filter(log => log.identitySource === "session").length, 3);
     assert.equal(logs.records.find(log => log.path === "/api/account/register").identitySource, "registration");
     // 延迟清理不能导致查询总数与当前显示行数不一致。
-    await db.prepare("UPDATE system_logs_mb SET occurred_at = ? WHERE id = ?")
+    await logsDb.prepare("UPDATE system_logs_mb SET occurred_at = ? WHERE id = ?")
       .bind("2020-01-01T00:00:00+08:00", logs.records[0].id).run();
     const retained = await call(logsPath, { admin: true });
     assert.equal(retained.total, logs.total - 1);
@@ -174,26 +174,18 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
   });
 
   await t.test("关闭或按时段停止日志不会停止关联采集；无效 IP 不使用 XFF 猜测", async (t) => {
-    const config = await mf.getKVNamespace("CONFIG");
-    const previousSettings = await config.get(SYSTEM_LOG_SETTINGS_KEY);
-    t.after(async () => {
-      if (previousSettings === null) await config.delete(SYSTEM_LOG_SETTINGS_KEY);
-      else await config.put(SYSTEM_LOG_SETTINGS_KEY, previousSettings);
-    });
-    await config.put(SYSTEM_LOG_SETTINGS_KEY, JSON.stringify({
-      categories: { request: false, outbound: false },
-    }));
+    t.after(() => seedLogSettings(logsDb, {}));
+    await seedLogSettings(logsDb, { categories: { request: false, outbound: false } });
     const independentIp = "203.0.113.5";
     await call("/api/client", { ip: independentIp, accessToken: tokenA });
     await eventually(async () => Boolean(await row(uidA, independentIp)));
-    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM system_logs_mb WHERE ip = ?").bind(independentIp).first()).total, 0);
+    assert.equal((await logsDb.prepare("SELECT COUNT(*) AS total FROM system_logs_mb WHERE ip = ?").bind(independentIp).first()).total, 0);
     const minute = (new Date().getUTCHours() * 60 + new Date().getUTCMinutes() + 480 + 10) % 1440;
     const clock = n => String(Math.floor((n % 1440) / 60)).padStart(2, "0") + ":" + String(n % 60).padStart(2, "0");
-    await config.put(SYSTEM_LOG_SETTINGS_KEY, JSON.stringify({
-      schedule: { enabled: true, startTime: clock(minute), endTime: clock(minute + 1) },
-    }));
+    await seedLogSettings(logsDb, { schedule: { enabled: true, startTime: clock(minute), endTime: clock(minute + 1) } });
     await call("/api/client", { ip: independentIp, accessToken: tokenA });
     await eventually(async () => Number((await row(uidA, independentIp))?.request_count) === 2);
+    assert.equal((await links("?ip=" + independentIp)).relations[0].requestCount, 2);
     const before = (await links()).total;
     for (const ip of ["invalid", ""]) {
       await call("/api/client", { ip, accessToken: tokenA, extraHeaders: { "X-Forwarded-For": "203.0.113.99" } });
@@ -209,7 +201,7 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     await eventually(async () => Number((await row(uidA, ip))?.request_count) === 2);
     await Promise.all(Array.from({ length: 12 }, () => call("/api/client", { ip, accessToken: tokenA })));
     await eventually(async () => Number((await row(uidA, ip))?.request_count) === 14);
-    await eventually(async () => (await db.prepare(
+    await eventually(async () => (await logsDb.prepare(
       "SELECT COUNT(*) AS total FROM system_logs_mb WHERE category = 'request' AND user_uid = ? AND ip = ?",
     ).bind(uidA, ip).first()).total === 14);
     const data = await links("?ip=2001:0DB8:0:0:0:0:0:1");

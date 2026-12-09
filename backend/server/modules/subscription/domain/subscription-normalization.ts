@@ -1,12 +1,10 @@
 import type { SubscriptionAccountStatus, UserIdentityType } from "../../account/index.ts";
 import { normalizeAccountType } from "../../account/policy.ts";
-import { normalizeSettings } from "../../configuration/policy.ts";
 import { isAppVersionAtLeast, normalizeMinimumAppVersion } from "../../../shared/app-version.ts";
 import { cleanText, parseFlag, plainObject } from "../../../shared/values.ts";
 import { normalizeManagedContent } from "../format/content.ts";
 import { normalizeSubscriptionCacheMinutes } from "../domain/subscription.domain.ts";
 import type { SubscriptionGroup, SubscriptionMembershipStatus, SubscriptionSource } from "../types/subscription.types.ts";
-import type { AppState } from "../types/state.types.ts";
 
 type StateObject = Record<string, unknown>;
 
@@ -39,7 +37,6 @@ function normalizeSubscriptionSource(
     name: name || `线路${id}`,
     url: sourceType === "content" ? "" : externalUrl,
     sourceType,
-    ...(typeof item.contentKey === "string" && item.contentKey ? { contentKey: item.contentKey } : {}),
     enabled: parseFlag(item.enabled, true),
     updateEnabled: sourceType === "url" && parseFlag(item.updateEnabled, legacyDefaults.updateEnabled ?? false),
     cacheMinutes: normalizeSubscriptionCacheMinutes(item.cacheMinutes ?? legacyDefaults.cacheMinutes),
@@ -98,14 +95,7 @@ function normalizeSubscriptionGroup(
   };
 }
 
-export function normalizeState(input: unknown): AppState {
-  const value = plainObject(input) ? input : {};
-  const subscriptionVersions = plainObject(value.subscriptionVersions)
-    ? Object.fromEntries(Object.entries(value.subscriptionVersions).filter(([, rawVersion]) => {
-      const version = Number(rawVersion);
-      return Number.isSafeInteger(version) && version >= 0;
-    }).map(([subscriptionId, rawVersion]) => [subscriptionId, Number(rawVersion)]))
-    : {};
+export function normalizeSubscriptionGroups(value: Record<string, unknown>): SubscriptionGroup[] {
   const storedGroups = Array.isArray(value.subscriptionGroups)
     ? value.subscriptionGroups
     : [];
@@ -144,7 +134,7 @@ export function normalizeState(input: unknown): AppState {
     claimedSourceIds.add(sourceId);
     return sourceId;
   };
-  const subscriptionGroups: SubscriptionGroup[] = storedGroups.length
+  return storedGroups.length
     ? storedGroups
       .filter(plainObject)
       .map((group, index) => normalizeSubscriptionGroup(group, index, nextSourceId))
@@ -174,11 +164,4 @@ export function normalizeState(input: unknown): AppState {
           subscriptions: [source],
         }];
       });
-  return {
-    version: 2,
-    subscriptionVersions,
-    subscriptionGroups,
-    settings: normalizeSettings(value.settings),
-    ...(value.updatedAt ? { updatedAt: String(value.updatedAt) } : {}),
-  };
 }

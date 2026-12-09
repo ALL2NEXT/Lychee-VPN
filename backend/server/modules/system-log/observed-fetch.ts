@@ -1,10 +1,10 @@
 import type { BackendExecutionContext, Env } from "../../infrastructure/runtime/env.ts";
 import { formatError, truncate } from "../../infrastructure/runtime/observability.ts";
 import { captureHttpRequest, captureHttpResponse, outboundTargetHost, outboundTargetPath } from "../../infrastructure/runtime/http-capture.ts";
-import type { SystemLogDraft, SystemLogDetailSettings, SystemLogHttpCapture } from "../../shared/observability.ts";
+import type { SystemLogDraft, SystemLogDetailSettings, SystemLogHttpCapture, SystemLogRecordingSettings } from "../../shared/observability.ts";
 import { beijingTimestamp } from "../../shared/time.ts";
 import { isSystemLogEntryRecordingEnabled } from "./system-log-settings.domain.ts";
-import { readSystemLogRecordingSettings } from "./system-log-settings.repository.ts";
+import { readRequestLogSettings } from "./system-log-settings.service.ts";
 import { writeSystemLogs } from "./system-log.service.ts";
 
 function requestUrl(input: RequestInfo | URL) {
@@ -30,12 +30,8 @@ export async function observedFetch(
   const path = outboundTargetPath(url);
   let settings;
   if (env) {
-    try {
-      settings = env.__systemLogRecordingSettings || await readSystemLogRecordingSettings(env);
-    } catch {
-      // Logging settings are best-effort and must not block an upstream request.
-      return fetch(input, init);
-    }
+    settings = env.__systemLogRecordingSettings;
+    if (settings === undefined) settings = await readRequestLogSettings(env, "");
   }
   const occurredAt = beijingTimestamp();
   const enabled = Boolean(settings && isSystemLogEntryRecordingEnabled(settings, {
@@ -45,7 +41,7 @@ export async function observedFetch(
 
   const startedAt = performance.now();
   const details = settings.details.outbound;
-  const requestPromise = hasRequestDetails(details)
+  const requestPromise = settings.detailsEnabled && hasRequestDetails(details)
     ? captureHttpRequest(input, init, details).catch(() => null)
     : null;
   const method = truncate(init?.method || (input instanceof Request ? input.method : "GET"), 16).toUpperCase();
@@ -67,10 +63,10 @@ export async function observedFetch(
       details: formatError(error),
       occurredAt,
     };
-    const unavailableResponse = hasResponseDetails(details)
+    const unavailableResponse = settings.detailsEnabled && hasResponseDetails(details)
       ? Promise.resolve({ available: false, reason: "request_failed" })
       : null;
-    const task = persist(entry, requestPromise, unavailableResponse, env);
+    const task = persist(entry, requestPromise, unavailableResponse, env, settings);
     scheduleTask(task, env, ctx);
     if (!env.__systemLogTaskSink && !ctx) await task;
     throw error;
@@ -88,10 +84,10 @@ export async function observedFetch(
     message: `${method} ${path} 返回 HTTP ${response.status}`,
     occurredAt,
   };
-  const responsePromise = hasResponseDetails(details)
+  const responsePromise = settings.detailsEnabled && hasResponseDetails(details)
     ? captureHttpResponse(response, details).catch(() => null)
     : null;
-  const task = persist(entry, requestPromise, responsePromise, env);
+  const task = persist(entry, requestPromise, responsePromise, env, settings);
   scheduleTask(task, env, ctx);
   if (!env.__systemLogTaskSink && !ctx) await task;
   return response;
@@ -107,6 +103,7 @@ function persist(
   requestPromise: Promise<NonNullable<SystemLogHttpCapture["request"]> | null> | null,
   responsePromise: Promise<NonNullable<SystemLogHttpCapture["response"]> | null> | null,
   env: Env,
+  settings: SystemLogRecordingSettings,
 ) {
   const task = (async () => {
     const [request, response] = await Promise.all([
@@ -120,7 +117,7 @@ function persist(
       };
     }
     if (env.__systemLogSink) env.__systemLogSink(entry);
-    else await writeSystemLogs(env, [entry]);
+    else await writeSystemLogs(env, [entry], settings);
   })().catch(() => undefined);
   return task;
 }

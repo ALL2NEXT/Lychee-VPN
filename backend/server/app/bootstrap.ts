@@ -10,7 +10,9 @@ export async function fetchBackend(
   env: Env,
   ctx?: BackendExecutionContext,
 ) {
-  return handleClientTransport(request, env, (inner) => observeRequest(inner, env, dispatchBackendRequest, ctx));
+  return handleClientTransport(request, env, (inner) => observeRequest(
+    inner, env, (received, observed) => dispatchBackendRequest(received, observed, ctx), ctx,
+  ));
 }
 
 export function scheduledBackend(env: Env, ctx: BackendExecutionContext) {

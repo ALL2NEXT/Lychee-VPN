@@ -1,391 +1,267 @@
 import type { Env } from "../../../infrastructure/runtime/env.ts";
-import type { SubscriptionGroup, SubscriptionSource } from "../types/subscription.types.ts";
 import type { Database, PreparedStatement } from "../../../infrastructure/storage/contracts.ts";
+import { beijingTimestamp } from "../../../shared/time.ts";
+import { verifySubscriptionBody, type SubscriptionBody } from "../domain/subscription-body.ts";
+import type { SubscriptionGroup, SubscriptionSource } from "../types/subscription.types.ts";
+import { bodyPartsQuery, replaceSubscriptionBody, subscriptionsDb, type SubscriptionPartRow } from "./subscription-body.repository.ts";
+import { bumpSubscriptionVersion, storeExternalSnapshot, type CacheMetadataRow, type ExternalSnapshot } from "./subscription-cache.repository.ts";
 
-import { SUBSCRIPTION_CONTENT_KEY_PREFIX } from "../domain/subscription.constants.ts";
-
-const LEGACY_IMPORT_KEY = "legacy_kv_imported";
-const MAX_JSON_BATCH_BYTES = 1_500_000;
 interface GroupRow {
   id: string;
-  group_order: number;
   name: string;
   enabled: number;
   allowed_statuses_json: string;
-  allowed_account_types_json?: string;
   allowed_identity_types_json: string;
   allowed_membership_types_json: string;
   min_app_version: string;
   max_app_version: string;
 }
 
-interface SourceRow {
+interface SourceRow extends CacheMetadataRow {
+  cache_source_id: string | null;
   id: string;
   group_id: string;
-  source_order: number;
   name: string;
-  source_type: string;
+  source_type: SubscriptionSource["sourceType"];
   url: string;
-  content: string;
-  content_key: string;
   enabled: number;
   update_enabled: number;
   cache_minutes: number;
   auto_rename: number;
   deduplicate: number;
   remark: string;
+  version: number | null;
 }
 
-function parseJsonArray(value: string, allowed: string[]) {
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return Array.isArray(parsed)
-      ? parsed.filter((item): item is string => typeof item === "string" && allowed.includes(item))
-      : [];
-  } catch {
-    return [];
+interface CatalogRow {
+  revision: number;
+  updated_at: string;
+}
+
+interface CatalogOptions {
+  sourceId?: string;
+  includeContent?: boolean;
+  includeCache?: boolean;
+}
+
+function parseSelection<T extends string>(value: string, allowed: T[]): T[] {
+  const parsed: unknown = JSON.parse(value);
+  return Array.isArray(parsed)
+    ? [...new Set(parsed.filter((item): item is T => allowed.includes(item)))]
+    : [];
+}
+
+export async function readSubscriptionCatalog(env: Env, options: CatalogOptions = {}) {
+  const db = subscriptionsDb(env);
+  const bySource = options.sourceId !== undefined;
+  const groupQuery = `SELECT id, name, enabled, allowed_statuses_json, allowed_identity_types_json,
+       allowed_membership_types_json, min_app_version, max_app_version
+     FROM subscription_groups
+     ${bySource ? "WHERE id = (SELECT group_id FROM subscription_sources WHERE id = ?)" : ""}
+     ORDER BY group_order, id`;
+  const sourceQuery = `SELECT source.id, source.group_id, source.name, source.source_type, source.url,
+       source.enabled, source.update_enabled, source.cache_minutes, source.auto_rename,
+       source.deduplicate, source.remark, body.content_hash, versions.version
+       ${options.includeCache ? `, cache.source_id AS cache_source_id, cache.content_cached_at,
+         cache.traffic_fetched_at, cache.traffic_json, lease.expires_at AS refresh_blocked_until` : ""}
+     FROM subscription_sources source
+     LEFT JOIN subscription_bodies body ON body.source_id = source.id
+     LEFT JOIN subscription_versions versions ON versions.source_id = source.id
+     ${options.includeCache ? `LEFT JOIN subscription_runtime_cache cache
+       ON cache.source_id = source.id AND cache.source_url = source.url
+       LEFT JOIN subscription_refresh_leases lease ON lease.source_id = source.id` : ""}
+     ${bySource ? "WHERE source.id = ?" : ""}
+     ORDER BY source.group_id, source.source_order, source.id`;
+  const statements = [
+    db.prepare("SELECT revision, updated_at FROM subscription_catalog WHERE id = 1"),
+    ...[groupQuery, sourceQuery].map((query) => bySource ? db.prepare(query).bind(options.sourceId) : db.prepare(query)),
+  ];
+  if (options.includeContent) {
+    statements.push(
+      db.prepare(`${bodyPartsQuery} WHERE source.source_type = 'content'
+        ORDER BY body.source_id, part.part_index`),
+      db.prepare("SELECT source_id, version FROM subscription_versions"),
+    );
   }
-}
+  const [catalog, groupResult, sourceResult, parts, allVersions] = await db.batch(statements);
+  const metadata = catalog.results[0] as CatalogRow | undefined;
+  if (!metadata) throw new Error("subscription_catalog_missing");
 
-function parseIdentityTypes(value: string): SubscriptionGroup["allowedIdentityTypes"] {
-  const identities = parseJsonArray(value, ["human", "bot", "unknown"])
-    .map((identity) => identity === "unknown" ? "human" : identity);
-  return Array.from(new Set(identities)) as SubscriptionGroup["allowedIdentityTypes"];
-}
-
-// Support rolling upgrades while the legacy column is removed by migration 0009.
-async function hasLegacyAccountTypeColumn(db: Database) {
-  const columns = await db.prepare("PRAGMA table_info(subscription_groups)").all<{ name: string }>();
-  return (columns.results || []).some((column) => column.name === "allowed_account_types_json");
-}
-
-function isLocalSource(source: SubscriptionSource) {
-  return source.sourceType === "content" || Boolean(source.content);
-}
-
-function bytes(value: string) {
-  return new TextEncoder().encode(value).byteLength;
-}
-
-async function contentHash(value: string) {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return Array.from(new Uint8Array(digest), (part) => part.toString(16).padStart(2, "0")).join("");
-}
-
-function jsonBatchStatements(
-  db: Database,
-  sql: string,
-  rows: Array<Record<string, string | number>>,
-  directStatement?: (row: Record<string, string | number>) => PreparedStatement,
-) {
-  const statements: PreparedStatement[] = [];
-  let currentRows: Array<Record<string, string | number>> = [];
-  let currentBytes = 2;
-  const flush = () => {
-    if (!currentRows.length) return;
-    statements.push(db.prepare(sql).bind(JSON.stringify(currentRows)));
-    currentRows = [];
-    currentBytes = 2;
-  };
-
-  for (const row of rows) {
-    const rowBytes = bytes(JSON.stringify(row));
-    const separatorBytes = currentRows.length ? 1 : 0;
-    if (currentRows.length && currentBytes + separatorBytes + rowBytes > MAX_JSON_BATCH_BYTES) {
-      flush();
-    }
-    if (rowBytes + 2 > MAX_JSON_BATCH_BYTES) {
-      if (!directStatement) throw new Error("subscription_metadata_row_too_large");
-      flush();
-      statements.push(directStatement(row));
-      continue;
-    }
-    currentRows.push(row);
-    currentBytes += (currentRows.length > 1 ? 1 : 0) + rowBytes;
+  const partsBySource = new Map<string, SubscriptionPartRow[]>();
+  for (const row of (parts?.results || []) as SubscriptionPartRow[]) {
+    const rows = partsBySource.get(row.source_id) ?? [];
+    rows.push(row);
+    partsBySource.set(row.source_id, rows);
   }
-  flush();
-  return statements;
-}
-
-async function subscriptionContentKey(sourceId: string, content: string) {
-  return `${SUBSCRIPTION_CONTENT_KEY_PREFIX}${sourceId}:${await contentHash(content)}`;
-}
-
-async function moveInlineSubscriptionContentToKv(env: Env, db: Database) {
-  if (!env.CONFIG) return;
-  const rows = (await db.prepare(
-    `SELECT id, content FROM subscription_sources
-      WHERE source_type = 'content' AND content <> ''`,
-  ).all<{ id: string; content: string }>()).results || [];
-  for (const row of rows) {
-    const contentKey = await subscriptionContentKey(row.id, row.content);
-    await env.CONFIG.put(contentKey, row.content);
-    await db.prepare(
-      `UPDATE subscription_sources SET content = '', content_key = ?
-        WHERE id = ? AND source_type = 'content' AND content = ?`,
-    ).bind(contentKey, row.id, row.content).run();
-  }
-}
-
-export async function hasImportedLegacySubscriptions(env: Env) {
-  if (!env.SUBSCRIPTIONS_DB) return false;
-  const row = await env.SUBSCRIPTIONS_DB.prepare(
-    "SELECT value FROM subscription_store_meta WHERE key = ?",
-  ).bind(LEGACY_IMPORT_KEY).first<{ value: string }>();
-  return row?.value === "1";
-}
-
-export async function loadSubscriptionGroups(env: Env, includeContent = false): Promise<SubscriptionGroup[] | null> {
-  const db = env.SUBSCRIPTIONS_DB;
-  if (!db || !(await hasImportedLegacySubscriptions(env))) return null;
-  await moveInlineSubscriptionContentToKv(env, db);
-  const hasLegacyColumn = await hasLegacyAccountTypeColumn(db);
-
-  const sourceQuery = includeContent
-    ? `SELECT id, group_id, source_order, name, source_type, url, content, content_key,
-         enabled, update_enabled, cache_minutes, auto_rename, deduplicate, remark
-       FROM subscription_sources ORDER BY group_id, source_order, id`
-    : `SELECT id, group_id, source_order, name, source_type, url, '' AS content, content_key,
-         enabled, update_enabled, cache_minutes, auto_rename, deduplicate, remark
-       FROM subscription_sources ORDER BY group_id, source_order, id`;
-  const [groupResult, sourceResult] = await db.batch([
-    db.prepare(`SELECT id, group_order, name, enabled,
-        allowed_statuses_json, ${hasLegacyColumn ? "allowed_account_types_json," : ""} allowed_identity_types_json,
-        allowed_membership_types_json,
-        min_app_version, max_app_version
-      FROM subscription_groups ORDER BY group_order, id`),
-    db.prepare(sourceQuery),
-  ]);
-
-  const sourceRows = (sourceResult.results || []) as SourceRow[];
   const sourcesByGroup = new Map<string, SubscriptionSource[]>();
-  for (const row of sourceRows) {
-    const sources = sourcesByGroup.get(row.group_id) || [];
+  const versions = new Map<string, number>();
+  const bodyHashes = new Map<string, string>();
+  const cache = new Map<string, CacheMetadataRow>();
+  for (const row of sourceResult.results as SourceRow[]) {
+    const content = options.includeContent && row.source_type === "content"
+      ? await verifySubscriptionBody(partsBySource.get(row.id) ?? [])
+      : "";
+    const sources = sourcesByGroup.get(row.group_id) ?? [];
     sources.push({
-      id: row.id,
-      name: row.name,
-      url: row.url,
-      sourceType: row.source_type === "content" ? "content" : "url",
-      contentKey: row.content_key || undefined,
-      enabled: row.enabled === 1,
-      updateEnabled: row.update_enabled === 1,
-      cacheMinutes: row.cache_minutes,
+      id: row.id, sourceType: row.source_type, name: row.name, url: row.url, content,
+      enabled: row.enabled === 1, updateEnabled: row.update_enabled === 1, cacheMinutes: row.cache_minutes,
       autoRename: row.source_type === "url" && row.auto_rename === 1,
       deduplicate: row.source_type === "url" && row.deduplicate === 1,
-      content: row.content || "",
-      remark: row.remark || "",
+      remark: row.remark,
     });
     sourcesByGroup.set(row.group_id, sources);
-  }
-
-  const groups = ((groupResult.results || []) as GroupRow[]).map((row) => ({
-    id: row.id,
-    name: row.name,
-    enabled: row.enabled === 1 &&
-      (!hasLegacyColumn || parseJsonArray(row.allowed_account_types_json || "", ["formal"]).includes("formal")),
-    allowedStatuses: parseJsonArray(row.allowed_statuses_json, ["normal", "banned"]) as SubscriptionGroup["allowedStatuses"],
-    allowedIdentityTypes: parseIdentityTypes(row.allowed_identity_types_json),
-    allowedMembershipTypes: parseJsonArray(row.allowed_membership_types_json, ["member", "non_member"]) as SubscriptionGroup["allowedMembershipTypes"],
-    minAppVersion: row.min_app_version,
-    maxAppVersion: row.max_app_version,
-    subscriptions: sourcesByGroup.get(row.id) || [],
-  }));
-  if (includeContent && env.CONFIG) {
-    const keyedSources = groups.flatMap((group) => group.subscriptions)
-      .filter((source) => source.sourceType === "content" && source.contentKey);
-    for (let offset = 0; offset < keyedSources.length; offset += 40) {
-      await Promise.all(keyedSources.slice(offset, offset + 40).map(async (source) => {
-        source.content = await readSubscriptionContent(env, source);
-      }));
-    }
-  }
-  return groups;
-}
-
-async function prepareSources(env: Env, groups: SubscriptionGroup[], importLegacyOnly: boolean) {
-  const config = env.CONFIG;
-  if (!config) throw new Error("Missing KV binding CONFIG");
-  const db = env.SUBSCRIPTIONS_DB!;
-  const hasLegacyColumn = await hasLegacyAccountTypeColumn(db);
-  const pendingGuard = `EXISTS (SELECT 1 FROM subscription_store_meta
-    WHERE key = '${LEGACY_IMPORT_KEY}' AND value = 'pending')`;
-  const oldKeys = (await db.prepare(
-    "SELECT content_key FROM subscription_sources WHERE content_key <> ''",
-  ).all<{ content_key: string }>()).results.map((row) => row.content_key);
-  const newKeys = new Set<string>();
-  const groupRows: Array<Record<string, string | number>> = [];
-  const sourceRows: Array<Record<string, string | number>> = [];
-
-  for (const [groupIndex, group] of groups.entries()) {
-    groupRows.push({
-      id: group.id,
-      group_order: groupIndex,
-      name: group.name,
-      // Retain the legacy D1 column for deployed databases; all subscriptions are plaintext.
-      encryption_mode: "none",
-      enabled: group.enabled ? 1 : 0,
-      allowed_statuses_json: JSON.stringify(group.allowedStatuses),
-      allowed_identity_types_json: JSON.stringify(group.allowedIdentityTypes),
-      allowed_membership_types_json: JSON.stringify(group.allowedMembershipTypes),
-      min_app_version: group.minAppVersion,
-      max_app_version: group.maxAppVersion,
-    });
-
-    for (const [sourceIndex, source] of group.subscriptions.entries()) {
-      const local = isLocalSource(source);
-      let content = local ? source.content || "" : "";
-      let contentKey = "";
-      if (local && content) {
-        contentKey = await subscriptionContentKey(source.id, content);
-        if (source.contentKey !== contentKey) await config.put(contentKey, content);
-        source.contentKey = contentKey;
-        newKeys.add(contentKey);
-        content = "";
-      } else if (local && source.contentKey) {
-        if (!source.contentKey.startsWith(SUBSCRIPTION_CONTENT_KEY_PREFIX)) {
-          throw new Error("subscription_content_unavailable");
-        }
-        contentKey = source.contentKey;
-        newKeys.add(contentKey);
-      } else if (local) {
-        source.contentKey = undefined;
-      }
-      sourceRows.push({
-        id: source.id,
-        group_id: group.id,
-        source_order: sourceIndex,
-        name: source.name,
-        source_type: local ? "content" : "url",
-        url: local ? "" : source.url,
-        content,
-        content_key: contentKey,
-        enabled: source.enabled ? 1 : 0,
-        update_enabled: source.updateEnabled ? 1 : 0,
-        cache_minutes: source.cacheMinutes,
-        auto_rename: source.autoRename ? 1 : 0,
-        deduplicate: source.deduplicate ? 1 : 0,
-        remark: source.remark,
+    versions.set(row.id, row.version ?? 0);
+    if (row.content_hash) bodyHashes.set(row.id, row.content_hash);
+    if (options.includeCache && row.source_type === "url") {
+      cache.set(row.id, {
+        content_hash: row.cache_source_id === null ? null : row.content_hash,
+        content_cached_at: row.content_cached_at,
+        traffic_fetched_at: row.traffic_fetched_at,
+        traffic_json: row.traffic_json,
+        refresh_blocked_until: row.refresh_blocked_until,
       });
     }
   }
-
-  const groupInsertSql = `INSERT INTO subscription_groups
-    (id, group_order, name, encryption_mode, enabled, allowed_statuses_json,
-     ${hasLegacyColumn ? "allowed_account_types_json," : ""} allowed_identity_types_json, allowed_membership_types_json,
-     min_app_version, max_app_version)
-    SELECT json_extract(j.value, '$.id'), json_extract(j.value, '$.group_order'),
-      json_extract(j.value, '$.name'), json_extract(j.value, '$.encryption_mode'),
-      json_extract(j.value, '$.enabled'), json_extract(j.value, '$.allowed_statuses_json'),
-      ${hasLegacyColumn ? "'[\"formal\"]'," : ""}
-      json_extract(j.value, '$.allowed_identity_types_json'),
-      json_extract(j.value, '$.allowed_membership_types_json'), json_extract(j.value, '$.min_app_version'),
-      json_extract(j.value, '$.max_app_version')
-    FROM json_each(?) AS j${importLegacyOnly ? ` WHERE ${pendingGuard}` : ""}`;
-  const sourceInsertSql = `INSERT INTO subscription_sources
-    (id, group_id, source_order, name, source_type, url, content, content_key,
-     enabled, update_enabled, cache_minutes, auto_rename, deduplicate, remark)
-    SELECT json_extract(j.value, '$.id'), json_extract(j.value, '$.group_id'),
-      json_extract(j.value, '$.source_order'), json_extract(j.value, '$.name'),
-      json_extract(j.value, '$.source_type'), json_extract(j.value, '$.url'),
-      json_extract(j.value, '$.content'), json_extract(j.value, '$.content_key'),
-      json_extract(j.value, '$.enabled'), json_extract(j.value, '$.update_enabled'),
-      json_extract(j.value, '$.cache_minutes'), json_extract(j.value, '$.auto_rename'), json_extract(j.value, '$.deduplicate'),
-      json_extract(j.value, '$.remark')
-    FROM json_each(?) AS j${importLegacyOnly ? ` WHERE ${pendingGuard}` : ""}`;
-  const directSourceSql = importLegacyOnly
-    ? `INSERT INTO subscription_sources
-        (id, group_id, source_order, name, source_type, url, content, content_key,
-         enabled, update_enabled, cache_minutes, auto_rename, deduplicate, remark)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${pendingGuard}`
-    : `INSERT INTO subscription_sources
-        (id, group_id, source_order, name, source_type, url, content, content_key,
-         enabled, update_enabled, cache_minutes, auto_rename, deduplicate, remark)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
-  const statements = [
-    ...jsonBatchStatements(db, groupInsertSql, groupRows),
-    ...jsonBatchStatements(db, sourceInsertSql, sourceRows, (row) => db.prepare(directSourceSql).bind(
-      row.id,
-      row.group_id,
-      row.source_order,
-      row.name,
-      row.source_type,
-      row.url,
-      row.content,
-      row.content_key,
-      row.enabled,
-      row.update_enabled,
-      row.cache_minutes,
-      row.auto_rename,
-      row.deduplicate,
-      row.remark,
-    )),
-  ];
-  return { statements, oldKeys, newKeys };
+  for (const row of (allVersions?.results || []) as { source_id: string; version: number }[]) {
+    versions.set(row.source_id, row.version);
+  }
+  const groups: SubscriptionGroup[] = (groupResult.results as GroupRow[]).map((row) => ({
+    id: row.id, name: row.name, enabled: row.enabled === 1,
+    allowedStatuses: parseSelection(row.allowed_statuses_json, ["normal", "banned"]),
+    allowedIdentityTypes: [...new Set(parseSelection(row.allowed_identity_types_json, ["human", "bot", "unknown"])
+      .map((identity) => identity === "unknown" ? "human" : identity))],
+    allowedMembershipTypes: parseSelection(row.allowed_membership_types_json, ["member", "non_member"]),
+    minAppVersion: row.min_app_version, maxAppVersion: row.max_app_version,
+    subscriptions: sourcesByGroup.get(row.id) ?? [],
+  }));
+  return { revision: metadata.revision, updatedAt: metadata.updated_at, groups, versions, bodyHashes, cache };
 }
 
-export async function saveSubscriptionGroups(
-  env: Env,
-  groups: SubscriptionGroup[],
-  options: { importLegacyOnly?: boolean } = {},
-) {
-  const db = env.SUBSCRIPTIONS_DB;
-  if (!db) return;
-  const config = env.CONFIG;
-  if (!config) throw new Error("Missing KV binding CONFIG");
-  const importLegacyOnly = options.importLegacyOnly === true;
-  const { statements, oldKeys, newKeys } = await prepareSources(env, groups, importLegacyOnly);
-  const pendingGuard = `EXISTS (SELECT 1 FROM subscription_store_meta
-    WHERE key = '${LEGACY_IMPORT_KEY}' AND value = 'pending')`;
+function groupFields(group: SubscriptionGroup, order: number) {
+  return [group.id, order, group.name, Number(group.enabled), JSON.stringify(group.allowedStatuses),
+    JSON.stringify(group.allowedIdentityTypes), JSON.stringify(group.allowedMembershipTypes),
+    group.minAppVersion, group.maxAppVersion];
+}
 
-  if (importLegacyOnly) {
-    const guarded = [
-      db.prepare(`INSERT OR IGNORE INTO subscription_store_meta(key, value)
-        VALUES ('${LEGACY_IMPORT_KEY}', 'pending')`),
-      db.prepare(`DELETE FROM subscription_sources WHERE ${pendingGuard}`),
-      db.prepare(`DELETE FROM subscription_groups WHERE ${pendingGuard}`),
-      ...statements,
-      db.prepare(`UPDATE subscription_store_meta SET value = '1'
-        WHERE key = '${LEGACY_IMPORT_KEY}' AND value = 'pending'`),
-    ];
-    await db.batch(guarded);
-  } else {
-    await db.batch([
-      db.prepare("DELETE FROM subscription_sources"),
-      db.prepare("DELETE FROM subscription_groups"),
-      ...statements,
-      db.prepare(`INSERT INTO subscription_store_meta(key, value) VALUES (?, '1')
-        ON CONFLICT(key) DO UPDATE SET value = '1'`).bind(LEGACY_IMPORT_KEY),
-    ]);
+function sourceFields(source: SubscriptionSource) {
+  return [source.id, source.name, source.sourceType, source.url, Number(source.enabled), Number(source.updateEnabled),
+    source.cacheMinutes, Number(source.autoRename), Number(source.deduplicate), source.remark];
+}
+
+type Catalog = Awaited<ReturnType<typeof readSubscriptionCatalog>>;
+export type WarmedSubscription = ExternalSnapshot & { startedAt: number };
+
+interface CatalogUpdate {
+  groups: SubscriptionGroup[];
+  localBodies: ReadonlyMap<string, SubscriptionBody>;
+  warmed?: ReadonlyMap<string, WarmedSubscription>;
+  importedVersions?: ReadonlyMap<string, number>;
+  updatedAt?: string;
+}
+
+export async function saveSubscriptionCatalog(env: Env, current: Catalog, update: CatalogUpdate) {
+  const { groups, localBodies, warmed, importedVersions, updatedAt = beijingTimestamp() } = update;
+  const db = subscriptionsDb(env);
+  const previousGroups = new Map(current.groups.map((group, index) => [group.id, groupFields(group, index)]));
+  const previousSources = new Map(current.groups.flatMap((group) =>
+    group.subscriptions.map((source, order) => [source.id, { source, order, groupId: group.id }] as const)));
+  const statements: PreparedStatement[] = [];
+  const nextGroupIds = new Set<string>();
+  for (const [order, group] of groups.entries()) {
+    if (nextGroupIds.has(group.id)) throw new Error("duplicate_subscription_group_id");
+    nextGroupIds.add(group.id);
+    const fields = groupFields(group, order);
+    if (JSON.stringify(fields) === JSON.stringify(previousGroups.get(group.id))) continue;
+    statements.push(db.prepare(
+      `INSERT INTO subscription_groups (id, group_order, name, enabled, allowed_statuses_json,
+        allowed_identity_types_json, allowed_membership_types_json, min_app_version, max_app_version, encryption_mode)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'none')
+       ON CONFLICT(id) DO UPDATE SET group_order = excluded.group_order, name = excluded.name,
+         enabled = excluded.enabled, allowed_statuses_json = excluded.allowed_statuses_json,
+         allowed_identity_types_json = excluded.allowed_identity_types_json,
+         allowed_membership_types_json = excluded.allowed_membership_types_json,
+         min_app_version = excluded.min_app_version, max_app_version = excluded.max_app_version`,
+    ).bind(...fields));
   }
 
-  if (!importLegacyOnly) {
-    for (const key of oldKeys) {
-      if (key.startsWith(SUBSCRIPTION_CONTENT_KEY_PREFIX) && !newKeys.has(key)) {
-        await config.delete(key);
+  const nextSourceIds = new Set<string>();
+  for (const group of groups) {
+    for (const [order, source] of group.subscriptions.entries()) {
+      if (nextSourceIds.has(source.id)) throw new Error("duplicate_subscription_source_id");
+      nextSourceIds.add(source.id);
+      const previous = previousSources.get(source.id);
+      const fields = sourceFields(source);
+      const sourceChanged = !previous || JSON.stringify(fields) !== JSON.stringify(sourceFields(previous.source));
+      if (sourceChanged || previous?.order !== order || previous?.groupId !== group.id) {
+        statements.push(putSource(db, fields, group.id, order));
+      }
+      if (sourceChanged && previous) {
+        statements.push(db.prepare("DELETE FROM subscription_refresh_leases WHERE source_id = ?").bind(source.id));
+        if (previous.source.url !== source.url || previous.source.sourceType !== source.sourceType) {
+          statements.push(
+            db.prepare("DELETE FROM subscription_runtime_cache WHERE source_id = ?").bind(source.id),
+            db.prepare("DELETE FROM subscription_bodies WHERE source_id = ?").bind(source.id),
+          );
+        }
+      }
+      const localBody = localBodies.get(source.id);
+      const localChanged = localBody && (
+        previous?.source.sourceType !== "content" || localBody.contentHash !== current.bodyHashes.get(source.id)
+      );
+      if (localChanged) statements.push(...replaceSubscriptionBody(db, source.id, localBody));
+      const snapshot = warmed?.get(source.id);
+      if (snapshot) {
+        statements.push(...storeExternalSnapshot(db, source, snapshot, {
+          sql: `NOT EXISTS (SELECT 1 FROM subscription_runtime_cache
+            WHERE source_id = ? AND source_url = ? AND content_cached_at > ?)`,
+          values: [source.id, source.url, snapshot.startedAt],
+        }));
+      }
+      if (!importedVersions && (sourceChanged || localChanged)) {
+        statements.push(bumpSubscriptionVersion(db, source.id));
       }
     }
   }
+  for (const id of previousSources.keys()) {
+    if (!nextSourceIds.has(id)) statements.push(db.prepare("DELETE FROM subscription_sources WHERE id = ?").bind(id));
+  }
+  for (const id of previousGroups.keys()) {
+    if (!nextGroupIds.has(id)) statements.push(db.prepare("DELETE FROM subscription_groups WHERE id = ?").bind(id));
+  }
+  if (importedVersions?.size) {
+    for (const [id, version] of importedVersions) {
+      if (current.versions.get(id) === version) continue;
+      statements.push(db.prepare(
+        `INSERT INTO subscription_versions (source_id, version) VALUES (?, ?)
+         ON CONFLICT(source_id) DO UPDATE SET version = MAX(version, excluded.version)`,
+      ).bind(id, version));
+    }
+  }
+  if (!statements.length) return;
+  try {
+    await db.batch([
+      db.prepare(`UPDATE subscription_catalog
+        SET revision = CASE WHEN revision = ? THEN revision + 1 ELSE -1 END, updated_at = ? WHERE id = 1`)
+        .bind(current.revision, updatedAt),
+      ...statements,
+    ]);
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("subscription_catalog_revision")) {
+      throw new Error("subscription_state_conflict", { cause: error });
+    }
+    throw error;
+  }
 }
 
-export async function readSubscriptionContent(env: Env, source: SubscriptionSource) {
-  if (source.content) return source.content;
-  if (source.sourceType !== "content") return "";
-  if (!env.SUBSCRIPTIONS_DB) {
-    throw new Error("subscription_content_unavailable");
-  }
-  if (source.contentKey) {
-    if (!source.contentKey.startsWith(SUBSCRIPTION_CONTENT_KEY_PREFIX)) {
-      throw new Error("subscription_content_unavailable");
-    }
-    const config = env.CONFIG;
-    if (!config) throw new Error("Missing KV binding CONFIG");
-    const content = await config.get(source.contentKey);
-    if (typeof content === "string") return content;
-    throw new Error("subscription_content_unavailable");
-  }
-  const row = await env.SUBSCRIPTIONS_DB.prepare(
-    "SELECT content FROM subscription_sources WHERE id = ? AND source_type = 'content'",
-  ).bind(source.id).first<{ content: string }>();
-  if (typeof row?.content === "string") return row.content;
-  throw new Error("subscription_content_unavailable");
+function putSource(db: Database, fields: (string | number)[], groupId: string, order: number) {
+  return db.prepare(
+    `INSERT INTO subscription_sources (id, name, source_type, url, enabled, update_enabled, cache_minutes,
+       auto_rename, deduplicate, remark, group_id, source_order)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET name = excluded.name, source_type = excluded.source_type,
+       url = excluded.url, enabled = excluded.enabled, update_enabled = excluded.update_enabled,
+       cache_minutes = excluded.cache_minutes, auto_rename = excluded.auto_rename,
+       deduplicate = excluded.deduplicate, remark = excluded.remark,
+       group_id = excluded.group_id, source_order = excluded.source_order`,
+  ).bind(...fields, groupId, order);
 }

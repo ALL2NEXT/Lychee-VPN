@@ -2,7 +2,7 @@
 
 本目录包含服务端、Web 管理后台和两端使用的 API 契约。代码归属和原有行为以仓库实现、测试及部署配置为准。[后台架构](docs/architecture.md) · [模块边界](docs/module-boundaries.md)
 
-- 后端服务名为 `vpn-backend`，管理后台显示名为 `Lychee Admin`。KV 键及 Cloudflare 部署资源由各自的用途和配置确定。
+- 后端服务名为 `vpn-backend`，管理后台显示名为 `Lychee Admin`。业务存储使用 `USERS_DB`、`SUBSCRIPTIONS_DB` 和 `LOGS_DB`。Cloudflare 部署资源由各自的配置确定。
 - Android 与后端使用同一套 `secure-transport-v1` 加密通信协议。协议变更须同步修改和验证两端。
 
 - Worker 和 Linux 入口位于 `server/entry/`。共享的启动、路由和跨模块 HTTP 组装位于 `server/app/`。

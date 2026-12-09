@@ -18,8 +18,11 @@ import { DEFAULT_SUBSCRIPTION_CACHE_MINUTES, MAX_MANAGED_SUBSCRIPTION_BYTES } fr
 import { autoRenameSubscriptionContent, decodeExternalSubscriptionContent } from "../server/modules/subscription/format/content.ts";
 import { isAppVersionAtLeast } from "../server/shared/app-version.ts";
 import { normalizeSubscriptionCacheMinutes } from "../server/modules/subscription/domain/subscription.domain.ts";
-import { readState, writeState } from "../server/modules/subscription/repository/state.repository.ts";
-import { normalizeState } from "../server/modules/subscription/domain/state-normalization.ts";
+import { openSqliteDatabase } from "../server/entry/linux/storage.ts";
+import { initializeUserSchemaDatabase } from "../server/infrastructure/storage/user-schema.ts";
+import { readAppSettingsRecord, writeAppSettings } from "../server/modules/configuration/index.ts";
+import { normalizeSettings } from "../server/modules/configuration/policy.ts";
+import { normalizeSubscriptionGroups } from "../server/modules/subscription/domain/subscription-normalization.ts";
 
 const now = new Date("2026-10-07T02:00:00Z");
 const node = "vless://id@example.com:443#日本";
@@ -109,29 +112,29 @@ test("version comparison and cache bounds", () => {
 });
 
 test("旧 KV 字段可迁移，内联订阅不会自动重命名", () => {
-  const state = normalizeState({
+  const state = normalizeSubscriptionGroups({
     sources: [null, { title: "line", nodesText: node, autoRename: true, minimumAccountType: "formal" }],
   });
-  assert.equal(state.subscriptionGroups[0].enabled, true);
-  assert.equal(Object.hasOwn(state.subscriptionGroups[0], "allowedAccountTypes"), false);
-  assert.equal(state.subscriptionGroups[0].subscriptions[0].autoRename, false);
-  assert.equal(state.settings.registrationEnabled, true);
-  assert.equal(normalizeState(null).subscriptionGroups.length, 0);
+  assert.equal(state[0].enabled, true);
+  assert.equal(Object.hasOwn(state[0], "allowedAccountTypes"), false);
+  assert.equal(state[0].subscriptions[0].autoRename, false);
+  assert.equal(normalizeSettings({}).registrationEnabled, true);
+  assert.equal(normalizeSubscriptionGroups({}).length, 0);
 });
 
 test("旧分组的账户类型限制移除时不会扩大访问权限", () => {
-  const groups = normalizeState({ subscriptionGroups: [
+  const groups = normalizeSubscriptionGroups({ subscriptionGroups: [
     { id: "mixed", allowedAccountTypes: ["guest", "formal"], subscriptions: [{ content: node }] },
     { id: "guest-only", allowedAccountTypes: ["guest"], subscriptions: [{ content: node }] },
     { id: "none", allowedAccountTypes: [], subscriptions: [{ content: node }] },
     { id: "new", subscriptions: [{ content: node }] },
-  ] }).subscriptionGroups;
+  ] });
   assert.deepEqual(groups.map((group) => group.enabled), [true, false, false, true]);
   assert.ok(groups.every((group) => !Object.hasOwn(group, "allowedAccountTypes")));
 });
 
 test("旧公告和客户端更新字段不会进入归一化状态", () => {
-  const state = normalizeState({
+  const state = normalizeSettings({
     notice: { hasNotice: true, title: "旧公告" },
     appUpdate: { version: "9.9.9" },
   });
@@ -139,22 +142,26 @@ test("旧公告和客户端更新字段不会进入归一化状态", () => {
   assert.equal(Object.hasOwn(state, "appUpdate"), false);
 });
 
-test("KV 状态按写入顺序保存，同一秒的更新递增毫秒并拒绝过期写入", async () => {
-  const storage = new Map();
-  const env = { CONFIG: {
-    get: async (key) => storage.get(key) ?? null,
-    put: async (key, value) => storage.set(key, JSON.parse(value)),
-  } };
-  const updatedAt = "2026-10-03T00:00:00.000Z";
-  const first = normalizeState({ updatedAt, settings: { websiteUrl: "https://first.example" } });
-  const second = normalizeState({ updatedAt, settings: { websiteUrl: "https://second.example" } });
-  await Promise.all([writeState(env, first), writeState(env, second)]);
-  await writeState(env, { ...first, updatedAt: "2026-10-01T00:00:00.000Z" });
-
-  assert.deepEqual([...storage.keys()], ["state:v1"]);
-  const state = await readState(env);
-  assert.equal(state.settings.websiteUrl, "https://second.example");
-  assert.equal(state.updatedAt, "2026-10-03T00:00:00.001Z");
+test("Concurrent application configuration field updates stay independent", async (t) => {
+  const USERS_DB = openSqliteDatabase(":memory:");
+  t.after(() => USERS_DB.close());
+  const env = { USERS_DB };
+  await initializeUserSchemaDatabase(USERS_DB);
+  await Promise.all([
+    writeAppSettings(env, { websiteUrl: "https://first.example" }),
+    writeAppSettings(env, { registrationEnabled: false, requireAdminRegistrationCode: true }),
+    writeAppSettings(env, { latestAppVersion: "2.0.0", appDownloadUrl: "https://download.example/app.apk" }),
+  ]);
+  await writeAppSettings(env, { feedbackEmail: "feedback@example.test" });
+  const { settings } = await readAppSettingsRecord(env);
+  assert.equal(settings.websiteUrl, "https://first.example");
+  assert.equal(settings.registrationEnabled, false);
+  assert.equal(settings.requireAdminRegistrationCode, true);
+  assert.equal(settings.latestAppVersion, "2.0.0");
+  assert.equal(settings.appDownloadUrl, "https://download.example/app.apk");
+  assert.equal(settings.feedbackEmail, "feedback@example.test");
+  await assert.rejects(writeAppSettings(env, { latestAppVersion: "3.0.0" }), /incomplete_app_update_config/);
+  assert.deepEqual((await readAppSettingsRecord(env)).settings, settings);
 });
 
 test("JSON 请求字段保持 unknown 边界，非对象输入采用空对象，坏 JSON 抛错", async () => {

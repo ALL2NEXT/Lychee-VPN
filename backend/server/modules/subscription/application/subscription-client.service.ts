@@ -1,20 +1,19 @@
-import type { Env } from "../../../infrastructure/runtime/env.ts";
+import type { BackendExecutionContext, Env } from "../../../infrastructure/runtime/env.ts";
 import { isAppVersionAtLeast } from "../../../shared/app-version.ts";
-import { beijingTimestamp, isFutureTimestamp } from "../../../shared/time.ts";
+import { isFutureTimestamp } from "../../../shared/time.ts";
 import type { AuthContext } from "../../session/index.ts";
 import { subscriptionGroupAccessError } from "../domain/subscription-access.ts";
 import { autoRenameSubscriptionContent, deduplicateSubscriptionContent } from "../format/content.ts";
-import { readState, writeState } from "../repository/state.repository.ts";
-import { incrementSubscriptionVersions } from "../domain/subscription-versions.ts";
-import { readSubscriptionContent } from "../repository/subscription.repository.ts";
-import { isExternalSubscriptionRefreshDue, readExternalSubscription } from "./subscription.service.ts";
-import type { SubscriptionSource } from "../types/subscription.types.ts";
+import { readSubscriptionCatalog } from "../repository/subscription.repository.ts";
+import { readSubscriptionContent } from "../repository/subscription-body.repository.ts";
+import { isContentFresh, readExternalSubscription, refreshExternalSubscription } from "./subscription.service.ts";
+import type { SubscriptionGroup, SubscriptionSource } from "../types/subscription.types.ts";
 
 const hasSubscriptionData = (source: SubscriptionSource) =>
-  source.sourceType === "content" || Boolean(source.content || source.url);
+  source.sourceType === "content" || Boolean(source.url);
 
 const isLocalSubscription = (source: SubscriptionSource) =>
-  source.sourceType === "content" || Boolean(source.content);
+  source.sourceType === "content";
 
 function subscriptionAccess(auth: AuthContext) {
   return {
@@ -23,75 +22,53 @@ function subscriptionAccess(auth: AuthContext) {
   };
 }
 
-export async function readClientSubscriptionCatalog(env: Env, auth: AuthContext) {
+export async function readClientSubscriptionCatalog(env: Env, auth: AuthContext, ctx?: BackendExecutionContext) {
   const access = subscriptionAccess(auth);
-  let state = await readState(env);
-  let groups = state.subscriptionGroups.filter((group) =>
-    subscriptionGroupAccessError(group, access, isAppVersionAtLeast) === null
-  );
+  const visible = (group: SubscriptionGroup) => subscriptionGroupAccessError(group, access, isAppVersionAtLeast) === null;
+  const initial = await readSubscriptionCatalog(env, { includeCache: true });
+  const now = Date.now();
+  const due = initial.groups.filter(visible).flatMap((group) => group.subscriptions).filter((source) =>
+    source.enabled && source.url && source.updateEnabled && !isContentFresh(source, initial.cache.get(source.id)) &&
+    (initial.cache.get(source.id)?.refresh_blocked_until ?? 0) <= now);
 
-  // 缓存到期时只递增对应订阅的版本。
-  const refreshDueSubscriptionIds = new Set<string>();
-  await Promise.all(groups.map(async (group) => {
-    const refreshDue = await Promise.all(group.subscriptions
-      .filter((source) => source.enabled && source.url && !isLocalSubscription(source))
-      .map(async (source) => {
-        try {
-          return await isExternalSubscriptionRefreshDue(
-            env,
-            source,
-            source.cacheMinutes,
-            source.updateEnabled,
-          ) ? source.id : null;
-        } catch {
-          return null;
-        }
-      }));
-    const dueIds = refreshDue.filter((id): id is string => Boolean(id));
-    dueIds.forEach((id) => refreshDueSubscriptionIds.add(id));
-  }));
-  if (refreshDueSubscriptionIds.size > 0) {
-    const latestState = await readState(env, { includeSubscriptionContent: true });
-    state = {
-      ...latestState,
-      subscriptionVersions: incrementSubscriptionVersions(
-        latestState.subscriptionVersions,
-        refreshDueSubscriptionIds,
-      ),
-      updatedAt: beijingTimestamp(),
-    };
-    await writeState(env, state);
-    groups = state.subscriptionGroups.filter((group) =>
-      subscriptionGroupAccessError(group, access, isAppVersionAtLeast) === null
-    );
+  let catalog = initial;
+  if (due.length) {
+    if (ctx) {
+      // Outbound tasks may finish after the HTTP response. They reuse its policy and persist their own logs.
+      const backgroundEnv = {
+        ...env,
+        __systemLogRecordingSettings: env.__systemLogRecordingSettings,
+        __systemLogSink: undefined,
+        __systemLogTaskSink: undefined,
+      };
+      ctx.waitUntil(refreshDueSubscriptions(backgroundEnv, due, initial.cache));
+    } else {
+      await refreshDueSubscriptions(env, due, initial.cache);
+      catalog = await readSubscriptionCatalog(env, { includeCache: true });
+    }
   }
-
-  const subscriptions = groups.flatMap((group) => {
-    const sources = group.subscriptions.filter((source) =>
-      source.enabled && hasSubscriptionData(source)
-    );
-    return sources.map((source) => ({
-      enabled: true,
-      id: source.id,
-      name: source.name,
-    }));
-  });
+  const subscriptions = catalog.groups.filter(visible).flatMap((group) => group.subscriptions)
+    .filter((source) => source.enabled && hasSubscriptionData(source))
+    .map((source) => ({ enabled: true, id: source.id, name: source.name }));
   return {
     ok: true,
-    subscriptionVersions: Object.fromEntries(subscriptions.map((subscription) => [
-      subscription.id,
-      state.subscriptionVersions[subscription.id] ?? 0,
-    ])),
+    subscriptionVersions: Object.fromEntries(subscriptions.map(({ id }) => [id, catalog.versions.get(id) ?? 0])),
     subscriptions,
-    settings: state.settings,
   } as const;
 }
 
+async function refreshDueSubscriptions(
+  env: Env, sources: SubscriptionSource[], cache: Awaited<ReturnType<typeof readSubscriptionCatalog>>["cache"],
+) {
+  for (let index = 0; index < sources.length; index += 4) {
+    await Promise.allSettled(sources.slice(index, index + 4).map((source) =>
+      refreshExternalSubscription(env, source, "content", cache.get(source.id) ?? null, false)));
+  }
+}
+
 export async function downloadManagedSubscription(env: Env, suffix: string, auth: AuthContext) {
-  const state = await readState(env);
-  const group = state.subscriptionGroups.find((item) =>
-    item.subscriptions.some((itemSource) => itemSource.id === suffix));
-  const source = group?.subscriptions.find((item) => item.id === suffix);
+  const { groups: [group] } = await readSubscriptionCatalog(env, { sourceId: suffix });
+  const source = group?.subscriptions[0];
   if (!group || !group.enabled || !source || !source.enabled || !hasSubscriptionData(source)) {
     return { error: "subscription_not_found" } as const;
   }
@@ -132,12 +109,7 @@ export async function downloadManagedSubscription(env: Env, suffix: string, auth
     if (isLocalSubscription(source)) {
       fetchedContent = await readSubscriptionContent(env, source);
     } else {
-      fetchedContent = await readExternalSubscription(
-        env,
-        source,
-        source.cacheMinutes,
-        source.updateEnabled,
-      );
+      fetchedContent = await readExternalSubscription(env, source);
     }
   } catch (error) {
     if (error instanceof Error && error.message === "subscription_update_disabled_cache_missing") {

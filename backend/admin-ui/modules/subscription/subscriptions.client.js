@@ -490,7 +490,6 @@ function addSource(groupRow, source) {
   const row = document.createElement('div');
   row.className = 'source-row';
   row.dataset.sourceId = String(source.id || '');
-  row.dataset.contentKey = String(source.contentKey || '');
   row.dataset.persistedUrl = String(source.url || '');
   row.dataset.persistedEnabled = String(source.enabled !== false);
   const sourceType = source.sourceType === 'content' || source.content ? 'content' : 'url';

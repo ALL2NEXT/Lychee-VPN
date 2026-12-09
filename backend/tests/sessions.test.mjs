@@ -11,10 +11,10 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout } from "node:timers/promises";
 import test from "node:test";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { initializeWorkerDatabases, workerDatabases, seedLogSettings } from "./support/storage.mjs";
 import { buildLinux } from "../scripts/build-linux.mjs";
-import { USER_SCHEMA_STATEMENTS, USER_SCHEMA_VERSION } from "../server/infrastructure/storage/user-schema.ts";
+import { USER_SCHEMA_MIGRATIONS, USER_SCHEMA_STATEMENTS, USER_SCHEMA_VERSION } from "../server/infrastructure/storage/user-schema.ts";
 import { pruneSessionData } from "../server/modules/session/index.ts";
-import { SYSTEM_LOG_SETTINGS_KEY } from "../server/modules/system-log/system-log-settings.repository.ts";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const offsetIso = (epoch, offsetHours = 8) =>
@@ -68,12 +68,12 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
         .map((name) => ({ type: "Text", path: join(root, name) })),
     ],
     compatibilityDate: "2026-08-14", compatibilityFlags: ["nodejs_compat"],
-    kvNamespaces: ["CONFIG"], d1Databases: ["USERS_DB"],
+    d1Databases: workerDatabases,
     bindings: { ADMIN_PATH: "local-admin", ADMIN_TOKEN: "sample-admin-key" },
   }));
   t.after(() => worker.dispose());
+  const { LOGS_DB: logsDb } = await initializeWorkerDatabases(worker);
   const db = await worker.getD1Database("USERS_DB");
-  const kv = await worker.getKVNamespace("CONFIG");
   const call = dispatcher((...args) => worker.dispatchFetch(...args));
   const api = accountApi(call);
   const find = (session) => db.prepare("SELECT * FROM user_sessions_mb WHERE access_token_hash = ?")
@@ -254,8 +254,8 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
   });
 
   await t.test("request details preserve credentials in login, authorization, URL, and refresh data", async () => {
-    await kv.put(SYSTEM_LOG_SETTINGS_KEY, JSON.stringify({ categories: { request: true, outbound: false },
-      details: { requestUrl: true, requestHeaders: true, requestBody: true, responseHeaders: true, responseBody: true } }));
+    await seedLogSettings(logsDb, { categories: { request: true, outbound: false },
+      details: { requestUrl: true, requestHeaders: true, requestBody: true, responseHeaders: true, responseBody: true } });
     const signedIn = (await api.login()).session;
     const rotated = (await api.refresh(signedIn)).session;
     await call("/api/account/sync?accessToken=fixture-query-secret", { method: "POST", access: rotated.accessToken,
@@ -264,7 +264,7 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
       body: { appVersion: "4.0.0", extra: { password: "nested-fixture-secret" } } });
     let captured = "";
     for (let i = 0; i < 100; i++) {
-      const parts = (await db.prepare("SELECT content FROM system_log_payload_parts_mb").all()).results;
+      const parts = (await logsDb.prepare("SELECT content FROM system_log_payload_parts_mb").all()).results;
       captured = parts.map((part) => part.content).join("\n");
       if (captured.includes(password) && captured.includes("/api/account/refresh")) break;
       await setTimeout(20);
@@ -310,14 +310,13 @@ test("Linux entry on SQLite migrates v31, rotates and revokes sessions, and rate
     rmSync(directory, { recursive: true, force: true });
   });
   for (const sql of USER_SCHEMA_STATEMENTS) db.exec(sql);
+  for (const version of [14, 16, 20, 21, 22, 24]) {
+    for (const sql of USER_SCHEMA_MIGRATIONS[version]) db.exec(sql);
+  }
   db.exec(`DROP TRIGGER trg_user_sessions_record_refresh_mb;
     DROP TRIGGER trg_user_sessions_replace_device_mb;
     DROP INDEX idx_user_sessions_mb_refresh_expiry;
     ALTER TABLE login_device_challenges_mb DROP COLUMN session_snapshot;
-    DROP INDEX idx_system_logs_mb_log_id;
-    ALTER TABLE system_logs_mb DROP COLUMN log_id;
-    ALTER TABLE system_logs_mb DROP COLUMN host;
-    ALTER TABLE system_log_payload_parts_mb RENAME COLUMN log_id TO request_id;
     UPDATE app_schema_mb SET version = 31 WHERE component = 'users';
     INSERT INTO system_log_payload_parts_mb VALUES ('old', '2026-01-01', 0, 1, 'old raw capture');`);
   await buildLinux(directory);
@@ -343,7 +342,7 @@ test("Linux entry on SQLite migrates v31, rotates and revokes sessions, and rate
     await setTimeout(30);
   }
   assert.equal(healthy?.database.schemaVersion, USER_SCHEMA_VERSION, diagnostics);
-  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM system_log_payload_parts_mb").get().n, 0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM system_log_payload_parts_mb").get().n, 1);
   const call = dispatcher(fetch, base);
   const api = accountApi(call);
   const { account, session } = await api.register();

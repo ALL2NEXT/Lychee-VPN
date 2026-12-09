@@ -1,11 +1,11 @@
 import type { Env } from "../../../infrastructure/runtime/env.ts";
-import { ensureUserSchema } from "../../../infrastructure/storage/user-schema.ts";
+import { usersDb } from "../../../infrastructure/storage/user-schema.ts";
 import { beijingTimestamp } from "../../../shared/time.ts";
 import { randomRegistrationCode } from "../domain/registration.domain.ts";
 import { insertCodes, readCodes, readCodeUsages } from "../repository/registration-codes.repository.ts";
 
 export async function openRegistrationCodes(env: Env) {
-  const db = await ensureUserSchema(env);
+  const db = usersDb(env);
   return {
     async list(limit: number) {
       const codes = await readCodes(db, limit);

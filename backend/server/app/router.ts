@@ -1,9 +1,9 @@
 import { ADMIN_API_PREFIX } from "../../contracts/admin-api.ts";
-import type { Env } from "../infrastructure/runtime/env.ts";
+import type { BackendExecutionContext, Env } from "../infrastructure/runtime/env.ts";
 import { isAdmin, resolveAdminBasePath } from "../infrastructure/http/admin-access.ts";
 import { renderAdminPage } from "./admin-ui.ts";
 import { corsHeaders, json } from "../infrastructure/http/responses.ts";
-import { initializeUserSchema, USER_SCHEMA_VERSION } from "../infrastructure/storage/user-schema.ts";
+import { readUserSchemaVersion, USER_SCHEMA_VERSION } from "../infrastructure/storage/user-schema.ts";
 import { handleAccount, handleAccountEntry } from "./account-router.ts";
 import { handleAdmin } from "./admin-router.ts";
 import { handleManagedSubscription } from "../modules/subscription/routes.ts";
@@ -13,7 +13,7 @@ import { handleProxyAppList } from "../modules/configuration/routes.ts";
 import { authenticate } from "../middleware/authenticate.ts";
 import { isProtectedClientPath } from "../shared/client-api.ts";
 
-export async function dispatchBackendRequest(request: Request, env: Env) {
+export async function dispatchBackendRequest(request: Request, env: Env, ctx?: BackendExecutionContext) {
   try {
       if (request.method === "OPTIONS") {
         return new Response(null, { status: 204, headers: corsHeaders() });
@@ -29,14 +29,15 @@ export async function dispatchBackendRequest(request: Request, env: Env) {
 
       if (path === "/" || path === "/health") {
         const usersSchemaVersion = env.USERS_DB
-          ? await initializeUserSchema(env)
+          ? await readUserSchemaVersion(env.USERS_DB)
           : null;
         return json({
           ok: true,
           service: env.SERVICE_NAME || "vpn-backend",
           bindings: {
-            config: Boolean(env.CONFIG),
             usersDb: Boolean(env.USERS_DB),
+            subscriptionsDb: Boolean(env.SUBSCRIPTIONS_DB),
+            logsDb: Boolean(env.LOGS_DB),
             adminToken: Boolean(env.ADMIN_TOKEN),
           },
           database: {
@@ -65,7 +66,7 @@ export async function dispatchBackendRequest(request: Request, env: Env) {
         const auth = await authenticate(request, env);
         if (auth instanceof Response) return auth;
         if (path === "/api/client" && request.method === "GET") {
-          return await handleClientConfiguration(request, env, auth);
+          return await handleClientConfiguration(request, env, auth, ctx);
         }
         if (path === "/api/client/notifications" || path.startsWith("/api/client/notifications/")) {
           return await handleClientNotifications(path, request, env, auth);

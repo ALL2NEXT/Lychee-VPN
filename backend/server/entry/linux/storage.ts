@@ -2,18 +2,13 @@ import { mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type {
-  ConfigStore,
   Database,
-  DatabaseExecResult,
   DatabaseResult,
   PreparedStatement,
 } from "../../infrastructure/storage/contracts.ts";
+import { initializeUserSchemaDatabase } from "../../infrastructure/storage/user-schema.ts";
 
 type SqliteStatement = ReturnType<DatabaseSync["prepare"]>;
-type KvPutOptions = {
-  expiration?: number;
-  expirationTtl?: number;
-};
 
 function asResult<T>(results: T[] = [], changes = 0): DatabaseResult<T> {
   return {
@@ -38,16 +33,22 @@ function normalizeSqliteValue(value: unknown): SQLInputValue {
 }
 
 class SqlitePreparedStatement implements PreparedStatement {
-  private values: SQLInputValue[] = [];
+  private readonly database: DatabaseSync;
+  private readonly sql: string;
+  private readonly values: SQLInputValue[];
 
-  constructor(
-    private readonly database: DatabaseSync,
-    private readonly sql: string,
-  ) {}
+  constructor(database: DatabaseSync, sql: string, values: SQLInputValue[] = []) {
+    this.database = database;
+    this.sql = sql;
+    this.values = values;
+  }
 
   bind(...values: unknown[]): PreparedStatement {
-    this.values = values.map(normalizeSqliteValue);
-    return this;
+    return new SqlitePreparedStatement(this.database, this.sql, values.map(normalizeSqliteValue));
+  }
+
+  belongsTo(database: DatabaseSync) {
+    return this.database === database;
   }
 
   private statement(): SqliteStatement {
@@ -57,7 +58,7 @@ class SqlitePreparedStatement implements PreparedStatement {
   first<T = Record<string, unknown>>(columnName?: string): Promise<T | null> {
     const row = this.statement().get(...this.values) as Record<string, unknown> | undefined;
     if (!row) return Promise.resolve(null);
-    return Promise.resolve((columnName ? row[columnName] : row) as T);
+    return Promise.resolve((columnName === undefined ? row : row[columnName] ?? null) as T);
   }
 
   all<T = Record<string, unknown>>(): Promise<DatabaseResult<T>> {
@@ -67,11 +68,6 @@ class SqlitePreparedStatement implements PreparedStatement {
 
   run<T = Record<string, unknown>>(): Promise<DatabaseResult<T>> {
     return Promise.resolve(this.executeRun<T>());
-  }
-
-  executeAll<T = Record<string, unknown>>() {
-    const rows = this.statement().all(...this.values) as T[];
-    return asResult(rows);
   }
 
   executeRun<T = Record<string, unknown>>() {
@@ -87,8 +83,12 @@ class SqlitePreparedStatement implements PreparedStatement {
   }
 }
 
-class SqliteDatabase implements Database {
-  constructor(readonly database: DatabaseSync) {}
+export class SqliteDatabase implements Database {
+  readonly database: DatabaseSync;
+
+  constructor(database: DatabaseSync) {
+    this.database = database;
+  }
 
   prepare(query: string): PreparedStatement {
     return new SqlitePreparedStatement(this.database, query);
@@ -100,7 +100,7 @@ class SqliteDatabase implements Database {
     this.database.exec("BEGIN IMMEDIATE");
     try {
       const results = statements.map((statement) => {
-        if (!(statement instanceof SqlitePreparedStatement)) {
+        if (!(statement instanceof SqlitePreparedStatement) || !statement.belongsTo(this.database)) {
           throw new TypeError("sqlite_batch_received_foreign_statement");
         }
         return statement.executeForBatch<T>();
@@ -113,137 +113,86 @@ class SqliteDatabase implements Database {
     }
   }
 
-  exec(query: string): Promise<DatabaseExecResult> {
-    const startedAt = performance.now();
-    this.database.exec(query);
-    return Promise.resolve({ count: 0, duration: performance.now() - startedAt });
-  }
-
   close() {
     this.database.close();
   }
 }
 
-class SqliteConfigStore implements ConfigStore {
-  private readonly readStatement: SqliteStatement;
-  private readonly writeStatement: SqliteStatement;
-  private readonly deleteStatement: SqliteStatement;
-  private readonly listStatement: SqliteStatement;
-
-  constructor(database: DatabaseSync) {
-    database.exec(`
-      CREATE TABLE IF NOT EXISTS linux_config_kv (
-        key TEXT PRIMARY KEY,
-        value TEXT NOT NULL,
-        expires_at INTEGER
-      )
-    `);
-    this.readStatement = database.prepare(
-      "SELECT value, expires_at FROM linux_config_kv WHERE key = ?",
-    );
-    this.writeStatement = database.prepare(
-      `INSERT INTO linux_config_kv (key, value, expires_at) VALUES (?, ?, ?)
-       ON CONFLICT(key) DO UPDATE SET value = excluded.value, expires_at = excluded.expires_at`,
-    );
-    this.deleteStatement = database.prepare("DELETE FROM linux_config_kv WHERE key = ?");
-    this.listStatement = database.prepare(
-      "SELECT key FROM linux_config_kv WHERE substr(key, 1, length(?)) = ? ORDER BY key",
-    );
-  }
-
-  get(key: string): Promise<string | null>;
-  get<T = unknown>(key: string, type: "json"): Promise<T | null>;
-  async get<T = unknown>(key: string, type?: "json"): Promise<string | T | null> {
-    const row = this.readStatement.get(key) as { value: string; expires_at: number | null } | undefined;
-    if (!row) return null;
-    if (row.expires_at !== null && row.expires_at <= Date.now()) {
-      this.deleteStatement.run(key);
-      return null;
-    }
-    if (type === "json") return JSON.parse(row.value) as T;
-    return row.value;
-  }
-
-  async put(key: string, value: string, options: KvPutOptions = {}) {
-    const text = value;
-    const expiresAt = options.expiration
-      ? Math.floor(options.expiration * 1000)
-      : options.expirationTtl
-        ? Date.now() + Math.floor(options.expirationTtl * 1000)
-        : null;
-    this.writeStatement.run(key, text, expiresAt);
-  }
-
-  async delete(key: string) {
-    this.deleteStatement.run(key);
-  }
-
-  async listKeys(prefix: string) {
-    return (this.listStatement.all(prefix, prefix) as { key: string }[]).map((row) => row.key);
-  }
-}
-
-function openDatabase(path: string) {
+export function openSqliteDatabase(path: string) {
   const database = new DatabaseSync(path);
-  database.exec(`
-    PRAGMA foreign_keys = ON;
-    PRAGMA busy_timeout = 5000;
-    PRAGMA journal_mode = WAL;
-    PRAGMA synchronous = NORMAL;
-  `);
-  return database;
+  try {
+    database.exec(`
+      PRAGMA foreign_keys = ON;
+      PRAGMA busy_timeout = 5000;
+      PRAGMA journal_mode = WAL;
+      PRAGMA synchronous = NORMAL;
+    `);
+    return new SqliteDatabase(database);
+  } catch (error) {
+    database.close();
+    throw error;
+  }
 }
 
-function applySubscriptionMigrations(database: DatabaseSync, directory: string) {
+export function applySqliteMigrations(database: DatabaseSync, directory: string) {
   database.exec(`
     CREATE TABLE IF NOT EXISTS linux_backend_migrations (
       name TEXT PRIMARY KEY,
       applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )
   `);
-  const migrations = readdirSync(directory)
-    .filter((name) => /^\d+.*\.sql$/i.test(name))
-    .sort((left, right) => left.localeCompare(right));
+  const migrations = readdirSync(directory).filter((name) => /^\d+.*\.sql$/i.test(name)).sort();
+  const applied = database.prepare("SELECT name FROM linux_backend_migrations WHERE name = ?");
+  const record = database.prepare("INSERT INTO linux_backend_migrations (name) VALUES (?)");
   for (const name of migrations) {
-    const applied = database.prepare(
-      "SELECT name FROM linux_backend_migrations WHERE name = ?",
-    ).get(name);
-    if (applied) continue;
-    const sql = readFileSync(join(directory, name), "utf8");
     database.exec("BEGIN IMMEDIATE");
     try {
-      database.exec(sql);
-      database.prepare("INSERT INTO linux_backend_migrations (name) VALUES (?)").run(name);
+      if (!applied.get(name)) {
+        database.exec(readFileSync(join(directory, name), "utf8"));
+        record.run(name);
+      }
       database.exec("COMMIT");
     } catch (error) {
       database.exec("ROLLBACK");
-      throw new Error(`subscription_migration_failed:${name}`, { cause: error });
+      throw new Error(`sqlite_migration_failed:${name}`, { cause: error });
     }
   }
 }
 
-export function createLinuxStorage(dataDirectory: string, migrationDirectory: string) {
+export async function createLinuxStorage(dataDirectory: string, migrationDirectory: string) {
   mkdirSync(dataDirectory, { recursive: true });
-  const users = new SqliteDatabase(openDatabase(join(dataDirectory, "users.sqlite")));
-  const subscriptions = new SqliteDatabase(openDatabase(join(dataDirectory, "subscriptions.sqlite")));
-  const configDatabase = openDatabase(join(dataDirectory, "config.sqlite"));
+  const users = openSqliteDatabase(join(dataDirectory, "users.sqlite"));
+  let subscriptions: SqliteDatabase | undefined;
+  let logs: SqliteDatabase | undefined;
   try {
-    applySubscriptionMigrations(subscriptions.database, migrationDirectory);
-    const CONFIG = new SqliteConfigStore(configDatabase);
+    subscriptions = openSqliteDatabase(join(dataDirectory, "subscriptions.sqlite"));
+    await initializeUserSchemaDatabase(users);
+    applySqliteMigrations(subscriptions.database, join(migrationDirectory, "subscriptions"));
+
+    try {
+      logs = openSqliteDatabase(join(dataDirectory, "logs.sqlite"));
+      applySqliteMigrations(logs.database, join(migrationDirectory, "logs"));
+    } catch (error) {
+      logs?.close();
+      logs = undefined;
+      console.error(JSON.stringify({
+        message: "logs_database_unavailable",
+        error: error instanceof Error ? error.message : String(error),
+      }));
+    }
     return {
       USERS_DB: users,
       SUBSCRIPTIONS_DB: subscriptions,
-      CONFIG,
+      LOGS_DB: logs,
       close() {
+        logs?.close();
+        subscriptions?.close();
         users.close();
-        subscriptions.close();
-        configDatabase.close();
       },
     };
   } catch (error) {
+    subscriptions?.close();
     users.close();
-    subscriptions.close();
-    configDatabase.close();
     throw error;
   }
 }

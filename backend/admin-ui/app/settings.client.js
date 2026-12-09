@@ -282,11 +282,9 @@ async function pushSection(section) {
       if (versionError) throw new Error(versionError);
     }
     const draft = form.settings[section];
-    const settings = draft ? { ...currentState.settings, ...draft } : currentState.settings;
-    const state = {
-      subscriptionGroups: section === 'subscriptions' ? form.subscriptionGroups : currentState.subscriptionGroups,
-      settings: settings
-    };
+    const state = section === 'subscriptions'
+      ? {subscriptionGroups: form.subscriptionGroups}
+      : {settings: draft};
     const response = await fetch(ADMIN_STATE_URL, {
       method: 'PUT',
       headers: headers(),

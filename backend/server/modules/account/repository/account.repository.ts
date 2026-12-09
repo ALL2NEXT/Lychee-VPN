@@ -13,12 +13,12 @@ import {
 import { bytesToMegabytes } from "../../../shared/traffic-bytes.ts";
 import { isFutureTimestamp, usagePeriodKeys } from "../../../shared/time.ts";
 import { cleanText } from "../../../shared/values.ts";
-import { ensureUserSchema } from "../../../infrastructure/storage/user-schema.ts";
+import { usersDb } from "../../../infrastructure/storage/user-schema.ts";
 
 export async function resolveUserIdentity(env: Env, reference: unknown) {
   const normalized = normalizeUserReference(reference);
   if (!normalized) return null;
-  const db = await ensureUserSchema(env);
+  const db = usersDb(env);
   let row = null;
   if (normalizeUid(normalized)) {
     row = await db.prepare("SELECT id AS user_id, uid FROM users_mb WHERE uid = ?")
@@ -35,7 +35,7 @@ export async function resolveUserIdentity(env: Env, reference: unknown) {
 }
 
 export async function readUser(env: Env, userId: number) {
-  const db = await ensureUserSchema(env);
+  const db = usersDb(env);
   const normalizedUserId = Number(userId);
   if (!Number.isInteger(normalizedUserId) || normalizedUserId <= 0) return null;
   const row = await db.prepare(
@@ -51,7 +51,7 @@ export async function readUser(env: Env, userId: number) {
 }
 
 export async function readUserWithTraffic(env: Env, userId: number, now = new Date()) {
-  const db = await ensureUserSchema(env);
+  const db = usersDb(env);
   const normalizedUserId = Number(userId);
   if (!Number.isInteger(normalizedUserId) || normalizedUserId <= 0) return null;
   const { day, month } = usagePeriodKeys(now);

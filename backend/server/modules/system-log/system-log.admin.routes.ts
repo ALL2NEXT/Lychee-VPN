@@ -6,7 +6,12 @@ import { readSystemLogRecordingSettings, updateSystemLogSettings } from "./syste
 
 export async function handleAdminAccess(path: string, request: Request, env: Env) {
   if (path === "/api/system-log-settings" && request.method === "GET") {
-    return json({ ok: true, settings: await readSystemLogRecordingSettings(env) });
+    const settings = env.__systemLogRecordingSettings === undefined
+      ? await readSystemLogRecordingSettings(env)
+      : env.__systemLogRecordingSettings;
+    return settings
+      ? json({ ok: true, settings })
+      : json({ ok: false, error: "system_log_settings_unavailable" }, 503);
   }
 
   if (path === "/api/system-log-settings" && request.method === "PUT") {

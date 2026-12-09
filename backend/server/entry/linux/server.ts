@@ -6,7 +6,6 @@ import { resolve } from "node:path";
 import { fetchBackend, scheduledBackend } from "../../app/bootstrap.ts";
 import { resolveAdminBasePath } from "../../infrastructure/http/admin-access.ts";
 import { normalizeClientIp } from "../../infrastructure/http/client-ip.ts";
-import { initializeUserSchema } from "../../infrastructure/storage/user-schema.ts";
 import type { BackendExecutionContext, Env } from "../../infrastructure/runtime/env.ts";
 import { createLinuxStorage } from "./storage.ts";
 
@@ -17,7 +16,7 @@ const adminToken = process.env.ADMIN_TOKEN || "";
 const dataDirectory = resolve(process.env.LINUX_DATA_DIR || "./data/linux");
 const migrationDirectory = process.env.LINUX_MIGRATIONS_DIR
   ? resolve(process.env.LINUX_MIGRATIONS_DIR)
-  : fileURLToPath(new NodeURL("./migrations/subscriptions/", import.meta.url));
+  : fileURLToPath(new NodeURL("./migrations/", import.meta.url));
 
 if (!resolveAdminBasePath(adminPath)) {
   throw new Error("ADMIN_PATH must be 1-128 letters, numbers, underscores, or hyphens");
@@ -27,7 +26,7 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error("PORT must be an integer between 1 and 65535");
 }
 
-const storage = createLinuxStorage(dataDirectory, migrationDirectory);
+const storage = await createLinuxStorage(dataDirectory, migrationDirectory);
 const env: Env = {
   ...storage,
   ADMIN_PATH: adminPath,
@@ -35,8 +34,6 @@ const env: Env = {
   SERVICE_NAME: "vpn-backend",
   CLIENT_TRANSPORT_PRIVATE_KEY: process.env.CLIENT_TRANSPORT_PRIVATE_KEY,
 };
-
-await initializeUserSchema(env);
 
 const pendingTasks = new Set<Promise<unknown>>();
 const executionContext = (): BackendExecutionContext => ({

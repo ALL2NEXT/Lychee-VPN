@@ -26,7 +26,9 @@ export async function insertRegistration(
     db.prepare(
       `INSERT INTO users_mb (uid, nickname, email, password_hash, identity_type, created_at, registration_ip)
            SELECT ?, ?, ?, ?, 'human', ?, ?
-           WHERE (? IS NULL OR EXISTS (
+           WHERE EXISTS (SELECT 1 FROM registration_settings WHERE id = 1
+             AND registration_enabled = 1 AND (require_admin_registration_code = 0 OR ? IS NOT NULL))
+           AND (? IS NULL OR EXISTS (
              SELECT 1 FROM registration_codes_mb WHERE code = ? AND use_count < max_uses
            ))
            AND NOT EXISTS (
@@ -38,7 +40,7 @@ export async function insertRegistration(
              WHERE d.device_id = ? AND u.status = 'banned'
            )`,
     ).bind(uid, nickname, email, passwordHash, now, registrationIp,
-      registrationCode || null, registrationCode || null, deviceId, deviceId),
+      registrationCode || null, registrationCode || null, registrationCode || null, deviceId, deviceId),
   ];
   if (registrationCode) {
     statements.push(db.prepare(

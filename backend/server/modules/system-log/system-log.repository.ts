@@ -3,11 +3,10 @@ import type { Database } from "../../infrastructure/storage/contracts.ts";
 import type { SystemLogCategory, SystemLogDraft, SystemLogHttpCapture } from "../../shared/observability.ts";
 import type { SystemLogRecord } from "./system-log.types.ts";
 import { beijingTimestamp } from "../../shared/time.ts";
-import { ensureUserSchema } from "../../infrastructure/storage/user-schema.ts";
+import { logsDb, readLogRetentionDays } from "./system-log-settings.repository.ts";
 import { truncate } from "../../infrastructure/runtime/observability.ts";
 import { SYSTEM_LOG_CATEGORIES } from "./system-log-settings.domain.ts";
 
-const LOG_RETENTION_DAYS = 30;
 const MAX_LOG_DETAILS_LENGTH = 1600;
 
 function normalizeDraft(entry: SystemLogDraft) {
@@ -48,31 +47,10 @@ function splitPayload(serialized: string) {
   return parts.length ? parts : [""];
 }
 
-async function writeSystemLogPayload(
-  db: Database,
-  logId: string,
-  occurredAt: string,
-  capture: SystemLogHttpCapture,
-) {
-  const id = truncate(logId, 96);
-  if (!id) return;
-  const parts = splitPayload(JSON.stringify(capture));
-  await db.prepare("DELETE FROM system_log_payload_parts_mb WHERE log_id = ?").bind(id).run();
-  for (let start = 0; start < parts.length; start += 2) {
-    const statements = parts.slice(start, start + 2).map((content, index) =>
-      db.prepare(
-        `INSERT INTO system_log_payload_parts_mb (
-          log_id, occurred_at, part_index, part_count, content
-        ) VALUES (?, ?, ?, ?, ?)`,
-      ).bind(id, occurredAt, start + index, parts.length, content));
-    await db.batch(statements);
-  }
-}
-
-export async function insertSystemLogEntries(db: Database, entries: SystemLogDraft[]) {
-  const normalized = entries.map((entry) => ({ entry, value: normalizeDraft(entry) }));
-  const statements = normalized.map(({ value }) => {
-    return db.prepare(
+export async function insertSystemLogEntries(db: Database, entries: SystemLogDraft[], detailsEnabled: boolean) {
+  for (const entry of entries) {
+    const value = normalizeDraft(entry);
+    const statements = [db.prepare(
       `INSERT INTO system_logs_mb (
         log_id, host, occurred_at, category, request_id, actor, method, path,
         status, duration_ms, ip, user_agent, message, details,
@@ -82,21 +60,23 @@ export async function insertSystemLogEntries(db: Database, entries: SystemLogDra
       value.logId, value.host, value.occurredAt, value.category, value.requestId, value.actor,
       value.method, value.path, value.status, value.durationMs,
       value.ip, value.userAgent, value.message, value.details,
-      value.userUid, value.deviceId, value.identitySource,
-    );
-  });
-  await db.batch(statements);
-  for (const { entry, value } of normalized) {
-    if (entry.capture) {
-      await writeSystemLogPayload(db, value.logId, value.occurredAt, entry.capture);
+      value.userUid, value.deviceId, value.identitySource || "",
+    )];
+    if (detailsEnabled && entry.capture) {
+      const parts = splitPayload(JSON.stringify(entry.capture));
+      statements.push(...parts.map((content, index) => db.prepare(
+        `INSERT INTO system_log_payload_parts_mb (log_id, occurred_at, part_index, part_count, content)
+         VALUES (?, ?, ?, ?, ?)`,
+      ).bind(value.logId, value.occurredAt, index, parts.length, content)));
     }
+    await db.batch(statements);
   }
 }
 
 export async function readSystemLogPayload(env: Env, logId: unknown) {
   const id = truncate(logId, 96);
   if (!id) return { ok: true, payload: null as SystemLogHttpCapture | null };
-  const db = await ensureUserSchema(env);
+  const db = logsDb(env);
   const result = await db.prepare(
     `SELECT part_index, part_count, content
      FROM system_log_payload_parts_mb
@@ -106,7 +86,8 @@ export async function readSystemLogPayload(env: Env, logId: unknown) {
   const rows = result.results || [];
   if (!rows.length) return { ok: true, payload: null as SystemLogHttpCapture | null };
   const expectedParts = Number(rows[0].part_count);
-  if (!expectedParts || rows.length !== expectedParts) {
+  if (!expectedParts || rows.length !== expectedParts ||
+      rows.some((row, index) => row.part_index !== index || row.part_count !== expectedParts)) {
     return { ok: false, error: "system_log_payload_incomplete", payload: null as SystemLogHttpCapture | null };
   }
   try {
@@ -132,7 +113,7 @@ export async function readSystemLogs(
     offset?: number;
   } = {},
 ) {
-  const db = await ensureUserSchema(env);
+  const db = logsDb(env);
   const conditions: string[] = [];
   const bindings: (string | number)[] = [];
   const dateTimeRange = (value: string | undefined) => {
@@ -229,9 +210,9 @@ export async function readSystemLogs(
     endpointConditions.push("occurred_at < ?");
     endpointBindings.push(endRange.end);
   }
-  if (!startRange && !endRange) {
+  if (filters.includeEndpoints && !startRange && !endRange) {
     endpointConditions.push("occurred_at >= ?");
-    endpointBindings.push(beijingTimestamp(new Date(Date.now() - LOG_RETENTION_DAYS * 24 * 60 * 60 * 1000)));
+    endpointBindings.push(beijingTimestamp(new Date(Date.now() - (await readLogRetentionDays(env)) * 86_400_000)));
   }
   const endpointRowsPromise = filters.includeEndpoints
     ? db.prepare(
@@ -303,39 +284,28 @@ export async function deleteSystemLogs(env: Env, rawIds: unknown) {
     !rawIds.every((id) => typeof id === "number" && Number.isSafeInteger(id) && id > 0)) {
     throw new Error("invalid_system_log_ids");
   }
-  if (!env.USERS_DB) return 0;
-
   const ids = [...new Set(rawIds as number[])];
   const placeholders = ids.map(() => "?").join(", ");
-  const db = await ensureUserSchema(env);
-  const statements = [
-    db.prepare(
-      `DELETE FROM system_log_payload_parts_mb
-       WHERE log_id IN (SELECT log_id FROM system_logs_mb WHERE id IN (${placeholders}))`,
-    ).bind(...ids),
-    db.prepare(`DELETE FROM system_logs_mb WHERE id IN (${placeholders})`).bind(...ids),
-  ];
-  const results = await db.batch(statements);
-  return Number(results[1]?.meta?.changes) || 0;
+  const db = logsDb(env);
+  return deleteLogRows(db, `DELETE FROM system_logs_mb WHERE id IN (${placeholders})`, ids);
 }
 
 export async function deleteAllSystemLogs(env: Env) {
-  if (!env.USERS_DB) return 0;
-  const db = await ensureUserSchema(env);
-  const results = await db.batch([
-    db.prepare("DELETE FROM system_logs_mb"),
-    db.prepare("DELETE FROM system_log_payload_parts_mb"),
+  return deleteLogRows(logsDb(env), "DELETE FROM system_logs_mb");
+}
+
+async function deleteLogRows(db: Database, sql: string, values: (string | number)[] = []) {
+  const statement = db.prepare(sql);
+  const [, count] = await db.batch<{ deleted: number }>([
+    values.length ? statement.bind(...values) : statement,
+    db.prepare("SELECT changes() AS deleted"),
   ]);
-  return Number(results[0]?.meta?.changes) || 0;
+  return count.results[0]?.deleted ?? 0;
 }
 
 export async function pruneSystemLogs(env: Env) {
-  if (!env.USERS_DB) return 0;
-  const db = await ensureUserSchema(env);
-  const cutoff = beijingTimestamp(new Date(Date.now() - LOG_RETENTION_DAYS * 24 * 60 * 60 * 1000));
-  const [, result] = await db.batch([
-    db.prepare("DELETE FROM system_log_payload_parts_mb WHERE occurred_at < ?").bind(cutoff),
-    db.prepare("DELETE FROM system_logs_mb WHERE occurred_at < ?").bind(cutoff),
-  ]);
-  return Number(result.meta?.changes) || 0;
+  const db = logsDb(env);
+  const days = await readLogRetentionDays(env);
+  const cutoff = beijingTimestamp(new Date(Date.now() - days * 86_400_000));
+  return deleteLogRows(db, "DELETE FROM system_logs_mb WHERE occurred_at < ?", [cutoff]);
 }
