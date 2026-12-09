@@ -1,12 +1,12 @@
 
   <section class="card tab-panel" role="tabpanel" data-panel="environment-anomalies" aria-labelledby="dashboardTitle">
-    <section class="security-risk-section" aria-labelledby="subscriptionSecurityPolicyTitle">
-      <div class="security-risk-section-heading">
-        <div>
+    <div class="security-anomalies-workspace">
+      <section class="security-policy-panel" aria-labelledby="subscriptionSecurityPolicyTitle">
+        <div class="security-policy-copy">
           <h3 id="subscriptionSecurityPolicyTitle">官方订阅安全策略</h3>
           <p>设置设备环境检测结果对官方配置和订阅下发的影响。</p>
         </div>
-        <div class="security-report-filters">
+        <div class="security-policy-controls">
           <label for="subscriptionSecurityMode">下发策略</label>
           <select id="subscriptionSecurityMode">
             <option value="record_only">仅记录上报，依然下发订阅</option>
@@ -14,40 +14,37 @@
           </select>
           <button id="saveSubscriptionSecurityPolicy" type="button">保存策略</button>
         </div>
-      </div>
-      <p id="subscriptionSecurityPolicyStatus" role="status" aria-live="polite">正在读取官方订阅安全策略</p>
-    </section>
+        <p id="subscriptionSecurityPolicyStatus" class="security-policy-status" role="status" aria-live="polite">正在读取官方订阅安全策略</p>
+      </section>
 
-    <section class="security-risk-section" aria-labelledby="clientSecurityReportsTitle">
-      <div class="security-risk-section-heading">
-        <div>
-          <h3 id="clientSecurityReportsTitle">环境异常设备</h3>
-          <p>表格显示设备摘要，点击行或详情查看完整设备、账号和异常记录。</p>
-        </div>
-        <div class="security-report-filters">
-          <label for="clientSecurityReportStatus">状态</label>
-          <select id="clientSecurityReportStatus">
-            <option value="">全部</option>
+      <section class="security-report-browser" aria-labelledby="clientSecurityReportsTitle">
+        <h3 id="clientSecurityReportsTitle" class="sr-only">环境异常设备</h3>
+        <div class="security-report-toolbar">
+          <label class="sr-only" for="clientSecurityReportQuery">搜索设备 ID 或 UID</label>
+          <input class="security-report-search" id="clientSecurityReportQuery" type="search" maxlength="200" placeholder="⌕ 搜索设备 ID 或 UID…" aria-label="搜索设备 ID 或 UID">
+          <label class="sr-only" for="clientSecurityReportStatus">审批状态</label>
+          <select id="clientSecurityReportStatus" aria-label="审批状态">
+            <option value="">全部状态</option>
             <option value="pending">待审批</option>
             <option value="banned">已拉黑</option>
             <option value="dismissed">已忽略</option>
           </select>
-          <label for="clientSecurityReportFindingCode">异常代码</label>
-          <input id="clientSecurityReportFindingCode" type="search" maxlength="200" placeholder="精确筛选异常代码">
-          <label for="clientSecurityReportQuery">关键词</label>
-          <input id="clientSecurityReportQuery" type="search" maxlength="200" placeholder="设备 ID 或 UID">
+          <label class="sr-only" for="clientSecurityReportFindingCode">异常代码</label>
+          <input class="security-report-code-filter" id="clientSecurityReportFindingCode" type="search" maxlength="200" placeholder="筛选异常代码" aria-label="筛选异常代码">
         </div>
-      </div>
-      <p id="clientSecurityReportsSummary" role="status" aria-live="polite">尚未读取环境异常</p>
-      <div id="clientSecurityReports" class="security-report-table-wrap">
-        <div class="loading-state">进入环境异常页后读取设备异常</div>
-      </div>
-      <div class="security-report-pagination" aria-label="环境异常分页">
-        <button id="clientSecurityReportPrevious" class="secondary" type="button" disabled>上一页</button>
-        <span id="clientSecurityReportPage" aria-live="polite">第 1 页</span>
-        <button id="clientSecurityReportNext" class="secondary" type="button" disabled>下一页</button>
-      </div>
-    </section>
+        <div class="security-report-table-heading">
+          <span id="clientSecurityReportsSummary" role="status" aria-live="polite">尚未读取环境异常</span>
+        </div>
+        <div id="clientSecurityReports" class="security-report-table-wrap">
+          <div class="loading-state">进入环境异常页后读取设备异常</div>
+        </div>
+        <div class="security-report-pagination" aria-label="环境异常分页">
+          <button id="clientSecurityReportPrevious" class="secondary" type="button" disabled>上一页</button>
+          <span id="clientSecurityReportPage" aria-live="polite">第 1 页</span>
+          <button id="clientSecurityReportNext" class="secondary" type="button" disabled>下一页</button>
+        </div>
+      </section>
+    </div>
 
     <dialog id="clientSecurityReportDialog" class="security-report-dialog" aria-labelledby="clientSecurityReportDialogTitle">
       <div class="security-report-dialog-shell">

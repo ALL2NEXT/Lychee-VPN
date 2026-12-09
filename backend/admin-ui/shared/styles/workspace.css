@@ -73,21 +73,24 @@
       padding-right: clamp(20px, 2.2vw, 48px);
       padding-left: clamp(20px, 2.2vw, 48px);
     }
-    /* 网络日志占满桌面视口，让列表和端点树使用剩余宽高。 */
+    /* 网络日志和环境异常页占满桌面视口，让筛选栏和列表获得完整宽度。 */
     @media (min-width: 701px) {
-      #dashboard:has(.tab-panel[data-panel="system-logs"].active) {
+      #dashboard:has(.tab-panel[data-panel="system-logs"].active),
+      #dashboard:has(.tab-panel[data-panel="environment-anomalies"].active) {
         height: 100vh;
         height: 100dvh;
         min-height: 0;
         overflow: hidden;
       }
-      #dashboard:has(.tab-panel[data-panel="system-logs"].active) .dashboard-workspace {
+      #dashboard:has(.tab-panel[data-panel="system-logs"].active) .dashboard-workspace,
+      #dashboard:has(.tab-panel[data-panel="environment-anomalies"].active) .dashboard-workspace {
         height: 100vh;
         height: 100dvh;
         min-height: 0;
         overflow: hidden;
       }
-      .tab-panel[data-panel="system-logs"].active {
+      .tab-panel[data-panel="system-logs"].active,
+      .tab-panel[data-panel="environment-anomalies"].active {
         display: flex;
         flex: 1 1 auto;
         flex-direction: column;
@@ -99,6 +102,7 @@
         overflow: hidden;
       }
       .tab-panel[data-panel="system-logs"] .system-logs-workspace { min-height: 0; }
+      .tab-panel[data-panel="environment-anomalies"] .security-anomalies-workspace { min-height: 0; }
       .tab-panel[data-panel="system-logs"] .system-logs-browser .system-logs-wrap {
         flex: 1 1 auto;
         min-height: 0;
@@ -216,9 +220,6 @@
     .traffic-upload i { background: #34a853; }
 
     .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-    .security-risk-section { display: grid; min-width: 0; gap: 9px; }
-    .security-risk-section-heading { display: flex; min-width: 0; align-items: center; gap: 9px; padding-top: 3px; }
-    .security-risk-section-heading h3 { margin: 0; color: var(--ink); font-size: 16px; }
     .traffic-detail-wrap, .system-logs-wrap, .table-wrap{
       background: var(--surface);
       border-color: var(--line);
