@@ -9,6 +9,7 @@ import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.TaskAction
+import com.android.build.api.dsl.ApplicationExtension
 
 plugins {
     id("com.android.application")
@@ -440,7 +441,7 @@ val buildHevTunnel = tasks.register<NativeBinaryBuildTask>("buildHevTunnel") {
     }
 }
 
-android {
+extensions.configure<ApplicationExtension> {
     namespace = "io.github.all2next.vpn"
     compileSdk = 37
 
@@ -531,10 +532,6 @@ android {
         isCoreLibraryDesugaringEnabled = true
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     buildFeatures {
         compose = true
         buildConfig = true
@@ -576,6 +573,12 @@ androidComponents.onVariants { variant ->
     )
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
 tasks.register<StageNamedReleaseApkTask>("stageReleaseApk") {
     group = "build"
     description = "Copies the release APK to the configured release filename"
@@ -600,6 +603,7 @@ dependencies {
     // Jetpack Compose - using stable BOM version
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation(libs.haze)
+    implementation(libs.haze.glass)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.material:material")

@@ -5,7 +5,7 @@ data class SkinSettings(
     val baseColorArgb: Long = DEFAULT_BASE_COLOR_ARGB,
     val themeMode: SkinThemeMode = SkinThemeMode.LIGHT,
     val monetEnabled: Boolean = true,
-    val liquidGlassRefractionEnabled: Boolean = true,
+    val liquidGlassEnabled: Boolean = false,
     val showNodeProtocol: Boolean = false,
     val showNodeSecurity: Boolean = false,
     val showNodeTransport: Boolean = false,

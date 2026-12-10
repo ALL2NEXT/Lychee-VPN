@@ -258,7 +258,7 @@ internal fun AppNavigation(
                         HomeNavigationLayout(
                             selectedDestination = selectedDestination,
                             onDestinationSelected = onBottomNavigationDestinationSelected,
-                            enableLiquidGlassRefraction = skinSettings.liquidGlassRefractionEnabled,
+                            liquidGlassEnabled = skinSettings.liquidGlassEnabled,
                             navigationModalVisible = navigationModalVisible,
                             tabReselectFlow = tabReselectEvents
                         ) {

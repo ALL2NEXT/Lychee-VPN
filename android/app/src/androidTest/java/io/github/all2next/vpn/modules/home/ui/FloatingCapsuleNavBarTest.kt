@@ -2,6 +2,7 @@ package io.github.all2next.vpn.modules.home.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.background
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.Home
@@ -13,8 +14,10 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performTouchInput
@@ -24,6 +27,7 @@ import androidx.compose.ui.test.moveBy
 import androidx.compose.ui.test.cancel
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -51,8 +55,7 @@ class FloatingCapsuleNavBarTest {
                             selectedIndex.intValue = index
                         },
                         onReselect = reselections::add,
-                        hazeState = rememberHazeState(),
-                        enableRefraction = false
+                        hazeState = null
                     )
                 }
             }
@@ -84,8 +87,7 @@ class FloatingCapsuleNavBarTest {
                             selectedIndex.intValue = index
                         },
                         onReselect = {},
-                        hazeState = rememberHazeState(),
-                        enableRefraction = false
+                        hazeState = null
                     )
                 }
             }
@@ -100,6 +102,49 @@ class FloatingCapsuleNavBarTest {
         compose.runOnIdle {
             assertEquals(0, selectedIndex.intValue)
             assertEquals(emptyList<Int>(), selections)
+        }
+    }
+
+    @Test
+    fun changingGlassModeKeepsTheSelectedTabAndNavigationCallbacks() {
+        val selectedIndex = mutableIntStateOf(0)
+        val liquidGlassEnabled = mutableStateOf(false)
+        val selections = mutableListOf<Int>()
+        compose.setContent {
+            MaterialTheme {
+                val hazeState = if (liquidGlassEnabled.value) rememberHazeState() else null
+                Box(Modifier.fillMaxSize()) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .then(hazeState?.let { Modifier.hazeSource(it) } ?: Modifier)
+                            .background(Color(0xFF778899))
+                    )
+                    FloatingCapsuleNavBar(
+                        items = testItems,
+                        selectedIndex = selectedIndex.intValue,
+                        onSelect = { index ->
+                            selections += index
+                            selectedIndex.intValue = index
+                        },
+                        onReselect = {},
+                        hazeState = hazeState
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithContentDescription("地区组").performTouchInput { click() }
+        compose.runOnIdle {
+            assertEquals(1, selectedIndex.intValue)
+            liquidGlassEnabled.value = true
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(1, selectedIndex.intValue) }
+        compose.onNodeWithContentDescription("首页").performTouchInput { click() }
+        compose.runOnIdle {
+            assertEquals(0, selectedIndex.intValue)
+            assertEquals(listOf(1, 0), selections)
         }
     }
 

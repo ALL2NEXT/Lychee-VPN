@@ -81,12 +81,17 @@ private val homeNavigationDestinations = listOf(
 fun HomeNavigationLayout(
     selectedDestination: HomeDestination,
     onDestinationSelected: (HomeDestination) -> Unit,
-    enableLiquidGlassRefraction: Boolean,
+    liquidGlassEnabled: Boolean,
     navigationModalVisible: Boolean,
     tabReselectFlow: MutableSharedFlow<HomeDestination>,
     content: @Composable () -> Unit
 ) {
-    val hazeState = rememberHazeState()
+    val hazeState = if (liquidGlassEnabled && !navigationModalVisible) {
+        rememberHazeState()
+    } else {
+        null
+    }
+    val hazeSourceModifier = hazeState?.let { Modifier.hazeSource(it) } ?: Modifier
     val density = LocalDensity.current
     val navigationBarBottomInset = with(density) {
         WindowInsets.navigationBars.getBottom(this).toDp()
@@ -105,7 +110,7 @@ fun HomeNavigationLayout(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .hazeSource(hazeState)
+                    .then(hazeSourceModifier)
                     .background(MonetThemeOverlay.screenBackground)
             ) {
                 content()
@@ -113,11 +118,13 @@ fun HomeNavigationLayout(
         }
 
         if (!navigationModalVisible) {
-            BottomNavigationFadeScrim(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-            )
+            if (hazeState != null) {
+                BottomNavigationFadeScrim(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                )
+            }
 
             FloatingCapsuleNavBar(
                 items = homeNavigationItems,
@@ -131,7 +138,6 @@ fun HomeNavigationLayout(
                     }
                 },
                 hazeState = hazeState,
-                enableRefraction = enableLiquidGlassRefraction,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()

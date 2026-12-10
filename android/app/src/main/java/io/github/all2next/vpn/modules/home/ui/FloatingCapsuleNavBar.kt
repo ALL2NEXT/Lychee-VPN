@@ -40,10 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -93,8 +90,7 @@ internal fun FloatingCapsuleNavBar(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     onReselect: (Int) -> Unit,
-    hazeState: HazeState,
-    enableRefraction: Boolean,
+    hazeState: HazeState?,
     modifier: Modifier = Modifier
 ) {
     if (items.isEmpty()) return
@@ -113,15 +109,6 @@ internal fun FloatingCapsuleNavBar(
     var isDragging by remember { mutableStateOf(false) }
     var previewIndex by remember { mutableIntStateOf(validSelectedIndex) }
     var scaleAnimation by remember { mutableStateOf<Job?>(null) }
-    val controlSurface = MonetThemeOverlay.controlSurface
-    val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val rimBrush = Brush.verticalGradient(
-        colors = listOf(
-            Color.White.copy(alpha = if (isDarkSurface) 0.48f else 0.82f),
-            MonetThemeOverlay.outline.copy(alpha = 0.24f),
-            Color.White.copy(alpha = if (isDarkSurface) 0.12f else 0.28f)
-        )
-    )
     val textMeasurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp)
     val measuredLabelWidths = remember(items, labelStyle, density, textMeasurer) {
@@ -214,7 +201,7 @@ internal fun FloatingCapsuleNavBar(
                 }
                 .shadow(14.dp, shape, clip = false)
                 .clip(shape)
-                .border(1.dp, rimBrush, shape)
+                .border(1.dp, MonetThemeOverlay.outline.copy(alpha = 0.42f), shape)
                 .pointerInput(items.size, slotWidths) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -323,10 +310,9 @@ internal fun FloatingCapsuleNavBar(
                 modifier = Modifier
                     .padding(horizontal = horizontalInset, vertical = horizontalInset)
                     .fillMaxSize()
-                    .liquidGlassCapsule(
+                    .capsuleNavigationAppearance(
                         hazeState = hazeState,
-                        shape = RoundedCornerShape(30.dp),
-                        enableRefraction = enableRefraction
+                        shape = RoundedCornerShape(30.dp)
                     )
             )
             Box(
@@ -341,7 +327,13 @@ internal fun FloatingCapsuleNavBar(
                     }
                     .width(with(density) { lensWidth.toDp() })
                     .clip(RoundedCornerShape(28.dp))
-                    .background(MonetThemeOverlay.selectedControl.copy(alpha = 0.58f))
+                    .background(
+                        if (hazeState == null) {
+                            MonetThemeOverlay.selectedControl.copy(alpha = 1f)
+                        } else {
+                            MonetThemeOverlay.selectedControl.copy(alpha = 0.58f)
+                        }
+                    )
             )
             Row(
                 modifier = Modifier

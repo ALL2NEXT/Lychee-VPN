@@ -1,8 +1,8 @@
 package io.github.all2next.vpn.modules.settings.ui
 
+import android.os.Build
 import kotlinx.coroutines.flow.StateFlow
 import io.github.all2next.vpn.modules.home.api.HomeModuleSettings
-import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -112,17 +112,15 @@ fun SkinSettingsScreen(
                 .verticalScroll(rememberScrollState())
         ) {
             SettingsListSectionHeader("全局外观")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                SettingsListSwitchRow(
-                    icon = Icons.Outlined.Lens,
-                    title = "液态玻璃折射",
-                    subtitle = "仅在 Android 13 及以上生效",
-                    checked = settings.liquidGlassRefractionEnabled,
-                    onCheckedChange = { enabled ->
-                        updateGlobalSettings { copy(liquidGlassRefractionEnabled = enabled) }
-                    }
-                )
-            }
+            SettingsListSwitchRow(
+                icon = Icons.Outlined.Lens,
+                title = "液态玻璃效果",
+                subtitle = "根据设备能力显示玻璃效果",
+                checked = settings.liquidGlassEnabled,
+                onCheckedChange = { enabled ->
+                    updateGlobalSettings { copy(liquidGlassEnabled = enabled) }
+                }
+            )
             SettingsListSectionHeader("首页模块")
             SettingsListSwitchRow(
                 icon = Icons.Outlined.Public,

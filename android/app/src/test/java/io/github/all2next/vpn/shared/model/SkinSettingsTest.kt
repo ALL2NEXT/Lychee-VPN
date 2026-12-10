@@ -11,6 +11,7 @@ class SkinSettingsTest {
         val settings = SkinSettings()
 
         assertTrue(settings.monetEnabled)
+        assertFalse(settings.liquidGlassEnabled)
         assertEquals(SkinThemeMode.LIGHT, settings.themeMode)
         assertEquals(0xFF37474FL, settings.baseColorArgb)
         assertEquals(SkinSettings.DEFAULT_BASE_COLOR_ARGB, settings.baseColorArgb)

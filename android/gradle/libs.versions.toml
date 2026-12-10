@@ -1,5 +1,6 @@
 [versions]
-haze = "1.7.3"
+haze = "2.2.0"
 
 [libraries]
 haze = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
+haze-glass = { module = "dev.chrisbanes.haze:haze-glass", version.ref = "haze" }
