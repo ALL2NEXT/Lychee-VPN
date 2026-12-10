@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 import io.github.all2next.vpn.R
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.ProxyMode
@@ -52,6 +53,15 @@ internal fun MainScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val homeScrollState = rememberScrollState()
+    val reselectFlow = LocalHomeTabReselectFlow.current
+    LaunchedEffect(reselectFlow) {
+        reselectFlow.collect { destination ->
+            if (destination == HomeDestination.HOME) {
+                homeScrollState.animateScrollTo(0)
+            }
+        }
+    }
     var networkTestsOpen by remember { mutableStateOf(false) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val drawerAnimationSpec = remember {
@@ -189,7 +199,7 @@ internal fun MainScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(homeScrollState)
                         .heightIn(min = maxHeight)
                         .padding(horizontal = 20.dp, vertical = 8.dp)
                         .padding(bottom = LocalHomeNavigationContentBottomPadding.current),

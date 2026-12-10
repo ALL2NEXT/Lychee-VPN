@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.Flow
 import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.NodeSource
 import io.github.all2next.vpn.modules.node.api.CountryContinent
@@ -57,6 +59,7 @@ import io.github.all2next.vpn.shared.ui.AppScreenScaffold
 @Composable
 internal fun CountryGroupingDestination(
     screenState: NodeGroupingScreenState,
+    reselectEvents: Flow<Unit>,
     onCountrySelected: (String) -> Unit,
     onViewCountryDetails: (CountryOption) -> Unit,
     onBack: () -> Unit,
@@ -110,7 +113,8 @@ internal fun CountryGroupingDestination(
         onViewCountryDetails = onViewCountryDetails,
         onSaveSourceIds = screenState::setCountryGroupingSourceIds,
         onBack = onBack,
-        bottomContentPadding = bottomContentPadding
+        bottomContentPadding = bottomContentPadding,
+        reselectEvents = reselectEvents
     )
 }
 
@@ -125,7 +129,8 @@ private fun CountryGroupingScreen(
     onViewCountryDetails: (CountryOption) -> Unit,
     onSaveSourceIds: (Set<String>) -> Unit,
     onBack: () -> Unit,
-    bottomContentPadding: Dp
+    bottomContentPadding: Dp,
+    reselectEvents: Flow<Unit>
 ) {
     var sourceDialogVisible by rememberSaveable { mutableStateOf(false) }
     var collapsedContinentMask by rememberSaveable { mutableIntStateOf(0) }
@@ -151,6 +156,10 @@ private fun CountryGroupingScreen(
     }
     val countriesByContinent = remember(visibleCountries) {
         visibleCountries.groupBy(CountryOption::continent)
+    }
+    val listState = rememberLazyListState()
+    androidx.compose.runtime.LaunchedEffect(reselectEvents) {
+        reselectEvents.collect { listState.animateScrollToItem(0) }
     }
 
     AppScreenScaffold(
@@ -203,6 +212,7 @@ private fun CountryGroupingScreen(
     ) {
         when {
             visibleCountries.isNotEmpty() -> LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = bottomContentPadding),
                 verticalArrangement = Arrangement.spacedBy(0.dp)

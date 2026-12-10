@@ -6,6 +6,8 @@ import io.github.all2next.vpn.modules.account.ui.*
 import io.github.all2next.vpn.modules.notification.api.Notifications
 import io.github.all2next.vpn.modules.settings.update.checkForAppUpdate
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import io.github.all2next.vpn.shared.model.BackendAppSettings
 import io.github.all2next.vpn.modules.notification.ui.NotificationCenterContent
 import android.content.Intent
@@ -87,7 +89,8 @@ internal fun AccountSettingsScreen(
     onOpenPage: (AccountSettingsPage) -> Unit = {},
     onOpenDevice: (Long) -> Unit = {},
     selectedDeviceId: Long? = null,
-    bottomContentPadding: Dp = 0.dp
+    bottomContentPadding: Dp = 0.dp,
+    reselectEvents: Flow<Unit> = emptyFlow()
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -109,6 +112,12 @@ internal fun AccountSettingsScreen(
     var showBackendDialog by remember { mutableStateOf(false) }
     var isCheckingUpdate by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
+    val overviewScrollState = rememberScrollState()
+    LaunchedEffect(reselectEvents, page) {
+        if (page == AccountSettingsPage.OVERVIEW) {
+            reselectEvents.collect { overviewScrollState.animateScrollTo(0) }
+        }
+    }
     var selectedNotification by remember { mutableStateOf<ClientNotification?>(null) }
     var backendUrlDraft by remember { mutableStateOf(AppConfig.BACKEND_URL) }
     val account = accountInfo
@@ -294,7 +303,7 @@ internal fun AccountSettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(overviewScrollState)
                 .padding(bottom = bottomContentPadding),
             verticalArrangement = Arrangement.spacedBy(if (isOverviewPage) 14.dp else 0.dp)
         ) {

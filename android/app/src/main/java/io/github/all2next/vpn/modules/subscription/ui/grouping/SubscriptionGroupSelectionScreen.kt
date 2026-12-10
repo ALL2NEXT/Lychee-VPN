@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentPaste
@@ -74,12 +75,14 @@ import io.github.all2next.vpn.modules.subscription.data.icon.SubscriptionFavicon
 import io.github.all2next.vpn.modules.subscription.data.icon.PersonalSourceIconStore
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
 internal fun SubscriptionGroupSelectionDestination(
     screenState: NodeGroupingScreenState,
+    reselectEvents: Flow<Unit>,
     onSubscriptionSelected: (SubscriptionGroup) -> Unit,
     onViewSubscriptionDetails: (SubscriptionGroup) -> Unit,
     onUserGroupSelected: (NodeGroupSummary) -> Unit,
@@ -162,7 +165,8 @@ internal fun SubscriptionGroupSelectionDestination(
         scannedSubscriptionText = scannedSubscriptionText,
         onScannedSubscriptionTextConsumed = onScannedSubscriptionTextConsumed,
         onBack = onBack,
-        bottomContentPadding = bottomContentPadding
+        bottomContentPadding = bottomContentPadding,
+        reselectEvents = reselectEvents
     )
 }
 
@@ -177,6 +181,7 @@ private fun SubscriptionGroupSelectionScreen(
     countryOptions: List<CountryOption>,
     selectedCountryCodes: Set<String>?,
     isLoading: Boolean,
+    reselectEvents: Flow<Unit>,
     onSubscriptionSelected: (SubscriptionGroup) -> Unit,
     onViewSubscriptionDetails: (SubscriptionGroup) -> Unit,
     onUserGroupSelected: (NodeGroupSummary) -> Unit,
@@ -203,6 +208,10 @@ private fun SubscriptionGroupSelectionScreen(
     onBack: () -> Unit,
     bottomContentPadding: Dp
 ) {
+    val groupListState = rememberLazyListState()
+    LaunchedEffect(reselectEvents) {
+        reselectEvents.collect { groupListState.animateScrollToItem(0) }
+    }
     val context = LocalContext.current
     var addDialogVisible by rememberSaveable { mutableStateOf(false) }
     var groupName by rememberSaveable { mutableStateOf("") }
@@ -494,6 +503,7 @@ private fun SubscriptionGroupSelectionScreen(
             when {
                 visibleSubscriptionGroups.isNotEmpty() || visibleUserGroups.isNotEmpty() ->
                     LazyColumn(
+                        state = groupListState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = bottomContentPadding + 72.dp),
                         verticalArrangement = Arrangement.spacedBy(0.dp)

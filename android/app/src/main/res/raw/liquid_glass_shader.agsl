@@ -1,0 +1,45 @@
+uniform shader img;
+uniform float2 resolution;
+uniform float cornerRadius;
+uniform float thickness;
+uniform float refractIndex;
+uniform float4 tintColor;
+
+float roundedRectDistance(float2 point, float2 halfSize, float radius) {
+    float2 q = abs(point) - halfSize + radius;
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - radius;
+}
+
+half4 main(float2 coord) {
+    float2 halfSize = resolution * 0.5;
+    float2 point = coord - halfSize;
+    float distance = roundedRectDistance(point, halfSize, cornerRadius);
+    half4 color = img.eval(clamp(coord, float2(0.0), resolution));
+
+    if (distance > -thickness && distance < thickness) {
+        float stepSize = 1.0;
+        float dx = roundedRectDistance(point + float2(stepSize, 0.0), halfSize, cornerRadius)
+            - roundedRectDistance(point - float2(stepSize, 0.0), halfSize, cornerRadius);
+        float dy = roundedRectDistance(point + float2(0.0, stepSize), halfSize, cornerRadius)
+            - roundedRectDistance(point - float2(0.0, stepSize), halfSize, cornerRadius);
+        half3 normal = normalize(half3(dx, dy, 2.0 * stepSize));
+        half3 refracted = refract(
+            half3(0.0, 0.0, -1.0),
+            normal,
+            1.0 / refractIndex
+        );
+        float2 samplePoint = clamp(
+            coord + float2(refracted.x, refracted.y) * thickness * 1.8,
+            float2(0.0),
+            resolution
+        );
+        color = img.eval(samplePoint);
+    }
+
+    float rim = 1.0 - smoothstep(0.0, 1.5, abs(distance));
+    float upperHighlight = 1.0 - smoothstep(0.0, resolution.y * 0.9, coord.y);
+    float highlight = rim * (0.035 + upperHighlight * 0.07);
+    color.rgb = mix(color.rgb, half3(tintColor.rgb), tintColor.a * 0.12);
+    color.rgb += half3(highlight);
+    return color;
+}

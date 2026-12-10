@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.Flow
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeSource
 
@@ -18,6 +19,7 @@ import io.github.all2next.vpn.shared.model.NodeSource
 @Composable
 internal fun SubscriptionGroupingDestination(
     screenState: NodeGroupingScreenState,
+    reselectEvents: Flow<Unit>,
     onNodeSelected: (Node) -> Unit,
     onBack: () -> Unit,
     showBackNavigation: Boolean = true,
@@ -170,6 +172,7 @@ internal fun SubscriptionGroupingDestination(
         onBack = onBack,
         showBackNavigation = showBackNavigation,
         bottomContentPadding = bottomContentPadding,
+        reselectEvents = reselectEvents,
         screenTitle = screenTitle,
         onImportNodeUris = onImportNodeUris,
         onUpdateNode = onUpdateLocalNode,

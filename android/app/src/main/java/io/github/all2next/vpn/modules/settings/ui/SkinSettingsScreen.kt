@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Lens
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Numbers
 import androidx.compose.material.icons.outlined.Public
@@ -111,6 +112,19 @@ fun SkinSettingsScreen(
                 .verticalScroll(rememberScrollState())
         ) {
             SettingsListSectionHeader("全局外观")
+            SettingsListSwitchRow(
+                icon = Icons.Outlined.Lens,
+                title = "液态玻璃折射",
+                subtitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    "仅在 Android 13 及以上生效"
+                } else {
+                    "当前 Android 版本使用磨砂玻璃效果"
+                },
+                checked = settings.liquidGlassRefractionEnabled,
+                onCheckedChange = { enabled ->
+                    updateGlobalSettings { copy(liquidGlassRefractionEnabled = enabled) }
+                }
+            )
             SettingsListSectionHeader("首页模块")
             SettingsListSwitchRow(
                 icon = Icons.Outlined.Public,

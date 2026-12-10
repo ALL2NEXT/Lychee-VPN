@@ -62,6 +62,7 @@ import io.github.all2next.vpn.modules.node.api.LinkTypeTestState
 import io.github.all2next.vpn.modules.node.api.UnlockTestState
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
 import io.github.all2next.vpn.modules.node.api.SpeedTestProgress
+import kotlinx.coroutines.flow.Flow
 
 @Composable
 internal fun SubscriptionGroupingScreen(
@@ -80,6 +81,7 @@ internal fun SubscriptionGroupingScreen(
     onClearTestResults: (List<Node>, (String, Boolean) -> Unit) -> Unit,
     onNodeSelected: (Node) -> Unit,
     onBack: () -> Unit,
+    reselectEvents: Flow<Unit>,
     showBackNavigation: Boolean = true,
     bottomContentPadding: Dp = 16.dp,
     screenTitle: String = "仓库源",
@@ -297,6 +299,7 @@ internal fun SubscriptionGroupingScreen(
                 interactionEnabled = !isClosing,
                 canStartTest = !isTesting && !isClosing,
                 bottomContentPadding = bottomContentPadding,
+                reselectEvents = reselectEvents,
                 canManageNodes = canManageNodes,
                 canDeleteNodes = canDeleteNodes,
                 onEditNode = { node ->
@@ -645,6 +648,7 @@ private fun NodeListContent(
     interactionEnabled: Boolean,
     canStartTest: Boolean,
     bottomContentPadding: Dp,
+    reselectEvents: Flow<Unit>,
     canManageNodes: Boolean,
     canDeleteNodes: Boolean,
     onEditNode: (Node) -> Unit,
@@ -652,6 +656,9 @@ private fun NodeListContent(
 ) {
     var frozenNodeOrderIds by remember { mutableStateOf<List<String>?>(null) }
     val listState = rememberLazyListState()
+    LaunchedEffect(reselectEvents) {
+        reselectEvents.collect { listState.animateScrollToItem(0) }
+    }
 
     LaunchedEffect(isTesting) {
         if (isTesting) {

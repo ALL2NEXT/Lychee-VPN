@@ -29,6 +29,10 @@ internal object SkinSettingsCodec {
                     storedSettings.optString("themeMode").takeIf(String::isNotBlank)
                 ),
                 monetEnabled = storedSettings.optBoolean("monetEnabled", defaults.monetEnabled),
+                liquidGlassRefractionEnabled = storedSettings.optBoolean(
+                    "liquidGlassRefractionEnabled",
+                    defaults.liquidGlassRefractionEnabled
+                ),
                 showNodeProtocol = storedSettings.optBoolean(
                     "showNodeProtocol",
                     defaults.showNodeProtocol
@@ -61,6 +65,7 @@ internal object SkinSettingsCodec {
         put("baseColorArgb", normalizeSkinColor(settings.baseColorArgb))
         put("themeMode", settings.themeMode.storageName)
         put("monetEnabled", settings.monetEnabled)
+        put("liquidGlassRefractionEnabled", settings.liquidGlassRefractionEnabled)
         put("showNodeProtocol", settings.showNodeProtocol)
         put("showNodeSecurity", settings.showNodeSecurity)
         put("showNodeTransport", settings.showNodeTransport)

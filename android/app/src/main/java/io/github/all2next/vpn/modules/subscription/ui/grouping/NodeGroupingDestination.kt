@@ -15,6 +15,7 @@ import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.PersonalSourceUserAgentMode
 import io.github.all2next.vpn.shared.model.NodeGroupingMode
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.Flow
 
 data class NodeGroupingDetailRequest(
     val groupKey: NodeGroupKey,
@@ -86,6 +87,7 @@ private val NodeGroupingDetailSaver = listSaver<NodeGroupingDetail?, String>(
 internal fun NodeGroupingDestination(
     groupingMode: NodeGroupingMode,
     screenState: NodeGroupingScreenState,
+    reselectEvents: Flow<Unit>,
     onCountrySelected: (String) -> Unit,
     onNodeSelected: (Node, NodeGroupKey) -> Unit,
     onCreateSubscriptionGroup: (String?, (Boolean) -> Unit) -> Unit,
@@ -148,7 +150,8 @@ internal fun NodeGroupingDestination(
                 onNodeSelected = { node -> onNodeSelected(node, currentDetail.toGroupKey()) },
                 onBack = { detail = null },
                 showBackNavigation = true,
-                bottomContentPadding = bottomContentPadding
+                bottomContentPadding = bottomContentPadding,
+                reselectEvents = reselectEvents
             )
         }
 
@@ -172,7 +175,8 @@ internal fun NodeGroupingDestination(
                 onNodeSelected = { node -> onNodeSelected(node, currentDetail.toGroupKey()) },
                 onBack = { detail = null },
                 showBackNavigation = true,
-                bottomContentPadding = bottomContentPadding
+                bottomContentPadding = bottomContentPadding,
+                reselectEvents = reselectEvents
             )
         }
 
@@ -188,7 +192,8 @@ internal fun NodeGroupingDestination(
                 onNodeSelected = { node -> onNodeSelected(node, currentDetail.toGroupKey()) },
                 onBack = { detail = null },
                 showBackNavigation = true,
-                bottomContentPadding = bottomContentPadding
+                bottomContentPadding = bottomContentPadding,
+                reselectEvents = reselectEvents
             )
         }
 
@@ -200,7 +205,8 @@ internal fun NodeGroupingDestination(
                     detail = NodeGroupingDetail.Country(country.code, country.name)
                 },
                 onBack = onBack,
-                bottomContentPadding = bottomContentPadding
+                bottomContentPadding = bottomContentPadding,
+                reselectEvents = reselectEvents
             )
 
             NodeGroupingMode.WAREHOUSE -> SubscriptionGroupSelectionDestination(
@@ -228,7 +234,8 @@ internal fun NodeGroupingDestination(
                 scannedSubscriptionText = scannedSubscriptionText,
                 onScannedSubscriptionTextConsumed = onScannedSubscriptionTextConsumed,
                 onBack = onBack,
-                bottomContentPadding = bottomContentPadding
+                bottomContentPadding = bottomContentPadding,
+                reselectEvents = reselectEvents
             )
         }
     }

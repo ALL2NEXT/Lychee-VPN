@@ -62,6 +62,9 @@ import io.github.all2next.vpn.shared.model.PersonalSourceUserAgentMode
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.ui.theme.AppTheme
 import io.github.all2next.vpn.shared.ui.theme.MonetThemeOverlay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 
 @Composable
 internal fun AppNavigation(
@@ -234,6 +237,14 @@ internal fun AppNavigation(
                         var selectedDestination by rememberSaveable {
                             mutableStateOf(HomeDestination.HOME)
                         }
+                        val tabReselectEvents = remember {
+                            MutableSharedFlow<HomeDestination>(extraBufferCapacity = 1)
+                        }
+                        val selectedTabReselectEvents = remember(selectedDestination) {
+                            tabReselectEvents
+                                .filter { it == selectedDestination }
+                                .map { Unit }
+                        }
                         val destinationStateHolder = rememberSaveableStateHolder()
                         var selectedGroupDetailRequest by remember {
                             mutableStateOf<NodeGroupingDetailRequest?>(null)
@@ -245,7 +256,9 @@ internal fun AppNavigation(
                             }
                         HomeNavigationLayout(
                             selectedDestination = selectedDestination,
-                            onDestinationSelected = onBottomNavigationDestinationSelected
+                            onDestinationSelected = onBottomNavigationDestinationSelected,
+                            enableLiquidGlassRefraction = skinSettings.liquidGlassRefractionEnabled,
+                            tabReselectFlow = tabReselectEvents
                         ) {
                             destinationStateHolder.SaveableStateProvider(
                                 key = selectedDestination.name
@@ -317,6 +330,7 @@ internal fun AppNavigation(
                                         NodeGroupingDestination(
                                             groupingMode = groupingMode,
                                             screenState = grouping,
+                                            reselectEvents = selectedTabReselectEvents,
                                             onCountrySelected = { countryCode ->
                                                 client.nodes.selectNodeGroup(NodeGroupKey.Country(countryCode))
                                             },
@@ -389,6 +403,7 @@ internal fun AppNavigation(
                                             page = AccountSettingsPage.OVERVIEW,
                                             bottomContentPadding =
                                                 LocalHomeNavigationContentBottomPadding.current,
+                                            reselectEvents = selectedTabReselectEvents,
                                             onOpenPage = { page ->
                                                 navigateTo(AppRoute.accountSettingsDetail(page.routeKey))
                                             }
