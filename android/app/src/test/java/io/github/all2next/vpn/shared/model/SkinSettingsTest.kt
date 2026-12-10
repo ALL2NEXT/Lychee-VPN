@@ -26,10 +26,9 @@ class SkinSettingsTest {
     }
 
     @Test
-    fun installedDefaultsSelectHomeNavigationAndQualityTestCards() {
+    fun installedDefaultsSelectHomeQualityTestCards() {
         val settings = SkinSettings()
 
-        assertEquals(HomeNavigationStyle.CLASSIC, settings.navigationStyle)
         assertEquals(listOf(SpeedTestStage.TCPING, SpeedTestStage.URL_TEST, SpeedTestStage.BANDWIDTH),
             settings.homeTestDisplayStages)
     }

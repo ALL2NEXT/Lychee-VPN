@@ -19,6 +19,31 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28], manifest = Config.NONE, application = Application::class)
 class AppPreferencesTest {
     @Test
+    fun legacyNavigationStylesAreIgnoredAndRemovedWhenSettingsAreSaved() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val activeKey = stringPreferencesKey("skin_settings_json")
+
+        listOf("classic", "native", "capsule").forEach { legacyStyle ->
+            val store = MemoryPreferences()
+            store.updateData {
+                it.toMutablePreferences().apply {
+                    this[activeKey] =
+                        """{"navigationStyle":"$legacyStyle","monetEnabled":false,"themeMode":"dark"}"""
+                }
+            }
+
+            val preferences = AppPreferences(context, store)
+            assertFalse(preferences.skinSettings.first().monetEnabled)
+            assertEquals(SkinThemeMode.DARK, preferences.skinSettings.first().themeMode)
+
+            preferences.updateSkinSettings { it }
+
+            val savedSettings = org.json.JSONObject(checkNotNull(store.data.first()[activeKey]))
+            assertFalse(savedSettings.has("navigationStyle"))
+        }
+    }
+
+    @Test
     fun appearanceIgnoresRemovedOptionsAndKeepsOtherStoredData() = runBlocking {
         val store = MemoryPreferences()
         val obsoleteKey = stringPreferencesKey("skin_schemes_json")

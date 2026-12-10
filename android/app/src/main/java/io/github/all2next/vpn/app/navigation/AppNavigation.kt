@@ -243,168 +243,159 @@ internal fun AppNavigation(
                                 // 浏览分组页面不改写用户实际选中的节点组。
                                 selectedDestination = destination
                             }
-                        destinationStateHolder.SaveableStateProvider(
-                            key = selectedDestination.name
+                        HomeNavigationLayout(
+                            selectedDestination = selectedDestination,
+                            onDestinationSelected = onBottomNavigationDestinationSelected
                         ) {
-                        when (selectedDestination) {
-                            HomeDestination.HOME -> MainScreen(
-                                viewModel = home,
-                                onStartVpn = { action ->
-                                    requestVpnPermission(action)
-                                },
-                                onOpenNetworkSettings = {
-                                    navigateTo(AppRoute.NETWORK_SETTINGS)
-                                },
-                                onOpenDnsSettings = {
-                                    navigateTo(AppRoute.DNS_SETTINGS)
-                                },
-                                onOpenCoreSettings = {
-                                    navigateTo(AppRoute.CORE_SETTINGS)
-                                },
-                                onOpenRoutingAssets = {
-                                    navigateTo(AppRoute.ROUTING_ASSETS)
-                                },
-                                onOpenRegionLookupSettings = {
-                                    navigateTo(AppRoute.REGION_LOOKUP_SETTINGS)
-                                },
-                                onOpenSplitRoutingSettings = {
-                                    navigateTo(AppRoute.SPLIT_ROUTING_SETTINGS)
-                                },
-                                onOpenLanSharing = {
-                                    navigateTo(AppRoute.LAN_SHARING)
-                                },
-                                onOpenFailoverSettings = {
-                                    navigateTo(AppRoute.FAILOVER_SETTINGS)
-                                },
-                                onOpenNodeTests = {
-                                    navigateTo(AppRoute.SPEED_TEST_SETTINGS)
-                                },
-                                onOpenAppearanceSettings = { navigateTo(AppRoute.SKIN) },
-                                onOpenCurrentGroupDetails = { groupKey, groupName ->
-                                    if (groupKey == null) {
-                                        selectedGroupDetailRequest = null
-                                        selectedDestination = HomeDestination.SUBSCRIPTION_GROUPING
-                                    } else {
-                                        selectedGroupDetailRequest = NodeGroupingDetailRequest(
-                                            groupKey = groupKey,
-                                            groupName = groupName
-                                        )
-                                        selectedDestination = when (groupKey) {
-                                            is NodeGroupKey.Country -> HomeDestination.NODE_GROUPING
-                                            is NodeGroupKey.Subscription,
-                                            is NodeGroupKey.Imported -> HomeDestination.SUBSCRIPTION_GROUPING
-                                        }
-                                    }
-                                },
-                                navigationStyle = skinSettings.navigationStyle,
-                                bottomNavigationDestination =
-                                    selectedDestination,
-                                onBottomNavigationDestinationSelected =
-                                    onBottomNavigationDestinationSelected
-                            )
-
-                            HomeDestination.NODE_GROUPING,
-                            HomeDestination.SUBSCRIPTION_GROUPING -> {
-                                val groupingMode =
-                                    if (selectedDestination == HomeDestination.NODE_GROUPING) {
-                                        NodeGroupingMode.REGION
-                                    } else {
-                                        NodeGroupingMode.WAREHOUSE
-                                    }
-                                HomeNavigationLayout(
-                                    selectedDestination = selectedDestination,
-                                    onDestinationSelected =
-                                        onBottomNavigationDestinationSelected,
-                                    navigationStyle = skinSettings.navigationStyle
-                                ) {
-                                    NodeGroupingDestination(
-                                        groupingMode = groupingMode,
-                                        screenState = grouping,
-                                        onCountrySelected = { countryCode ->
-                                            client.nodes.selectNodeGroup(NodeGroupKey.Country(countryCode))
+                            destinationStateHolder.SaveableStateProvider(
+                                key = selectedDestination.name
+                            ) {
+                                when (selectedDestination) {
+                                    HomeDestination.HOME -> MainScreen(
+                                        viewModel = home,
+                                        onStartVpn = { action ->
+                                            requestVpnPermission(action)
                                         },
-                                        onNodeSelected = { node, group ->
-                                            selectedDestination = HomeDestination.HOME
-                                            requestVpnPermission {
-                                                client.connection.selectAndConnectNode(node, group)
-                                            }
+                                        onOpenNetworkSettings = {
+                                            navigateTo(AppRoute.NETWORK_SETTINGS)
                                         },
-                                        onCreateSubscriptionGroup = { input, onComplete ->
-                                            createSubscriptionGroup(input, onComplete)
+                                        onOpenDnsSettings = {
+                                            navigateTo(AppRoute.DNS_SETTINGS)
                                         },
-                                        onUpdateSubscriptionGroup = {
-                                                groupId,
-                                                name,
-                                                input,
-                                                userAgentMode,
-                                                customUserAgent,
-                                                onComplete ->
-                                            updateSubscriptionGroup(
-                                                groupId,
-                                                name,
-                                                input,
-                                                userAgentMode,
-                                                customUserAgent,
-                                                onComplete
-                                            )
+                                        onOpenCoreSettings = {
+                                            navigateTo(AppRoute.CORE_SETTINGS)
                                         },
-                                        onDeleteSubscriptionGroup = { groupId, onComplete ->
-                                            deleteSubscriptionGroup(groupId, onComplete)
+                                        onOpenRoutingAssets = {
+                                            navigateTo(AppRoute.ROUTING_ASSETS)
                                         },
-                                        onScanQrCode = {
-                                            navigateTo(AppRoute.QR_SCANNER)
+                                        onOpenRegionLookupSettings = {
+                                            navigateTo(AppRoute.REGION_LOOKUP_SETTINGS)
                                         },
-                                        scannedSubscriptionText = scannedSubscriptionText,
-                                        onScannedSubscriptionTextConsumed = {
-                                            scannedSubscriptionText = null
+                                        onOpenSplitRoutingSettings = {
+                                            navigateTo(AppRoute.SPLIT_ROUTING_SETTINGS)
                                         },
-                                        onBack = {
-                                            selectedDestination = HomeDestination.HOME
+                                        onOpenLanSharing = {
+                                            navigateTo(AppRoute.LAN_SHARING)
                                         },
-                                        bottomContentPadding =
-                                            16.dp + LocalHomeNavigationContentBottomPadding.current,
-                                        detailRequest = selectedGroupDetailRequest,
-                                        onDetailRequestConsumed = { request ->
-                                            if (selectedGroupDetailRequest == request) {
+                                        onOpenFailoverSettings = {
+                                            navigateTo(AppRoute.FAILOVER_SETTINGS)
+                                        },
+                                        onOpenNodeTests = {
+                                            navigateTo(AppRoute.SPEED_TEST_SETTINGS)
+                                        },
+                                        onOpenAppearanceSettings = { navigateTo(AppRoute.SKIN) },
+                                        onOpenCurrentGroupDetails = { groupKey, groupName ->
+                                            if (groupKey == null) {
                                                 selectedGroupDetailRequest = null
+                                                selectedDestination = HomeDestination.SUBSCRIPTION_GROUPING
+                                            } else {
+                                                selectedGroupDetailRequest = NodeGroupingDetailRequest(
+                                                    groupKey = groupKey,
+                                                    groupName = groupName
+                                                )
+                                                selectedDestination = when (groupKey) {
+                                                    is NodeGroupKey.Country -> HomeDestination.NODE_GROUPING
+                                                    is NodeGroupKey.Subscription,
+                                                    is NodeGroupKey.Imported -> HomeDestination.SUBSCRIPTION_GROUPING
+                                                }
                                             }
-                                        }
-                                    )
-                                }
-                            }
-
-                            HomeDestination.NAVIGATION -> {
-                                // 将旧版保存的目标页面 ID 重定向到首页。
-                                selectedDestination = HomeDestination.HOME
-                            }
-
-                            HomeDestination.MY ->
-                                HomeNavigationLayout(
-                                    selectedDestination = selectedDestination,
-                                    onDestinationSelected =
-                                        onBottomNavigationDestinationSelected,
-                                    navigationStyle = skinSettings.navigationStyle
-                                ) {
-                                    // “我的”总览直接作为底部标签页内容展示。
-                                    AccountSettingsScreen(
-                                        session = client.account,
-                                        notificationCenter = client.notifications,
-                                        updateBackendUrl = client.settings::updateBackendUrl,
-                                        backendSettingsFlow = client.subscriptions.backendSettings,
-                                        refreshNodes = { onResult -> client.subscriptions.refreshNodes(onResult = onResult) },
-                                        onBack = {
-                                            selectedDestination = HomeDestination.HOME
                                         },
-                                        onAccountDeleted = { activity.finishAndRemoveTask() },
-                                        page = AccountSettingsPage.OVERVIEW,
-                                        bottomContentPadding =
-                                            LocalHomeNavigationContentBottomPadding.current,
-                                        onOpenPage = { page ->
-                                            navigateTo(AppRoute.accountSettingsDetail(page.routeKey))
-                                        }
+                                        bottomNavigationDestination =
+                                            selectedDestination,
+                                        onBottomNavigationDestinationSelected =
+                                            onBottomNavigationDestinationSelected
                                     )
+
+                                    HomeDestination.NODE_GROUPING,
+                                    HomeDestination.SUBSCRIPTION_GROUPING -> {
+                                        val groupingMode =
+                                            if (selectedDestination == HomeDestination.NODE_GROUPING) {
+                                                NodeGroupingMode.REGION
+                                            } else {
+                                                NodeGroupingMode.WAREHOUSE
+                                            }
+                                        NodeGroupingDestination(
+                                            groupingMode = groupingMode,
+                                            screenState = grouping,
+                                            onCountrySelected = { countryCode ->
+                                                client.nodes.selectNodeGroup(NodeGroupKey.Country(countryCode))
+                                            },
+                                            onNodeSelected = { node, group ->
+                                                selectedDestination = HomeDestination.HOME
+                                                requestVpnPermission {
+                                                    client.connection.selectAndConnectNode(node, group)
+                                                }
+                                            },
+                                            onCreateSubscriptionGroup = { input, onComplete ->
+                                                createSubscriptionGroup(input, onComplete)
+                                            },
+                                            onUpdateSubscriptionGroup = {
+                                                    groupId,
+                                                    name,
+                                                    input,
+                                                    userAgentMode,
+                                                    customUserAgent,
+                                                    onComplete ->
+                                                updateSubscriptionGroup(
+                                                    groupId,
+                                                    name,
+                                                    input,
+                                                    userAgentMode,
+                                                    customUserAgent,
+                                                    onComplete
+                                                )
+                                            },
+                                            onDeleteSubscriptionGroup = { groupId, onComplete ->
+                                                deleteSubscriptionGroup(groupId, onComplete)
+                                            },
+                                            onScanQrCode = {
+                                                navigateTo(AppRoute.QR_SCANNER)
+                                            },
+                                            scannedSubscriptionText = scannedSubscriptionText,
+                                            onScannedSubscriptionTextConsumed = {
+                                                scannedSubscriptionText = null
+                                            },
+                                            onBack = {
+                                                selectedDestination = HomeDestination.HOME
+                                            },
+                                            bottomContentPadding =
+                                                16.dp + LocalHomeNavigationContentBottomPadding.current,
+                                            detailRequest = selectedGroupDetailRequest,
+                                            onDetailRequestConsumed = { request ->
+                                                if (selectedGroupDetailRequest == request) {
+                                                    selectedGroupDetailRequest = null
+                                                }
+                                            }
+                                        )
+                                    }
+
+                                    HomeDestination.NAVIGATION -> {
+                                        // 将旧版保存的目标页面 ID 重定向到首页。
+                                        selectedDestination = HomeDestination.HOME
+                                    }
+
+                                    HomeDestination.MY -> {
+                                        // “我的”总览直接作为底部标签页内容展示。
+                                        AccountSettingsScreen(
+                                            session = client.account,
+                                            notificationCenter = client.notifications,
+                                            updateBackendUrl = client.settings::updateBackendUrl,
+                                            backendSettingsFlow = client.subscriptions.backendSettings,
+                                            refreshNodes = { onResult -> client.subscriptions.refreshNodes(onResult = onResult) },
+                                            onBack = {
+                                                selectedDestination = HomeDestination.HOME
+                                            },
+                                            onAccountDeleted = { activity.finishAndRemoveTask() },
+                                            page = AccountSettingsPage.OVERVIEW,
+                                            bottomContentPadding =
+                                                LocalHomeNavigationContentBottomPadding.current,
+                                            onOpenPage = { page ->
+                                                navigateTo(AppRoute.accountSettingsDetail(page.routeKey))
+                                            }
+                                        )
+                                    }
                                 }
-                        }
+                            }
                         }
                     }
 

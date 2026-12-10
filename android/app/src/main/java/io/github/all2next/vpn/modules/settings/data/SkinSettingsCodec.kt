@@ -3,7 +3,6 @@ package io.github.all2next.vpn.modules.settings.data
 import androidx.datastore.preferences.core.*
 import org.json.JSONArray
 import org.json.JSONObject
-import io.github.all2next.vpn.shared.model.HomeNavigationStyle
 import io.github.all2next.vpn.shared.model.SkinSettings
 import io.github.all2next.vpn.shared.model.SkinThemeMode
 import io.github.all2next.vpn.shared.model.SpeedTestStage
@@ -28,9 +27,6 @@ internal object SkinSettingsCodec {
                 ),
                 themeMode = SkinThemeMode.fromStorage(
                     storedSettings.optString("themeMode").takeIf(String::isNotBlank)
-                ),
-                navigationStyle = HomeNavigationStyle.fromStorage(
-                    storedSettings.optString("navigationStyle").takeIf(String::isNotBlank)
                 ),
                 monetEnabled = storedSettings.optBoolean("monetEnabled", defaults.monetEnabled),
                 showNodeProtocol = storedSettings.optBoolean(
@@ -64,7 +60,6 @@ internal object SkinSettingsCodec {
     internal fun encodeSkinSettings(settings: SkinSettings): String = JSONObject().apply {
         put("baseColorArgb", normalizeSkinColor(settings.baseColorArgb))
         put("themeMode", settings.themeMode.storageName)
-        put("navigationStyle", settings.navigationStyle.storageName)
         put("monetEnabled", settings.monetEnabled)
         put("showNodeProtocol", settings.showNodeProtocol)
         put("showNodeSecurity", settings.showNodeSecurity)

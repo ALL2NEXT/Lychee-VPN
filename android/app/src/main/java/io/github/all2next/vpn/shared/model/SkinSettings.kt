@@ -4,7 +4,6 @@ package io.github.all2next.vpn.shared.model
 data class SkinSettings(
     val baseColorArgb: Long = DEFAULT_BASE_COLOR_ARGB,
     val themeMode: SkinThemeMode = SkinThemeMode.LIGHT,
-    val navigationStyle: HomeNavigationStyle = HomeNavigationStyle.CLASSIC,
     val monetEnabled: Boolean = true,
     val showNodeProtocol: Boolean = false,
     val showNodeSecurity: Boolean = false,

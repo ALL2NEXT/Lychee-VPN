@@ -29,7 +29,6 @@ import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Numbers
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Route
-import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,10 +40,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.all2next.vpn.shared.model.SkinSettings
-import io.github.all2next.vpn.shared.model.HomeNavigationStyle
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
-import io.github.all2next.vpn.shared.ui.components.SettingsListChoiceRow
 import io.github.all2next.vpn.shared.ui.components.SettingsListSectionHeader
 import io.github.all2next.vpn.shared.ui.components.SettingsListSwitchRow
 
@@ -114,18 +111,6 @@ fun SkinSettingsScreen(
                 .verticalScroll(rememberScrollState())
         ) {
             SettingsListSectionHeader("全局外观")
-            SettingsListChoiceRow(
-                icon = Icons.Outlined.SwapHoriz,
-                title = "导航栏样式",
-                subtitle = settings.navigationStyle.displayName,
-                options = HomeNavigationStyle.entries,
-                selected = settings.navigationStyle,
-                optionLabel = { it.displayName },
-                onSelected = { style ->
-                    updateGlobalSettings { copy(navigationStyle = style) }
-                }
-            )
-
             SettingsListSectionHeader("首页模块")
             SettingsListSwitchRow(
                 icon = Icons.Outlined.Public,

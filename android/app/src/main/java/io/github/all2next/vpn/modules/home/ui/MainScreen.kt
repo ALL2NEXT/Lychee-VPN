@@ -26,7 +26,6 @@ import kotlinx.coroutines.launch
 import io.github.all2next.vpn.R
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.ProxyMode
-import io.github.all2next.vpn.shared.model.HomeNavigationStyle
 import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.VpnState
 
@@ -48,7 +47,6 @@ internal fun MainScreen(
     onOpenNodeTests: () -> Unit = {},
     onOpenAppearanceSettings: () -> Unit = {},
     onOpenCurrentGroupDetails: (NodeGroupKey?, String) -> Unit = { _, _ -> },
-    navigationStyle: HomeNavigationStyle = HomeNavigationStyle.CLASSIC,
     bottomNavigationDestination: HomeDestination,
     onBottomNavigationDestinationSelected: (HomeDestination) -> Unit
 ) {
@@ -138,135 +136,129 @@ internal fun MainScreen(
         },
         gesturesEnabled = true
     ) {
-        HomeNavigationLayout(
-            selectedDestination = bottomNavigationDestination,
-            onDestinationSelected = onBottomNavigationDestinationSelected,
-            navigationStyle = navigationStyle
-        ) {
-            Scaffold(
-                contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                topBar = {
-                    TopAppBar(
-                        modifier = Modifier.windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility),
-                        windowInsets = WindowInsets(0, 0, 0, 0),
-                        expandedHeight = if (stackLanControls) 88.dp else TopAppBarDefaults.TopAppBarExpandedHeight,
-                        navigationIcon = {
-                            IconButton(
-                                onClick = {
-                                    scope.launch {
-                                        drawerState.animateTo(DrawerValue.Open, drawerAnimationSpec)
-                                    }
+        Scaffold(
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            topBar = {
+                TopAppBar(
+                    modifier = Modifier.windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility),
+                    windowInsets = WindowInsets(0, 0, 0, 0),
+                    expandedHeight = if (stackLanControls) 88.dp else TopAppBarDefaults.TopAppBarExpandedHeight,
+                    navigationIcon = {
+                        IconButton(
+                            onClick = {
+                                scope.launch {
+                                    drawerState.animateTo(DrawerValue.Open, drawerAnimationSpec)
                                 }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Menu,
-                                    contentDescription = "打开设置菜单",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
-                        },
-                        title = {
-                            Text(
-                                text = stringResource(R.string.app_name),
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        actions = {
-                            HomeProxyModeControls(
-                                proxyMode, lanInbound, stackLanControls,
-                                viewModel::setProxyMode, viewModel::setLanInboundProxyMode
-                            )
-                            HomeNetworkTestButton(viewModel) { networkTestsOpen = true }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MonetThemeOverlay.screenBackground
-                        )
-                    )
-                },
-                containerColor = MonetThemeOverlay.screenBackground
-            ) { paddingValues ->
-                BoxWithConstraints(
-                    modifier = Modifier.fillMaxSize().padding(paddingValues)
-                ) {
-                    val buttonSize = (maxWidth * 0.48f).coerceIn(160.dp, 200.dp)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .heightIn(min = maxHeight)
-                            .padding(horizontal = 20.dp, vertical = 8.dp)
-                            .padding(bottom = LocalHomeNavigationContentBottomPadding.current),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            if (homeModuleSettings.showIpAddressTest) {
-                                HomeIpAddressTestCard(
-                                    state = ipAddressDetectionState,
-                                    settings = ipAddressTestSettings,
-                                    countryCodes = ipCountryCodes,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Default.Menu,
+                                contentDescription = "打开设置菜单",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            ConnectButton(
-                                vpnState = vpnState,
-                                maxButtonSize = buttonSize,
-                                enabled = !isTesting,
-                                isTesting = isTesting,
-                                onClick = {
-                                    if (!isTesting) {
-                                        onStartVpn { viewModel.toggleVpn() }
-                                    }
-                                },
-                                onLongClick = if (vpnState == VpnState.DISCONNECTED && !isTesting) {
-                                    {
-                                        onStartVpn { viewModel.startHomeSpeedTest() }
-                                    }
-                                } else {
-                                    null
-                                },
-                                showStatusLabel = false,
-                                clickActionLabel = "连接当前节点",
-                                longClickActionLabel = "主页按钮测速"
+                    },
+                    title = {
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    actions = {
+                        HomeProxyModeControls(
+                            proxyMode, lanInbound, stackLanControls,
+                            viewModel::setProxyMode, viewModel::setLanInboundProxyMode
+                        )
+                        HomeNetworkTestButton(viewModel) { networkTestsOpen = true }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MonetThemeOverlay.screenBackground
+                    )
+                )
+            },
+            containerColor = MonetThemeOverlay.screenBackground
+        ) { paddingValues ->
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize().padding(paddingValues)
+            ) {
+                val buttonSize = (maxWidth * 0.48f).coerceIn(160.dp, 200.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .heightIn(min = maxHeight)
+                        .padding(horizontal = 20.dp, vertical = 8.dp)
+                        .padding(bottom = LocalHomeNavigationContentBottomPadding.current),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (homeModuleSettings.showIpAddressTest) {
+                            HomeIpAddressTestCard(
+                                state = ipAddressDetectionState,
+                                settings = ipAddressTestSettings,
+                                countryCodes = ipCountryCodes,
+                                modifier = Modifier.fillMaxWidth()
                             )
+                        }
+                    }
 
-                            if (homeModuleSettings.showSelectedGroup || homeModuleSettings.showSelectedNode) {
-                                HomeSelectionCard(
-                                    name = selectedGroupName,
-                                    groupType = selectedGroupType,
-                                    node = currentNode,
-                                    vpnState = vpnState,
-                                    showSelectedGroup = homeModuleSettings.showSelectedGroup,
-                                    showSelectedNode = homeModuleSettings.showSelectedNode,
-                                    onGroupSwitchClick = {
-                                        onBottomNavigationDestinationSelected(
-                                            if (selectedGroup is NodeGroupKey.Country) {
-                                                HomeDestination.NODE_GROUPING
-                                            } else {
-                                                HomeDestination.SUBSCRIPTION_GROUPING
-                                            }
-                                        )
-                                    },
-                                    onNodeClick = {
-                                        onOpenCurrentGroupDetails(selectedGroup, selectedGroupName)
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        ConnectButton(
+                            vpnState = vpnState,
+                            maxButtonSize = buttonSize,
+                            enabled = !isTesting,
+                            isTesting = isTesting,
+                            onClick = {
+                                if (!isTesting) {
+                                    onStartVpn { viewModel.toggleVpn() }
+                                }
+                            },
+                            onLongClick = if (vpnState == VpnState.DISCONNECTED && !isTesting) {
+                                {
+                                    onStartVpn { viewModel.startHomeSpeedTest() }
+                                }
+                            } else {
+                                null
+                            },
+                            showStatusLabel = false,
+                            clickActionLabel = "连接当前节点",
+                            longClickActionLabel = "主页按钮测速"
+                        )
+
+                        if (homeModuleSettings.showSelectedGroup || homeModuleSettings.showSelectedNode) {
+                            HomeSelectionCard(
+                                name = selectedGroupName,
+                                groupType = selectedGroupType,
+                                node = currentNode,
+                                vpnState = vpnState,
+                                showSelectedGroup = homeModuleSettings.showSelectedGroup,
+                                showSelectedNode = homeModuleSettings.showSelectedNode,
+                                onGroupSwitchClick = {
+                                    onBottomNavigationDestinationSelected(
+                                        if (selectedGroup is NodeGroupKey.Country) {
+                                            HomeDestination.NODE_GROUPING
+                                        } else {
+                                            HomeDestination.SUBSCRIPTION_GROUPING
+                                        }
+                                    )
+                                },
+                                onNodeClick = {
+                                    onOpenCurrentGroupDetails(selectedGroup, selectedGroupName)
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
                     }
                 }
