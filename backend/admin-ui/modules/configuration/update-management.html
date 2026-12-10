@@ -32,6 +32,16 @@
           <div class="field">
             <label for="cdnSourceUrl">原始文件下载直链</label>
             <input id="cdnSourceUrl" type="url" placeholder="https://files.example.com/releases/app.apk?token=..." autocomplete="off">
+            <div class="github-release-actions">
+              <button class="secondary" id="fetchGithubRelease" type="button">获取 GitHub 最新版本</button>
+              <small class="hint" id="githubReleaseHint">可填写 GitHub 仓库或 Release 地址；留空时使用 ALL2NEXT/Lychee-VPN。</small>
+            </div>
+            <p class="app-update-status" id="githubReleaseStatus" role="status" aria-live="polite"></p>
+            <div class="github-release-asset-picker" id="githubReleaseAssetPicker" hidden>
+              <label for="githubReleaseAssetSelect">选择要使用的 APK 附件</label>
+              <select id="githubReleaseAssetSelect"></select>
+              <button class="secondary" id="applyGithubReleaseAsset" type="button" disabled>使用所选 APK</button>
+            </div>
           </div>
           <p class="hint">文件保留在来源站；流量经现有 Cloudflare Worker 回源并流式返回，符合来源缓存规则时使用边缘缓存。只接受无需登录、Cookie、验证码或网页解析的公网文件直链。签名链接仍受来源有效期限制。</p>
           <p class="app-update-source-preview" id="cdnProxySourcePreview" hidden>当前保存的原始直链：<a id="cdnProxySourceLink" target="_blank" rel="noopener noreferrer"></a></p>

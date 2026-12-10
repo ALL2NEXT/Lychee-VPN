@@ -36,7 +36,7 @@ Worker 固定从上游获取 Android 代理应用包名列表，业务正文为 
 
 ## Cloudflare 绑定
 
-Worker 绑定 `USERS_DB`、`SUBSCRIPTIONS_DB` 和 `LOGS_DB`。两份 Wrangler 配置沿用同一个 Worker 和用户库。部署时填写实际订阅库和日志库的数据库 ID。管理入口、访问令牌和传输密钥由 `ADMIN_PATH`、`ADMIN_TOKEN`、`CLIENT_TRANSPORT_PRIVATE_KEY` Worker Secrets 提供。
+Worker 绑定 `USERS_DB`、`SUBSCRIPTIONS_DB` 和 `LOGS_DB`。两份 Wrangler 配置沿用同一个 Worker 和用户库。部署时填写实际订阅库和日志库的数据库 ID。管理入口、访问令牌和传输密钥由 `ADMIN_PATH`、`ADMIN_TOKEN`、`CLIENT_TRANSPORT_PRIVATE_KEY` Worker Secrets 提供。后台查询 GitHub Release 默认无需 Token；遇到 API 限额时，可选设置 `GITHUB_TOKEN` Worker Secret。
 
 管理页面位于 `https://<WORKER_HOST>/<ADMIN_PATH>`，管理 API 通过 `Authorization: Bearer <ADMIN_TOKEN>` 鉴权。[Cloudflare 创建绑定、迁移和部署步骤](docs/storage.md#cloudflare-worker)
 
@@ -137,7 +137,7 @@ npm run linux:start
 
 `ADMIN_PATH` 只允许 1 到 128 位字母、数字、下划线或连字符；未设置有效后台路径或 `ADMIN_TOKEN` 时服务会拒绝启动。SQLite 数据目录中会生成 `users.sqlite`、`subscriptions.sqlite` 和 `logs.sqlite`。默认开发数据目录为 `backend/data/linux`，正式部署建议设置为专用持久化目录并纳入备份。
 
-新装时将 `vpn-backend.service` 安装到 `/etc/systemd/system/`，创建运行用户和组 `vpn-backend`，并创建权限为 `600` 的 `/etc/vpn-backend/backend.env`。环境文件至少包含 `ADMIN_PATH`、`ADMIN_TOKEN` 和 `CLIENT_TRANSPORT_PRIVATE_KEY`。服务默认将数据存放于 `/var/lib/vpn-backend`。确认数据目录归运行用户所有后，运行 `systemctl enable --now vpn-backend.service`。[systemd 单元模板](deploy/linux/vpn-backend.service)
+新装时将 `vpn-backend.service` 安装到 `/etc/systemd/system/`，创建运行用户和组 `vpn-backend`，并创建权限为 `600` 的 `/etc/vpn-backend/backend.env`。环境文件至少包含 `ADMIN_PATH`、`ADMIN_TOKEN` 和 `CLIENT_TRANSPORT_PRIVATE_KEY`。后台查询 GitHub Release 默认无需 Token；遇到 API 限额时，可选在该环境文件中设置 `GITHUB_TOKEN`。服务默认将数据存放于 `/var/lib/vpn-backend`。确认数据目录归运行用户所有后，运行 `systemctl enable --now vpn-backend.service`。[systemd 单元模板](deploy/linux/vpn-backend.service)
 
 默认监听地址是 `127.0.0.1:8788`。受信任的本机反向代理应覆盖 `CF-Connecting-IP`。对外部直连请求，Linux 使用 TCP 来源 IP。Linux 和 Worker 每日 `19:00 UTC` 清理系统日志和过期鉴权数据。[Nginx 模板](deploy/linux/vpn-admin.nginx.conf)
 

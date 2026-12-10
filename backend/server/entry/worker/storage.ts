@@ -61,6 +61,7 @@ export interface WorkerBindings extends Omit<
 > {
   ADMIN_PATH?: string;
   ADMIN_TOKEN?: string;
+  GITHUB_TOKEN?: string;
   SERVICE_NAME?: string;
   CLIENT_TRANSPORT_PRIVATE_KEY?: string;
   DOWNLOAD_PROXY_PUBLIC_BASE_URL?: string;
@@ -75,6 +76,7 @@ export function createWorkerEnv(bindings: WorkerBindings) {
     ...(bindings.LOGS_DB ? { LOGS_DB: new CloudflareDatabase(bindings.LOGS_DB) } : {}),
     ADMIN_PATH: bindings.ADMIN_PATH,
     ADMIN_TOKEN: bindings.ADMIN_TOKEN,
+    GITHUB_TOKEN: bindings.GITHUB_TOKEN,
     SERVICE_NAME: bindings.SERVICE_NAME,
     CLIENT_TRANSPORT_PRIVATE_KEY: bindings.CLIENT_TRANSPORT_PRIVATE_KEY,
     DOWNLOAD_PROXY_PUBLIC_BASE_URL: bindings.DOWNLOAD_PROXY_PUBLIC_BASE_URL,

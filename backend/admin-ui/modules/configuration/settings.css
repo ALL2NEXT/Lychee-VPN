@@ -1,3 +1,6 @@
     .settings-sections { display: grid; gap: 14px; }
     .settings-section { padding: 14px; background: #f8fafd; border: 1px solid #dadce0; border-radius: 10px; }
     .settings-section-title { margin: 0 0 6px; color: #202124; font-size: 16px; }
+    .github-release-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .github-release-asset-picker { display: grid; gap: 8px; margin-top: 10px; max-width: 520px; }
+    .github-release-actions .hint { margin: 0; }

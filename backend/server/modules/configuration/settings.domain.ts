@@ -126,7 +126,7 @@ function normalizeBaseUrl(value: unknown, errorCode: string) {
 
 export { parsePublicHttpUrl } from "../../shared/public-http-url.ts";
 
-function normalizeLatestAppVersion(value: unknown) {
+export function normalizeLatestAppVersion(value: unknown) {
   const version = cleanText(value);
   if (!version) return "";
   if (!NUMERIC_SEMVER_PATTERN.test(version)) throw new Error("invalid_latest_app_version");

@@ -35,6 +35,7 @@ const env: Env = {
   ...storage,
   ADMIN_PATH: adminPath,
   ADMIN_TOKEN: adminToken,
+  GITHUB_TOKEN: process.env.GITHUB_TOKEN,
   SERVICE_NAME: "vpn-backend",
   CLIENT_TRANSPORT_PRIVATE_KEY: process.env.CLIENT_TRANSPORT_PRIVATE_KEY,
   DOWNLOAD_PROXY_PUBLIC_BASE_URL: publicBaseUrl,

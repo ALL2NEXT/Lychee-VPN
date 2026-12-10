@@ -92,6 +92,13 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     });
   });
 
+  await t.test("GitHub Release 查询接口受管理员鉴权保护", async () => {
+    const denied = await call("/local-admin/api/github-release", {
+      method: "POST", body: { owner: "ALL2NEXT", repo: "Lychee-VPN" }, status: 401,
+    });
+    assert.equal(denied.data.error, "unauthorized");
+  });
+
   await t.test("注册码直接创建邮箱账户，设备同步及密码登录正常", async () => {
     const credentials = { deviceId, email: "user@example.com", password: "test-password-123", brand: "Test", model: "Phone", androidSdk: 35, appVersion: "1.2.0" };
     await call("/api/account/register", { method: "POST", body: credentials, status: 400 });

@@ -8,6 +8,7 @@ export interface Env {
   LOGS_DB?: Database;
   ADMIN_PATH?: string;
   ADMIN_TOKEN?: string;
+  GITHUB_TOKEN?: string;
   SERVICE_NAME?: string;
   DOWNLOAD_PROXY_PUBLIC_BASE_URL?: string;
   DOWNLOAD_PROXY_WORKER_ADMIN_URL?: string;
