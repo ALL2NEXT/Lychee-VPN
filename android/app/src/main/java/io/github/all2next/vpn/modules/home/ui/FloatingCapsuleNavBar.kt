@@ -7,7 +7,6 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,6 +47,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -70,7 +70,9 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal data class CapsuleNavItem(
     val label: String,
@@ -199,80 +201,104 @@ internal fun FloatingCapsuleNavBar(
                     scaleX = scale.value
                     scaleY = scale.value
                 }
+                .testTag("capsule-navigation-container")
                 .shadow(14.dp, shape, clip = false)
                 .clip(shape)
                 .border(1.dp, MonetThemeOverlay.outline.copy(alpha = 0.42f), shape)
                 .pointerInput(items.size, slotWidths) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        down.consume()
-                        val start = down.position
-                        var lastX = start.x
-                        val pointerId = down.id
+                    while (true) {
+                        var lastX = 0f
                         var dragged = false
                         var cancelledByVerticalDrag = false
                         var cancelled = false
                         var released = false
 
-                        scaleAnimation?.cancel()
-                        scaleAnimation = scope.launch {
-                            scale.animateTo(
-                                1.02f,
-                                spring(dampingRatio = 0.25f, stiffness = 250f)
-                            )
-                        }
-
                         try {
-                            while (!released) {
-                                val event = awaitPointerEvent(PointerEventPass.Main)
-                                val change = event.changes.firstOrNull { it.id == pointerId }
-                                if (change == null || event.changes.any {
-                                        it.id != pointerId && it.pressed
+                            // 单次作用域在本次抬手后返回，才能先同步动画位置再退出拖动状态。
+                            awaitPointerEventScope {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                down.consume()
+                                val start = down.position
+                                lastX = start.x
+                                val pointerId = down.id
+
+                                scaleAnimation?.cancel()
+                                scaleAnimation = scope.launch {
+                                    scale.animateTo(
+                                        1.02f,
+                                        spring(dampingRatio = 0.25f, stiffness = 250f)
+                                    )
+                                }
+
+                                while (!released) {
+                                    val event = awaitPointerEvent(PointerEventPass.Main)
+                                    val change = event.changes.firstOrNull { it.id == pointerId }
+                                    if (change == null || event.changes.any {
+                                            it.id != pointerId && it.pressed
+                                        }
+                                    ) {
+                                        cancelled = true
+                                        break
                                     }
-                                ) {
-                                    cancelled = true
-                                    break
-                                }
-                                if (change.isConsumed) {
-                                    cancelled = true
-                                    break
-                                }
-                                if (!change.pressed) {
+                                    if (change.isConsumed) {
+                                        cancelled = true
+                                        break
+                                    }
+                                    if (!change.pressed) {
+                                        lastX = change.position.x
+                                        if (dragged) {
+                                            val trackX = (lastX - with(density) {
+                                                horizontalInset.toPx()
+                                            }).coerceIn(0f, with(density) { trackWidth.toPx() })
+                                            val finalPosition = positionForX(trackX)
+                                            val finalPreview = finalPosition.roundToInt()
+                                                .coerceIn(items.indices)
+                                            if (finalPreview != previewIndex) {
+                                                haptic.performHapticFeedback(
+                                                    HapticFeedbackType.TextHandleMove
+                                                )
+                                                previewIndex = finalPreview
+                                            }
+                                            dragLensPosition = finalPosition
+                                        }
+                                        change.consume()
+                                        released = true
+                                        break
+                                    }
+
+                                    val dx = change.position.x - start.x
+                                    val dy = change.position.y - start.y
+                                    if (!dragged && !cancelledByVerticalDrag &&
+                                        abs(dy) > viewConfiguration.touchSlop && abs(dy) > abs(dx)
+                                    ) {
+                                        cancelledByVerticalDrag = true
+                                    }
+                                    if (!dragged && !cancelledByVerticalDrag &&
+                                        abs(dx) > viewConfiguration.touchSlop && abs(dx) > abs(dy)
+                                    ) {
+                                        dragged = true
+                                        dragLensPosition = lensPosition.value
+                                        isDragging = true
+                                    }
+
+                                    if (dragged) {
+                                        val trackX = (change.position.x - with(density) {
+                                            horizontalInset.toPx()
+                                        }).coerceIn(0f, with(density) { trackWidth.toPx() })
+                                        val nextPosition = positionForX(trackX)
+                                        val nextPreview = nextPosition.roundToInt()
+                                            .coerceIn(items.indices)
+                                        if (nextPreview != previewIndex) {
+                                            haptic.performHapticFeedback(
+                                                HapticFeedbackType.TextHandleMove
+                                            )
+                                            previewIndex = nextPreview
+                                        }
+                                        dragLensPosition = nextPosition
+                                    }
                                     lastX = change.position.x
                                     change.consume()
-                                    released = true
-                                    break
                                 }
-
-                                val dx = change.position.x - start.x
-                                val dy = change.position.y - start.y
-                                if (!dragged && !cancelledByVerticalDrag &&
-                                    abs(dy) > viewConfiguration.touchSlop && abs(dy) > abs(dx)
-                                ) {
-                                    cancelledByVerticalDrag = true
-                                }
-                                if (!dragged && !cancelledByVerticalDrag &&
-                                    abs(dx) > viewConfiguration.touchSlop && abs(dx) > abs(dy)
-                                ) {
-                                    dragged = true
-                                    isDragging = true
-                                    dragLensPosition = lensPosition.value
-                                }
-
-                                if (dragged) {
-                                    val trackX = (change.position.x - with(density) {
-                                        horizontalInset.toPx()
-                                    }).coerceIn(0f, with(density) { trackWidth.toPx() })
-                                    val nextPosition = positionForX(trackX)
-                                    val nextPreview = nextPosition.roundToInt().coerceIn(items.indices)
-                                    if (nextPreview != previewIndex) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        previewIndex = nextPreview
-                                    }
-                                    dragLensPosition = nextPosition
-                                }
-                                lastX = change.position.x
-                                change.consume()
                             }
 
                             if (released && !cancelled && !cancelledByVerticalDrag) {
@@ -289,6 +315,11 @@ internal fun FloatingCapsuleNavBar(
                                 }
                             }
                         } finally {
+                            if (dragged) {
+                                withContext(NonCancellable) {
+                                    lensPosition.snapTo(dragLensPosition)
+                                }
+                            }
                             isDragging = false
                             previewIndex = currentSelectedIndex
                             scaleAnimation?.cancel()
@@ -308,12 +339,12 @@ internal fun FloatingCapsuleNavBar(
             )
             Box(
                 modifier = Modifier
-                    .padding(horizontal = horizontalInset, vertical = horizontalInset)
                     .fillMaxSize()
                     .capsuleNavigationAppearance(
                         hazeState = hazeState,
-                        shape = RoundedCornerShape(30.dp)
+                        shape = shape
                     )
+                    .testTag("capsule-navigation-background")
             )
             Box(
                 modifier = Modifier
@@ -334,6 +365,7 @@ internal fun FloatingCapsuleNavBar(
                             MonetThemeOverlay.selectedControl.copy(alpha = 0.58f)
                         }
                     )
+                    .testTag("capsule-navigation-lens")
             )
             Row(
                 modifier = Modifier

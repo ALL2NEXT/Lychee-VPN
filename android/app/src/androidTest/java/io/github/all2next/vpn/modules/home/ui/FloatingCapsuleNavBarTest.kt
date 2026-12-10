@@ -20,16 +20,19 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.down
 import androidx.compose.ui.test.moveBy
 import androidx.compose.ui.test.cancel
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.geometry.Rect
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -146,6 +149,123 @@ class FloatingCapsuleNavBarTest {
             assertEquals(0, selectedIndex.intValue)
             assertEquals(listOf(1, 0), selections)
         }
+    }
+
+    @Test
+    fun navigationBackgroundMatchesOuterCapsuleInBothRenderModes() {
+        val liquidGlassEnabled = mutableStateOf(false)
+        compose.setContent {
+            MaterialTheme {
+                val hazeState = if (liquidGlassEnabled.value) rememberHazeState() else null
+                Box(Modifier.fillMaxSize()) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .then(hazeState?.let { Modifier.hazeSource(it) } ?: Modifier)
+                            .background(Color(0xFF778899))
+                    )
+                    FloatingCapsuleNavBar(
+                        items = testItems,
+                        selectedIndex = 0,
+                        onSelect = {},
+                        onReselect = {},
+                        hazeState = hazeState
+                    )
+                }
+            }
+        }
+
+        assertBackgroundMatchesContainerBounds()
+        compose.runOnIdle { liquidGlassEnabled.value = true }
+        compose.waitForIdle()
+        assertBackgroundMatchesContainerBounds()
+    }
+
+    @Test
+    fun draggedLensSnapsFromTheLastFingerPositionWithoutReturningToItsStart() {
+        val selectedIndex = mutableIntStateOf(0)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            MaterialTheme {
+                Box(Modifier.fillMaxSize()) {
+                    FloatingCapsuleNavBar(
+                        items = testItems,
+                        selectedIndex = selectedIndex.intValue,
+                        onSelect = { selectedIndex.intValue = it },
+                        onReselect = {},
+                        hazeState = null
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        dragAndAssertContinuousSnap(
+            startLabel = "首页",
+            intermediateFromLabel = "仓库源",
+            intermediateToLabel = "我的",
+            fraction = 0.82f,
+            expectedSelection = 3,
+            selectedIndex = selectedIndex
+        )
+        compose.mainClock.advanceTimeBy(1_000L)
+        compose.waitForIdle()
+        dragAndAssertContinuousSnap(
+            startLabel = "我的",
+            intermediateFromLabel = "首页",
+            intermediateToLabel = "地区组",
+            fraction = 0.18f,
+            expectedSelection = 0,
+            selectedIndex = selectedIndex
+        )
+    }
+
+    private fun assertBackgroundMatchesContainerBounds() {
+        val container = compose.onNodeWithTag("capsule-navigation-container")
+            .fetchSemanticsNode().boundsInRoot
+        val background = compose.onNodeWithTag("capsule-navigation-background")
+            .fetchSemanticsNode().boundsInRoot
+        assertRectEquals(container, background)
+    }
+
+    private fun assertRectEquals(expected: Rect, actual: Rect) {
+        assertEquals(expected.left, actual.left, 0.5f)
+        assertEquals(expected.top, actual.top, 0.5f)
+        assertEquals(expected.right, actual.right, 0.5f)
+        assertEquals(expected.bottom, actual.bottom, 0.5f)
+    }
+
+    private fun dragAndAssertContinuousSnap(
+        startLabel: String,
+        intermediateFromLabel: String,
+        intermediateToLabel: String,
+        fraction: Float,
+        expectedSelection: Int,
+        selectedIndex: androidx.compose.runtime.MutableIntState
+    ) {
+        val startNode = compose.onNodeWithContentDescription(startLabel)
+        val startCenter = startNode.fetchSemanticsNode().boundsInRoot.center
+        val fromCenter = compose.onNodeWithContentDescription(intermediateFromLabel)
+            .fetchSemanticsNode().boundsInRoot.center
+        val toCenter = compose.onNodeWithContentDescription(intermediateToLabel)
+            .fetchSemanticsNode().boundsInRoot.center
+        val dragX = fromCenter.x + (toCenter.x - fromCenter.x) * fraction
+        val lens = compose.onNodeWithTag("capsule-navigation-lens")
+        val beforeDrag = lens.fetchSemanticsNode().boundsInRoot.center.x
+
+        startNode.performTouchInput {
+            down(center)
+            moveTo(Offset(x = center.x + dragX - startCenter.x, y = center.y))
+            up()
+        }
+        compose.runOnIdle { assertEquals(expectedSelection, selectedIndex.intValue) }
+        compose.waitForIdle()
+        val afterRelease = lens.fetchSemanticsNode().boundsInRoot.center.x
+        assertTrue("drag must move the capsule", kotlin.math.abs(afterRelease - beforeDrag) > 24f)
+        assertTrue(
+            "release must continue from the finger position, not the old selected tab",
+            kotlin.math.abs(dragX - afterRelease) < 24f
+        )
     }
 
     private companion object {
