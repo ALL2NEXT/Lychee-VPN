@@ -55,11 +55,15 @@ class CloudflareDatabase implements Database {
   }
 }
 
-export interface WorkerBindings extends Omit<Partial<CloudflareBindings>, "SERVICE_NAME"> {
+export interface WorkerBindings extends Omit<
+  Partial<CloudflareBindings>,
+  "SERVICE_NAME" | "DOWNLOAD_PROXY_PUBLIC_BASE_URL"
+> {
   ADMIN_PATH?: string;
   ADMIN_TOKEN?: string;
   SERVICE_NAME?: string;
   CLIENT_TRANSPORT_PRIVATE_KEY?: string;
+  DOWNLOAD_PROXY_PUBLIC_BASE_URL?: string;
 }
 
 export function createWorkerEnv(bindings: WorkerBindings) {
@@ -73,5 +77,8 @@ export function createWorkerEnv(bindings: WorkerBindings) {
     ADMIN_TOKEN: bindings.ADMIN_TOKEN,
     SERVICE_NAME: bindings.SERVICE_NAME,
     CLIENT_TRANSPORT_PRIVATE_KEY: bindings.CLIENT_TRANSPORT_PRIVATE_KEY,
+    DOWNLOAD_PROXY_PUBLIC_BASE_URL: bindings.DOWNLOAD_PROXY_PUBLIC_BASE_URL,
+    DOWNLOAD_PROXY_CACHE: caches.default,
+    runtimePlatform: "worker" as const,
   };
 }

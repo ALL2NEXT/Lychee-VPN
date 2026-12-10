@@ -1,6 +1,6 @@
 import type { BackendExecutionContext, Env } from "../infrastructure/runtime/env.ts";
 import { json } from "../infrastructure/http/responses.ts";
-import { readAppSettingsRecord, readAppUpdateSettings, readRegistrationPolicy } from "../modules/configuration/index.ts";
+import { readClientAppSettingsRecord, readAppUpdateSettings, readRegistrationPolicy } from "../modules/configuration/index.ts";
 import type { AuthContext } from "../modules/session/index.ts";
 import { evaluateOfficialSourceAccess, parseOfficialSecurityAssessment } from "../modules/security/index.ts";
 import { readClientSubscriptionCatalog } from "../modules/subscription/index.ts";
@@ -20,7 +20,7 @@ export async function handleClientConfiguration(request: Request, env: Env, auth
 
   const [result, { settings }] = await Promise.all([
     readClientSubscriptionCatalog(env, auth, ctx),
-    readAppSettingsRecord(env),
+    readClientAppSettingsRecord(env),
   ]);
   return json({
     subscriptionVersions: result.subscriptionVersions,

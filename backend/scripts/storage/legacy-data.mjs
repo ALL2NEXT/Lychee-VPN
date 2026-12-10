@@ -104,6 +104,16 @@ function timestamp(value) {
   return Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
+function normalizeLegacyAppSettings(value) {
+  const settings = value && typeof value === "object" && !Array.isArray(value) ? { ...value } : {};
+  if (!Object.hasOwn(settings, "downloadMode")) {
+    settings.downloadMode = "direct_url";
+    settings.directUrl = settings.directUrl ?? settings.appDownloadUrl ?? "";
+  }
+  delete settings.appDownloadUrl;
+  return normalizeSettings(settings);
+}
+
 export async function buildLegacyPlan(entries, subscriptionDb) {
   const state = readJson(entries, "state:v1") ?? {};
   const existing = legacyDatabaseCatalog(subscriptionDb);
@@ -166,7 +176,7 @@ export async function buildLegacyPlan(entries, subscriptionDb) {
     }
   }
   return {
-    settings: normalizeSettings(state.settings),
+    settings: normalizeLegacyAppSettings(state.settings),
     updatedAt: typeof state.updatedAt === "string" && Number.isFinite(Date.parse(state.updatedAt)) ? state.updatedAt : "",
     logSettings: readLegacyLogSettings(entries),
     groups, versions, localBodies, warmed, metadataOnly, unmatchedCacheIds, missingDisabledSnapshotIds,

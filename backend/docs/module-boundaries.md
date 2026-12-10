@@ -14,7 +14,7 @@
 | `membership` | VIP 兑换、权益有效期、卡密管理 | `routes.ts` 提供 `handleMembershipActivation` 和 `handleAdminVipCodes` |
 | `subscription` | 分组、来源、访问权限、格式转换、正文快照、刷新租约及版本 | `routes.ts` 提供下载、流量查询和刷新。`index.ts` 提供客户端目录、后台目录读写及分组归一化 |
 | `traffic` | 流量上报、会话用量更新、输入单位兼容 | `routes.ts` 提供 `handleTrafficReport` |
-| `configuration` | 应用展示、APP 更新、注册策略和代理应用包名单 | `index.ts` 提供设置读写和注册策略。`routes.ts` 提供 `handleProxyAppList`，`policy.ts` 提供设置归一化 |
+| `configuration` | 应用展示、APP 更新、注册策略和代理应用包名单 | `index.ts` 提供设置读写和注册策略。`routes.ts` 提供代理应用包名单和受管理员认证的 CDN 下载配置同步路由，`policy.ts` 提供设置归一化 |
 | `notification` | 公告创建、更新、可见性和已读 | `routes.ts` 提供 `handleAdminNotifications` 和 `handleClientNotifications` |
 | `analytics` | 用户增长、活跃、流量与设备画像聚合 | `routes.ts` 提供 `handleAdminAnalytics` |
 | `system-log` | 日志存储查询、记录策略、详情和清理 | `routes.ts` 提供日志管理。`index.ts` 提供 `readSystemLogRecordingSettings`、`isSystemLogEntryRecordingEnabled`、`writeSystemLogs`、`pruneSystemLogs` 与记录设置类型 |

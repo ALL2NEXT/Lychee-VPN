@@ -391,7 +391,7 @@ CREATE INDEX idx_api_rate_limits_mb_expiry
     ON api_rate_limits_mb(expires_at);
 
 INSERT INTO app_schema_mb (component, version, applied_at)
-VALUES ('users', 41, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+VALUES ('users', 42, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
 
 CREATE TABLE IF NOT EXISTS app_display_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -406,9 +406,14 @@ CREATE TABLE IF NOT EXISTS app_display_settings (
 CREATE TABLE IF NOT EXISTS app_update_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     latest_app_version TEXT NOT NULL DEFAULT '',
-    app_download_url TEXT NOT NULL DEFAULT '',
-    updated_at TEXT NOT NULL DEFAULT '',
-    CHECK ((latest_app_version = '') = (app_download_url = ''))
+    download_mode TEXT NOT NULL DEFAULT 'direct_url'
+      CHECK (download_mode IN ('direct_url', 'cdn_proxy_url', 'r2', 'local_file')),
+    direct_url TEXT NOT NULL DEFAULT '',
+    cdn_source_url TEXT NOT NULL DEFAULT '',
+    r2_base_url TEXT NOT NULL DEFAULT '',
+    local_file_base_url TEXT NOT NULL DEFAULT '',
+    cdn_proxy_sync_key TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT ''
   );
 
 CREATE TABLE IF NOT EXISTS registration_settings (

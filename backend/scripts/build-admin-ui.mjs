@@ -1,6 +1,7 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import { build } from "esbuild";
+import "./sync-apk-branding.mjs";
 
 const backendDirectory = fileURLToPath(new URL("../", import.meta.url));
 

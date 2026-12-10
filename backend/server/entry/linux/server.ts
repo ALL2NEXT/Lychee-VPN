@@ -14,6 +14,10 @@ const port = Number.parseInt(process.env.PORT || "8788", 10);
 const adminPath = process.env.ADMIN_PATH?.trim() || "";
 const adminToken = process.env.ADMIN_TOKEN || "";
 const dataDirectory = resolve(process.env.LINUX_DATA_DIR || "./data/linux");
+const workerAdminUrl = process.env.DOWNLOAD_PROXY_WORKER_ADMIN_URL?.trim() || "";
+const publicBaseUrl = process.env.DOWNLOAD_PROXY_PUBLIC_BASE_URL?.trim() || (() => {
+  try { return workerAdminUrl ? new URL(workerAdminUrl).origin : ""; } catch { return ""; }
+})();
 const migrationDirectory = process.env.LINUX_MIGRATIONS_DIR
   ? resolve(process.env.LINUX_MIGRATIONS_DIR)
   : fileURLToPath(new NodeURL("./migrations/", import.meta.url));
@@ -33,6 +37,10 @@ const env: Env = {
   ADMIN_TOKEN: adminToken,
   SERVICE_NAME: "vpn-backend",
   CLIENT_TRANSPORT_PRIVATE_KEY: process.env.CLIENT_TRANSPORT_PRIVATE_KEY,
+  DOWNLOAD_PROXY_PUBLIC_BASE_URL: publicBaseUrl,
+  DOWNLOAD_PROXY_WORKER_ADMIN_URL: workerAdminUrl,
+  DOWNLOAD_PROXY_WORKER_ADMIN_TOKEN: process.env.DOWNLOAD_PROXY_WORKER_ADMIN_TOKEN,
+  runtimePlatform: "linux",
 };
 
 const pendingTasks = new Set<Promise<unknown>>();

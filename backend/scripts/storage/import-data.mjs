@@ -1,5 +1,5 @@
 import { deepStrictEqual } from "node:assert/strict";
-import { readAppSettingsRecord, writeAppSettings } from "../../server/modules/configuration/index.ts";
+import { readAdminAppSettingsRecord, writeAppSettings } from "../../server/modules/configuration/index.ts";
 import { readSubscriptionContent } from "../../server/modules/subscription/repository/subscription-body.repository.ts";
 import { readExternalCache } from "../../server/modules/subscription/repository/subscription-cache.repository.ts";
 import { readSubscriptionCatalog, saveSubscriptionCatalog } from "../../server/modules/subscription/repository/subscription.repository.ts";
@@ -40,7 +40,13 @@ export async function migrateStorageData(legacyUsers, env, plan, digest, verifyO
   progress("USERS_DB");
   await importDomain(env.USERS_DB, digest, verifyOnly, async (write) => {
     if (write) await writeAppSettings(env, plan.settings, plan.updatedAt);
-    verify((await readAppSettingsRecord(env)).settings, plan.settings, "app_settings_verification_failed");
+    const actual = (await readAdminAppSettingsRecord(env)).settings;
+    const expectedFields = Object.keys(plan.settings).filter((field) => field !== "appDownloadUrl");
+    verify(
+      Object.fromEntries(expectedFields.map((field) => [field, actual[field]])),
+      Object.fromEntries(expectedFields.map((field) => [field, plan.settings[field]])),
+      "app_settings_verification_failed",
+    );
   });
 
   progress("SUBSCRIPTIONS_DB");

@@ -9,6 +9,11 @@ export interface Env {
   ADMIN_PATH?: string;
   ADMIN_TOKEN?: string;
   SERVICE_NAME?: string;
+  DOWNLOAD_PROXY_PUBLIC_BASE_URL?: string;
+  DOWNLOAD_PROXY_WORKER_ADMIN_URL?: string;
+  DOWNLOAD_PROXY_WORKER_ADMIN_TOKEN?: string;
+  DOWNLOAD_PROXY_CACHE?: DownloadProxyCache;
+  runtimePlatform?: RuntimePlatform;
   /** Base64 PKCS#8 RSA private key; provision as a secret, never in the APK. */
   CLIENT_TRANSPORT_PRIVATE_KEY?: string;
   __systemLogSink?: (entry: SystemLogDraft) => void;
@@ -20,3 +25,10 @@ export interface Env {
 export interface BackendExecutionContext {
   waitUntil(promise: Promise<unknown>): void;
 }
+
+export interface DownloadProxyCache {
+  match(request: Request): Promise<Response | undefined>;
+  put(request: Request, response: Response): Promise<void>;
+}
+
+export type RuntimePlatform = "worker" | "linux";

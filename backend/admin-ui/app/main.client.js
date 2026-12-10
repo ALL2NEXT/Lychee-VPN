@@ -9,6 +9,7 @@ import { initializeNotifications } from "../modules/notification/index.client.js
 import { initializeRegistrationCodes } from "../modules/registration/index.client.js";
 import { initializeSubscriptionManager } from "../modules/subscription/index.client.js";
 import { initializeSystemLogs } from "../modules/system-log/index.client.js";
+import { initializeAppUpdateSettings } from "../modules/configuration/index.client.js";
 import { initializeNavigation } from "./navigation.client.js";
 import { initializeAdminSession } from "./session.client.js";
 import { initializeSettingsDrafts, initializeSubscriptionTab, markSettingsDirty } from "./settings.client.js";
@@ -31,4 +32,5 @@ initializeSubscriptionManager(function() { markSettingsDirty('subscriptions'); }
 initializeRegistrationCodes();
 initializeVipCodes();
 initializeSettingsDrafts();
+initializeAppUpdateSettings();
 initializeSubscriptionTab();

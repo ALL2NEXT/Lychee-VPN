@@ -11,6 +11,7 @@ const { outputFiles: [testBundle] } = await build({
       export { initializeAdminUsers, loadAdminUsers, resetAdminUsers } from "./admin-ui/modules/account/index.client.js";
       export { initializeAdminDeviceLoginPolicy, loadAdminDeviceLoginPolicy, openAdminDeviceLoginPolicy, resetAdminDeviceLoginPolicy } from "./admin-ui/modules/account/index.client.js";
       export { initializeSettingsDrafts, fillState, clearSavedSettings, hasUnsavedAdminChanges } from "./admin-ui/app/settings.client.js";
+      export { initializeAppUpdateSettings, validateAppUpdateSettings } from "./admin-ui/modules/configuration/index.client.js";
       export { initializeAdminDevices, isAdminDeviceBatchBusy, loadAdminDevices, resetAdminDevices } from "./admin-ui/modules/device/index.client.js";
       export { initializeVipCodes, loadVipCodes, openVipCodes } from "./admin-ui/modules/membership/index.client.js";
       export { loadClientSecurityReports } from "./admin-ui/modules/security/index.client.js";
@@ -62,6 +63,11 @@ function harness(t) {
     panel.querySelector = selector => controls.get(selector) || null;
     panels.set(section, panel);
   }
+  const downloadModeFields = ['direct_url', 'cdn_proxy_url', 'r2', 'local_file'].map(mode => {
+    const field = element();
+    field.dataset.downloadModeFields = mode;
+    return field;
+  });
   const calls = [];
   const windowEvents = new Map();
   const documentEvents = new Map();
@@ -196,6 +202,7 @@ function harness(t) {
       },
       querySelectorAll(selector) {
         if (selector === '[data-settings-discard]') return [...panels.values()].map(panel => panel.querySelector(selector));
+        if (selector === '[data-download-mode-fields]') return downloadModeFields;
         return [];
       },
       addEventListener(type, handler) {
@@ -224,6 +231,7 @@ function harness(t) {
   modules.initializeAdminDevices();
   modules.initializeVipCodes();
   modules.initializeSettingsDrafts();
+  modules.initializeAppUpdateSettings();
   modules.fillState({subscriptionGroups: [], settings: {}});
   t.after(() => modules.clearSavedSettings());
   return {
@@ -248,6 +256,7 @@ function harness(t) {
       callback();
       await new Promise(resolve => setImmediate(resolve));
     },
+    downloadModeFields,
   };
 }
 
@@ -582,7 +591,7 @@ test('保存关于页时保留未提交的版本更新草稿', async t => {
   for (const panel of h.panels.values()) assert.equal(panel.dataset.settingsDirty, 'false');
   h.get('websiteUrl').value = 'https://example.test';
   h.get('latestAppVersion').value = '2.0.0';
-  h.get('appDownloadUrl').value = 'https://example.test/app.apk';
+  h.get('directUrl').value = 'https://example.test/app.apk';
   h.edit('about-page');
   h.edit('update-management');
   await h.runNextSave();
@@ -596,6 +605,31 @@ test('保存关于页时保留未提交的版本更新草稿', async t => {
   assert.equal(Object.hasOwn(payload, 'appUpdate'), false);
   assert.equal(h.get('latestAppVersion').value, '2.0.0');
   assert.equal(h.panels.get('about-page').dataset.settingsDirty, 'false');
+  assert.equal(h.panels.get('update-management').dataset.settingsDirty, 'true');
+});
+
+test('版本更新模式切换、字段校验和不完整草稿拦截自动保存', async t => {
+  const h = harness(t);
+  assert.equal(h.downloadModeFields.find(field => field.dataset.downloadModeFields === 'direct_url').hidden, false);
+  assert.equal(h.downloadModeFields.find(field => field.dataset.downloadModeFields === 'r2').hidden, true);
+  h.get('downloadMode').value = 'r2';
+  h.get('downloadMode').listeners.change();
+  assert.equal(h.downloadModeFields.find(field => field.dataset.downloadModeFields === 'direct_url').hidden, true);
+  assert.equal(h.downloadModeFields.find(field => field.dataset.downloadModeFields === 'r2').hidden, false);
+
+  assert.equal(h.modules.validateAppUpdateSettings({
+    latestAppVersion: '2.0.0', downloadMode: 'cdn_proxy_url', cdnSourceUrl: '',
+  }), 'incomplete_app_update_config');
+  assert.equal(h.modules.validateAppUpdateSettings({
+    latestAppVersion: '2.0.0', downloadMode: 'r2', r2BaseUrl: 'https://bucket.r2.dev',
+  }), 'invalid_r2_base_url');
+
+  h.get('latestAppVersion').value = '2.0.0';
+  h.get('downloadMode').value = 'cdn_proxy_url';
+  h.get('cdnSourceUrl').value = '';
+  h.edit('update-management');
+  await h.runNextSave();
+  assert.equal(h.calls.some(call => call.method === 'PUT'), false);
   assert.equal(h.panels.get('update-management').dataset.settingsDirty, 'true');
 });
 

@@ -187,12 +187,16 @@ test("客户端加密传输覆盖账号、查询参数、错误响应和持久�
       latestAppVersion: "2.0.0",
       appDownloadUrl: "https://download.example.com/latest/lychee-vpn.apk",
     };
+    const updateSettings = {
+      latestAppVersion: "2.0.0", downloadMode: "direct_url", directUrl: settings.appDownloadUrl,
+      cdnSourceUrl: "", r2BaseUrl: "", localFileBaseUrl: "",
+    };
     const saved = await mf.dispatchFetch("https://worker.test/local-admin/api/state", {
       method: "PUT",
       headers: { "content-type": "application/json", authorization: "Bearer local-test-token" },
       body: JSON.stringify({
         subscriptionGroups: [{ subscriptions: [{ id: "1", name: "official", sourceType: "content", content }] }],
-        settings,
+        settings: updateSettings,
       }),
     });
     assert.equal(saved.status, 200);

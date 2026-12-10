@@ -1,13 +1,80 @@
   <section class="card tab-panel" role="tabpanel" data-panel="update-management">
     <div class="settings-sections">
-      <section class="settings-section">
+      <section class="settings-section app-update-section">
         <h3 class="settings-section-title">应用更新</h3>
-        <p class="settings-section-description">设置客户端检查更新时使用的最新版本号和下载地址。</p>
+        <p class="settings-section-description">设置客户端检查更新时使用的版本和下载方式。客户端会直接打开最终下载地址。</p>
         <div class="grid app-update-grid">
-          <div class="field"><label for="latestAppVersion">最新应用版本</label><input id="latestAppVersion" type="text" inputmode="decimal" placeholder="1.0.1"></div>
-          <div class="field"><label for="appDownloadUrl">应用下载链接</label><input id="appDownloadUrl" type="url" placeholder="https://download.example.com/latest/app.apk"></div>
+          <div class="field">
+            <label for="latestAppVersion">最新应用版本</label>
+            <input id="latestAppVersion" type="text" inputmode="decimal" placeholder="1.0.1" autocomplete="off">
+            <small class="hint">使用三段式数字 SemVer，例如 1.0.1。</small>
+          </div>
+          <div class="field">
+            <label for="downloadMode">下载模式</label>
+            <select id="downloadMode">
+              <option value="direct_url">直连指定地址（direct_url）</option>
+              <option value="cdn_proxy_url">CDN 加速指定地址（cdn_proxy_url）</option>
+              <option value="r2">Cloudflare R2（r2）</option>
+              <option value="local_file">Linux 本地文件（local_file）</option>
+            </select>
+          </div>
         </div>
-        <small class="hint">使用三段式数字 SemVer（MAJOR.MINOR.PATCH，如 1.0.0）；填写后，客户端发现新版本时会打开下载链接。</small>
+
+        <div class="app-update-mode-fields" data-download-mode-fields="direct_url">
+          <div class="field">
+            <label for="directUrl">应用原始下载链接</label>
+            <input id="directUrl" type="url" placeholder="https://github.com/.../lychee-vpn.apk" autocomplete="off">
+          </div>
+          <p class="hint">文件保留在原下载站，客户端直接访问该地址；后端不代理、不缓存文件。</p>
+        </div>
+
+        <div class="app-update-mode-fields" data-download-mode-fields="cdn_proxy_url" hidden>
+          <div class="field">
+            <label for="cdnSourceUrl">原始文件下载直链</label>
+            <input id="cdnSourceUrl" type="url" placeholder="https://files.example.com/releases/app.apk?token=..." autocomplete="off">
+          </div>
+          <p class="hint">文件保留在来源站；流量经现有 Cloudflare Worker 回源并流式返回，符合来源缓存规则时使用边缘缓存。只接受无需登录、Cookie、验证码或网页解析的公网文件直链。签名链接仍受来源有效期限制。</p>
+          <p class="app-update-source-preview" id="cdnProxySourcePreview" hidden>当前保存的原始直链：<a id="cdnProxySourceLink" target="_blank" rel="noopener noreferrer"></a></p>
+          <p class="app-update-status" id="cdnProxyStatus" role="status"></p>
+        </div>
+
+        <div class="app-update-mode-fields" data-download-mode-fields="r2" hidden>
+          <div class="field">
+            <label for="r2BaseUrl">R2 自定义下载域名</label>
+            <input id="r2BaseUrl" type="url" placeholder="https://download.example.com" autocomplete="off">
+          </div>
+          <p class="hint">文件保留在 Cloudflare R2；客户端从自定义域名下载版本化对象。发布工作流负责同步 APK 和校验文件，不能使用 r2.dev 或 latest/ 地址。</p>
+          <div class="field app-update-generated-path">
+            <label for="r2ObjectPath">自动生成的版本化对象路径</label>
+            <input id="r2ObjectPath" type="text" readonly>
+          </div>
+        </div>
+
+        <div class="app-update-mode-fields" data-download-mode-fields="local_file" hidden>
+          <div class="field">
+            <label for="localFileBaseUrl">Linux 公开下载地址</label>
+            <input id="localFileBaseUrl" type="url" placeholder="https://download.example.com" autocomplete="off">
+          </div>
+          <p class="hint">文件存放在 Linux 的 /var/lib/lychee-vpn/apk/；由独立 Nginx 站点提供静态下载和断点续传。Cloudflare 灰云或橙云由管理员在 DNS 控制台设置。</p>
+          <div class="field app-update-generated-path">
+            <label for="localFilePath">自动生成的版本化文件路径</label>
+            <input id="localFilePath" type="text" readonly>
+          </div>
+        </div>
+      </section>
+
+      <section class="settings-section app-update-final-section">
+        <h3 class="settings-section-title">客户端最终下载地址</h3>
+        <p class="settings-section-description">地址由后端按当前保存的版本和下载模式生成。修改草稿后，保存成功会刷新预览。</p>
+        <div class="field">
+          <label for="appDownloadUrlPreview">最终下载地址</label>
+          <input id="appDownloadUrlPreview" type="url" readonly placeholder="保存有效配置后显示">
+        </div>
+        <div class="app-update-preview-actions">
+          <button class="secondary-button" id="copyAppDownloadUrl" type="button" disabled>复制链接</button>
+          <button class="secondary" id="openAppDownloadUrl" type="button" disabled>打开链接</button>
+        </div>
+        <small class="hint" id="appDownloadPreviewStatus" role="status">保存后显示客户端实际获得的地址。</small>
       </section>
     </div>
   </section>

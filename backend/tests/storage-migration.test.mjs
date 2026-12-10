@@ -45,6 +45,13 @@ test("Legacy migration verifies a frozen backup, resumes after failure and prese
     DROP INDEX idx_client_security_reports_finding_device_mb;
     ALTER TABLE client_security_reports_mb DROP COLUMN user_uid`);
   legacyUsers.database.exec("ALTER TABLE user_devices_mb ADD COLUMN created_at TEXT NOT NULL DEFAULT ''; UPDATE user_devices_mb SET created_at = first_seen_at");
+  legacyUsers.database.exec(`DROP TABLE app_update_settings;
+    CREATE TABLE app_update_settings (
+      id INTEGER PRIMARY KEY CHECK (id = 1), latest_app_version TEXT NOT NULL DEFAULT '',
+      app_download_url TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '',
+      CHECK ((latest_app_version = '') = (app_download_url = ''))
+    );
+    INSERT INTO app_update_settings VALUES (1, '1.9.0', 'https://old.example/app.apk', '2026-09-01T00:00:00Z');`);
   legacyUsers.database.exec("UPDATE app_schema_mb SET version = 34 WHERE component = 'users'");
   legacyUsers.database.prepare(`INSERT INTO users_mb (uid, nickname, email, created_at)
     VALUES ('historical-user', 'History', 'migration@example.test', ?)`).run(time);

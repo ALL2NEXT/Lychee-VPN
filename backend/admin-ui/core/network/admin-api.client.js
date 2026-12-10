@@ -18,7 +18,14 @@ export function adminApiUrl(path) {
 export function adminErrorMessage(error, fallback) {
   if (error === 'invalid_latest_app_version') return '最新应用版本格式无效，请使用三段式 SemVer，例如 1.0.0';
   if (error === 'invalid_app_download_url') return '应用下载链接必须是有效的 HTTP 或 HTTPS 地址';
-  if (error === 'incomplete_app_update_config') return '请同时填写最新应用版本和应用下载链接，或同时清空';
+  if (error === 'invalid_cdn_source_url') return 'CDN 来源必须是无需登录的公网 HTTP 或 HTTPS 文件直链';
+  if (error === 'invalid_download_mode') return '请选择有效的下载模式';
+  if (error === 'invalid_r2_base_url') return '请填写有效的 R2 自定义下载域名，不能使用 r2.dev';
+  if (error === 'invalid_local_file_base_url') return '请填写有效的 Linux 公开下载地址';
+  if (error === 'incomplete_app_update_config') return '当前下载模式的必要配置尚未填写完整';
+  if (error === 'download_proxy_worker_public_url_not_configured') return '当前 Worker 未配置可信的公开服务地址，CDN 加速配置未保存';
+  if (error === 'download_proxy_worker_not_configured') return 'Linux 后端未配置现有 Worker 的一次性管理连接，CDN 加速配置未保存';
+  if (error === 'download_proxy_worker_sync_failed') return '无法同步到现有 Worker，CDN 加速配置未保存；请检查 Worker 连接后重试';
   if (error === 'invalid_registration_code_count') return '注册码数量必须是 1 到 100 之间的整数';
   if (error === 'invalid_registration_code_max_uses') return '单个注册码可用次数必须是 1 到 1000 之间的整数';
   if (error === 'registration_code_not_found') return '注册码不存在';

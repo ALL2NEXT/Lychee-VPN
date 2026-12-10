@@ -13,6 +13,7 @@
   },
   "scripts": {
     "architecture": "node scripts/architecture/check.mjs",
+    "pretypecheck": "node scripts/sync-apk-branding.mjs",
     "types": "wrangler types .wrangler/worker-configuration.d.ts --env-interface CloudflareBindings",
     "typecheck": "npm run types && tsc --noEmit",
     "build": "npm run typecheck && wrangler deploy --dry-run --outdir .wrangler/build",

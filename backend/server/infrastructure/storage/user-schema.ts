@@ -178,7 +178,19 @@ const USER_EMAIL_REQUIRED_TRIGGERS = [
    BEGIN SELECT RAISE(ABORT, 'user_email_required'); END`,
 ];
 
-export const USER_SCHEMA_VERSION = 41;
+export const USER_SCHEMA_VERSION = 42;
+const LEGACY_APP_UPDATE_SETTINGS_SCHEMA = `CREATE TABLE IF NOT EXISTS app_update_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  latest_app_version TEXT NOT NULL DEFAULT '',
+  app_download_url TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT '',
+  CHECK ((latest_app_version = '') = (app_download_url = ''))
+)`;
+const LEGACY_CONFIGURATION_SCHEMA_STATEMENTS = CONFIGURATION_SCHEMA_STATEMENTS.map((statement) =>
+  statement.includes("CREATE TABLE IF NOT EXISTS app_update_settings")
+    ? LEGACY_APP_UPDATE_SETTINGS_SCHEMA
+    : statement,
+);
 const CLIENT_TRANSPORT_SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS client_transport_nonces (id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_client_transport_nonces_expiry ON client_transport_nonces(expires_at)`,
@@ -685,7 +697,7 @@ export const USER_SCHEMA_MIGRATIONS: Record<number, string[]> = {
     SYSTEM_LOG_LOG_ID_INDEX,
     // 旧详情仍按 request_id 保存，由独立迁移工具核实关联关系。
   ],
-  37: [...CONFIGURATION_SCHEMA_STATEMENTS, ...CLIENT_TRANSPORT_SCHEMA_STATEMENTS],
+  37: [...LEGACY_CONFIGURATION_SCHEMA_STATEMENTS, ...CLIENT_TRANSPORT_SCHEMA_STATEMENTS],
   38: [
     // Historical two-part totals cannot be assigned to a device without inventing data.
     `DROP TABLE IF EXISTS user_ip_links_mb`,
@@ -894,6 +906,18 @@ export const USER_SCHEMA_MIGRATIONS: Record<number, string[]> = {
     `ALTER TABLE user_devices_mb ADD COLUMN last_security_check_at TEXT`,
     ...SECURITY_POLICY_SCHEMA_STATEMENTS,
   ],
+  42: [
+    `ALTER TABLE app_update_settings RENAME TO app_update_settings_v41`,
+    ...CONFIGURATION_SCHEMA_STATEMENTS.filter((statement) =>
+      statement.includes("CREATE TABLE IF NOT EXISTS app_update_settings")),
+    `INSERT INTO app_update_settings (
+      id, latest_app_version, download_mode, direct_url, cdn_source_url,
+      r2_base_url, local_file_base_url, cdn_proxy_sync_key, updated_at
+    )
+    SELECT id, latest_app_version, 'direct_url', app_download_url, '', '', '', '', updated_at
+      FROM app_update_settings_v41`,
+    `DROP TABLE app_update_settings_v41`,
+  ],
 };
 
 export function usersDb(env: Env) {
@@ -924,7 +948,13 @@ export async function initializeUserSchemaDatabase(db: Database) {
       throw new Error("users_db_schema_version_mismatch");
     }
     for (let nextVersion = version + 1; nextVersion <= USER_SCHEMA_VERSION; nextVersion += 1) {
-      const statements = USER_SCHEMA_MIGRATIONS[nextVersion] || [];
+      let statements = USER_SCHEMA_MIGRATIONS[nextVersion] || [];
+      if (nextVersion === 42) {
+        const table = await db.prepare("PRAGMA table_info(app_update_settings)").all<{ name: string }>();
+        const columns = new Set((table.results || []).map((row) => String(row.name || "")));
+        if (columns.has("download_mode")) statements = [];
+        else if (!columns.has("app_download_url")) throw new Error("app_update_settings_schema_invalid");
+      }
       await db.batch([
         ...statements.map((statement) => db.prepare(statement)),
         db.prepare("UPDATE app_schema_mb SET version = ?, applied_at = ? WHERE component = 'users' AND version = ?")

@@ -4,7 +4,7 @@
   "name": "lychee-backend",
   "main": "serverless.js",
   "compatibility_date": "2026-08-14",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "build": {
     "command": "node -e \"import(require('node:fs').existsSync('scripts/build-admin-ui.mjs') ? './scripts/build-admin-ui.mjs' : './backend/scripts/build-admin-ui.mjs').then((build) => build.buildAdminUi())\"",
     "watch_dir": ["admin-ui", "contracts"]
@@ -22,7 +22,8 @@
     "crons": ["0 19 * * *"]
   },
   "vars": {
-    "SERVICE_NAME": "vpn-backend"
+    "SERVICE_NAME": "vpn-backend",
+    "DOWNLOAD_PROXY_PUBLIC_BASE_URL": "https://test.11145149.xyz"
   },
   "rules": [
     {

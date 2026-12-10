@@ -12,6 +12,7 @@ import { handleClientNotifications } from "../modules/notification/routes.ts";
 import { handleProxyAppList } from "../modules/configuration/routes.ts";
 import { authenticate } from "../middleware/authenticate.ts";
 import { isProtectedClientPath } from "../shared/client-api.ts";
+import { handlePublicApkDownload } from "./download-proxy.ts";
 
 export async function dispatchBackendRequest(request: Request, env: Env, ctx?: BackendExecutionContext) {
   try {
@@ -45,6 +46,10 @@ export async function dispatchBackendRequest(request: Request, env: Env, ctx?: B
             schemaVersion: usersSchemaVersion,
           },
         });
+      }
+
+      if (path.startsWith("/download/")) {
+        return await handlePublicApkDownload(request, env, ctx);
       }
 
       if (path === "/api/app/update" && request.method === "GET") {

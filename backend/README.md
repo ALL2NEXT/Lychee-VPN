@@ -42,7 +42,13 @@ Worker 绑定 `USERS_DB`、`SUBSCRIPTIONS_DB` 和 `LOGS_DB`。两份 Wrangler �
 
 ## 数据库初始化
 
-Worker 的 `/health` 检查用户库版本与绑定。空用户库通过 `schema.sql` 初始化，当前版本为 v39。Linux 在启动时应用用户、订阅和日志库迁移。已有安装先在维护窗口运行独立迁移工具并验证备份。[数据库表结构、旧数据迁移和回滚](docs/storage.md)
+Worker 的 `/health` 检查用户库版本与绑定。空用户库通过 `schema.sql` 初始化，当前版本为 v42。Linux 在启动时应用用户、订阅和日志库迁移。已有安装先在维护窗口运行独立迁移工具并验证备份。[数据库表结构、旧数据迁移和回滚](docs/storage.md)
+
+## APK 下载配置
+
+管理后台「客户端管理 → 版本更新」支持直连、现有 Worker 通用 CDN 代理、R2 版本化对象和 Linux 本地静态文件。更新 API 始终只向客户端提供 `latestAppVersion` 与最终 `appDownloadUrl`。R2 路径使用 `vMAJOR.MINOR.PATCH/<releaseApkName>`，由现有 Release 同步工作流上传；Linux 本地文件由 [独立 Nginx 站点示例](deploy/linux/lychee-apk-download.nginx.conf) 从 `/var/lib/lychee-vpn/apk/` 提供。
+
+Worker 部署用 `DOWNLOAD_PROXY_PUBLIC_BASE_URL` 指向当前现有 Worker 公开域名。Linux 若要在管理后台启用 CDN 模式，还需一次性设置 `DOWNLOAD_PROXY_WORKER_ADMIN_URL`（现有 Worker 的 `/<ADMIN_PATH>/api/cdn-proxy-sync` 完整 HTTPS 地址）和 `DOWNLOAD_PROXY_WORKER_ADMIN_TOKEN`（该 Worker 的现有管理令牌）。Linux 默认从管理 API 地址推导公开域名；两者不同时，再设置 `DOWNLOAD_PROXY_PUBLIC_BASE_URL`。这些值不出现在管理页面，日常改源地址只在 Linux 后台保存。相关细节见[存储与部署说明](docs/storage.md#apk-下载模式)。
 
 ## 兼容性说明
 

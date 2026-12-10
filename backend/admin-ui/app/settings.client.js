@@ -1,6 +1,9 @@
 import { ADMIN_STATE_URL, headers, parseResponseJson, adminErrorMessage } from "../core/network/admin-api.client.js";
 import { show } from "../shared/components/status.client.js";
-import { fillAboutSettings, fillAppUpdateSettings, readAboutSettings, readAppUpdateSettings } from "../modules/configuration/index.client.js";
+import {
+  fillAboutSettings, fillAppUpdateSettings, readAboutSettings,
+  readAppUpdateSettings, validateAppUpdateSettings,
+} from "../modules/configuration/index.client.js";
 import { fillRegistrationSettings, loadRegistrationCodes, readRegistrationSettings } from "../modules/registration/index.client.js";
 import {
   loadSubscriptionTraffic, readSubscriptionGroups, renderSubscriptionGroups, setSavedSubscriptionGroups,
@@ -282,6 +285,10 @@ async function pushSection(section) {
       if (versionError) throw new Error(versionError);
     }
     const draft = form.settings[section];
+    if (section === 'update-management') {
+      const updateError = validateAppUpdateSettings(draft);
+      if (updateError) throw new Error(adminErrorMessage(updateError, '版本更新配置无效'));
+    }
     const state = section === 'subscriptions'
       ? {subscriptionGroups: form.subscriptionGroups}
       : {settings: draft};

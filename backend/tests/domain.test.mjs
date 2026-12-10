@@ -150,7 +150,10 @@ test("Concurrent application configuration field updates stay independent", asyn
   await Promise.all([
     writeAppSettings(env, { websiteUrl: "https://first.example" }),
     writeAppSettings(env, { registrationEnabled: false, requireAdminRegistrationCode: true }),
-    writeAppSettings(env, { latestAppVersion: "2.0.0", appDownloadUrl: "https://download.example/app.apk" }),
+    writeAppSettings(env, {
+      latestAppVersion: "2.0.0", downloadMode: "direct_url", directUrl: "https://download.example/app.apk",
+      cdnSourceUrl: "", r2BaseUrl: "", localFileBaseUrl: "",
+    }),
   ]);
   await writeAppSettings(env, { feedbackEmail: "feedback@example.test" });
   const { settings } = await readAppSettingsRecord(env);

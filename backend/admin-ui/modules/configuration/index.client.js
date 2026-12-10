@@ -1,1 +1,4 @@
-export { fillAboutSettings, fillAppUpdateSettings, readAboutSettings, readAppUpdateSettings } from "./settings-form.client.js";
+export {
+  clearDraftPreview, fillAboutSettings, fillAppUpdateSettings, initializeAppUpdateSettings,
+  readAboutSettings, readAppUpdateSettings, validateAppUpdateSettings,
+} from "./settings-form.client.js";
