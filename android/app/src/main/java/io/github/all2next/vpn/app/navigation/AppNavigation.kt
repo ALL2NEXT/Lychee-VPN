@@ -32,6 +32,7 @@ import io.github.all2next.vpn.app.composition.ClientViewModel
 import io.github.all2next.vpn.modules.home.ui.HomeViewModel
 import io.github.all2next.vpn.modules.subscription.ui.grouping.NodeGroupingScreenState
 import io.github.all2next.vpn.modules.home.ui.HomeDestination
+import io.github.all2next.vpn.modules.home.ui.LocalHomeNavigationContentBottomPadding
 import io.github.all2next.vpn.modules.home.ui.HomeNavigationLayout
 import io.github.all2next.vpn.modules.home.ui.MainScreen
 import io.github.all2next.vpn.modules.subscription.api.SubscriptionGroupCreateResult
@@ -360,7 +361,8 @@ internal fun AppNavigation(
                                         onBack = {
                                             selectedDestination = HomeDestination.HOME
                                         },
-                                        bottomContentPadding = 16.dp,
+                                        bottomContentPadding =
+                                            16.dp + LocalHomeNavigationContentBottomPadding.current,
                                         detailRequest = selectedGroupDetailRequest,
                                         onDetailRequestConsumed = { request ->
                                             if (selectedGroupDetailRequest == request) {
@@ -395,6 +397,8 @@ internal fun AppNavigation(
                                         },
                                         onAccountDeleted = { activity.finishAndRemoveTask() },
                                         page = AccountSettingsPage.OVERVIEW,
+                                        bottomContentPadding =
+                                            LocalHomeNavigationContentBottomPadding.current,
                                         onOpenPage = { page ->
                                             navigateTo(AppRoute.accountSettingsDetail(page.routeKey))
                                         }

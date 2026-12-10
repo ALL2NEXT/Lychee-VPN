@@ -599,6 +599,7 @@ dependencies {
     
     // Jetpack Compose - using stable BOM version
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation(libs.haze)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.material:material")

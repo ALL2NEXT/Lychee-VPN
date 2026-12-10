@@ -1,17 +1,29 @@
 package io.github.all2next.vpn.modules.home.ui
 
+import android.os.Build
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Row
@@ -22,9 +34,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
@@ -43,14 +57,23 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import io.github.all2next.vpn.shared.model.HomeNavigationStyle
 import io.github.all2next.vpn.R
 import io.github.all2next.vpn.shared.ui.theme.MonetThemeOverlay
@@ -64,6 +87,9 @@ enum class HomeDestination {
     MY
 }
 
+// 胶囊导航覆盖内容时，供可滚动页面在末尾预留安全空间。
+val LocalHomeNavigationContentBottomPadding = compositionLocalOf { 0.dp }
+
 @Composable
 fun HomeNavigationLayout(
     selectedDestination: HomeDestination,
@@ -71,28 +97,60 @@ fun HomeNavigationLayout(
     navigationStyle: HomeNavigationStyle = HomeNavigationStyle.CLASSIC,
     content: @Composable () -> Unit
 ) {
-    // 内容区与底部导航分开排布，避免导航栏覆盖页面内容。
-    Column(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-        ) {
-            content()
+    when (navigationStyle) {
+        HomeNavigationStyle.CLASSIC, HomeNavigationStyle.NATIVE -> {
+            // 经典和原生导航沿用原有上下排布与组件。
+            Column(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    content()
+                }
+                when (navigationStyle) {
+                    HomeNavigationStyle.CLASSIC -> HomeNavigationBar(
+                        selectedDestination = selectedDestination,
+                        onDestinationSelected = onDestinationSelected
+                    )
+                    HomeNavigationStyle.NATIVE -> NativeHomeNavigationBar(
+                        selectedDestination = selectedDestination,
+                        onDestinationSelected = onDestinationSelected
+                    )
+                    HomeNavigationStyle.CAPSULE -> Unit
+                }
+            }
         }
-        when (navigationStyle) {
-            HomeNavigationStyle.CLASSIC -> HomeNavigationBar(
-                selectedDestination = selectedDestination,
-                onDestinationSelected = onDestinationSelected
-            )
-            HomeNavigationStyle.CAPSULE -> CapsuleHomeNavigationBar(
-                selectedDestination = selectedDestination,
-                onDestinationSelected = onDestinationSelected
-            )
-            HomeNavigationStyle.NATIVE -> NativeHomeNavigationBar(
-                selectedDestination = selectedDestination,
-                onDestinationSelected = onDestinationSelected
-            )
+        HomeNavigationStyle.CAPSULE -> {
+            val hazeState = rememberHazeState()
+            val density = LocalDensity.current
+            val navigationBarBottomPadding = with(density) {
+                WindowInsets.navigationBars.getBottom(this).toDp()
+            }
+            val contentBottomPadding = 84.dp + navigationBarBottomPadding
+
+            Box(modifier = Modifier.fillMaxSize()) {
+                CompositionLocalProvider(
+                    LocalHomeNavigationContentBottomPadding provides contentBottomPadding
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .hazeSource(hazeState)
+                    ) {
+                        content()
+                    }
+                }
+                CapsuleHomeNavigationBar(
+                    selectedDestination = selectedDestination,
+                    onDestinationSelected = onDestinationSelected,
+                    hazeState = hazeState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 24.dp, vertical = 10.dp)
+                )
+            }
         }
     }
 }
@@ -100,63 +158,118 @@ fun HomeNavigationLayout(
 @Composable
 private fun CapsuleHomeNavigationBar(
     selectedDestination: HomeDestination,
-    onDestinationSelected: (HomeDestination) -> Unit
+    onDestinationSelected: (HomeDestination) -> Unit,
+    hazeState: HazeState,
+    modifier: Modifier = Modifier
 ) {
+    val capsuleShape = RoundedCornerShape(34.dp)
+    val controlSurface = MonetThemeOverlay.controlSurface
+    val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val rimBrush = Brush.verticalGradient(
+        colors = listOf(
+            Color.White.copy(alpha = if (isDarkSurface) 0.48f else 0.82f),
+            MonetThemeOverlay.outline.copy(alpha = 0.24f),
+            Color.White.copy(alpha = if (isDarkSurface) 0.12f else 0.28f)
+        )
+    )
+    val hazeStyle = remember(controlSurface) {
+        HazeStyle(
+            backgroundColor = controlSurface,
+            tints = listOf(HazeTint(controlSurface.copy(alpha = 0.42f))),
+            blurRadius = 20.dp,
+            noiseFactor = 0.08f,
+            fallbackTint = HazeTint(controlSurface.copy(alpha = 0.90f))
+        )
+    }
+
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 10.dp),
+        modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
+        BoxWithConstraints(
             modifier = Modifier
                 .widthIn(max = 420.dp)
                 .fillMaxWidth(),
-            shape = RoundedCornerShape(34.dp),
-            color = MonetThemeOverlay.controlSurface.copy(alpha = 0.98f),
-            tonalElevation = 10.dp,
-            shadowElevation = 12.dp
+            contentAlignment = Alignment.Center
         ) {
-            Row(
+            val itemGap = 4.dp
+            val itemWidth = (maxWidth - 8.dp - itemGap * 3) / 4
+            val selectedIndex = when (selectedDestination) {
+                HomeDestination.HOME -> 0
+                HomeDestination.NODE_GROUPING -> 1
+                HomeDestination.SUBSCRIPTION_GROUPING -> 2
+                HomeDestination.MY -> 3
+                HomeDestination.NAVIGATION -> 0
+            }
+            val lensOffset by animateDpAsState(
+                targetValue = (itemWidth + itemGap) * selectedIndex,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                ),
+                label = "capsule-navigation-lens-offset"
+            )
+
+            Box(
                 modifier = Modifier
+                    .fillMaxWidth()
                     .height(64.dp)
+                    .shadow(elevation = 14.dp, shape = capsuleShape, clip = false)
+                    .clip(capsuleShape)
+                    .hazeEffect(state = hazeState, style = hazeStyle) {
+                        // Android 11 及以下使用主题色磨砂底，避免启动旧系统模糊。
+                        blurEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    }
+                    .border(width = 1.dp, brush = rimBrush, shape = capsuleShape)
                     .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                contentAlignment = Alignment.CenterStart
             ) {
-                CapsuleNavigationItem(
-                    selected = selectedDestination == HomeDestination.HOME,
-                    selectedIcon = Icons.Rounded.Home,
-                    unselectedIcon = Icons.Outlined.Home,
-                    label = "首页",
-                    onClick = { onDestinationSelected(HomeDestination.HOME) },
-                    modifier = Modifier.weight(1f)
+                Box(
+                    modifier = Modifier
+                        .offset(x = lensOffset)
+                        .width(itemWidth)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(MonetThemeOverlay.selectedControl.copy(alpha = 0.58f))
                 )
-                CapsuleNavigationItem(
-                    selected = selectedDestination == HomeDestination.NODE_GROUPING,
-                    selectedIcon = Icons.Rounded.Public,
-                    unselectedIcon = Icons.Outlined.Public,
-                    label = "地区组",
-                    onClick = { onDestinationSelected(HomeDestination.NODE_GROUPING) },
-                    modifier = Modifier.weight(1f)
-                )
-                CapsuleNavigationItem(
-                    selected = selectedDestination == HomeDestination.SUBSCRIPTION_GROUPING,
-                    selectedIcon = Icons.Rounded.Subscriptions,
-                    unselectedIcon = Icons.Outlined.Subscriptions,
-                    label = "仓库源",
-                    onClick = { onDestinationSelected(HomeDestination.SUBSCRIPTION_GROUPING) },
-                    modifier = Modifier.weight(1f)
-                )
-                CapsuleNavigationItem(
-                    selected = selectedDestination == HomeDestination.MY,
-                    selectedIcon = Icons.Rounded.Contacts,
-                    unselectedIcon = Icons.Outlined.Contacts,
-                    label = "我的",
-                    onClick = { onDestinationSelected(HomeDestination.MY) },
-                    useGmailContactsIcon = true,
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(itemGap)
+                ) {
+                    CapsuleNavigationItem(
+                        selected = selectedDestination == HomeDestination.HOME,
+                        selectedIcon = Icons.Rounded.Home,
+                        unselectedIcon = Icons.Outlined.Home,
+                        label = "首页",
+                        onClick = { onDestinationSelected(HomeDestination.HOME) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    CapsuleNavigationItem(
+                        selected = selectedDestination == HomeDestination.NODE_GROUPING,
+                        selectedIcon = Icons.Rounded.Public,
+                        unselectedIcon = Icons.Outlined.Public,
+                        label = "地区组",
+                        onClick = { onDestinationSelected(HomeDestination.NODE_GROUPING) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    CapsuleNavigationItem(
+                        selected = selectedDestination == HomeDestination.SUBSCRIPTION_GROUPING,
+                        selectedIcon = Icons.Rounded.Subscriptions,
+                        unselectedIcon = Icons.Outlined.Subscriptions,
+                        label = "仓库源",
+                        onClick = { onDestinationSelected(HomeDestination.SUBSCRIPTION_GROUPING) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    CapsuleNavigationItem(
+                        selected = selectedDestination == HomeDestination.MY,
+                        selectedIcon = Icons.Rounded.Contacts,
+                        unselectedIcon = Icons.Outlined.Contacts,
+                        label = "我的",
+                        onClick = { onDestinationSelected(HomeDestination.MY) },
+                        useGmailContactsIcon = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
     }
@@ -210,18 +323,23 @@ private fun RowScope.CapsuleNavigationItem(
     useGmailContactsIcon: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val containerColor by animateColorAsState(
-        targetValue = if (selected) MonetThemeOverlay.selectedControl else Color.Transparent,
-        label = "capsule-navigation-container"
-    )
     val contentColor by animateColorAsState(
         targetValue = if (selected) MonetThemeOverlay.onSelectedControl
         else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(durationMillis = 200),
         label = "capsule-navigation-content"
+    )
+    val itemScale by animateFloatAsState(
+        targetValue = if (selected) 1.04f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "capsule-navigation-item-scale"
     )
     val shape = RoundedCornerShape(28.dp)
 
-    Surface(
+    Box(
         modifier = modifier
             .fillMaxHeight()
             .clip(shape)
@@ -231,11 +349,15 @@ private fun RowScope.CapsuleNavigationItem(
                 role = Role.Tab,
                 onClick = onClick
             ),
-        shape = shape,
-        color = containerColor
+        contentAlignment = Alignment.Center
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 4.dp),
+            modifier = Modifier
+                .graphicsLayer {
+                    scaleX = itemScale
+                    scaleY = itemScale
+                }
+                .padding(vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {

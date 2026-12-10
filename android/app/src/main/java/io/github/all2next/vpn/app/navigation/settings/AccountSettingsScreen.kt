@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -85,7 +86,8 @@ internal fun AccountSettingsScreen(
     page: AccountSettingsPage = AccountSettingsPage.OVERVIEW,
     onOpenPage: (AccountSettingsPage) -> Unit = {},
     onOpenDevice: (Long) -> Unit = {},
-    selectedDeviceId: Long? = null
+    selectedDeviceId: Long? = null,
+    bottomContentPadding: Dp = 0.dp
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -292,7 +294,8 @@ internal fun AccountSettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = bottomContentPadding),
             verticalArrangement = Arrangement.spacedBy(if (isOverviewPage) 14.dp else 0.dp)
         ) {
             accountMessage?.let { message ->
