@@ -5,6 +5,7 @@ import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -37,7 +38,7 @@ internal fun Modifier.liquidGlassCapsule(
     val hazeStyle = remember(controlSurface) {
         HazeStyle(
             backgroundColor = controlSurface,
-            tints = listOf(HazeTint(controlSurface.copy(alpha = 0.42f))),
+            tints = listOf(HazeTint(controlSurface.copy(alpha = 0.30f))),
             blurRadius = 20.dp,
             noiseFactor = 0.08f,
             fallbackTint = HazeTint(controlSurface.copy(alpha = 0.90f))
@@ -56,8 +57,11 @@ internal fun Modifier.liquidGlassCapsule(
     }
     val renderEffect = remember(shader) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            shader?.let {
-                AndroidRenderEffect.createRuntimeShaderEffect(it, "img").asComposeRenderEffect()
+            shader?.let { runtimeShader ->
+                runCatching {
+                    AndroidRenderEffect.createRuntimeShaderEffect(runtimeShader, "img")
+                        .asComposeRenderEffect()
+                }.getOrNull()
             }
         } else {
             null
@@ -74,18 +78,20 @@ internal fun Modifier.liquidGlassCapsule(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && enableRefraction) {
                 glassModifier = glassModifier.graphicsLayer {
                     if (shader != null && renderEffect != null && size.width > 0f && size.height > 0f) {
-                        shader.setFloatUniform("resolution", size.width, size.height)
-                        shader.setFloatUniform("cornerRadius", with(density) { 28.dp.toPx() })
-                        shader.setFloatUniform("thickness", with(density) { 14.dp.toPx() })
-                        shader.setFloatUniform("refractIndex", 1.18f)
-                        shader.setFloatUniform(
-                            "tintColor",
-                            controlSurface.red,
-                            controlSurface.green,
-                            controlSurface.blue,
-                            controlSurface.alpha
-                        )
-                        this.renderEffect = renderEffect
+                        this.renderEffect = runCatching {
+                            shader.setFloatUniform("resolution", size.width, size.height)
+                            shader.setFloatUniform("cornerRadius", with(density) { 28.dp.toPx() })
+                            shader.setFloatUniform("thickness", with(density) { 14.dp.toPx() })
+                            shader.setFloatUniform("refractIndex", 1.18f)
+                            shader.setFloatUniform(
+                                "tintColor",
+                                controlSurface.red,
+                                controlSurface.green,
+                                controlSurface.blue,
+                                controlSurface.alpha
+                            )
+                            renderEffect
+                        }.getOrNull()
                     } else {
                         this.renderEffect = null
                     }
@@ -94,7 +100,6 @@ internal fun Modifier.liquidGlassCapsule(
             then(
                 glassModifier
                     .clip(shape)
-                    .background(controlSurface.copy(alpha = 0.16f), shape)
                     .hazeEffect(state = hazeState, style = hazeStyle)
             )
         }
@@ -106,6 +111,7 @@ internal fun BottomNavigationFadeScrim(modifier: Modifier = Modifier) {
     val background = MonetThemeOverlay.screenBackground
     Box(
         modifier = modifier
+            .fillMaxWidth()
             .height(72.dp)
             .background(
                 Brush.verticalGradient(

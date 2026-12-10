@@ -2,6 +2,7 @@ package io.github.all2next.vpn.modules.home.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.rounded.Subscriptions
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import io.github.all2next.vpn.R
+import io.github.all2next.vpn.shared.ui.theme.MonetThemeOverlay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -43,9 +45,6 @@ val LocalHomeNavigationContentBottomPadding = compositionLocalOf { 0.dp }
 /** 当前一级标签被再次点选时发射目标页面。 */
 val LocalHomeTabReselectFlow: androidx.compose.runtime.ProvidableCompositionLocal<Flow<HomeDestination>> =
     compositionLocalOf { emptyFlow() }
-
-private val capsuleNavigationBarHeight = 64.dp
-private val capsuleNavigationVerticalSpacing = 10.dp
 
 private val homeNavigationItems = listOf(
     CapsuleNavItem(
@@ -83,6 +82,7 @@ fun HomeNavigationLayout(
     selectedDestination: HomeDestination,
     onDestinationSelected: (HomeDestination) -> Unit,
     enableLiquidGlassRefraction: Boolean,
+    navigationModalVisible: Boolean,
     tabReselectFlow: MutableSharedFlow<HomeDestination>,
     content: @Composable () -> Unit
 ) {
@@ -92,7 +92,7 @@ fun HomeNavigationLayout(
         WindowInsets.navigationBars.getBottom(this).toDp()
     }
     val contentBottomPadding =
-        capsuleNavigationBarHeight + capsuleNavigationVerticalSpacing + navigationBarBottomInset
+        CapsuleNavigationBarHeight + CapsuleNavigationVerticalMargin + navigationBarBottomInset
     val selectedIndex = homeNavigationDestinations.indexOf(selectedDestination)
         .takeIf { it >= 0 }
         ?: homeNavigationDestinations.indexOf(HomeDestination.HOME)
@@ -106,37 +106,40 @@ fun HomeNavigationLayout(
                 modifier = Modifier
                     .fillMaxSize()
                     .hazeSource(hazeState)
+                    .background(MonetThemeOverlay.screenBackground)
             ) {
                 content()
             }
         }
 
-        BottomNavigationFadeScrim(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-        )
+        if (!navigationModalVisible) {
+            BottomNavigationFadeScrim(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+            )
 
-        FloatingCapsuleNavBar(
-            items = homeNavigationItems,
-            selectedIndex = selectedIndex,
-            onSelect = { index ->
-                homeNavigationDestinations.getOrNull(index)?.let(onDestinationSelected)
-            },
-            onReselect = { index ->
-                homeNavigationDestinations.getOrNull(index)?.let { destination ->
-                    tabReselectFlow.tryEmit(destination)
-                }
-            },
-            hazeState = hazeState,
-            enableRefraction = enableLiquidGlassRefraction,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(
-                    horizontal = 24.dp,
-                    vertical = capsuleNavigationVerticalSpacing
-                )
-        )
+            FloatingCapsuleNavBar(
+                items = homeNavigationItems,
+                selectedIndex = selectedIndex,
+                onSelect = { index ->
+                    homeNavigationDestinations.getOrNull(index)?.let(onDestinationSelected)
+                },
+                onReselect = { index ->
+                    homeNavigationDestinations.getOrNull(index)?.let { destination ->
+                        tabReselectFlow.tryEmit(destination)
+                    }
+                },
+                hazeState = hazeState,
+                enableRefraction = enableLiquidGlassRefraction,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(
+                        horizontal = CapsuleNavigationHorizontalMargin,
+                        vertical = CapsuleNavigationVerticalMargin
+                    )
+            )
+        }
     }
 }

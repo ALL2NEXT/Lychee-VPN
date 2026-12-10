@@ -112,19 +112,17 @@ fun SkinSettingsScreen(
                 .verticalScroll(rememberScrollState())
         ) {
             SettingsListSectionHeader("全局外观")
-            SettingsListSwitchRow(
-                icon = Icons.Outlined.Lens,
-                title = "液态玻璃折射",
-                subtitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    "仅在 Android 13 及以上生效"
-                } else {
-                    "当前 Android 版本使用磨砂玻璃效果"
-                },
-                checked = settings.liquidGlassRefractionEnabled,
-                onCheckedChange = { enabled ->
-                    updateGlobalSettings { copy(liquidGlassRefractionEnabled = enabled) }
-                }
-            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                SettingsListSwitchRow(
+                    icon = Icons.Outlined.Lens,
+                    title = "液态玻璃折射",
+                    subtitle = "仅在 Android 13 及以上生效",
+                    checked = settings.liquidGlassRefractionEnabled,
+                    onCheckedChange = { enabled ->
+                        updateGlobalSettings { copy(liquidGlassRefractionEnabled = enabled) }
+                    }
+                )
+            }
             SettingsListSectionHeader("首页模块")
             SettingsListSwitchRow(
                 icon = Icons.Outlined.Public,

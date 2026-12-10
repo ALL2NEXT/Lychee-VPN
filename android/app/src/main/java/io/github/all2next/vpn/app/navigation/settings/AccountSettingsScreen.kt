@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
@@ -36,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -275,6 +277,11 @@ internal fun AccountSettingsScreen(
         titleFontSize = if (isOverviewPage) 30.sp else 20.sp,
         onBack = onBack,
         showBackNavigation = !isOverviewPage,
+        contentWindowInsets = if (bottomContentPadding > 0.dp) {
+            WindowInsets(0, 0, 0, 0)
+        } else {
+            ScaffoldDefaults.contentWindowInsets
+        },
         contentPadding = PaddingValues(vertical = if (isOverviewPage) 14.dp else 0.dp),
         actions = {
             if (!offlineModeEnabled && account != null && page == AccountSettingsPage.OVERVIEW) {

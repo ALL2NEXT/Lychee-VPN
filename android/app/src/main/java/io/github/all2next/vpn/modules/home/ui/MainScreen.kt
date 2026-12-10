@@ -31,6 +31,15 @@ import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.VpnState
 
 import io.github.all2next.vpn.shared.ui.theme.MonetThemeOverlay
+import kotlin.math.abs
+
+private data class HomeDrawerSnapshot(
+    val currentValue: DrawerValue,
+    val targetValue: DrawerValue,
+    val isAnimationRunning: Boolean,
+    val offset: Float,
+    val networkTestsOpen: Boolean
+)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -49,7 +58,8 @@ internal fun MainScreen(
     onOpenAppearanceSettings: () -> Unit = {},
     onOpenCurrentGroupDetails: (NodeGroupKey?, String) -> Unit = { _, _ -> },
     bottomNavigationDestination: HomeDestination,
-    onBottomNavigationDestinationSelected: (HomeDestination) -> Unit
+    onBottomNavigationDestinationSelected: (HomeDestination) -> Unit,
+    onNavigationModalVisibilityChanged: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -64,9 +74,45 @@ internal fun MainScreen(
     }
     var networkTestsOpen by remember { mutableStateOf(false) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val latestOnNavigationModalVisibilityChanged by
+        rememberUpdatedState(onNavigationModalVisibilityChanged)
     val drawerAnimationSpec = remember {
         tween<Float>(durationMillis = 250, easing = FastOutSlowInEasing)
     }
+
+    LaunchedEffect(drawerState, networkTestsOpen) {
+        var closedDrawerOffset: Float? = null
+        snapshotFlow {
+            HomeDrawerSnapshot(
+                currentValue = drawerState.currentValue,
+                targetValue = drawerState.targetValue,
+                isAnimationRunning = drawerState.isAnimationRunning,
+                offset = drawerState.currentOffset,
+                networkTestsOpen = networkTestsOpen
+            )
+        }.collect { state ->
+            val drawerSettledClosed = state.currentValue == DrawerValue.Closed &&
+                state.targetValue == DrawerValue.Closed && !state.isAnimationRunning
+            if (drawerSettledClosed && state.offset.isFinite()) {
+                closedDrawerOffset = state.offset
+            }
+            val drawerOffsetChanged = closedDrawerOffset?.let { closedOffset ->
+                state.offset.isFinite() && abs(state.offset - closedOffset) > 1f
+            } == true
+            latestOnNavigationModalVisibilityChanged(
+                state.networkTestsOpen ||
+                    state.currentValue != DrawerValue.Closed ||
+                    state.targetValue != DrawerValue.Closed ||
+                    state.isAnimationRunning ||
+                    drawerOffsetChanged
+            )
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { latestOnNavigationModalVisibilityChanged(false) }
+    }
+
     fun closeDrawerThen(action: () -> Unit) {
         scope.launch {
             drawerState.animateTo(DrawerValue.Closed, drawerAnimationSpec)
@@ -156,6 +202,7 @@ internal fun MainScreen(
                     navigationIcon = {
                         IconButton(
                             onClick = {
+                                latestOnNavigationModalVisibilityChanged(true)
                                 scope.launch {
                                     drawerState.animateTo(DrawerValue.Open, drawerAnimationSpec)
                                 }
@@ -183,7 +230,10 @@ internal fun MainScreen(
                             proxyMode, lanInbound, stackLanControls,
                             viewModel::setProxyMode, viewModel::setLanInboundProxyMode
                         )
-                        HomeNetworkTestButton(viewModel) { networkTestsOpen = true }
+                        HomeNetworkTestButton(viewModel) {
+                            networkTestsOpen = true
+                            latestOnNavigationModalVisibilityChanged(true)
+                        }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MonetThemeOverlay.screenBackground
@@ -277,7 +327,10 @@ internal fun MainScreen(
     }
 
     if (networkTestsOpen) {
-        HomeNetworkTestSheet(viewModel) { networkTestsOpen = false }
+        HomeNetworkTestSheet(viewModel) {
+            networkTestsOpen = false
+            latestOnNavigationModalVisibilityChanged(false)
+        }
     }
 }
 

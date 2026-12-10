@@ -249,6 +249,7 @@ internal fun AppNavigation(
                         var selectedGroupDetailRequest by remember {
                             mutableStateOf<NodeGroupingDetailRequest?>(null)
                         }
+                        var navigationModalVisible by remember { mutableStateOf(false) }
                         val onBottomNavigationDestinationSelected:
                             (HomeDestination) -> Unit = { destination ->
                                 // 浏览分组页面不改写用户实际选中的节点组。
@@ -258,6 +259,7 @@ internal fun AppNavigation(
                             selectedDestination = selectedDestination,
                             onDestinationSelected = onBottomNavigationDestinationSelected,
                             enableLiquidGlassRefraction = skinSettings.liquidGlassRefractionEnabled,
+                            navigationModalVisible = navigationModalVisible,
                             tabReselectFlow = tabReselectEvents
                         ) {
                             destinationStateHolder.SaveableStateProvider(
@@ -316,7 +318,10 @@ internal fun AppNavigation(
                                         bottomNavigationDestination =
                                             selectedDestination,
                                         onBottomNavigationDestinationSelected =
-                                            onBottomNavigationDestinationSelected
+                                            onBottomNavigationDestinationSelected,
+                                        onNavigationModalVisibilityChanged = {
+                                            navigationModalVisible = it
+                                        }
                                     )
 
                                     HomeDestination.NODE_GROUPING,

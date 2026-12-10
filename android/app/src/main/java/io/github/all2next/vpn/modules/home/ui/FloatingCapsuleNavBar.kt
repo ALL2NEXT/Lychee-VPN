@@ -53,14 +53,17 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selectableGroup
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -79,6 +82,11 @@ internal data class CapsuleNavItem(
     @param:DrawableRes val iconPainterRes: Int? = null
 )
 
+internal val CapsuleNavigationBarHeight = 64.dp
+internal val CapsuleNavigationMaxWidth = 420.dp
+internal val CapsuleNavigationHorizontalMargin = 24.dp
+internal val CapsuleNavigationVerticalMargin = 10.dp
+
 @Composable
 internal fun FloatingCapsuleNavBar(
     items: List<CapsuleNavItem>,
@@ -92,6 +100,7 @@ internal fun FloatingCapsuleNavBar(
     if (items.isEmpty()) return
 
     val validSelectedIndex = selectedIndex.coerceIn(items.indices)
+    val currentSelectedIndex by rememberUpdatedState(validSelectedIndex)
     val latestOnSelect by rememberUpdatedState(onSelect)
     val latestOnReselect by rememberUpdatedState(onReselect)
     val scale = remember { Animatable(1f) }
@@ -143,7 +152,7 @@ internal fun FloatingCapsuleNavBar(
 
     BoxWithConstraints(
         modifier = modifier
-            .widthIn(max = 420.dp)
+            .widthIn(max = CapsuleNavigationMaxWidth)
             .fillMaxWidth(),
         contentAlignment = Alignment.Center
     ) {
@@ -168,11 +177,6 @@ internal fun FloatingCapsuleNavBar(
                 left += width + gap
             }
         }
-        val fallbackLabelWidths = measuredLabelWidths.mapIndexed { index, labelWidth ->
-            (slotWidths[index] - 8.dp).coerceAtLeast(1.dp)
-                .let { available -> if (labelWidth > available) available / labelWidth else 1f }
-        }
-
         fun lensGeometry(position: Float): Pair<Float, Float> {
             val leftIndex = floor(position).toInt().coerceIn(items.indices)
             val rightIndex = (leftIndex + 1).coerceAtMost(items.lastIndex)
@@ -198,12 +202,12 @@ internal fun FloatingCapsuleNavBar(
 
         fun nearestIndex(x: Float): Int = centers.indices.minByOrNull { index ->
             abs(x - with(density) { centers[index].toPx() })
-        } ?: validSelectedIndex
+        } ?: currentSelectedIndex
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp)
+                .height(CapsuleNavigationBarHeight)
                 .graphicsLayer {
                     scaleX = scale.value
                     scaleY = scale.value
@@ -217,9 +221,10 @@ internal fun FloatingCapsuleNavBar(
                         down.consume()
                         val start = down.position
                         var lastX = start.x
-                        var pointerId = down.id
+                        val pointerId = down.id
                         var dragged = false
                         var cancelledByVerticalDrag = false
+                        var cancelled = false
                         var released = false
 
                         scaleAnimation?.cancel()
@@ -234,9 +239,17 @@ internal fun FloatingCapsuleNavBar(
                             while (!released) {
                                 val event = awaitPointerEvent(PointerEventPass.Main)
                                 val change = event.changes.firstOrNull { it.id == pointerId }
-                                    ?: event.changes.firstOrNull()
-                                    ?: break
-                                pointerId = change.id
+                                if (change == null || event.changes.any {
+                                        it.id != pointerId && it.pressed
+                                    }
+                                ) {
+                                    cancelled = true
+                                    break
+                                }
+                                if (change.isConsumed) {
+                                    cancelled = true
+                                    break
+                                }
                                 if (!change.pressed) {
                                     lastX = change.position.x
                                     change.consume()
@@ -275,21 +288,14 @@ internal fun FloatingCapsuleNavBar(
                                 change.consume()
                             }
 
-                            if (released && !cancelledByVerticalDrag) {
-                                val selected = if (dragged) {
-                                    val trackX = (lastX - with(density) {
-                                        horizontalInset.toPx()
-                                    }).coerceIn(0f, with(density) { trackWidth.toPx() })
-                                    nearestIndex(trackX)
-                                } else {
-                                    val trackX = (lastX - with(density) {
-                                        horizontalInset.toPx()
-                                    }).coerceIn(0f, with(density) { trackWidth.toPx() })
-                                    nearestIndex(trackX)
-                                }
+                            if (released && !cancelled && !cancelledByVerticalDrag) {
+                                val trackX = (lastX - with(density) {
+                                    horizontalInset.toPx()
+                                }).coerceIn(0f, with(density) { trackWidth.toPx() })
+                                val selected = nearestIndex(trackX)
                                 if (dragged) {
                                     latestOnSelect(selected)
-                                } else if (selected == validSelectedIndex) {
+                                } else if (selected == currentSelectedIndex) {
                                     latestOnReselect(selected)
                                 } else {
                                     latestOnSelect(selected)
@@ -297,31 +303,13 @@ internal fun FloatingCapsuleNavBar(
                             }
                         } finally {
                             isDragging = false
-                            previewIndex = validSelectedIndex
+                            previewIndex = currentSelectedIndex
                             scaleAnimation?.cancel()
                             scaleAnimation = scope.launch {
                                 scale.animateTo(
                                     1f,
                                     spring(dampingRatio = 0.25f, stiffness = 250f)
                                 )
-                            }
-                            if (dragged) {
-                                scope.launch {
-                                    lensPosition.animateTo(
-                                        if (released && !cancelledByVerticalDrag) {
-                                            nearestIndex(
-                                                (lastX - with(density) { horizontalInset.toPx() })
-                                                    .coerceIn(0f, with(density) { trackWidth.toPx() })
-                                            ).toFloat()
-                                        } else {
-                                            validSelectedIndex.toFloat()
-                                        },
-                                        spring(
-                                            dampingRatio = Spring.DampingRatioLowBouncy,
-                                            stiffness = Spring.StiffnessMedium
-                                        )
-                                    )
-                                }
                             }
                         }
                     }
@@ -358,7 +346,8 @@ internal fun FloatingCapsuleNavBar(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = horizontalInset, vertical = horizontalInset),
+                    .padding(horizontal = horizontalInset, vertical = horizontalInset)
+                    .semantics { selectableGroup() },
                 horizontalArrangement = Arrangement.spacedBy(gap)
             ) {
                 items.forEachIndexed { index, item ->
@@ -367,9 +356,8 @@ internal fun FloatingCapsuleNavBar(
                         selected = index == if (isDragging) previewIndex else validSelectedIndex,
                         selectedSemantics = index == validSelectedIndex,
                         width = slotWidths[index],
-                        labelScale = fallbackLabelWidths[index],
                         onClick = {
-                            if (index == validSelectedIndex) latestOnReselect(index)
+                            if (index == currentSelectedIndex) latestOnReselect(index)
                             else latestOnSelect(index)
                         }
                     )
@@ -385,7 +373,6 @@ private fun CapsuleNavigationItem(
     selected: Boolean,
     selectedSemantics: Boolean,
     width: androidx.compose.ui.unit.Dp,
-    labelScale: Float,
     onClick: () -> Unit
 ) {
     val contentColor by animateColorAsState(
@@ -405,7 +392,7 @@ private fun CapsuleNavigationItem(
             .width(width)
             .fillMaxHeight()
             .clip(RoundedCornerShape(28.dp))
-            .semantics(mergeDescendants = true) {
+            .clearAndSetSemantics {
                 role = Role.Tab
                 this.selected = selectedSemantics
                 contentDescription = item.label
@@ -443,10 +430,11 @@ private fun CapsuleNavigationItem(
             Text(
                 text = item.label,
                 color = contentColor,
-                fontSize = (11f * labelScale).coerceAtLeast(7f).sp,
-                lineHeight = (13f * labelScale).coerceAtLeast(8f).sp,
+                fontSize = 11.sp,
+                lineHeight = 13.sp,
                 maxLines = 1,
                 softWrap = false,
+                overflow = TextOverflow.Ellipsis,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
             )
         }
