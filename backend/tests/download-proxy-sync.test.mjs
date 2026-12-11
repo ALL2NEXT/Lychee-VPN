@@ -3,21 +3,20 @@ import test from "node:test";
 import { openSqliteDatabase } from "../server/entry/linux/storage.ts";
 import { initializeUserSchemaDatabase } from "../server/infrastructure/storage/user-schema.ts";
 import { isAdmin } from "../server/infrastructure/http/admin-access.ts";
-import { createDownloadSyncKey } from "../server/modules/configuration/download-link.ts";
-import { readAppUpdateRecord } from "../server/modules/configuration/index.ts";
+import { createDownloadResourceId, createDownloadSyncKey } from "../server/modules/configuration/download-link.ts";
+import { readAppUpdateRecord, readDownloadProxyAuthorization, writeAppSettings } from "../server/modules/configuration/index.ts";
 import { handleAdminCdnProxySync } from "../server/modules/configuration/cdn-proxy-sync.routes.ts";
 import { ADMIN_CDN_PROXY_SYNC_PATH } from "../contracts/admin-api.ts";
-import { synchronizeDownloadSettingsWithWorker } from "../server/app/download-proxy-sync.ts";
+import { synchronizeDownloadSettingsWithWorker } from "../server/modules/configuration/download-proxy-sync.application.ts";
 
 const WORKER_ADMIN_URL = "https://worker.example.com/hidden-admin/api/cdn-proxy-sync";
 const PUBLIC_BASE_URL = "https://download.example.com";
 const settings = {
-  latestAppVersion: "3.4.5", downloadMode: "cdn_proxy_url", directUrl: "https://direct.example.com/app.apk",
-  cdnSourceUrl: "https://files.example.com/lychee-vpn.apk?token=fixture",
-  r2BaseUrl: "https://r2.example.com", localFileBaseUrl: "https://local.example.com",
+  latestAppVersion: "3.4.5", resourceMode: "remote", remoteSourceUrl: "https://files.example.com/lychee-vpn.apk?token=fixture",
+  cdnEnabled: true,
 };
 
-test("Linux sync sends the complete settings through the existing authenticated Worker admin route", async (t) => {
+test("Linux sends only the remote proxy authorization and authenticates to the existing Worker admin route", async (t) => {
   const originalFetch = globalThis.fetch;
   let captured;
   globalThis.fetch = async (url, init) => {
@@ -31,20 +30,23 @@ test("Linux sync sends the complete settings through the existing authenticated 
     DOWNLOAD_PROXY_WORKER_ADMIN_URL: WORKER_ADMIN_URL,
     DOWNLOAD_PROXY_WORKER_ADMIN_TOKEN: "worker-admin-token",
   };
-  const syncKey = await synchronizeDownloadSettingsWithWorker(env, settings);
+  const syncKey = await synchronizeDownloadSettingsWithWorker(env, settings, "");
+  const resourceId = await createDownloadResourceId(settings.latestAppVersion, settings.remoteSourceUrl);
   assert.equal(captured.url, WORKER_ADMIN_URL);
   assert.equal(captured.init.method, "PUT");
   assert.equal(captured.init.redirect, "error");
   assert.equal(captured.init.headers.authorization, "Bearer worker-admin-token");
-  assert.equal(captured.body.syncKey, syncKey);
+  assert.deepEqual(captured.body, {
+    enabled: true, latestAppVersion: settings.latestAppVersion, remoteSourceUrl: settings.remoteSourceUrl,
+    resourceId, expectedSyncKey: "", syncKey,
+  });
   assert.equal(syncKey.length, 64);
-  for (const field of Object.keys(settings)) assert.equal(captured.body[field], settings[field]);
 
   globalThis.fetch = async () => { throw new Error("worker_unavailable"); };
-  await assert.rejects(synchronizeDownloadSettingsWithWorker(env, settings), /download_proxy_worker_sync_failed/);
+  await assert.rejects(synchronizeDownloadSettingsWithWorker(env, settings, ""), /download_proxy_worker_sync_failed/);
 });
 
-test("Worker sync route requires the existing admin token and stores the complete configuration", async (t) => {
+test("Worker sync route authorizes minimal Linux proxy state without overwriting its own update settings", async (t) => {
   const USERS_DB = openSqliteDatabase(":memory:");
   t.after(() => USERS_DB.close());
   await initializeUserSchemaDatabase(USERS_DB);
@@ -52,23 +54,44 @@ test("Worker sync route requires the existing admin token and stores the complet
     USERS_DB, ADMIN_PATH: "hidden-admin", ADMIN_TOKEN: "worker-admin-token", runtimePlatform: "worker",
     DOWNLOAD_PROXY_PUBLIC_BASE_URL: PUBLIC_BASE_URL,
   };
+  const ownSettings = {
+    latestAppVersion: "8.0.0", resourceMode: "remote", remoteSourceUrl: "https://own.example/app.apk", cdnEnabled: false,
+  };
+  await writeAppSettings(env, ownSettings);
+  const ownBefore = await readAppUpdateRecord(env);
+
   const syncKey = await createDownloadSyncKey(settings, PUBLIC_BASE_URL, WORKER_ADMIN_URL);
+  const resourceId = await createDownloadResourceId(settings.latestAppVersion, settings.remoteSourceUrl);
   const endpoint = "https://worker.example.com/hidden-admin/api/cdn-proxy-sync";
-  const body = JSON.stringify({ ...settings, syncKey });
-  const unauthorized = new Request(endpoint, {
-    method: "PUT", headers: { "content-type": "application/json" }, body,
+  const body = JSON.stringify({
+    enabled: true, ...settings, resourceId, expectedSyncKey: "", syncKey,
   });
+  const unauthorized = new Request(endpoint, { method: "PUT", headers: { "content-type": "application/json" }, body });
   assert.equal(await isAdmin(unauthorized, env), false);
 
   const authorized = new Request(endpoint, {
-    method: "PUT",
-    headers: { authorization: "Bearer worker-admin-token", "content-type": "application/json" },
-    body,
+    method: "PUT", headers: { authorization: "Bearer worker-admin-token", "content-type": "application/json" }, body,
   });
   assert.equal(await isAdmin(authorized, env), true);
   const response = await handleAdminCdnProxySync(ADMIN_CDN_PROXY_SYNC_PATH, authorized, env);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { ok: true, syncKey });
-  const stored = await readAppUpdateRecord(env);
-  for (const field of Object.keys(settings)) assert.equal(stored[field], settings[field]);
+  assert.deepEqual(await readDownloadProxyAuthorization(env), {
+    enabled: true, latestAppVersion: settings.latestAppVersion, remoteSourceUrl: settings.remoteSourceUrl, resourceId, syncKey,
+  });
+  assert.deepEqual(await readAppUpdateRecord(env), ownBefore);
+
+  const disabledKey = await createDownloadSyncKey({ ...settings, resourceMode: "managed", cdnEnabled: false, remoteSourceUrl: "" }, PUBLIC_BASE_URL, WORKER_ADMIN_URL);
+  const disabled = await handleAdminCdnProxySync(ADMIN_CDN_PROXY_SYNC_PATH, new Request(endpoint, {
+    method: "PUT", headers: { authorization: "Bearer worker-admin-token", "content-type": "application/json" },
+    body: JSON.stringify({ enabled: false, latestAppVersion: "", remoteSourceUrl: "", resourceId: "", expectedSyncKey: syncKey, syncKey: disabledKey }),
+  }), env);
+  assert.equal(disabled.status, 200);
+  assert.equal((await readDownloadProxyAuthorization(env)).enabled, false);
+
+  const conflict = await handleAdminCdnProxySync(ADMIN_CDN_PROXY_SYNC_PATH, new Request(endpoint, {
+    method: "PUT", headers: { authorization: "Bearer worker-admin-token", "content-type": "application/json" },
+    body: JSON.stringify({ enabled: false, latestAppVersion: "", remoteSourceUrl: "", resourceId: "", expectedSyncKey: syncKey, syncKey: "f".repeat(64) }),
+  }), env);
+  assert.equal(conflict.status, 409);
 });

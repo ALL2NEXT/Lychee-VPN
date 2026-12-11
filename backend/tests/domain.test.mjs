@@ -151,8 +151,8 @@ test("Concurrent application configuration field updates stay independent", asyn
     writeAppSettings(env, { websiteUrl: "https://first.example" }),
     writeAppSettings(env, { registrationEnabled: false, requireAdminRegistrationCode: true }),
     writeAppSettings(env, {
-      latestAppVersion: "2.0.0", downloadMode: "direct_url", directUrl: "https://download.example/app.apk",
-      cdnSourceUrl: "", r2BaseUrl: "", localFileBaseUrl: "",
+      latestAppVersion: "2.0.0", resourceMode: "remote", remoteSourceUrl: "https://download.example/app.apk",
+      cdnEnabled: false,
     }),
   ]);
   await writeAppSettings(env, { feedbackEmail: "feedback@example.test" });

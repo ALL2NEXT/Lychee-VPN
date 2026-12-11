@@ -178,7 +178,7 @@ const USER_EMAIL_REQUIRED_TRIGGERS = [
    BEGIN SELECT RAISE(ABORT, 'user_email_required'); END`,
 ];
 
-export const USER_SCHEMA_VERSION = 42;
+export const USER_SCHEMA_VERSION = 43;
 const LEGACY_APP_UPDATE_SETTINGS_SCHEMA = `CREATE TABLE IF NOT EXISTS app_update_settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   latest_app_version TEXT NOT NULL DEFAULT '',
@@ -186,11 +186,23 @@ const LEGACY_APP_UPDATE_SETTINGS_SCHEMA = `CREATE TABLE IF NOT EXISTS app_update
   updated_at TEXT NOT NULL DEFAULT '',
   CHECK ((latest_app_version = '') = (app_download_url = ''))
 )`;
-const LEGACY_CONFIGURATION_SCHEMA_STATEMENTS = CONFIGURATION_SCHEMA_STATEMENTS.map((statement) =>
-  statement.includes("CREATE TABLE IF NOT EXISTS app_update_settings")
+const APP_UPDATE_SETTINGS_V42_SCHEMA = `CREATE TABLE IF NOT EXISTS app_update_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  latest_app_version TEXT NOT NULL DEFAULT '',
+  download_mode TEXT NOT NULL DEFAULT 'direct_url'
+    CHECK (download_mode IN ('direct_url', 'cdn_proxy_url', 'r2', 'local_file')),
+  direct_url TEXT NOT NULL DEFAULT '',
+  cdn_source_url TEXT NOT NULL DEFAULT '',
+  r2_base_url TEXT NOT NULL DEFAULT '',
+  local_file_base_url TEXT NOT NULL DEFAULT '',
+  cdn_proxy_sync_key TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT ''
+)`;
+const LEGACY_CONFIGURATION_SCHEMA_STATEMENTS = CONFIGURATION_SCHEMA_STATEMENTS
+  .filter((statement) => !statement.includes("download_proxy_authorizations"))
+  .map((statement) => statement.includes("CREATE TABLE IF NOT EXISTS app_update_settings")
     ? LEGACY_APP_UPDATE_SETTINGS_SCHEMA
-    : statement,
-);
+    : statement);
 const CLIENT_TRANSPORT_SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS client_transport_nonces (id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_client_transport_nonces_expiry ON client_transport_nonces(expires_at)`,
@@ -908,8 +920,7 @@ export const USER_SCHEMA_MIGRATIONS: Record<number, string[]> = {
   ],
   42: [
     `ALTER TABLE app_update_settings RENAME TO app_update_settings_v41`,
-    ...CONFIGURATION_SCHEMA_STATEMENTS.filter((statement) =>
-      statement.includes("CREATE TABLE IF NOT EXISTS app_update_settings")),
+    APP_UPDATE_SETTINGS_V42_SCHEMA,
     `INSERT INTO app_update_settings (
       id, latest_app_version, download_mode, direct_url, cdn_source_url,
       r2_base_url, local_file_base_url, cdn_proxy_sync_key, updated_at
@@ -917,6 +928,55 @@ export const USER_SCHEMA_MIGRATIONS: Record<number, string[]> = {
     SELECT id, latest_app_version, 'direct_url', app_download_url, '', '', '', '', updated_at
       FROM app_update_settings_v41`,
     `DROP TABLE app_update_settings_v41`,
+  ],
+  43: [
+    `ALTER TABLE app_update_settings RENAME TO app_update_settings_v42`,
+    ...CONFIGURATION_SCHEMA_STATEMENTS.filter((statement) =>
+      statement.includes("CREATE TABLE IF NOT EXISTS app_update_settings")),
+    `INSERT INTO app_update_settings (
+      id, latest_app_version, resource_mode, remote_source_url, cdn_enabled,
+      managed_resource_key, managed_sha256, migration_status, migration_fallback_url,
+      migration_legacy_json, cdn_proxy_sync_key, managed_operation_lock,
+      managed_operation_expires_at, updated_at
+    )
+    SELECT id, latest_app_version,
+      CASE WHEN download_mode IN ('direct_url', 'cdn_proxy_url') THEN 'remote' ELSE 'managed' END,
+      CASE download_mode WHEN 'direct_url' THEN direct_url WHEN 'cdn_proxy_url' THEN cdn_source_url ELSE '' END,
+      CASE WHEN download_mode = 'cdn_proxy_url' THEN 1 ELSE 0 END,
+      CASE WHEN download_mode IN ('r2', 'local_file') AND latest_app_version <> ''
+        THEN 'v' || latest_app_version ELSE '' END,
+      '',
+      CASE
+        WHEN download_mode IN ('direct_url', 'cdn_proxy_url')
+          AND direct_url <> '' AND cdn_source_url <> '' AND direct_url <> cdn_source_url
+          THEN 'remote_source_conflict'
+        WHEN download_mode IN ('r2', 'local_file') AND latest_app_version <> ''
+          THEN 'managed_migration_pending'
+        ELSE '' END,
+      CASE download_mode
+        WHEN 'r2' THEN RTRIM(r2_base_url, '/')
+        WHEN 'local_file' THEN RTRIM(local_file_base_url, '/')
+        ELSE '' END,
+      CASE
+        WHEN (direct_url <> '' AND cdn_source_url <> '' AND direct_url <> cdn_source_url)
+          OR download_mode IN ('r2', 'local_file')
+          THEN json_object('downloadMode', download_mode, 'directUrl', direct_url,
+            'cdnSourceUrl', cdn_source_url, 'r2BaseUrl', r2_base_url,
+            'localFileBaseUrl', local_file_base_url)
+        ELSE '' END,
+      '', '', 0, updated_at
+      FROM app_update_settings_v42`,
+    `DROP TABLE app_update_settings_v42`,
+    `CREATE TABLE IF NOT EXISTS download_proxy_authorizations (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),
+      latest_app_version TEXT NOT NULL DEFAULT '',
+      remote_source_url TEXT NOT NULL DEFAULT '',
+      resource_id TEXT NOT NULL DEFAULT '',
+      sync_key TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL DEFAULT ''
+    )`,
+    `INSERT OR IGNORE INTO download_proxy_authorizations (id) VALUES (1)`,
   ],
 };
 
@@ -952,8 +1012,25 @@ export async function initializeUserSchemaDatabase(db: Database) {
       if (nextVersion === 42) {
         const table = await db.prepare("PRAGMA table_info(app_update_settings)").all<{ name: string }>();
         const columns = new Set((table.results || []).map((row) => String(row.name || "")));
-        if (columns.has("download_mode")) statements = [];
+        if (columns.has("resource_mode") || columns.has("download_mode")) statements = [];
         else if (!columns.has("app_download_url")) throw new Error("app_update_settings_schema_invalid");
+      }
+      if (nextVersion === 43) {
+        const table = await db.prepare("PRAGMA table_info(app_update_settings)").all<{ name: string }>();
+        const columns = new Set((table.results || []).map((row) => String(row.name || "")));
+        if (columns.has("resource_mode")) statements = [
+          `CREATE TABLE IF NOT EXISTS download_proxy_authorizations (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),
+            latest_app_version TEXT NOT NULL DEFAULT '',
+            remote_source_url TEXT NOT NULL DEFAULT '',
+            resource_id TEXT NOT NULL DEFAULT '',
+            sync_key TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL DEFAULT ''
+          )`,
+          "INSERT OR IGNORE INTO download_proxy_authorizations (id) VALUES (1)",
+        ];
+        else if (!columns.has("download_mode")) throw new Error("app_update_settings_schema_invalid");
       }
       await db.batch([
         ...statements.map((statement) => db.prepare(statement)),

@@ -9,7 +9,7 @@ import { handleAdminVipCodes } from "../modules/membership/routes.ts";
 import { handleAdminUsers } from "../modules/account/routes.ts";
 import { handleAdminSubscriptions } from "../modules/subscription/routes.ts";
 import { handleAdminDevices } from "../modules/device/routes.ts";
-import { handleAdminCdnProxySync, handleAdminGithubRelease } from "../modules/configuration/routes.ts";
+import { handleAdminCdnProxySync, handleAdminGithubRelease, handleAdminManagedApks } from "../modules/configuration/routes.ts";
 import { handleAdminState } from "./admin-state.ts";
 
 const handlers = [
@@ -24,6 +24,7 @@ const handlers = [
   handleAdminSubscriptions,
   handleAdminCdnProxySync,
   handleAdminGithubRelease,
+  handleAdminManagedApks,
   handleAdminState,
 ];
 

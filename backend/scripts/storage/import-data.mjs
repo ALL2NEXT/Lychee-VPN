@@ -1,5 +1,5 @@
 import { deepStrictEqual } from "node:assert/strict";
-import { readAdminAppSettingsRecord, writeAppSettings } from "../../server/modules/configuration/index.ts";
+import { importMigratedAppSettings, readAdminAppSettingsRecord } from "../../server/modules/configuration/index.ts";
 import { readSubscriptionContent } from "../../server/modules/subscription/repository/subscription-body.repository.ts";
 import { readExternalCache } from "../../server/modules/subscription/repository/subscription-cache.repository.ts";
 import { readSubscriptionCatalog, saveSubscriptionCatalog } from "../../server/modules/subscription/repository/subscription.repository.ts";
@@ -39,7 +39,7 @@ async function importDomain(db, digest, verifyOnly, importAndVerify) {
 export async function migrateStorageData(legacyUsers, env, plan, digest, verifyOnly, progress = () => {}) {
   progress("USERS_DB");
   await importDomain(env.USERS_DB, digest, verifyOnly, async (write) => {
-    if (write) await writeAppSettings(env, plan.settings, plan.updatedAt);
+    if (write) await importMigratedAppSettings(env, plan.settings, plan.updatedAt);
     const actual = (await readAdminAppSettingsRecord(env)).settings;
     const expectedFields = Object.keys(plan.settings).filter((field) => field !== "appDownloadUrl");
     verify(

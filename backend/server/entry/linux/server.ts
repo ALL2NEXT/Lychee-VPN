@@ -8,12 +8,14 @@ import { resolveAdminBasePath } from "../../infrastructure/http/admin-access.ts"
 import { normalizeClientIp } from "../../infrastructure/http/client-ip.ts";
 import type { BackendExecutionContext, Env } from "../../infrastructure/runtime/env.ts";
 import { createLinuxStorage } from "./storage.ts";
+import { createLinuxApkStorage } from "./apk-storage.ts";
 
 const host = process.env.HOST?.trim() || "127.0.0.1";
 const port = Number.parseInt(process.env.PORT || "8788", 10);
 const adminPath = process.env.ADMIN_PATH?.trim() || "";
 const adminToken = process.env.ADMIN_TOKEN || "";
 const dataDirectory = resolve(process.env.LINUX_DATA_DIR || "./data/linux");
+const apkStorageDirectory = resolve(process.env.APK_STORAGE_DIR || `${dataDirectory}/apk`);
 const workerAdminUrl = process.env.DOWNLOAD_PROXY_WORKER_ADMIN_URL?.trim() || "";
 const publicBaseUrl = process.env.DOWNLOAD_PROXY_PUBLIC_BASE_URL?.trim() || (() => {
   try { return workerAdminUrl ? new URL(workerAdminUrl).origin : ""; } catch { return ""; }
@@ -41,6 +43,11 @@ const env: Env = {
   DOWNLOAD_PROXY_PUBLIC_BASE_URL: publicBaseUrl,
   DOWNLOAD_PROXY_WORKER_ADMIN_URL: workerAdminUrl,
   DOWNLOAD_PROXY_WORKER_ADMIN_TOKEN: process.env.DOWNLOAD_PROXY_WORKER_ADMIN_TOKEN,
+  APK_STORAGE: createLinuxApkStorage(apkStorageDirectory),
+  APK_STORAGE_DIR: apkStorageDirectory,
+  APK_PUBLIC_BASE_URL: process.env.APK_PUBLIC_BASE_URL?.trim(),
+  APK_SIGNING_CERT_SHA256: process.env.APK_SIGNING_CERT_SHA256?.trim(),
+  APK_MAX_FILE_BYTES: process.env.APK_MAX_FILE_BYTES?.trim(),
   runtimePlatform: "linux",
 };
 

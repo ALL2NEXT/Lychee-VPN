@@ -1,7 +1,7 @@
 import { ADMIN_STATE_URL, headers, parseResponseJson, adminErrorMessage } from "../core/network/admin-api.client.js";
 import { show } from "../shared/components/status.client.js";
 import {
-  fillAboutSettings, fillAppUpdateSettings, readAboutSettings,
+  fillAboutSettings, fillAppUpdateSettings, fillPublishedAppUpdateSummary, readAboutSettings,
   readAppUpdateSettings, validateAppUpdateSettings,
 } from "../modules/configuration/index.client.js";
 import { fillRegistrationSettings, loadRegistrationCodes, readRegistrationSettings } from "../modules/registration/index.client.js";
@@ -231,6 +231,7 @@ export function initializeSettingsDrafts() {
   ['input', 'change'].forEach(function(type) {
     document.addEventListener(type, function(event) {
       if (!event.target.closest || event.target.id === 'registrationCodeCount' || event.target.id === 'registrationCodeMaxUses') return;
+      if (event.target.closest('[data-managed-apk-controls]')) return;
       const panel = event.target.closest('.tab-panel[data-panel]');
       if (panel) {
         if (panel.dataset.panel === 'subscriptions' && !event.target.matches('[data-field], [data-editor-field]')) return;
@@ -239,6 +240,15 @@ export function initializeSettingsDrafts() {
         if (panel.dataset.panel === 'subscriptions') updateSourceRowsMeta();
       }
     });
+  });
+  window.addEventListener('lychee:managed-apk-published', async function() {
+    try {
+      const response = await fetch(ADMIN_STATE_URL, { headers: headers(), cache: 'no-store' });
+      const data = parseResponseJson(await response.text());
+      if (!response.ok) return;
+      setSavedState(data);
+      fillPublishedAppUpdateSummary(data.settings || {});
+    } catch (_) {}
   });
   window.addEventListener('beforeunload', function(event) {
     if (!hasUnsavedAdminChanges()) return;

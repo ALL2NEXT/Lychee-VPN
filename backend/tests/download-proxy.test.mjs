@@ -17,8 +17,7 @@ async function createCdnEnv(t) {
   await initializeUserSchemaDatabase(USERS_DB);
   const env = { USERS_DB, runtimePlatform: "worker", DOWNLOAD_PROXY_PUBLIC_BASE_URL: PUBLIC_BASE_URL };
   await writeAppSettings(env, {
-    latestAppVersion: "2.3.4", downloadMode: "cdn_proxy_url", directUrl: "", cdnSourceUrl: SOURCE_URL,
-    r2BaseUrl: "", localFileBaseUrl: "",
+    latestAppVersion: "2.3.4", resourceMode: "remote", remoteSourceUrl: SOURCE_URL, cdnEnabled: true,
   });
   const resourceId = await createDownloadResourceId("2.3.4", SOURCE_URL);
   return { env, resourceId };
@@ -83,8 +82,8 @@ test("Linux runtime and non-current modes cannot serve the public proxy route", 
   const url = `${PUBLIC_BASE_URL}/download/v2.3.4/${resourceId}/lychee-vpn.apk`;
   assert.equal((await handlePublicApkDownload(new Request(url), { ...env, runtimePlatform: "linux" })).status, 404);
   await writeAppSettings(env, {
-    latestAppVersion: "2.3.4", downloadMode: "direct_url", directUrl: "https://files.example.com/app.apk",
-    cdnSourceUrl: SOURCE_URL, r2BaseUrl: "", localFileBaseUrl: "",
+    latestAppVersion: "2.3.4", resourceMode: "remote", remoteSourceUrl: "https://files.example.com/app.apk",
+    cdnEnabled: false,
   });
   assert.equal((await handlePublicApkDownload(new Request(url), env)).status, 404);
 });

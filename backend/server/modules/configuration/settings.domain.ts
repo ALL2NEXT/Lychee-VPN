@@ -1,15 +1,12 @@
-import { APP_DOWNLOAD_MODES, type AppDownloadMode, type AppUpdateSettings, type Settings, type SettingsPatch } from "./settings.types.ts";
+import { RESOURCE_MODES, type AppUpdateSettings, type ResourceMode, type Settings, type SettingsPatch } from "./settings.types.ts";
 import { cleanText, parseFlag, plainObject } from "../../shared/values.ts";
 import { parsePublicHttpUrl } from "../../shared/public-http-url.ts";
 
 const NUMERIC_SEMVER_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
-const UPDATE_FIELDS = [
-  "latestAppVersion", "downloadMode", "directUrl", "cdnSourceUrl", "r2BaseUrl", "localFileBaseUrl",
-] as const;
+export const UPDATE_FIELDS = ["latestAppVersion", "resourceMode", "remoteSourceUrl", "cdnEnabled"] as const;
 
 export function normalizeSettings(value: unknown): Settings {
   const settings = plainObject(value) ? value : {};
-  // 旧版状态没有注册控制字段，升级时采用新的邮箱绑定经验默认值。
   const update = normalizeAppUpdateSettings(settings);
   return {
     websiteUrl: cleanText(settings.websiteUrl),
@@ -23,10 +20,7 @@ export function normalizeSettings(value: unknown): Settings {
       settings.registrationEnabled ?? settings.formalRegistrationEnabled,
       true,
     ),
-    requireAdminRegistrationCode: parseFlag(
-      settings.requireAdminRegistrationCode,
-      false,
-    ),
+    requireAdminRegistrationCode: parseFlag(settings.requireAdminRegistrationCode, false),
   };
 }
 
@@ -38,7 +32,7 @@ export function normalizeSettingsPatch(value: unknown): SettingsPatch {
     throw new Error("incomplete_app_update_config");
   }
   return Object.fromEntries(Object.entries(settings).filter(([field]) =>
-    field !== "appDownloadUrl" && (
+    field !== "appDownloadUrl" && !new Set(["migrationStatus", "migrationFallbackUrl", "migrationLegacyJson", "managedSha256", "managedResourceKey"]).has(field) && (
       Object.hasOwn(value, field) ||
       (field === "registrationEnabled" && Object.hasOwn(value, "formalRegistrationEnabled"))
     ),
@@ -48,80 +42,58 @@ export function normalizeSettingsPatch(value: unknown): SettingsPatch {
 export function normalizeAppUpdateSettings(value: unknown): AppUpdateSettings {
   const settings = plainObject(value) ? value : {};
   const latestAppVersion = normalizeLatestAppVersion(settings.latestAppVersion);
-  const downloadMode = normalizeDownloadMode(settings.downloadMode);
-  const directUrl = normalizeHttpUrl(settings.directUrl, "invalid_app_download_url");
-  const cdnSourceUrl = normalizePublicSourceUrl(settings.cdnSourceUrl);
-  const r2BaseUrl = normalizeBaseUrl(settings.r2BaseUrl, "invalid_r2_base_url");
-  const localFileBaseUrl = normalizeBaseUrl(settings.localFileBaseUrl, "invalid_local_file_base_url");
-  if (r2BaseUrl) {
-    const hostname = new URL(r2BaseUrl).hostname.toLowerCase().replace(/\.$/, "");
-    if (hostname === "r2.dev" || hostname.endsWith(".r2.dev")) throw new Error("invalid_r2_base_url");
+  const resourceMode = normalizeResourceMode(settings.resourceMode);
+  const cdnEnabled = parseFlag(settings.cdnEnabled, false);
+  const remoteSourceUrl = normalizeRemoteSourceUrl(settings.remoteSourceUrl, cdnEnabled);
+  if (resourceMode === "remote" && latestAppVersion && !remoteSourceUrl) {
+    throw new Error("incomplete_app_update_config");
   }
-
-  if (latestAppVersion) {
-    const requiredValue = {
-      direct_url: directUrl,
-      cdn_proxy_url: cdnSourceUrl,
-      r2: r2BaseUrl,
-      local_file: localFileBaseUrl,
-    }[downloadMode];
-    if (!requiredValue) throw new Error("incomplete_app_update_config");
-  }
-
-  return { latestAppVersion, downloadMode, directUrl, cdnSourceUrl, r2BaseUrl, localFileBaseUrl };
+  return {
+    latestAppVersion,
+    resourceMode,
+    remoteSourceUrl,
+    cdnEnabled,
+    managedResourceKey: cleanText(settings.managedResourceKey),
+    managedSha256: cleanText(settings.managedSha256),
+    migrationStatus: cleanText(settings.migrationStatus),
+    migrationFallbackUrl: cleanText(settings.migrationFallbackUrl),
+    migrationLegacyJson: cleanText(settings.migrationLegacyJson),
+    ...(typeof settings.cdnProxySyncKey === "string" ? { cdnProxySyncKey: settings.cdnProxySyncKey } : {}),
+  };
 }
 
 export function normalizeCdnProxySyncSettings(value: unknown): AppUpdateSettings {
-  if (!plainObject(value) || !UPDATE_FIELDS.every((field) => Object.hasOwn(value, field))) {
+  if (!plainObject(value) || !["latestAppVersion", "resourceMode", "remoteSourceUrl", "cdnEnabled"].every((field) => Object.hasOwn(value, field))) {
     throw new Error("incomplete_app_update_config");
   }
-  return normalizeAppUpdateSettings(value);
+  const settings = normalizeAppUpdateSettings(value);
+  if (settings.resourceMode !== "remote" || !settings.cdnEnabled || !settings.remoteSourceUrl) {
+    throw new Error("invalid_download_proxy_sync");
+  }
+  return settings;
 }
 
-export function normalizeDownloadMode(value: unknown): AppDownloadMode {
-  const mode = cleanText(value) || "direct_url";
-  if (!(APP_DOWNLOAD_MODES as readonly string[]).includes(mode)) throw new Error("invalid_download_mode");
-  return mode as AppDownloadMode;
+export function normalizeResourceMode(value: unknown): ResourceMode {
+  const mode = cleanText(value) || "remote";
+  if (!(RESOURCE_MODES as readonly string[]).includes(mode)) throw new Error("invalid_resource_mode");
+  return mode as ResourceMode;
 }
 
-function normalizeHttpUrl(value: unknown, errorCode: string) {
+function normalizeRemoteSourceUrl(value: unknown, cdnEnabled: boolean) {
   const raw = cleanText(value);
   if (!raw) return "";
-  if (raw.length > 4096) throw new Error(errorCode);
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new Error(errorCode);
+  if (raw.length > 4096) throw new Error("invalid_remote_source_url");
+  if (!cdnEnabled) {
+    let url: URL;
+    try { url = new URL(raw); } catch { throw new Error("invalid_remote_source_url"); }
+    if (!new Set(["http:", "https:"]).has(url.protocol) || !url.hostname || url.username || url.password) {
+      throw new Error("invalid_remote_source_url");
+    }
+    return raw;
   }
-  if (!new Set(["http:", "https:"]).has(url.protocol) || !url.hostname || url.username || url.password) {
-    throw new Error(errorCode);
-  }
+  const url = parsePublicHttpUrl(raw, "invalid_remote_source_url");
+  if (url.hash) throw new Error("invalid_remote_source_url");
   return raw;
-}
-
-function normalizePublicSourceUrl(value: unknown) {
-  const raw = cleanText(value);
-  if (!raw) return "";
-  const url = parsePublicHttpUrl(raw, "invalid_cdn_source_url");
-  if (url.hash) throw new Error("invalid_cdn_source_url");
-  return raw;
-}
-
-function normalizeBaseUrl(value: unknown, errorCode: string) {
-  const raw = cleanText(value);
-  if (!raw) return "";
-  if (raw.length > 2048) throw new Error(errorCode);
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new Error(errorCode);
-  }
-  if (!new Set(["http:", "https:"]).has(url.protocol) || !url.hostname || url.username || url.password || url.search || url.hash) {
-    throw new Error(errorCode);
-  }
-  return url.toString().replace(/\/+$/, "");
 }
 
 export { parsePublicHttpUrl } from "../../shared/public-http-url.ts";

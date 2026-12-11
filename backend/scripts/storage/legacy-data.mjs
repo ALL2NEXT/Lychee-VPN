@@ -106,12 +106,38 @@ function timestamp(value) {
 
 function normalizeLegacyAppSettings(value) {
   const settings = value && typeof value === "object" && !Array.isArray(value) ? { ...value } : {};
-  if (!Object.hasOwn(settings, "downloadMode")) {
-    settings.downloadMode = "direct_url";
-    settings.directUrl = settings.directUrl ?? settings.appDownloadUrl ?? "";
+  if (Object.hasOwn(settings, "resourceMode")) return normalizeSettings(settings);
+
+  const mode = settings.downloadMode || "direct_url";
+  const directUrl = String(settings.directUrl ?? settings.appDownloadUrl ?? "").trim();
+  const cdnSourceUrl = String(settings.cdnSourceUrl ?? "").trim();
+  const remoteConflict = Boolean(directUrl && cdnSourceUrl && directUrl !== cdnSourceUrl);
+  const legacy = {
+    downloadMode: mode, directUrl, cdnSourceUrl,
+    r2BaseUrl: String(settings.r2BaseUrl ?? "").trim(),
+    localFileBaseUrl: String(settings.localFileBaseUrl ?? "").trim(),
+  };
+  const version = String(settings.latestAppVersion ?? "").trim();
+  if (mode === "r2" || mode === "local_file") {
+    const fallback = (mode === "r2" ? legacy.r2BaseUrl : legacy.localFileBaseUrl).replace(/\/+$/, "");
+    return normalizeSettings({
+      ...settings, resourceMode: "managed", remoteSourceUrl: "", cdnEnabled: false,
+      managedResourceKey: version ? `v${version}` : "", managedSha256: "",
+      migrationStatus: version ? "managed_migration_pending" : "",
+      migrationFallbackUrl: fallback,
+      migrationLegacyJson: JSON.stringify(legacy), appDownloadUrl: "",
+    });
   }
-  delete settings.appDownloadUrl;
-  return normalizeSettings(settings);
+  if (mode !== "direct_url" && mode !== "cdn_proxy_url") throw new Error("legacy_download_mode_invalid");
+  return normalizeSettings({
+    ...settings, resourceMode: "remote",
+    remoteSourceUrl: mode === "cdn_proxy_url" ? cdnSourceUrl : directUrl,
+    cdnEnabled: mode === "cdn_proxy_url",
+    managedResourceKey: "", managedSha256: "",
+    migrationStatus: remoteConflict ? "remote_source_conflict" : "",
+    migrationFallbackUrl: "", migrationLegacyJson: remoteConflict ? JSON.stringify(legacy) : "",
+    appDownloadUrl: "",
+  });
 }
 
 export async function buildLegacyPlan(entries, subscriptionDb) {

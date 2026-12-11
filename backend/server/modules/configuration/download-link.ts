@@ -3,7 +3,7 @@ import type { AppUpdateSettings } from "./settings.types.ts";
 import { APK_FILENAME } from "../../shared/apk-branding.ts";
 
 const RESOURCE_HASH_PREFIX = "lychee-apk-resource-v1";
-const SYNC_HASH_PREFIX = "lychee-apk-worker-sync-v1";
+const SYNC_HASH_PREFIX = "lychee-apk-worker-sync-v2";
 
 export function versionedApkPath(version: string) {
   return `v${version}/${APK_FILENAME}`;
@@ -43,14 +43,16 @@ export async function createDownloadSyncKey(
   publicBaseUrl: string,
   adminUrl = "",
 ) {
+  const resourceId = settings.resourceMode === "remote" && settings.cdnEnabled
+    ? await createDownloadResourceId(settings.latestAppVersion, settings.remoteSourceUrl)
+    : "";
   return sha256([
     SYNC_HASH_PREFIX,
+    settings.resourceMode,
     settings.latestAppVersion,
-    settings.downloadMode,
-    settings.directUrl,
-    settings.cdnSourceUrl,
-    settings.r2BaseUrl,
-    settings.localFileBaseUrl,
+    settings.cdnEnabled ? "1" : "0",
+    settings.remoteSourceUrl,
+    resourceId,
     publicBaseUrl,
     adminUrl,
   ].join("\n"));
@@ -59,44 +61,47 @@ export async function createDownloadSyncKey(
 export async function resolveFinalDownloadUrl(
   settings: AppUpdateSettings,
   env: Env,
-  syncedKey = "",
 ): Promise<{ url: string; status: string }> {
   if (!settings.latestAppVersion) return { url: "", status: "version_not_configured" };
   const path = versionedApkPath(settings.latestAppVersion);
-  switch (settings.downloadMode) {
-    case "direct_url":
-      return settings.directUrl
-        ? { url: settings.directUrl, status: "ready" }
-        : { url: "", status: "download_source_incomplete" };
-    case "r2":
-      return settings.r2BaseUrl
-        ? { url: `${settings.r2BaseUrl}/${path}`, status: "ready" }
-        : { url: "", status: "download_source_incomplete" };
-    case "local_file":
-      return settings.localFileBaseUrl
-        ? { url: `${settings.localFileBaseUrl}/${path}`, status: "ready" }
-        : { url: "", status: "download_source_incomplete" };
-    case "cdn_proxy_url": {
-      if (!settings.cdnSourceUrl) return { url: "", status: "download_source_incomplete" };
-      const publicBaseUrl = normalizePublicBaseUrl(env.DOWNLOAD_PROXY_PUBLIC_BASE_URL || "");
-      if (!publicBaseUrl) return { url: "", status: "worker_public_url_not_configured" };
-      if (env.runtimePlatform !== "worker") {
-        const adminUrl = workerAdminUrl(env);
-        if (!adminUrl || !env.DOWNLOAD_PROXY_WORKER_ADMIN_TOKEN?.trim()) {
-          return { url: "", status: "worker_connection_not_configured" };
-        }
-        const expectedKey = await createDownloadSyncKey(settings, publicBaseUrl, adminUrl);
-        if (!syncedKey || syncedKey !== expectedKey) return { url: "", status: "worker_sync_required" };
+  if (settings.resourceMode === "remote") {
+    if (!settings.remoteSourceUrl) return { url: "", status: "download_source_incomplete" };
+    if (!settings.cdnEnabled) return { url: settings.remoteSourceUrl, status: "ready" };
+    const publicBaseUrl = normalizePublicBaseUrl(env.DOWNLOAD_PROXY_PUBLIC_BASE_URL || "");
+    if (!publicBaseUrl) return { url: "", status: "worker_public_url_not_configured" };
+    if (env.runtimePlatform !== "worker") {
+      const adminUrl = workerAdminUrl(env);
+      if (!adminUrl || !env.DOWNLOAD_PROXY_WORKER_ADMIN_TOKEN?.trim()) {
+        return { url: "", status: "worker_connection_not_configured" };
       }
-      const resourceId = await createDownloadResourceId(settings.latestAppVersion, settings.cdnSourceUrl);
-      return {
-        url: `${publicBaseUrl}/download/v${settings.latestAppVersion}/${resourceId}/${APK_FILENAME}`,
-        status: "ready",
-      };
+      const expectedKey = await createDownloadSyncKey(settings, publicBaseUrl, adminUrl);
+      if (!settings.cdnProxySyncKey || settings.cdnProxySyncKey !== expectedKey) {
+        return { url: "", status: "worker_sync_required" };
+      }
     }
-    default:
-      return { url: "", status: "invalid_download_mode" };
+    const resourceId = await createDownloadResourceId(settings.latestAppVersion, settings.remoteSourceUrl);
+    return {
+      url: `${publicBaseUrl}/download/v${settings.latestAppVersion}/${resourceId}/${APK_FILENAME}`,
+      status: "ready",
+    };
   }
+
+  if (settings.migrationStatus === "managed_migration_pending" && settings.migrationFallbackUrl) {
+    return { url: `${settings.migrationFallbackUrl.replace(/\/+$/, "")}/${path}`, status: "managed_migration_pending" };
+  }
+  if (settings.migrationStatus === "remote_source_conflict") return { url: "", status: "remote_source_conflict" };
+  if (!env.APK_STORAGE) return { url: "", status: "managed_storage_not_configured" };
+  const expectedKey = path;
+  if (settings.managedResourceKey !== expectedKey) return { url: "", status: "managed_resource_unavailable" };
+  let exists = false;
+  try { exists = await env.APK_STORAGE.hasObject(expectedKey); } catch {
+    return { url: "", status: "managed_storage_unavailable" };
+  }
+  if (!exists) return { url: "", status: "managed_resource_unavailable" };
+  const configuredBase = env.APK_STORAGE.backend === "r2" ? env.R2_PUBLIC_BASE_URL : env.APK_PUBLIC_BASE_URL;
+  const publicBaseUrl = normalizePublicBaseUrl(configuredBase || "");
+  if (!publicBaseUrl) return { url: "", status: "managed_public_url_not_configured" };
+  return { url: `${publicBaseUrl}/${expectedKey}`, status: "ready" };
 }
 
 async function sha256(value: string) {

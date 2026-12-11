@@ -3,26 +3,21 @@ import test from "node:test";
 import { openSqliteDatabase } from "../server/entry/linux/storage.ts";
 import { initializeUserSchemaDatabase } from "../server/infrastructure/storage/user-schema.ts";
 import { writeAppSettings } from "../server/modules/configuration/index.ts";
-import { normalizeSettings, normalizeSettingsPatch } from "../server/modules/configuration/settings.domain.ts";
+import { normalizeAppUpdateSettings, normalizeSettings, normalizeSettingsPatch } from "../server/modules/configuration/settings.domain.ts";
 import { handleAppUpdate } from "../server/app/client-configuration.ts";
-import { createDownloadResourceId } from "../server/modules/configuration/download-link.ts";
+import { createDownloadResourceId, resolveFinalDownloadUrl } from "../server/modules/configuration/download-link.ts";
 
-const downloadUrl = "https://download.example.com/latest/lychee-vpn.apk";
-const updateSettings = {
-  latestAppVersion: "2.0.0",
-  downloadMode: "direct_url",
-  directUrl: downloadUrl,
-  cdnSourceUrl: "",
-  r2BaseUrl: "",
-  localFileBaseUrl: "",
+const downloadUrl = "https://download.example.com/releases/lychee-vpn.apk";
+const remoteSettings = {
+  latestAppVersion: "2.0.0", resourceMode: "remote", remoteSourceUrl: downloadUrl, cdnEnabled: false,
 };
 
-test("serves the configured version and download URL from the update endpoint", async (t) => {
+test("serves only the configured version and final URL from the stable client update endpoint", async (t) => {
   const USERS_DB = openSqliteDatabase(":memory:");
   t.after(() => USERS_DB.close());
   const env = { USERS_DB };
   await initializeUserSchemaDatabase(USERS_DB);
-  await writeAppSettings(env, updateSettings);
+  await writeAppSettings(env, remoteSettings);
 
   const response = await handleAppUpdate(env);
   assert.equal(response.status, 200);
@@ -31,54 +26,92 @@ test("serves the configured version and download URL from the update endpoint", 
   assert.deepEqual(Object.keys(result).sort(), ["appDownloadUrl", "latestAppVersion"]);
 });
 
-test("requires an exact numeric SemVer for new update settings", () => {
-  assert.throws(() => normalizeSettings({ latestAppVersion: "1.0", downloadMode: "direct_url", directUrl: downloadUrl }), /invalid_latest_app_version/);
-  assert.throws(() => normalizeSettings({ latestAppVersion: "1.0.0-rc.1", downloadMode: "direct_url", directUrl: downloadUrl }), /invalid_latest_app_version/);
-  assert.throws(() => normalizeSettings({ latestAppVersion: "v1.0.0", downloadMode: "direct_url", directUrl: downloadUrl }), /invalid_latest_app_version/);
-  assert.throws(() => normalizeSettings({ latestAppVersion: "01.0.0", downloadMode: "direct_url", directUrl: downloadUrl }), /invalid_latest_app_version/);
+test("requires numeric SemVer and a complete remote source while ignoring client-supplied distribution URLs", () => {
+  for (const version of ["1.0", "1.0.0-rc.1", "v1.0.0", "01.0.0"]) {
+    assert.throws(() => normalizeSettings({ ...remoteSettings, latestAppVersion: version }), /invalid_latest_app_version/);
+  }
+  assert.throws(() => normalizeSettings({ ...remoteSettings, remoteSourceUrl: "javascript:alert(1)" }), /invalid_remote_source_url/);
+  assert.throws(() => normalizeSettingsPatch({ ...remoteSettings, remoteSourceUrl: "" }), /incomplete_app_update_config/);
   const patch = normalizeSettingsPatch({
-    latestAppVersion: "1.0.0", downloadMode: "direct_url", directUrl: downloadUrl,
-    cdnSourceUrl: "", r2BaseUrl: "", localFileBaseUrl: "", appDownloadUrl: "https://untrusted.example/ignored.apk",
+    ...remoteSettings, appDownloadUrl: "https://untrusted.example/ignored.apk",
   });
   assert.equal(Object.hasOwn(patch, "appDownloadUrl"), false);
+  assert.equal(patch.resourceMode, "remote");
+  assert.equal(patch.remoteSourceUrl, downloadUrl);
 });
 
-test("resolves each download mode while keeping the client update response unchanged", async (t) => {
+test("CDN strategy is a boolean over the retained remote URL and keeps the client response contract", async (t) => {
   const USERS_DB = openSqliteDatabase(":memory:");
   t.after(() => USERS_DB.close());
   const env = { USERS_DB, runtimePlatform: "worker", DOWNLOAD_PROXY_PUBLIC_BASE_URL: "https://cdn.example.com" };
   await initializeUserSchemaDatabase(USERS_DB);
+  const sourceUrl = "https://files.example.com/releases/lychee-vpn.apk?token=fixture";
+  const resourceId = await createDownloadResourceId("2.0.0", sourceUrl);
 
-  const cdnSourceUrl = "https://files.example.com/releases/lychee-vpn.apk?token=fixture";
-  const cdnResourceId = await createDownloadResourceId("2.0.0", cdnSourceUrl);
-  const configurations = [
-    {
-      downloadMode: "direct_url", directUrl: downloadUrl, cdnSourceUrl: "", r2BaseUrl: "", localFileBaseUrl: "",
-      expectedUrl: downloadUrl,
-    },
-    {
-      downloadMode: "cdn_proxy_url", directUrl: "", cdnSourceUrl, r2BaseUrl: "", localFileBaseUrl: "",
-      expectedUrl: `https://cdn.example.com/download/v2.0.0/${cdnResourceId}/lychee-vpn.apk`,
-    },
-    {
-      downloadMode: "r2", directUrl: "", cdnSourceUrl: "", r2BaseUrl: "https://r2.example.com/apks", localFileBaseUrl: "",
-      expectedUrl: "https://r2.example.com/apks/v2.0.0/lychee-vpn.apk",
-    },
-    {
-      downloadMode: "local_file", directUrl: "", cdnSourceUrl: "", r2BaseUrl: "", localFileBaseUrl: "https://download.example.com",
-      expectedUrl: "https://download.example.com/v2.0.0/lychee-vpn.apk",
-    },
+  await writeAppSettings(env, { ...remoteSettings, remoteSourceUrl: sourceUrl, cdnEnabled: true });
+  let result = await (await handleAppUpdate(env)).json();
+  assert.deepEqual(result, {
+    latestAppVersion: "2.0.0",
+    appDownloadUrl: `https://cdn.example.com/download/v2.0.0/${resourceId}/lychee-vpn.apk`,
+  });
+
+  await writeAppSettings(env, { ...remoteSettings, remoteSourceUrl: sourceUrl, cdnEnabled: false });
+  result = await (await handleAppUpdate(env)).json();
+  assert.deepEqual(result, { latestAppVersion: "2.0.0", appDownloadUrl: sourceUrl });
+});
+
+test("managed distribution resolves only an existing versioned object through its configured public base", async () => {
+  const settings = normalizeAppUpdateSettings({
+    latestAppVersion: "2.0.0", resourceMode: "managed", remoteSourceUrl: "", cdnEnabled: false,
+    managedResourceKey: "v2.0.0/lychee-vpn.apk",
+  });
+  const env = {
+    runtimePlatform: "linux", APK_PUBLIC_BASE_URL: "https://download.example.com",
+    APK_STORAGE: { backend: "filesystem", async hasObject(key) { return key === settings.managedResourceKey; } },
+  };
+  assert.deepEqual(await resolveFinalDownloadUrl(settings, env), {
+    url: "https://download.example.com/v2.0.0/lychee-vpn.apk", status: "ready",
+  });
+  env.APK_STORAGE.hasObject = async () => false;
+  assert.deepEqual(await resolveFinalDownloadUrl(settings, env), { url: "", status: "managed_resource_unavailable" });
+});
+
+test("schema v43 migrates each v42 source mode and preserves conflicting or pending legacy data", async (t) => {
+  const cases = [
+    { mode: "direct_url", direct: "https://direct.example/app.apk", cdn: "https://cdn.example/app.apk", expectedMode: "remote", expectedSource: "https://direct.example/app.apk", expectedStatus: "remote_source_conflict" },
+    { mode: "cdn_proxy_url", direct: "", cdn: "https://cdn.example/app.apk?sig=x", expectedMode: "remote", expectedSource: "https://cdn.example/app.apk?sig=x", expectedStatus: "" },
+    { mode: "r2", direct: "", cdn: "", r2: "https://bucket.example/releases", expectedMode: "managed", expectedSource: "", expectedStatus: "managed_migration_pending" },
+    { mode: "local_file", direct: "", cdn: "", local: "https://download.example.com", expectedMode: "managed", expectedSource: "", expectedStatus: "managed_migration_pending" },
   ];
 
-  for (const config of configurations) {
-    await writeAppSettings(env, {
-      latestAppVersion: "2.0.0", downloadMode: config.downloadMode, directUrl: config.directUrl,
-      cdnSourceUrl: config.cdnSourceUrl, r2BaseUrl: config.r2BaseUrl, localFileBaseUrl: config.localFileBaseUrl,
-    });
-    const response = await handleAppUpdate(env);
-    assert.equal(response.status, 200);
-    const result = await response.json();
-    assert.deepEqual(result, { latestAppVersion: "2.0.0", appDownloadUrl: config.expectedUrl });
-    assert.deepEqual(Object.keys(result).sort(), ["appDownloadUrl", "latestAppVersion"]);
+  for (const entry of cases) {
+    const USERS_DB = openSqliteDatabase(":memory:");
+    t.after(() => USERS_DB.close());
+    USERS_DB.database.exec(`CREATE TABLE app_schema_mb (component TEXT PRIMARY KEY, version INTEGER NOT NULL, applied_at TEXT NOT NULL);
+      INSERT INTO app_schema_mb VALUES ('users', 42, '2026-12-01T00:00:00Z');
+      CREATE TABLE app_update_settings (
+        id INTEGER PRIMARY KEY, latest_app_version TEXT NOT NULL, download_mode TEXT NOT NULL,
+        direct_url TEXT NOT NULL, cdn_source_url TEXT NOT NULL, r2_base_url TEXT NOT NULL,
+        local_file_base_url TEXT NOT NULL, cdn_proxy_sync_key TEXT NOT NULL, updated_at TEXT NOT NULL
+      );`);
+    USERS_DB.database.prepare(`INSERT INTO app_update_settings VALUES (1, ?, ?, ?, ?, ?, ?, 'old-sync-key', '2026-12-01T00:00:00Z')`)
+      .run("4.3.1", entry.mode, entry.direct || "", entry.cdn || "", entry.r2 || "", entry.local || "");
+    await initializeUserSchemaDatabase(USERS_DB);
+    const row = await USERS_DB.prepare(`SELECT latest_app_version AS version, resource_mode AS mode,
+      remote_source_url AS source, cdn_enabled AS cdn, managed_resource_key AS managedKey,
+      migration_status AS migrationStatus, migration_fallback_url AS fallback,
+      migration_legacy_json AS legacy, cdn_proxy_sync_key AS syncKey FROM app_update_settings WHERE id = 1`).first();
+    assert.equal(row.version, "4.3.1");
+    assert.equal(row.mode, entry.expectedMode);
+    assert.equal(row.source, entry.expectedSource);
+    assert.equal(row.migrationStatus, entry.expectedStatus);
+    assert.equal(row.syncKey, "");
+    if (entry.expectedMode === "managed") {
+      assert.equal(row.managedKey, "v4.3.1");
+      assert.equal(row.fallback, entry.r2 || entry.local);
+      assert.ok(row.legacy.includes(entry.mode));
+    } else if (entry.expectedStatus) {
+      assert.equal(row.legacy.includes(entry.cdn), true);
+    }
   }
 });

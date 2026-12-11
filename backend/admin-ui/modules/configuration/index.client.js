@@ -1,4 +1,4 @@
 export {
-  clearDraftPreview, fillAboutSettings, fillAppUpdateSettings, initializeAppUpdateSettings,
+  clearDraftPreview, fillAboutSettings, fillAppUpdateSettings, fillPublishedAppUpdateSummary, initializeAppUpdateSettings,
   parseGithubRepositoryUrl, readAboutSettings, readAppUpdateSettings, validateAppUpdateSettings,
 } from "./settings-form.client.js";

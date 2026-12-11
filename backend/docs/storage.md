@@ -6,7 +6,7 @@ Worker 使用 Cloudflare D1，Linux 使用 Node.js 内置 SQLite。两端通过 
 
 ### USERS_DB · users.sqlite
 
-用户库 schema 为 v42。下表列出全部运行时表，DDL 包含完整字段、约束、索引及触发器。[用户库 schema.sql](../schema.sql) · [迁移实现](../server/infrastructure/storage/user-schema.ts)
+用户库 schema 为 v43。下表列出全部运行时表，DDL 包含完整字段、约束、索引及触发器。[用户库 schema.sql](../schema.sql) · [迁移实现](../server/infrastructure/storage/user-schema.ts)
 
 | 表 | 主键及职责 |
 | --- | --- |
@@ -33,7 +33,8 @@ Worker 使用 Cloudflare D1，Linux 使用 Node.js 内置 SQLite。两端通过 
 | `notifications_mb` | `id`，公告正文、可见时段、状态和发布时间 |
 | `notification_reads_mb` | `(notification_id, user_id)`，公告已读时间 |
 | `app_display_settings` | 单行展示配置，包含站点、反馈邮箱、反馈链接、GitHub 和 Telegram |
-| `app_update_settings` | 单行更新配置，保存最新版本、当前模式及四种模式各自的来源配置；最终客户端 URL 运行时生成 |
+| `app_update_settings` | 单行更新配置，保存资源来源、版本、源 URL 或托管对象引用及发布操作锁；最终客户端 URL 运行时生成 |
+| `download_proxy_authorizations` | 单行、最小化的 Worker 远程代理授权状态，供独立 Linux USERS_DB 同步使用；不覆盖 Worker 自身发布配置 |
 | `registration_settings` | 单行注册策略，含 `registration_enabled` 和 `require_admin_registration_code` |
 
 ### SUBSCRIPTIONS_DB · subscriptions.sqlite
@@ -73,7 +74,7 @@ v38 用新的三元主键替代旧 `(user_uid, ip)` 汇总。旧汇总无法可�
 
 v40 为 `client_security_reports_mb` 增加 `user_uid` 外键，用户删除时级联清理对应上报；迁移尝试从当前会话或最近历史绑定回填旧上报的 UID，新上报始终写入已验证会话的 UID。没有可关联账号的旧上报保留空 UID。设备异常列表按设备分页返回完整 finding 明细；封禁、忽略及解封由管理员人工审批。v41 为物理设备增加最近安检状态和时间，并创建默认 `record_only` 的官方订阅安全策略。官方目录和托管订阅请求提交本次检测；安全结果只更新时间，危险结果记录异常。`require_clean` 模式拦截未通过当前检测的请求，已封禁设备始终无法获取官方配置或订阅。
 
-v42 将 `app_update_settings.app_download_url` 迁移为默认 `direct_url` 模式，并增加 `direct_url`、`cdn_source_url`、`r2_base_url`、`local_file_base_url` 与模式约束。旧版号、直连地址及 `updated_at` 原样保留；缓存生成不写入额外资源表。模式所需 URL 由配置领域层验证，版本、模式和各来源在同一行原子更新。
+v42 将旧更新 URL 迁移到四种下载模式。v43 将其收敛为 `remote|managed`：`direct_url` 成为远程直连，`cdn_proxy_url` 成为带 CDN 开关的远程资源，`r2` 和 `local_file` 成为托管资源。迁移会保留当前生效版本与来源；不一致的远程双 URL 存入 `migration_legacy_json` 并标记冲突。旧 R2 或 Linux 发布保留原公开基址作为临时分发回退，同时标记 `managed_migration_pending`；不会将远程对象冒充本地文件，也不会自动搬运或删除文件。管理员完成真实存储校验并发布托管 APK 后，回退状态清除。新表还包含发布操作锁和单独的 `download_proxy_authorizations` 行，后者仅保存 Linux 管理端授权给 Worker 的远程代理资源，不覆盖 Worker 自身设置。
 
 Wrangler 通过各库的 `d1_migrations` 记录已执行 SQL，Linux 通过 `linux_backend_migrations` 记录共享 SQL。旧数据工具为已核验的每个库记录一条 `storage_cutover_receipt`。这些是部署和迁移记录。
 
@@ -116,7 +117,7 @@ npx wrangler d1 time-travel info LOGS_DB --config wrangler.jsonc
 现有 Worker 的 USERS_DB 结构升级需在部署依赖新结构的 Worker 之前执行对应用户库 SQL 迁移。确认远端 schema 版本后，记录三个库的 bookmark，再应用并核对新版本及外键：
 
 ```sh
-npx wrangler d1 execute USERS_DB --remote --file migrations/users/0032_app_update_download_modes.sql --config wrangler.jsonc --yes
+npx wrangler d1 execute USERS_DB --remote --file migrations/users/0033_app_update_resource_modes.sql --config wrangler.jsonc --yes
 npx wrangler d1 execute USERS_DB --remote --command "SELECT version FROM app_schema_mb WHERE component = 'users'" --config wrangler.jsonc --json
 npx wrangler d1 execute USERS_DB --remote --command "PRAGMA foreign_key_check" --config wrangler.jsonc --json
 ```
@@ -139,14 +140,33 @@ npx wrangler d1 migrations apply LOGS_DB --remote --config wrangler.jsonc
 
 回滚时继续隔离流量。用维护窗口开始时记录的 bookmark 恢复已修改的 D1 数据库，再部署原 Worker 配置及原版本，连接旧 KV。保留 SQL 导出副本，用于超出 Time Travel 保留期时恢复。回滚会覆盖恢复点之后的写入，恢复流量后的回滚应先导出并确认新增数据的处理方式。[Cloudflare D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)
 
-## APK 下载模式
+## APK 资源来源与安装包管理
 
-管理后台的版本更新设置仍写入 `USERS_DB.app_update_settings`。数据库保存 `direct_url`、`cdn_proxy_url`、`r2`、`local_file` 四组输入，生效模式由 `download_mode` 指定。`/api/app/update` 和 `/api/client` 只得到现有客户端字段 `latestAppVersion`、`appDownloadUrl`，不会收到后台回源配置。最终地址用 `android/branding.properties` 的 `releaseApkName` 生成；R2 和本地文件路径使用 `vMAJOR.MINOR.PATCH/<releaseApkName>`。
+`USERS_DB.app_update_settings` 只保存当前发布状态：资源来源 `remote|managed`、最新版本、远程源 URL、CDN 布尔开关、托管对象 key 与校验摘要。分发策略由 `cdnEnabled` 推导；托管存储后端由运行平台推导。`/api/app/update` 和 `/api/client` 仍只返回现有客户端字段 `latestAppVersion`、`appDownloadUrl`。APK 对象使用 `android/branding.properties` 生成的文件名，并沿用 `vMAJOR.MINOR.PATCH/<releaseApkName>` 目录。
 
-- **direct_url**：管理员保存原始 HTTP/HTTPS 链接，客户端直接访问。后端不代理文件。
-- **cdn_proxy_url**：管理员只保存原始公网直链。当前 Worker 从 USERS_DB 读取授权源，提供 `/download/v<version>/<sha256>/<releaseApkName>` 路由；所有上游跳转由 Worker 服务端按最多五次逐跳校验和跟随。普通访问者只能请求当前设置对应的版本和摘要，不能传入代理目标。
-- **r2**：管理员填 R2 自定义域名。地址生成到版本目录，现有 `sync-apk-to-r2.yml` 继续负责上传与 SHA256 校验。R2 Binding 和凭据不进入后端。
-- **local_file**：管理员填 Linux 下载站点公开基址。把 APK 放到 `/var/lib/lychee-vpn/apk/v<version>/<releaseApkName>`，由独立 Nginx 静态站点提供 Range 下载。配置示例为 `deploy/linux/lychee-apk-download.nginx.conf`；保持 `vpn-admin.nginx.conf` 的管理入口保护不变。
+- **远程资源**：管理员保存一个 HTTP/HTTPS 源文件 URL。关闭 CDN 时客户端直接访问该 URL，APK 不经过业务后端。开启 CDN 时复用现有 Worker `/download/v<version>/<resource-id>/<releaseApkName>` 代理，URL 切换不会清除源地址。GitHub Release 查询和附件选择与 CDN 开关无关。Worker 会校验公网地址、重定向、Range 和缓存条件。
+- **托管资源**：Worker 自动使用配置的 R2 Binding，Linux 自动使用本地文件系统。后台列出实际版本目录中的 APK；R2 的计数和空间仅统计本系统管理的 APK 对象，Linux 另显示底层文件系统可用空间。`latest/` 不作为历史包列出。
+- **显式发布**：管理员分片上传 APK 后，服务端解析真实 manifest 和 versionCode、计算 SHA-256、检查 ZIP/APK 结构并验证 APK v2/v3 签名证书指纹。上传不会改动当前客户端版本。发布前服务端重新校验对象、路径、分发地址和回退；已存在版本不能覆盖，当前发布包不能删除，版本回退必须确认。
+
+Worker 使用 R2 Multipart Upload，每个 HTTP 分片最大 8 MiB；未完成上传位于独立的 `APK_STAGING_BUCKET`，校验通过后复制到正式版本路径，再删除临时对象。后台读取存储状态时会清理超过 24 小时的已完成暂存对象；现有 staging bucket 还应配置 `uploads/` 前缀的一天后中止未完成 Multipart Upload 规则，以清除进程或浏览器异常退出后无法显式中止的分片。Linux 采用 8 MiB 顺序分片写入 `/var/lib/lychee-vpn/apk/.uploads`，校验后在目标版本目录内以不覆盖链接提交 APK 及 `.sha256` 伴随文件。两端最多接受 1 GiB APK，实际可通过 `APK_MAX_FILE_BYTES` 降低上限。临时文件不会由 Nginx 提供服务。
+
+Worker R2 配置由部署环境提供，不保存到账户设置。`APK_BUCKET` 必须绑定到现有存放版本化 APK 的 bucket；`R2_PUBLIC_BASE_URL` 指向一次性设置的公开自定义域名。上传还要求 `APK_STAGING_BUCKET` 指向已有的私有暂存 bucket。不要为了本功能新建 bucket；若只能复用同一个 bucket，必须在其公开域名上阻断 `/uploads/*`。`APK_SIGNING_CERT_SHA256` 是 APK 签名证书 DER 编码的 SHA-256 指纹，不是私钥。缺少目标 R2 binding 时远程模式继续运行，托管上传/发布保持不可用；没有配置正式公开 URL 时可以检查对象，但不能发布。
+
+现有 `.github/workflows/sync-apk-to-r2.yml` 上传到版本目录并写入 SHA256 伴随文件。只要 `APK_BUCKET` 指向同一个现有 bucket，后台会自动列出这些对象，仍会执行真实 APK/签名校验；`latest/` 不作为版本记录。既有对象不会自动搬运、覆盖或删除。
+
+Linux 部署需要设置：
+
+```ini
+APK_STORAGE_DIR=/var/lib/lychee-vpn/apk
+APK_PUBLIC_BASE_URL=https://download.example.com
+APK_SIGNING_CERT_SHA256=<APK 签名证书的 SHA-256 指纹>
+# 可选，范围为 64 KiB 到 1 GiB；不配置时为 1 GiB。
+APK_MAX_FILE_BYTES=1073741824
+```
+
+`deploy/linux/prepare-apk-storage.sh` 由运维人员在 VPS 上以 root 手动运行一次：APK 目录为 `vpn-backend:www-data`、目录模式 `2750`，私有 `.uploads` 目录为 `vpn-backend:vpn-backend`、模式 `0700`。systemd 仍启用 `ProtectSystem=strict`，只增加 APK 目录到 `ReadWritePaths`，并把 `www-data` 加入服务补充组；Nginx 只读版本化 APK 和伴随文件，继续提供 Range 请求。安装 unit 变更后由运维人员执行 systemd reload/restart；本次开发没有执行部署脚本或线上变更。
+
+Linux 若启用 CDN 代理，还需连接现有 Worker：
 
 Worker Wrangler 配置中的 `DOWNLOAD_PROXY_PUBLIC_BASE_URL` 是一次性可信公开地址，当前值沿用现有 Worker 路由域名。部署到其他现有 Worker 域名时，应在 Wrangler vars 中将其设为该域名的 origin。两份 Wrangler 配置同时启用 `global_fetch_strictly_public`，使出站 Fetch 按公网路由处理，避免同区请求绕过 Worker 路由与安全规则。此设置会让请求同区地址走公共入口；下载源不要指向当前 Worker 的下载路由。
 
@@ -159,7 +179,7 @@ DOWNLOAD_PROXY_WORKER_ADMIN_TOKEN=<WORKER_ADMIN_TOKEN>
 DOWNLOAD_PROXY_PUBLIC_BASE_URL=https://<WORKER_DOWNLOAD_HOST>
 ```
 
-`DOWNLOAD_PROXY_WORKER_ADMIN_URL` 必须指向现有 Worker 的 HTTPS 管理接口，令牌复用该 Worker 的 `ADMIN_TOKEN`。管理后台保存 CDN 配置前，Linux 会先通过该受鉴权接口同步完整更新配置；同步失败时本地配置不切换，管理页面显示错误，客户端不会收到未同步的新 CDN 地址，已保存配置保持不变。Linux 不代理 APK，也不模拟 Cloudflare 缓存。Worker 管理后台与 Linux 后台不需要重复填写来源链接。
+`DOWNLOAD_PROXY_WORKER_ADMIN_URL` 必须指向现有 Worker 的 HTTPS 管理接口，令牌复用该 Worker 的 `ADMIN_TOKEN`。同步接口只写入 Worker USERS_DB 的独立 `download_proxy_authorizations` 行，字段仅包括启用状态、版本、远程源、资源标识和同步校验值。Linux 修改/开启远程 CDN 前先授权同步；关闭 CDN 或切换托管资源时先撤销远程代理授权。同步失败时 Linux 不保存会下发新 CDN 地址的设置；两个独立数据库之间没有跨库事务，失败由管理页面报告。Worker 自己的发布设置和 Linux 托管路径不会被同步覆盖。Linux 本身不代理 APK；Nginx 与 DNS/CDN 负责托管包下载。Worker 管理后台与 Linux 后台不需要重复填写来源链接。
 
 Worker CDN 代理只转发 Range 与 If-Range，不转发客户端 Cookie、Authorization 或其他请求头。它用 Fetch 的 `redirect: "manual"` 自行处理 301、302、303、307、308，每跳拒绝非 HTTP/HTTPS、IP 字面量、保留本地域名和自身下载路由。Cloudflare Cache API 只缓存验证为 ZIP/APK 的完整 200 响应；4xx/5xx、HTML、206、重定向、来源 `private/no-store/no-cache` 或无法确定时效的签名 URL 不会作为 APK 缓存。可识别的签名有效期会限制缓存 TTL。缓存键使用版本和完整来源 URL 的 SHA-256 摘要，因此换地址或换版本自然换键，不需清缓存。
 

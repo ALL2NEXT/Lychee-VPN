@@ -7,20 +7,22 @@ Wants=network-online.target
 Type=simple
 User=vpn-backend
 Group=vpn-backend
+SupplementaryGroups=www-data
 WorkingDirectory=/opt/vpn-backend
 Environment=LINUX_DATA_DIR=/var/lib/vpn-backend
+Environment=APK_STORAGE_DIR=/var/lib/lychee-vpn/apk
 EnvironmentFile=/etc/vpn-backend/backend.env
 ExecStart=/usr/local/bin/node /opt/vpn-backend/dist/linux/server.mjs
 Restart=on-failure
 RestartSec=5
-UMask=0077
+UMask=0027
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
 StateDirectory=vpn-backend
 StateDirectoryMode=0700
-ReadWritePaths=/var/lib/vpn-backend
+ReadWritePaths=/var/lib/vpn-backend /var/lib/lychee-vpn/apk
 
 [Install]
 WantedBy=multi-user.target

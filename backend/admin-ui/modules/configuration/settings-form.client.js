@@ -2,9 +2,9 @@ import { setValue, value } from "../../shared/util/dom.client.js";
 import { show } from "../../shared/components/status.client.js";
 import { ADMIN_API_PREFIX, ADMIN_GITHUB_RELEASE_PATH } from "../../../contracts/admin-api.ts";
 import { adminApiUrl, headers } from "../../core/network/admin-api.client.js";
+import { initializeManagedApkManagement } from "./managed-apks.client.js";
 
 const aboutFields = ["websiteUrl", "feedbackEmail", "feedbackUrl", "githubUrl", "telegramUrl"];
-const updateFields = ["latestAppVersion", "downloadMode", "directUrl", "cdnSourceUrl", "r2BaseUrl", "localFileBaseUrl"];
 const semverPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const defaultGithubRepository = { owner: "ALL2NEXT", repo: "Lychee-VPN", preferredAssetName: "" };
 let refreshGithubReleaseAvailability = function() {};
@@ -14,14 +14,23 @@ export function fillAboutSettings(settings) {
 }
 
 export function fillAppUpdateSettings(settings) {
-  updateFields.forEach(function(field) { setValue(field, settings[field]); });
-  setValue("r2ObjectPath", settings.r2ObjectPath);
-  setValue("localFilePath", settings.localFilePath);
-  setValue("appDownloadUrlPreview", settings.appDownloadUrl);
-  updateModeFields();
+  setValue("latestAppVersion", settings.latestAppVersion);
+  setValue("remoteSourceUrl", settings.remoteSourceUrl);
+  const cdnEnabled = document.getElementById("cdnEnabled");
+  if (cdnEnabled) cdnEnabled.checked = Boolean(settings.cdnEnabled);
+  updateResourcePanels(settings.resourceMode || "remote");
   refreshGithubReleaseAvailability();
-  updateSavedSourcePreview(settings);
+  fillPublishedAppUpdateSummary(settings);
   setPreviewStatus(settings);
+  setPreviewActions(Boolean(settings.appDownloadUrl));
+}
+
+export function fillPublishedAppUpdateSummary(settings) {
+  const version = document.getElementById("currentAppVersion");
+  const distribution = document.getElementById("currentDistributionUrl");
+  if (version) version.textContent = settings.appDownloadUrl ? settings.latestAppVersion : "未发布";
+  if (distribution) distribution.textContent = settings.appDownloadUrl || "尚未生成";
+  setValue("appDownloadUrlPreview", settings.appDownloadUrl || "");
   setPreviewActions(Boolean(settings.appDownloadUrl));
 }
 
@@ -30,57 +39,41 @@ export function readAboutSettings() {
 }
 
 export function readAppUpdateSettings() {
-  return Object.fromEntries(updateFields.map(function(field) { return [field, value(field)]; }));
+  const cdnEnabled = document.getElementById("cdnEnabled");
+  return {
+    latestAppVersion: value("latestAppVersion"),
+    resourceMode: "remote",
+    remoteSourceUrl: value("remoteSourceUrl"),
+    cdnEnabled: Boolean(cdnEnabled && cdnEnabled.checked),
+  };
 }
 
 export function validateAppUpdateSettings(settings) {
   const version = String(settings.latestAppVersion || "").trim();
   if (version && !semverPattern.test(version)) return "invalid_latest_app_version";
-  if (!new Set(["direct_url", "cdn_proxy_url", "r2", "local_file"]).has(settings.downloadMode)) {
-    return "invalid_download_mode";
-  }
   if (!version) return "";
-
-  const required = {
-    direct_url: settings.directUrl,
-    cdn_proxy_url: settings.cdnSourceUrl,
-    r2: settings.r2BaseUrl,
-    local_file: settings.localFileBaseUrl,
-  }[settings.downloadMode];
-  if (!String(required || "").trim()) return "incomplete_app_update_config";
-
-  if (settings.downloadMode === "direct_url" && !validHttpUrl(settings.directUrl, false)) {
-    return "invalid_app_download_url";
-  }
-  if (settings.downloadMode === "cdn_proxy_url" && !validHttpUrl(settings.cdnSourceUrl, false)) {
-    return "invalid_cdn_source_url";
-  }
-  if (settings.downloadMode === "r2") {
-    if (!validHttpUrl(settings.r2BaseUrl, true) || /(^|\.)r2\.dev$/i.test(new URL(settings.r2BaseUrl).hostname)) {
-      return "invalid_r2_base_url";
-    }
-  }
-  if (settings.downloadMode === "local_file" && !validHttpUrl(settings.localFileBaseUrl, true)) {
-    return "invalid_local_file_base_url";
-  }
+  if (!String(settings.remoteSourceUrl || "").trim()) return "incomplete_app_update_config";
+  if (!validHttpUrl(settings.remoteSourceUrl, false)) return "invalid_remote_source_url";
   return "";
 }
 
 export function initializeAppUpdateSettings() {
-  const mode = document.getElementById("downloadMode");
-  if (mode) mode.addEventListener("change", updateModeFields);
+  document.querySelectorAll("[data-resource-mode]").forEach(function(button) {
+    button.addEventListener("click", function() { updateResourcePanels(button.dataset.resourceMode); });
+  });
   initializeGithubReleaseLookup();
   ["input", "change"].forEach(function(type) {
     document.addEventListener(type, function(event) {
       if (!event.target.closest || !event.target.closest('[data-panel="update-management"]')) return;
+      if (event.target.closest("[data-managed-apk-controls]")) return;
       clearDraftPreview();
     });
   });
 
   const copyButton = document.getElementById("copyAppDownloadUrl");
   if (copyButton) copyButton.addEventListener("click", async function() {
-    const url = value("appDownloadUrlPreview");
-    if (!url) return;
+    const url = document.getElementById("currentDistributionUrl")?.textContent || "";
+    if (!url.startsWith("http://") && !url.startsWith("https://")) return;
     try {
       await navigator.clipboard.writeText(url);
       show("已复制客户端最终下载地址");
@@ -95,9 +88,10 @@ export function initializeAppUpdateSettings() {
 
   const openButton = document.getElementById("openAppDownloadUrl");
   if (openButton) openButton.addEventListener("click", function() {
-    const url = value("appDownloadUrlPreview");
-    if (url) window.open(url, "_blank", "noopener,noreferrer");
+    const url = document.getElementById("currentDistributionUrl")?.textContent || "";
+    if (url.startsWith("http://") || url.startsWith("https://")) window.open(url, "_blank", "noopener,noreferrer");
   });
+  initializeManagedApkManagement();
 }
 
 export function parseGithubRepositoryUrl(rawValue) {
@@ -131,7 +125,7 @@ export function parseGithubRepositoryUrl(rawValue) {
 }
 
 function initializeGithubReleaseLookup() {
-  const sourceInput = document.getElementById("cdnSourceUrl");
+  const sourceInput = document.getElementById("remoteSourceUrl");
   const lookupButton = document.getElementById("fetchGithubRelease");
   const status = document.getElementById("githubReleaseStatus");
   const hint = document.getElementById("githubReleaseHint");
@@ -244,7 +238,7 @@ function applyGithubRelease(release, asset, status, clearPicker) {
   }
 
   const versionInput = document.getElementById("latestAppVersion");
-  const sourceInput = document.getElementById("cdnSourceUrl");
+  const sourceInput = document.getElementById("remoteSourceUrl");
   if (!versionInput || !sourceInput) return;
   versionInput.value = release.version;
   sourceInput.value = asset.browserDownloadUrl;
@@ -301,11 +295,6 @@ function githubReleaseErrorMessage(code) {
 
 export function clearDraftPreview() {
   setValue("appDownloadUrlPreview", "");
-  setValue("r2ObjectPath", "");
-  setValue("localFilePath", "");
-  setPreviewActions(false);
-  const sourcePreview = document.getElementById("cdnProxySourcePreview");
-  if (sourcePreview) sourcePreview.hidden = true;
   const status = document.getElementById("appDownloadPreviewStatus");
   if (status) status.textContent = "保存成功后刷新预览。";
 }
@@ -320,23 +309,14 @@ function validHttpUrl(rawValue, isBase) {
   }
 }
 
-function updateModeFields() {
-  const mode = value("downloadMode") || "direct_url";
-  document.querySelectorAll("[data-download-mode-fields]").forEach(function(section) {
-    section.hidden = section.dataset.downloadModeFields !== mode;
+function updateResourcePanels(mode) {
+  const selectedMode = mode === "managed" ? "managed" : "remote";
+  document.querySelectorAll("[data-resource-panel]").forEach(function(panel) {
+    panel.hidden = panel.dataset.resourcePanel !== selectedMode;
   });
-}
-
-function updateSavedSourcePreview(settings) {
-  const preview = document.getElementById("cdnProxySourcePreview");
-  const link = document.getElementById("cdnProxySourceLink");
-  if (!preview || !link) return;
-  const showSource = settings.downloadMode === "cdn_proxy_url" && Boolean(settings.cdnSourceUrl);
-  preview.hidden = !showSource;
-  if (showSource) {
-    link.href = settings.cdnSourceUrl;
-    link.textContent = settings.cdnSourceUrl;
-  }
+  document.querySelectorAll("[data-resource-mode]").forEach(function(button) {
+    button.setAttribute("aria-pressed", button.dataset.resourceMode === selectedMode ? "true" : "false");
+  });
 }
 
 function setPreviewStatus(settings) {
@@ -345,11 +325,13 @@ function setPreviewStatus(settings) {
   const messages = {
     ready: "已就绪。客户端会直接打开该地址。",
     version_not_configured: "尚未配置最新应用版本。",
-    download_source_incomplete: "当前生效模式缺少必要下载地址。",
+    download_source_incomplete: "当前远程资源缺少源文件 URL。",
     worker_public_url_not_configured: "Worker 公开服务地址未配置，CDN 加速链接不可用。",
     worker_connection_not_configured: "Linux 后端尚未配置现有 Worker 管理连接。",
     worker_sync_required: "Worker 配置尚未同步，CDN 加速链接不可用。",
-    invalid_download_mode: "下载模式无效。",
+    managed_storage_not_configured: "托管存储尚未配置。",
+    managed_migration_pending: "托管资源迁移待完成，现有下载地址仍在使用。",
+    remote_source_conflict: "迁移发现多个不同的远程源地址，请检查后重新保存。",
   };
   if (status) status.textContent = messages[settings.cdnProxyStatus] || "保存后显示客户端实际获得的地址。";
   if (cdnStatus) {

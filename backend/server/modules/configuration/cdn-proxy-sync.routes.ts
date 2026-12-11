@@ -2,8 +2,8 @@ import { ADMIN_CDN_PROXY_SYNC_PATH } from "../../../contracts/admin-api.ts";
 import type { Env } from "../../infrastructure/runtime/env.ts";
 import { json } from "../../infrastructure/http/responses.ts";
 import { plainObject } from "../../shared/values.ts";
-import { normalizePublicBaseUrl } from "./download-link.ts";
-import { writeAppSettings } from "./index.ts";
+import { createDownloadResourceId, normalizePublicBaseUrl } from "./download-link.ts";
+import { readDownloadProxyAuthorization, writeDownloadProxyAuthorization } from "./index.ts";
 import { normalizeCdnProxySyncSettings } from "./settings.domain.ts";
 
 export async function handleAdminCdnProxySync(path: string, request: Request, env: Env) {
@@ -12,18 +12,47 @@ export async function handleAdminCdnProxySync(path: string, request: Request, en
   if (request.method !== "PUT") return null;
   const incoming: unknown = await request.json();
   try {
-    if (!plainObject(incoming) || typeof incoming.syncKey !== "string" || !/^[a-f0-9]{64}$/.test(incoming.syncKey)) {
+    if (!plainObject(incoming) || typeof incoming.enabled !== "boolean" ||
+        typeof incoming.syncKey !== "string" || !/^[a-f0-9]{64}$/.test(incoming.syncKey) ||
+        typeof incoming.expectedSyncKey !== "string" ||
+        (incoming.expectedSyncKey !== "" && !/^[a-f0-9]{64}$/.test(incoming.expectedSyncKey))) {
       throw new Error("invalid_download_proxy_sync");
     }
-    const settings = normalizeCdnProxySyncSettings(incoming);
-    if (settings.downloadMode === "cdn_proxy_url" &&
-        !normalizePublicBaseUrl(env.DOWNLOAD_PROXY_PUBLIC_BASE_URL || "")) {
-      throw new Error("download_proxy_worker_public_url_not_configured");
+    const current = await readDownloadProxyAuthorization(env);
+    if (incoming.syncKey === current.syncKey) return json({ ok: true, syncKey: incoming.syncKey });
+    let authorization;
+    if (incoming.enabled) {
+      const settings = normalizeCdnProxySyncSettings({
+        latestAppVersion: incoming.latestAppVersion,
+        resourceMode: "remote",
+        remoteSourceUrl: incoming.remoteSourceUrl,
+        cdnEnabled: true,
+      });
+      const resourceId = await createDownloadResourceId(settings.latestAppVersion, settings.remoteSourceUrl);
+      if (incoming.resourceId !== resourceId) throw new Error("invalid_download_proxy_sync");
+      if (!normalizePublicBaseUrl(env.DOWNLOAD_PROXY_PUBLIC_BASE_URL || "")) {
+        throw new Error("download_proxy_worker_public_url_not_configured");
+      }
+      authorization = {
+        enabled: true,
+        latestAppVersion: settings.latestAppVersion,
+        remoteSourceUrl: settings.remoteSourceUrl,
+        resourceId,
+        syncKey: incoming.syncKey,
+      };
+    } else {
+      if (incoming.latestAppVersion !== "" || incoming.remoteSourceUrl !== "" || incoming.resourceId !== "") {
+        throw new Error("invalid_download_proxy_sync");
+      }
+      authorization = {
+        enabled: false, latestAppVersion: "", remoteSourceUrl: "", resourceId: "", syncKey: incoming.syncKey,
+      };
     }
-    await writeAppSettings(env, settings);
+    if (incoming.expectedSyncKey !== current.syncKey) throw new Error("download_proxy_sync_conflict");
+    await writeDownloadProxyAuthorization(env, authorization, current.syncKey);
     return json({ ok: true, syncKey: incoming.syncKey });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return json({ ok: false, error: message }, 400);
+    return json({ ok: false, error: message }, message === "download_proxy_sync_conflict" ? 409 : 400);
   }
 }

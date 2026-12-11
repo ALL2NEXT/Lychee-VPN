@@ -99,6 +99,15 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     assert.equal(denied.data.error, "unauthorized");
   });
 
+  await t.test("托管 APK 管理接口受管理员鉴权且 R2 缺失不影响远程功能", async () => {
+    const denied = await call("/local-admin/api/managed-apks", { status: 401 });
+    assert.equal(denied.data.error, "unauthorized");
+    const inventory = await call("/local-admin/api/managed-apks", { admin: true });
+    assert.equal(inventory.data.storage.status, "unconfigured");
+    assert.equal(inventory.data.storage.uploadAvailable, false);
+    assert.deepEqual(inventory.data.files, []);
+  });
+
   await t.test("注册码直接创建邮箱账户，设备同步及密码登录正常", async () => {
     const credentials = { deviceId, email: "user@example.com", password: "test-password-123", brand: "Test", model: "Phone", androidSdk: 35, appVersion: "1.2.0" };
     await call("/api/account/register", { method: "POST", body: credentials, status: 400 });

@@ -1,11 +1,15 @@
-export const APP_DOWNLOAD_MODES = [
-  "direct_url",
-  "cdn_proxy_url",
-  "r2",
-  "local_file",
-] as const;
+export const RESOURCE_MODES = ["remote", "managed"] as const;
+export type ResourceMode = typeof RESOURCE_MODES[number];
+export type DistributionStrategy = "direct" | "cdn_proxy";
+export type StorageBackend = "r2" | "filesystem";
 
-export type AppDownloadMode = typeof APP_DOWNLOAD_MODES[number];
+export interface DownloadProxyAuthorization {
+  enabled: boolean;
+  latestAppVersion: string;
+  remoteSourceUrl: string;
+  resourceId: string;
+  syncKey: string;
+}
 
 export interface Settings {
   websiteUrl: string;
@@ -14,11 +18,14 @@ export interface Settings {
   githubUrl: string;
   telegramUrl: string;
   latestAppVersion: string;
-  downloadMode: AppDownloadMode;
-  directUrl: string;
-  cdnSourceUrl: string;
-  r2BaseUrl: string;
-  localFileBaseUrl: string;
+  resourceMode: ResourceMode;
+  remoteSourceUrl: string;
+  cdnEnabled: boolean;
+  managedResourceKey: string;
+  managedSha256: string;
+  migrationStatus: string;
+  migrationFallbackUrl: string;
+  migrationLegacyJson: string;
   /** Resolved for the client; never persisted in app_update_settings. */
   appDownloadUrl: string;
   registrationEnabled: boolean;
@@ -26,13 +33,15 @@ export interface Settings {
 }
 
 export type AppUpdateSettings = Pick<Settings,
-  "latestAppVersion" | "downloadMode" | "directUrl" | "cdnSourceUrl" | "r2BaseUrl" | "localFileBaseUrl"
->;
+  "latestAppVersion" | "resourceMode" | "remoteSourceUrl" | "cdnEnabled" |
+  "managedResourceKey" | "managedSha256" | "migrationStatus" | "migrationFallbackUrl" | "migrationLegacyJson"
+> & { cdnProxySyncKey?: string };
 
-export type SettingsPatch = Partial<Omit<Settings, "appDownloadUrl">>;
+export type SettingsPatch = Partial<Omit<Settings, "appDownloadUrl" | "migrationStatus" |
+  "migrationFallbackUrl" | "migrationLegacyJson" | "managedSha256">>;
 
 export interface AdminSettings extends Settings {
-  r2ObjectPath: string;
-  localFilePath: string;
+  storageBackend: StorageBackend | "";
+  managedStorageStatus: "configured" | "unconfigured";
   cdnProxyStatus: string;
 }

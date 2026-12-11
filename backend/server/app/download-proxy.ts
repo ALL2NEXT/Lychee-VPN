@@ -1,6 +1,6 @@
 import type { BackendExecutionContext, Env } from "../infrastructure/runtime/env.ts";
 import { proxyCdnDownload } from "../infrastructure/http/cdn-download-proxy.ts";
-import { createDownloadResourceId, normalizePublicBaseUrl, readAppUpdateRecord } from "../modules/configuration/index.ts";
+import { createDownloadResourceId, normalizePublicBaseUrl, readAppUpdateRecord, readDownloadProxyAuthorization } from "../modules/configuration/index.ts";
 import { parsePublicHttpUrl } from "../shared/public-http-url.ts";
 import { APK_FILENAME } from "../shared/apk-branding.ts";
 
@@ -22,14 +22,20 @@ export async function handlePublicApkDownload(request: Request, env: Env, contex
 
   const version = `${match[1]}.${match[2]}.${match[3]}`;
   const resourceId = match[4];
-  const settings = await readAppUpdateRecord(env);
-  if (settings.downloadMode !== "cdn_proxy_url" || settings.latestAppVersion !== version || !settings.cdnSourceUrl) {
-    return new Response(null, { status: 404 });
-  }
+  const [settings, authorization] = await Promise.all([
+    readAppUpdateRecord(env), readDownloadProxyAuthorization(env),
+  ]);
+  const ownRemote = settings.resourceMode === "remote" && settings.cdnEnabled &&
+    settings.latestAppVersion === version && settings.remoteSourceUrl;
+  const proxyRemote = authorization.enabled && authorization.latestAppVersion === version &&
+    authorization.resourceId === resourceId && authorization.remoteSourceUrl;
+  const ownResourceId = ownRemote ? await createDownloadResourceId(version, settings.remoteSourceUrl) : "";
+  const sourceUrl = ownResourceId === resourceId ? settings.remoteSourceUrl : proxyRemote ? authorization.remoteSourceUrl : "";
+  if (!sourceUrl) return new Response(null, { status: 404 });
   let source: URL;
-  try { source = parsePublicHttpUrl(settings.cdnSourceUrl); } catch { return new Response(null, { status: 404 }); }
+  try { source = parsePublicHttpUrl(sourceUrl); } catch { return new Response(null, { status: 404 }); }
   if (source.hash) return new Response(null, { status: 404 });
-  const expectedResourceId = await createDownloadResourceId(version, settings.cdnSourceUrl);
+  const expectedResourceId = await createDownloadResourceId(version, sourceUrl);
   if (resourceId !== expectedResourceId) return new Response(null, { status: 404 });
 
   const publicBaseUrl = normalizePublicBaseUrl(env.DOWNLOAD_PROXY_PUBLIC_BASE_URL || "");

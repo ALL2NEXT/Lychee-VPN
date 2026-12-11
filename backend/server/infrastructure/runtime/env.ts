@@ -1,5 +1,6 @@
 import type { RequestUserIdentity, SystemLogDraft, SystemLogRecordingSettings } from "../../shared/observability.ts";
 import type { Database } from "../storage/contracts.ts";
+import type { ManagedApkStorage } from "../storage/managed-apk.ts";
 
 // Bindings can be absent in local tools; services retain their runtime checks.
 export interface Env {
@@ -14,6 +15,14 @@ export interface Env {
   DOWNLOAD_PROXY_WORKER_ADMIN_URL?: string;
   DOWNLOAD_PROXY_WORKER_ADMIN_TOKEN?: string;
   DOWNLOAD_PROXY_CACHE?: DownloadProxyCache;
+  APK_STORAGE?: ManagedApkStorage;
+  APK_BUCKET?: R2Bucket;
+  APK_STAGING_BUCKET?: R2Bucket;
+  APK_STORAGE_DIR?: string;
+  APK_PUBLIC_BASE_URL?: string;
+  R2_PUBLIC_BASE_URL?: string;
+  APK_SIGNING_CERT_SHA256?: string;
+  APK_MAX_FILE_BYTES?: string;
   runtimePlatform?: RuntimePlatform;
   /** Base64 PKCS#8 RSA private key; provision as a secret, never in the APK. */
   CLIENT_TRANSPORT_PRIVATE_KEY?: string;

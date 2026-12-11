@@ -17,12 +17,11 @@ export function adminApiUrl(path) {
 }
 export function adminErrorMessage(error, fallback) {
   if (error === 'invalid_latest_app_version') return '最新应用版本格式无效，请使用三段式 SemVer，例如 1.0.0';
-  if (error === 'invalid_app_download_url') return '应用下载链接必须是有效的 HTTP 或 HTTPS 地址';
-  if (error === 'invalid_cdn_source_url') return 'CDN 来源必须是无需登录的公网 HTTP 或 HTTPS 文件直链';
-  if (error === 'invalid_download_mode') return '请选择有效的下载模式';
-  if (error === 'invalid_r2_base_url') return '请填写有效的 R2 自定义下载域名，不能使用 r2.dev';
-  if (error === 'invalid_local_file_base_url') return '请填写有效的 Linux 公开下载地址';
-  if (error === 'incomplete_app_update_config') return '当前下载模式的必要配置尚未填写完整';
+  if (error === 'invalid_remote_source_url') return '源文件 URL 必须是有效的 HTTP 或 HTTPS 地址；启用 CDN 时还须可从公网访问';
+  if (error === 'invalid_resource_mode') return '资源来源无效，请刷新管理页后重试';
+  if (error === 'managed_release_required') return '托管资源必须在托管安装包列表中完成校验后发布';
+  if (error === 'incomplete_app_update_config') return '请填写最新版本和源文件 URL';
+  if (error === 'app_update_operation_in_progress') return '托管安装包操作正在进行，请稍后重试';
   if (error === 'download_proxy_worker_public_url_not_configured') return '当前 Worker 未配置可信的公开服务地址，CDN 加速配置未保存';
   if (error === 'download_proxy_worker_not_configured') return 'Linux 后端未配置现有 Worker 的一次性管理连接，CDN 加速配置未保存';
   if (error === 'download_proxy_worker_sync_failed') return '无法同步到现有 Worker，CDN 加速配置未保存；请检查 Worker 连接后重试';

@@ -313,6 +313,51 @@
     .app-update-status.error { color: var(--danger, #b3261e); }
     .app-update-source-preview { margin: 0; overflow-wrap: anywhere; color: var(--muted); font-size: 12px; }
     .app-update-source-preview a { color: var(--blue-ink); }
+    .app-update-heading, .app-update-source-switch, .app-update-preview-actions,
+    .managed-apk-progress-heading, .managed-apk-list-heading { display: flex; align-items: center; gap: 10px; }
+    .app-update-heading, .managed-apk-list-heading { justify-content: space-between; }
+    .app-update-source-switch { flex-wrap: wrap; }
+    .app-update-source-switch > span { color: var(--muted); font-size: 13px; }
+    .app-update-source-switch button[aria-pressed="true"] { color: var(--blue-ink); border-color: var(--blue); background: #eef4ff; }
+    .app-update-current { display: flex; justify-content: space-between; gap: 18px; margin-top: 18px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: #f8fafd; }
+    .app-update-current h4, .managed-apk-list-heading h4 { margin: 0 0 7px; color: var(--ink); font-size: 15px; }
+    .app-update-current p, .managed-apk-list-heading p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+    #currentDistributionUrl { display: inline-block; max-width: min(70vw, 900px); overflow-wrap: anywhere; color: var(--blue-ink); }
+    .app-update-github-tools { display: grid; grid-template-columns: max-content 1fr; gap: 8px 12px; align-items: center; margin-top: 14px; }
+    .app-update-github-tools .app-update-status, .github-release-picker { grid-column: 1 / -1; }
+    .github-release-picker { display: flex; gap: 8px; align-items: center; }
+    .app-update-cdn-toggle { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+    .app-update-cdn-toggle > span:last-child { display: grid; gap: 3px; }
+    .app-update-cdn-toggle small { color: var(--muted); font-size: 12px; }
+    .managed-apk-status-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+    .managed-apk-status-grid > div { display: grid; gap: 6px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: #f8fafd; }
+    .managed-apk-status-grid span { color: var(--muted); font-size: 12px; }
+    .managed-apk-status-grid strong { overflow-wrap: anywhere; color: var(--ink); font-size: 14px; }
+    .managed-migration-notice { margin: 10px 0 0; padding: 10px 12px; color: #7a4d00; background: #fff7e0; border: 1px solid #f4d68b; border-radius: 8px; font-size: 13px; }
+    .managed-apk-upload { display: grid; gap: 8px; place-items: center; margin-top: 16px; padding: 26px 18px; color: var(--ink); background: #f8fafd; border: 1px dashed #9aa8ba; border-radius: 10px; text-align: center; cursor: pointer; }
+    .managed-apk-upload:hover, .managed-apk-upload.drag-over { background: #eef4ff; border-color: var(--blue); }
+    .managed-apk-upload small { max-width: 680px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+    .managed-apk-upload-progress { display: grid; gap: 8px; margin-top: 12px; }
+    .managed-apk-progress-heading { justify-content: space-between; font-size: 13px; }
+    .managed-apk-upload-progress progress { width: 100%; height: 10px; }
+    .managed-apk-list-heading { margin: 22px 0 10px; }
+    .managed-apk-table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: 9px; }
+    .managed-apk-table { width: 100%; min-width: 900px; border-collapse: collapse; font-size: 12px; }
+    .managed-apk-table th, .managed-apk-table td { padding: 10px 9px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+    .managed-apk-table th { color: var(--muted); background: #f6f8fb; font-weight: 600; white-space: nowrap; }
+    .managed-apk-table tr:last-child td { border-bottom: 0; }
+    .managed-apk-table td:first-child { min-width: 100px; }
+    .managed-apk-hash { max-width: 175px; overflow: hidden; text-overflow: ellipsis; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .managed-apk-table td small { display: block; max-width: 240px; margin-top: 4px; color: var(--muted); line-height: 1.45; overflow-wrap: anywhere; }
+    .managed-apk-actions { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+    .managed-apk-actions button, .managed-apk-actions a { min-height: 30px; padding: 4px 8px; font-size: 12px; }
+    .managed-apk-actions a { color: var(--blue-ink); }
+    .managed-apk-badge { display: inline-block; padding: 3px 7px; border-radius: 999px; font-size: 11px; white-space: nowrap; }
+    .managed-apk-badge.verified { color: #176b42; background: #e7f5ec; }
+    .managed-apk-badge.invalid { color: #9b2525; background: #fdecec; }
+    .managed-apk-badge.current { margin-left: 6px; color: #174ea6; background: #e8f0fe; }
+    .danger-text { color: #a42828; }
+    .app-update-status.error { color: var(--danger, #b3261e); }
 
     /* 订阅分组按状态摘要、订阅表头和逐行编辑分层展示。 */
     .tab-panel[data-panel="subscriptions"] { padding: 16px 24px 16px 16px; background: var(--surface-page); }

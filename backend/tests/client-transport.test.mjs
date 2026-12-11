@@ -188,8 +188,8 @@ test("客户端加密传输覆盖账号、查询参数、错误响应和持久�
       appDownloadUrl: "https://download.example.com/latest/lychee-vpn.apk",
     };
     const updateSettings = {
-      latestAppVersion: "2.0.0", downloadMode: "direct_url", directUrl: settings.appDownloadUrl,
-      cdnSourceUrl: "", r2BaseUrl: "", localFileBaseUrl: "",
+      latestAppVersion: "2.0.0", resourceMode: "remote", remoteSourceUrl: settings.appDownloadUrl,
+      cdnEnabled: false,
     };
     const saved = await mf.dispatchFetch("https://worker.test/local-admin/api/state", {
       method: "PUT",
@@ -199,7 +199,7 @@ test("客户端加密传输覆盖账号、查询参数、错误响应和持久�
         settings: updateSettings,
       }),
     });
-    assert.equal(saved.status, 200);
+    assert.equal(saved.status, 200, await saved.clone().text());
 
     const catalog = await seal("/api/client", { authorization: bearer() });
     const available = await open(await send(catalog.packet), catalog.responseKey);

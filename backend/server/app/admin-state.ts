@@ -4,12 +4,11 @@ import { json } from "../infrastructure/http/responses.ts";
 import { normalizeSubscriptionGroups, readAdminSubscriptionCatalog, saveAdminSubscriptions } from "../modules/subscription/index.ts";
 import {
   markAppUpdateWorkerSynchronized, normalizePublicBaseUrl, readAdminAppSettingsRecord,
-  readAppUpdateRecord, writeAppSettings,
+  readAppUpdateRecord, synchronizeDownloadSettingsWithWorker, writeAppSettings,
 } from "../modules/configuration/index.ts";
 import { normalizeSettingsPatch } from "../modules/configuration/policy.ts";
 import { plainObject } from "../shared/values.ts";
 import type { AppUpdateSettings } from "../modules/configuration/index.ts";
-import { synchronizeDownloadSettingsWithWorker } from "./download-proxy-sync.ts";
 
 async function readAdminState(env: Env) {
   const [subscriptions, configuration] = await Promise.all([
@@ -40,7 +39,7 @@ export async function handleAdminState(path: string, request: Request, env: Env)
     }
     if (settings) {
       const updateFieldsPresent = [
-        "latestAppVersion", "downloadMode", "directUrl", "cdnSourceUrl", "r2BaseUrl", "localFileBaseUrl",
+        "latestAppVersion", "resourceMode", "remoteSourceUrl", "cdnEnabled",
       ].some((field) => Object.hasOwn(settings, field));
       let currentUpdate: AppUpdateSettings | null = null;
       let nextUpdate: AppUpdateSettings | null = null;
@@ -49,27 +48,35 @@ export async function handleAdminState(path: string, request: Request, env: Env)
         const current = await readAppUpdateRecord(env);
         currentUpdate = {
           latestAppVersion: current.latestAppVersion,
-          downloadMode: current.downloadMode,
-          directUrl: current.directUrl,
-          cdnSourceUrl: current.cdnSourceUrl,
-          r2BaseUrl: current.r2BaseUrl,
-          localFileBaseUrl: current.localFileBaseUrl,
+          resourceMode: current.resourceMode,
+          remoteSourceUrl: current.remoteSourceUrl,
+          cdnEnabled: current.cdnEnabled,
+          managedResourceKey: current.managedResourceKey,
+          managedSha256: current.managedSha256,
+          migrationStatus: current.migrationStatus,
+          migrationFallbackUrl: current.migrationFallbackUrl,
+          migrationLegacyJson: current.migrationLegacyJson,
+          cdnProxySyncKey: current.cdnProxySyncKey,
         };
         nextUpdate = {
           latestAppVersion: settings.latestAppVersion!,
-          downloadMode: settings.downloadMode!,
-          directUrl: settings.directUrl!,
-          cdnSourceUrl: settings.cdnSourceUrl!,
-          r2BaseUrl: settings.r2BaseUrl!,
-          localFileBaseUrl: settings.localFileBaseUrl!,
+          resourceMode: settings.resourceMode!,
+          remoteSourceUrl: settings.remoteSourceUrl!,
+          cdnEnabled: settings.cdnEnabled!,
+          managedResourceKey: current.managedResourceKey,
+          managedSha256: current.managedSha256,
+          migrationStatus: current.migrationStatus,
+          migrationFallbackUrl: current.migrationFallbackUrl,
+          migrationLegacyJson: current.migrationLegacyJson,
         };
-        if (env.runtimePlatform === "worker" && nextUpdate.downloadMode === "cdn_proxy_url" &&
+        if (nextUpdate.resourceMode !== "remote") throw new Error("managed_release_required");
+        if (env.runtimePlatform === "worker" && nextUpdate.cdnEnabled &&
             !normalizePublicBaseUrl(env.DOWNLOAD_PROXY_PUBLIC_BASE_URL || "")) {
           throw new Error("download_proxy_worker_public_url_not_configured");
         }
         if (env.runtimePlatform !== "worker" &&
-            (currentUpdate.downloadMode === "cdn_proxy_url" || nextUpdate.downloadMode === "cdn_proxy_url")) {
-          syncKey = await synchronizeDownloadSettingsWithWorker(env, nextUpdate);
+            (currentUpdate.cdnEnabled || nextUpdate.cdnEnabled || Boolean(currentUpdate.cdnProxySyncKey))) {
+          syncKey = await synchronizeDownloadSettingsWithWorker(env, nextUpdate, currentUpdate.cdnProxySyncKey || "");
         }
       }
 
@@ -78,7 +85,10 @@ export async function handleAdminState(path: string, request: Request, env: Env)
         if (syncKey) await markAppUpdateWorkerSynchronized(env, syncKey);
       } catch (error) {
         if (syncKey && currentUpdate) {
-          try { await synchronizeDownloadSettingsWithWorker(env, currentUpdate); } catch {}
+          try {
+            const rollbackKey = await synchronizeDownloadSettingsWithWorker(env, currentUpdate, syncKey);
+            await markAppUpdateWorkerSynchronized(env, rollbackKey);
+          } catch {}
         }
         throw error;
       }
