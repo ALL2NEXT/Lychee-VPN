@@ -1,4 +1,4 @@
-import { hasAdminSession } from "../core/session/admin-session.client.js";
+import { getAdminSession, hasAdminSession } from "../core/session/admin-session.client.js";
 import { show } from "../shared/components/status.client.js";
 import { isAdminUserBatchBusy, loadAdminDeviceLoginPolicy, loadAdminUsers } from "../modules/account/index.client.js";
 import { isAdminDeviceBatchBusy, loadAdminDevices } from "../modules/device/index.client.js";
@@ -14,7 +14,7 @@ const ADMIN_PANEL_AUTO_REFRESH_INTERVAL_MS = 30000;
 const ADMIN_PANEL_AUTO_REFRESH_KEY = 'admin.panel-auto-refresh.v1';
 const adminPanelAutoRefreshPreferences = readAdminPanelAutoRefreshPreferences();
 let adminPanelAutoRefreshTimer = null;
-let adminPanelRefreshInFlight = false;
+let adminPanelRefreshInFlight = null;
 
 function readAdminPanelAutoRefreshPreferences() {
   try {
@@ -83,7 +83,8 @@ export async function refreshCurrentAdminPanel(automatic) {
     return false;
   }
 
-  adminPanelRefreshInFlight = true;
+  const session = getAdminSession();
+  adminPanelRefreshInFlight = session;
   if (button) {
     button.disabled = true;
     button.setAttribute('aria-busy', 'true');
@@ -94,15 +95,12 @@ export async function refreshCurrentAdminPanel(automatic) {
     if (refreshed === false) return false;
     return true;
   } catch (error) {
-    if (!automatic) show('当前页面刷新失败：' + ((error && error.message) || '请检查网络'), true);
+    if (!automatic && error?.name !== 'AbortError' && getAdminSession() === session && currentAdminPanelName() === panelName) {
+      show('当前页面刷新失败：' + ((error && error.message) || '请检查网络'), true);
+    }
     return false;
   } finally {
-    adminPanelRefreshInFlight = false;
-    if (button) {
-      button.disabled = false;
-      button.removeAttribute('aria-busy');
-      if (refreshLabel) refreshLabel.textContent = '刷新';
-    }
+    if (adminPanelRefreshInFlight === session) resetPanelRefreshButton();
   }
 }
 export function syncAdminPanelAutoRefresh(panelName) {
@@ -130,4 +128,15 @@ export function setAdminPanelAutoRefresh(enabled) {
 export function stopAdminPanelAutoRefresh() {
   if (adminPanelAutoRefreshTimer) clearInterval(adminPanelAutoRefreshTimer);
   adminPanelAutoRefreshTimer = null;
+  resetPanelRefreshButton();
+}
+
+function resetPanelRefreshButton() {
+  adminPanelRefreshInFlight = null;
+  const button = document.getElementById('dashboardRefreshButton');
+  if (!button) return;
+  button.disabled = false;
+  button.removeAttribute('aria-busy');
+  const label = button.querySelector('[data-dashboard-refresh-label]');
+  if (label) label.textContent = '刷新';
 }

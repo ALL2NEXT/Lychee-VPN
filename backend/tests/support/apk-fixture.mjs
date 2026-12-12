@@ -11,7 +11,7 @@ export function createTestSigner() {
 }
 
 export function makeSignedApk({ versionName = "4.3.1", versionCode = 431, packageName = APK_PACKAGE_NAME, payloadByte = 0x41,
-  payloadSize = 64 * 1024, signerIdentity = createTestSigner() } = {}) {
+  payloadSize = 64 * 1024, signerIdentity = createTestSigner(), signingScheme = 2 } = {}) {
   const { privateKey, subjectPublicKeyInfo, certificate, certificateSha256 } = signerIdentity;
   const manifest = makeBinaryManifest(packageName, versionName, versionCode);
   const entries = [
@@ -65,15 +65,16 @@ export function makeSignedApk({ versionName = "4.3.1", versionCode = 431, packag
   const digestRecord = Buffer.concat([algorithmId, lp(contentDigest)]);
   const digests = lp(digestRecord);
   const certificates = lp(certificate);
-  const signedData = Buffer.concat([lp(digests), lp(certificates), lp(Buffer.alloc(0))]);
+  const sdkRange = signingScheme === 3 ? Buffer.concat([u32(28), u32(0x7fffffff)]) : Buffer.alloc(0);
+  const signedData = Buffer.concat([lp(digests), lp(certificates), sdkRange, lp(Buffer.alloc(0))]);
   const signer = createSign("RSA-SHA256");
   signer.update(signedData);
   signer.end();
   const signatureRecord = Buffer.concat([algorithmId, lp(signer.sign(privateKey))]);
   const signatures = lp(signatureRecord);
-  const signerRecord = Buffer.concat([lp(signedData), lp(signatures), lp(subjectPublicKeyInfo)]);
-  const v2Value = lp(lp(signerRecord));
-  const pairValue = Buffer.concat([u32(0x7109871a), v2Value]);
+  const signerRecord = Buffer.concat([lp(signedData), sdkRange, lp(signatures), lp(subjectPublicKeyInfo)]);
+  const scheme = lp(lp(signerRecord));
+  const pairValue = Buffer.concat([u32(signingScheme === 3 ? 0xf05368c0 : 0x7109871a), scheme]);
   const pair = Buffer.concat([u64(pairValue.length), pairValue]);
   const blockSize = pair.length + 24;
   const magic = Buffer.from("APK Sig Block 42", "ascii");

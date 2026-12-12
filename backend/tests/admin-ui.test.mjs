@@ -79,14 +79,10 @@ function harness(t) {
     button.dataset.resourceMode = mode;
     return button;
   });
+  get("managedApkRows").closest = () => element();
+  get("managedApkUploadProgress").closest = () => element();
   const calls = [];
   let confirmResult = true;
-  let githubReleaseResponse = {
-    version: '4.0.0', htmlUrl: 'https://github.com/ALL2NEXT/Lychee-VPN/releases/tag/v4.0.0',
-    publishedAt: '2026-12-01T00:00:00Z',
-    assets: [{name: 'lychee-vpn.apk', browserDownloadUrl: 'https://github.com/ALL2NEXT/Lychee-VPN/releases/download/v4.0.0/lychee-vpn.apk'}],
-    selectedAsset: {name: 'lychee-vpn.apk', browserDownloadUrl: 'https://github.com/ALL2NEXT/Lychee-VPN/releases/download/v4.0.0/lychee-vpn.apk'},
-  };
   const windowEvents = new Map();
   const documentEvents = new Map();
   const timers = new Map();
@@ -133,7 +129,6 @@ function harness(t) {
       storage: {backend: 'filesystem', status: 'connected', uploadAvailable: true, fileCount: 0, usedBytes: 0, availableBytes: 1000000},
       currentVersion: '', currentResourceKey: '', currentDistributionUrl: '', migrationStatus: '', files: [],
     };
-    if (parsedUrl.pathname.endsWith('/github-release')) return githubReleaseResponse;
     if (parsedUrl.pathname.endsWith('/security/policy') && options.method === 'PUT') {
       securityPolicy = JSON.parse(options.body);
       return securityPolicy;
@@ -215,7 +210,7 @@ function harness(t) {
   const context = vm.createContext({
     confirm: () => true,
     URL,
-    URLSearchParams,
+    URLSearchParams, AbortController, AbortSignal, DOMException, Headers,
     setTimeout(callback) { timers.set(++timerId, callback); return timerId; },
     clearTimeout(id) { timers.delete(id); },
     document: {
@@ -255,6 +250,7 @@ function harness(t) {
     get(id).closest = selector => selector === '.tab-panel[data-panel]' ? panels.get('update-management') : null;
     get(id).dispatchEvent = event => { event.target = get(id); dispatch(event.type, get(id)); return true; };
   }
+  modules.setAdminToken("fixture-admin");
   modules.initializeAdminUsers();
   modules.initializeAdminDeviceLoginPolicy();
   modules.initializeAdminDevices();
@@ -276,10 +272,10 @@ function harness(t) {
     changeUserFilter() { this.dispatchAction('change', 'data-account-action', 'server-filter'); },
     edit(section) {
       dispatch('input', {
+        id: section === 'update-management' ? 'latestAppVersion' : '',
         closest: selector => selector === '.tab-panel[data-panel]' ? panels.get(section) || {dataset: {panel: section}} : null,
       });
     },
-    setGithubReleaseResponse(response) { githubReleaseResponse = response; },
     setConfirmResult(result) { confirmResult = result; },
     async runNextSave() {
       const [id, callback] = timers.entries().next().value;
@@ -640,30 +636,6 @@ test('保存关于页时保留未提交的版本更新草稿', async t => {
   assert.equal(h.panels.get('update-management').dataset.settingsDirty, 'true');
 });
 
-test('资源来源面板切换不自动发布，远程资源表单校验不完整草稿', async t => {
-  const h = harness(t);
-  assert.equal(h.resourcePanels.find(panel => panel.dataset.resourcePanel === 'remote').hidden, false);
-  assert.equal(h.resourcePanels.find(panel => panel.dataset.resourcePanel === 'managed').hidden, true);
-  h.resourceModeButtons.find(button => button.dataset.resourceMode === 'managed').listeners.click();
-  assert.equal(h.resourcePanels.find(panel => panel.dataset.resourcePanel === 'remote').hidden, true);
-  assert.equal(h.resourcePanels.find(panel => panel.dataset.resourcePanel === 'managed').hidden, false);
-  assert.equal(h.modules.hasUnsavedAdminChanges(), false);
-
-  assert.equal(h.modules.validateAppUpdateSettings({
-    latestAppVersion: '2.0.0', remoteSourceUrl: '', cdnEnabled: false,
-  }), 'incomplete_app_update_config');
-  assert.equal(h.modules.validateAppUpdateSettings({
-    latestAppVersion: '2.0.0', remoteSourceUrl: 'javascript:alert(1)', cdnEnabled: false,
-  }), 'invalid_remote_source_url');
-
-  h.get('latestAppVersion').value = '2.0.0';
-  h.get('remoteSourceUrl').value = '';
-  h.edit('update-management');
-  await h.runNextSave();
-  assert.equal(h.calls.some(call => call.method === 'PUT'), false);
-  assert.equal(h.panels.get('update-management').dataset.settingsDirty, 'true');
-});
-
 test('GitHub Release 地址解析支持仓库、Release、标签和 APK 下载地址', () => {
   const parse = harness({after() {}}).modules.parseGithubRepositoryUrl;
   for (const path of [
@@ -681,118 +653,6 @@ test('GitHub Release 地址解析支持仓库、Release、标签和 APK 下载�
   assert.equal(parse('https://files.example.com/app.apk'), null);
   assert.equal(parse('https://github.com/OWNER/REPO/issues'), null);
 });
-
-test('GitHub Release 获取复用管理员 API 和表单草稿修改流程', async t => {
-  const h = harness(t);
-  h.get('latestAppVersion').value = '3.9.0';
-  h.get('remoteSourceUrl').value = '';
-  const button = h.get('fetchGithubRelease');
-  assert.equal(button.disabled, false);
-  await button.listeners.click();
-
-  assert.equal(h.get('latestAppVersion').value, '4.0.0');
-  assert.equal(h.get('remoteSourceUrl').value, 'https://github.com/ALL2NEXT/Lychee-VPN/releases/download/v4.0.0/lychee-vpn.apk');
-  assert.equal(h.modules.hasUnsavedAdminChanges(), true);
-  assert.equal(h.panels.get('update-management').dataset.settingsDirty, 'true');
-  assert.equal(h.get('appDownloadUrlPreview').value, '');
-  const request = h.calls.find(call => new URL(call.url).pathname.endsWith('/github-release'));
-  assert.equal(request.method, 'POST');
-  assert.deepEqual(JSON.parse(request.body), {owner: 'ALL2NEXT', repo: 'Lychee-VPN', preferredAssetName: ''});
-  assert.equal(new URL(request.url).origin, 'https://worker.test');
-  assert.equal(new URL(request.url).pathname, '/local-admin/api/github-release');
-  await h.runNextSave();
-  const saveRequest = h.calls.find(call => new URL(call.url, 'https://worker.test').pathname.endsWith('/state') && call.method === 'PUT');
-  const savedSettings = JSON.parse(saveRequest.body).settings;
-  assert.equal(savedSettings.latestAppVersion, '4.0.0');
-  assert.equal(savedSettings.remoteSourceUrl, 'https://github.com/ALL2NEXT/Lychee-VPN/releases/download/v4.0.0/lychee-vpn.apk');
-  assert.equal(h.panels.get('update-management').dataset.settingsDirty, 'false');
-});
-
-test('多 APK Release 需要管理员选择，版本回退确认取消时不改现有字段', async t => {
-  const h = harness(t);
-  h.get('latestAppVersion').value = '5.0.0';
-  h.get('remoteSourceUrl').value = 'https://files.example.com/existing.apk';
-  h.setGithubReleaseResponse({
-    version: '4.9.0', assets: [
-      {name: 'arm64.apk', browserDownloadUrl: 'https://github.com/o/r/releases/download/v4.9.0/arm64.apk'},
-      {name: 'universal.apk', browserDownloadUrl: 'https://github.com/o/r/releases/download/v4.9.0/universal.apk'},
-    ], selectedAsset: null,
-  });
-  h.get('remoteSourceUrl').value = 'https://github.com/o/r/releases';
-  h.get('remoteSourceUrl').listeners.input();
-  await h.get('fetchGithubRelease').listeners.click();
-  assert.equal(h.get('githubReleaseAssetPicker').hidden, false);
-  assert.equal(h.get('latestAppVersion').value, '5.0.0');
-  h.get('githubReleaseAssetSelect').value = '1';
-  h.get('githubReleaseAssetSelect').listeners.change();
-  h.setConfirmResult(false);
-  h.get('applyGithubReleaseAsset').listeners.click();
-  assert.equal(h.get('latestAppVersion').value, '5.0.0');
-  assert.equal(h.get('remoteSourceUrl').value, 'https://github.com/o/r/releases');
-  assert.equal(h.get('githubReleaseStatus').textContent.includes('已取消'), true);
-});
-
-test('非 GitHub 文件直链禁用自动获取但保留手动编辑能力', t => {
-  const h = harness(t);
-  const input = h.get('remoteSourceUrl');
-  h.modules.fillState({settings: {resourceMode: 'remote', remoteSourceUrl: 'https://files.example.com/saved.apk'}});
-  assert.equal(h.get('fetchGithubRelease').disabled, true);
-  input.value = 'https://files.example.com/app.apk';
-  input.listeners.input();
-  assert.equal(h.get('fetchGithubRelease').disabled, true);
-  assert.match(h.get('githubReleaseHint').textContent, /仍可手动填写直链/);
-  input.value = 'https://files.example.com/other.apk';
-  assert.equal(input.value, 'https://files.example.com/other.apk');
-});
-
-test('GitHub 查询失败时保留现有版本和来源配置', async t => {
-  const h = harness(t);
-  h.setGithubReleaseResponse({ok: false, error: 'github_release_apk_not_found'});
-  h.get('latestAppVersion').value = '3.2.1';
-  h.get('remoteSourceUrl').value = 'https://github.com/ALL2NEXT/Lychee-VPN/releases';
-  await h.get('fetchGithubRelease').listeners.click();
-  assert.equal(h.get('latestAppVersion').value, '3.2.1');
-  assert.equal(h.get('remoteSourceUrl').value, 'https://github.com/ALL2NEXT/Lychee-VPN/releases');
-  assert.match(h.get('githubReleaseStatus').textContent, /没有 APK 附件/);
-});
-
-test('GitHub 查询加载期间禁用重复请求', async t => {
-  const h = harness(t);
-  let finishRequest;
-  h.setGithubReleaseResponse(new Promise(resolve => { finishRequest = resolve; }));
-  const button = h.get('fetchGithubRelease');
-  const pending = button.listeners.click();
-  assert.equal(button.disabled, true);
-  assert.equal(button.textContent, '正在获取…');
-  await button.listeners.click();
-  assert.equal(h.calls.filter(call => new URL(call.url).pathname.endsWith('/github-release')).length, 1);
-  finishRequest({
-    version: '4.0.0', assets: [{name: 'lychee-vpn.apk', browserDownloadUrl: 'https://github.com/o/r/releases/download/v4/lychee-vpn.apk'}],
-    selectedAsset: {name: 'lychee-vpn.apk', browserDownloadUrl: 'https://github.com/o/r/releases/download/v4/lychee-vpn.apk'},
-  });
-  await pending;
-  assert.equal(button.disabled, false);
-});
-
-test('获取期间原始地址被修改时丢弃过期结果', async t => {
-  const h = harness(t);
-  let finishRequest;
-  h.get('latestAppVersion').value = '3.0.0';
-  h.get('remoteSourceUrl').value = 'https://github.com/first/repo/releases';
-  h.setGithubReleaseResponse(new Promise(resolve => { finishRequest = resolve; }));
-  const pending = h.get('fetchGithubRelease').listeners.click();
-  h.get('remoteSourceUrl').value = 'https://github.com/second/repo/releases';
-  h.get('remoteSourceUrl').listeners.input();
-  finishRequest({
-    version: '4.0.0', assets: [{name: 'app.apk', browserDownloadUrl: 'https://github.com/o/r/releases/download/v4/app.apk'}],
-    selectedAsset: {name: 'app.apk', browserDownloadUrl: 'https://github.com/o/r/releases/download/v4/app.apk'},
-  });
-  await pending;
-  assert.equal(h.get('latestAppVersion').value, '3.0.0');
-  assert.equal(h.get('remoteSourceUrl').value, 'https://github.com/second/repo/releases');
-  assert.match(h.get('githubReleaseStatus').textContent, /地址在获取过程中已更改/);
-});
-
 
 test('离开提示只检查未保存的设置', t => {
   const h = harness(t);

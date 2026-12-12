@@ -391,7 +391,7 @@ CREATE INDEX idx_api_rate_limits_mb_expiry
     ON api_rate_limits_mb(expires_at);
 
 INSERT INTO app_schema_mb (component, version, applied_at)
-VALUES ('users', 42, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+VALUES ('users', 44, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
 
 CREATE TABLE IF NOT EXISTS app_display_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -409,6 +409,7 @@ CREATE TABLE IF NOT EXISTS app_update_settings (
     resource_mode TEXT NOT NULL DEFAULT 'remote'
       CHECK (resource_mode IN ('remote', 'managed')),
     remote_source_url TEXT NOT NULL DEFAULT '',
+    remote_app_version TEXT NOT NULL DEFAULT '',
     cdn_enabled INTEGER NOT NULL DEFAULT 0 CHECK (cdn_enabled IN (0, 1)),
     managed_resource_key TEXT NOT NULL DEFAULT '',
     managed_sha256 TEXT NOT NULL DEFAULT '',
@@ -416,6 +417,7 @@ CREATE TABLE IF NOT EXISTS app_update_settings (
     migration_fallback_url TEXT NOT NULL DEFAULT '',
     migration_legacy_json TEXT NOT NULL DEFAULT '',
     cdn_proxy_sync_key TEXT NOT NULL DEFAULT '',
+    cdn_proxy_pending_sync_key TEXT NOT NULL DEFAULT '',
     managed_operation_lock TEXT NOT NULL DEFAULT '',
     managed_operation_expires_at INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL DEFAULT ''

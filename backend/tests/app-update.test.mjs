@@ -1,8 +1,9 @@
+import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openSqliteDatabase } from "../server/entry/linux/storage.ts";
-import { initializeUserSchemaDatabase } from "../server/infrastructure/storage/user-schema.ts";
-import { writeAppSettings } from "../server/modules/configuration/index.ts";
+import { initializeUserSchemaDatabase, readUserSchemaVersion } from "../server/infrastructure/storage/user-schema.ts";
+import { readAppUpdateRecord, writeAppSettings } from "../server/modules/configuration/index.ts";
 import { normalizeAppUpdateSettings, normalizeSettings, normalizeSettingsPatch } from "../server/modules/configuration/settings.domain.ts";
 import { handleAppUpdate } from "../server/app/client-configuration.ts";
 import { createDownloadResourceId, resolveFinalDownloadUrl } from "../server/modules/configuration/download-link.ts";
@@ -113,5 +114,35 @@ test("schema v43 migrates each v42 source mode and preserves conflicting or pend
     } else if (entry.expectedStatus) {
       assert.equal(row.legacy.includes(entry.cdn), true);
     }
+  }
+});
+
+test("v44 SQL and the Linux migration preserve existing releases, active configuration and expired leases", async (t) => {
+  const sql = await readFile(new URL("../migrations/users/0034_app_update_release_state.sql", import.meta.url), "utf8");
+  for (const [platform, mode] of [["worker SQL", "remote"], ["linux migration", "managed"]]) {
+    const USERS_DB = openSqliteDatabase(":memory:");
+    t.after(() => USERS_DB.close());
+    await initializeUserSchemaDatabase(USERS_DB);
+    USERS_DB.database.exec(`
+      ALTER TABLE app_update_settings DROP COLUMN remote_app_version;
+      ALTER TABLE app_update_settings DROP COLUMN cdn_proxy_pending_sync_key;
+      UPDATE app_schema_mb SET version = 43 WHERE component = 'users';
+    `);
+    await USERS_DB.prepare(`UPDATE app_update_settings SET latest_app_version = '4.3.1', resource_mode = ?,
+      remote_source_url = ?, cdn_enabled = ?, managed_resource_key = ?, managed_operation_lock = 'old-lease',
+      managed_operation_expires_at = 1, cdn_proxy_sync_key = 'previous-sync' WHERE id = 1`)
+      .bind(mode, mode === "remote" ? downloadUrl : "", Number(mode === "remote"), mode === "managed" ? "v4.3.1/lychee-vpn.apk" : "").run();
+    if (platform === "worker SQL") USERS_DB.database.exec(sql);
+    else await initializeUserSchemaDatabase(USERS_DB);
+    const row = await readAppUpdateRecord({ USERS_DB });
+    assert.equal(await readUserSchemaVersion(USERS_DB), 44);
+    assert.equal(row.latestAppVersion, "4.3.1");
+    assert.equal(row.resourceMode, mode);
+    assert.equal(row.remoteAppVersion, mode === "remote" ? "4.3.1" : "");
+    assert.equal(row.remoteSourceUrl, mode === "remote" ? downloadUrl : "");
+    assert.equal(row.cdnEnabled, mode === "remote");
+    assert.equal(row.managedResourceKey, mode === "managed" ? "v4.3.1/lychee-vpn.apk" : "");
+    assert.equal(row.cdnProxySyncKey, "previous-sync");
+    assert.equal(row.pendingSyncKey, "");
   }
 });

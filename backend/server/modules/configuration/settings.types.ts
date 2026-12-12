@@ -41,6 +41,7 @@ export type SettingsPatch = Partial<Omit<Settings, "appDownloadUrl" | "migration
   "migrationFallbackUrl" | "migrationLegacyJson" | "managedSha256">>;
 
 export interface AdminSettings extends Settings {
+  remoteAppVersion: string;
   storageBackend: StorageBackend | "";
   managedStorageStatus: "configured" | "unconfigured";
   cdnProxyStatus: string;

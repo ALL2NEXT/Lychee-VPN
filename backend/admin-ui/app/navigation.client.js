@@ -1,6 +1,7 @@
 import { show } from "../shared/components/status.client.js";
 import { openAdminDeviceLoginPolicy, openAdminUsers } from "../modules/account/index.client.js";
 import { loadAdminDevices } from "../modules/device/index.client.js";
+import { setAppUpdatePageActive } from "../modules/configuration/index.client.js";
 import { openVipCodes } from "../modules/membership/index.client.js";
 import { loadClientSecurityReports } from "../modules/security/index.client.js";
 import { loadSystemLogRecordingSettings, openSystemLogs } from "../modules/system-log/index.client.js";
@@ -72,6 +73,7 @@ export function activateTab(name) {
   document.querySelectorAll('.tab-panel').forEach(function(panel) {
     panel.classList.toggle('active', panel.dataset.panel === name);
   });
+  setAppUpdatePageActive(name === 'update-management');
   syncAdminPanelAutoRefresh(name);
   if (name === 'users') {
     openAdminUsers();

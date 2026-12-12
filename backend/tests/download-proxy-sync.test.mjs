@@ -4,7 +4,7 @@ import { openSqliteDatabase } from "../server/entry/linux/storage.ts";
 import { initializeUserSchemaDatabase } from "../server/infrastructure/storage/user-schema.ts";
 import { isAdmin } from "../server/infrastructure/http/admin-access.ts";
 import { createDownloadResourceId, createDownloadSyncKey } from "../server/modules/configuration/download-link.ts";
-import { readAppUpdateRecord, readDownloadProxyAuthorization, writeAppSettings } from "../server/modules/configuration/index.ts";
+import { readAppUpdateRecord, readDownloadProxyAuthorization, saveAdminAppSettings, writeAppSettings } from "../server/modules/configuration/index.ts";
 import { handleAdminCdnProxySync } from "../server/modules/configuration/cdn-proxy-sync.routes.ts";
 import { ADMIN_CDN_PROXY_SYNC_PATH } from "../contracts/admin-api.ts";
 import { synchronizeDownloadSettingsWithWorker } from "../server/modules/configuration/download-proxy-sync.application.ts";
@@ -94,4 +94,65 @@ test("Worker sync route authorizes minimal Linux proxy state without overwriting
     body: JSON.stringify({ enabled: false, latestAppVersion: "", remoteSourceUrl: "", resourceId: "", expectedSyncKey: syncKey, syncKey: "f".repeat(64) }),
   }), env);
   assert.equal(conflict.status, 409);
+});
+
+test("an interrupted Linux save journals the Worker authorization and the next save reconciles it", async (t) => {
+  const linux = openSqliteDatabase(":memory:");
+  const worker = openSqliteDatabase(":memory:");
+  t.after(() => { linux.close(); worker.close(); });
+  await Promise.all([initializeUserSchemaDatabase(linux), initializeUserSchemaDatabase(worker)]);
+
+  let failCommit = false;
+  let failCompensation = false;
+  const USERS_DB = {
+    prepare(sql) {
+      if (failCommit && sql.includes("SET latest_app_version = ?, resource_mode = 'remote'")) {
+        return { bind: () => ({ run() { throw new Error("simulated_linux_write_failure"); } }) };
+      }
+      return linux.prepare(sql);
+    },
+    batch: linux.batch.bind(linux),
+  };
+  const env = {
+    USERS_DB, runtimePlatform: "linux", DOWNLOAD_PROXY_PUBLIC_BASE_URL: PUBLIC_BASE_URL,
+    DOWNLOAD_PROXY_WORKER_ADMIN_URL: WORKER_ADMIN_URL, DOWNLOAD_PROXY_WORKER_ADMIN_TOKEN: "worker-admin-token",
+  };
+  const authorizations = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const data = JSON.parse(init.body);
+    authorizations.push(data.latestAppVersion);
+    assert.equal(init.headers.authorization, "Bearer worker-admin-token");
+    if (failCompensation && data.latestAppVersion === settings.latestAppVersion) throw new Error("simulated_connection_loss");
+    return handleAdminCdnProxySync(ADMIN_CDN_PROXY_SYNC_PATH, new Request(url, init), {
+      USERS_DB: worker, runtimePlatform: "worker", DOWNLOAD_PROXY_PUBLIC_BASE_URL: PUBLIC_BASE_URL,
+    });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  await saveAdminAppSettings(env, settings);
+  failCommit = true;
+  failCompensation = true;
+  await assert.rejects(saveAdminAppSettings(env, { ...settings, latestAppVersion: "4.0.0" }), /simulated_linux_write_failure/);
+  const interrupted = await readAppUpdateRecord(env);
+  const workerAfterFailure = await readDownloadProxyAuthorization({ USERS_DB: worker });
+  assert.equal(interrupted.latestAppVersion, settings.latestAppVersion);
+  assert.equal(workerAfterFailure.latestAppVersion, "4.0.0");
+  assert.equal(interrupted.pendingSyncKey, workerAfterFailure.syncKey);
+
+  failCommit = false;
+  failCompensation = false;
+  await saveAdminAppSettings(env, { ...settings, latestAppVersion: "4.0.1" });
+  const saved = await readAppUpdateRecord(env);
+  const synchronized = await readDownloadProxyAuthorization({ USERS_DB: worker });
+  assert.deepEqual(authorizations, ["3.4.5", "4.0.0", "3.4.5", "3.4.5", "4.0.1"]);
+  assert.equal(saved.pendingSyncKey, "");
+  assert.equal(saved.latestAppVersion, "4.0.1");
+  assert.equal(saved.cdnProxySyncKey, synchronized.syncKey);
+
+  await saveAdminAppSettings(env, { ...settings, latestAppVersion: "4.0.1", cdnEnabled: false });
+  assert.equal((await readDownloadProxyAuthorization({ USERS_DB: worker })).enabled, false);
+  globalThis.fetch = async () => { throw new Error("Worker should not be called for a direct download"); };
+  await saveAdminAppSettings(env, { ...settings, latestAppVersion: "4.0.2", cdnEnabled: false });
+  assert.equal((await readAppUpdateRecord(env)).latestAppVersion, "4.0.2");
 });

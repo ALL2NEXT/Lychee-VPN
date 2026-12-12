@@ -4,352 +4,403 @@ import { APK_FILENAME } from "../../shared/apk-branding.ts";
 
 const MAX_REDIRECTS = 5;
 const CONNECT_TIMEOUT_MS = 15_000;
+const IDLE_TIMEOUT_MS = 20_000;
+const CACHE_WRITE_STALL_MS = 2_000;
 const MAX_CACHE_SECONDS = 86_400;
 const MAX_CACHE_BYTES = 512 * 1024 * 1024;
+const CACHE_STATUS = "x-lychee-cache";
+const CACHE_EXPIRY = "x-lychee-cache-expires";
 const APK_CONTENT_TYPE = "application/vnd.android.package-archive";
 const RESPONSE_HEADERS = [
   "content-type", "content-length", "content-range", "etag", "last-modified", "accept-ranges",
-  "cache-control", "expires", "vary",
+  "cache-control", "expires", "vary", "age", "date",
 ];
 
 interface ProxyDependencies {
   fetch: typeof fetch;
   cache?: DownloadProxyCache;
   now: () => number;
+  idleTimeoutMs: number;
+  cacheWriteTimeoutMs: number;
 }
 
-interface RangeSpec {
-  start: number;
-  end: number;
-  total: number;
-}
-
-interface CachePolicy {
-  ttlSeconds: number;
-  cacheable: boolean;
-}
+type RangeSpec = { start: number; end: number; total: number };
+type CacheStatus = "HIT" | "MISS" | "BYPASS";
 
 export async function proxyCdnDownload(
-  request: Request,
-  sourceUrl: string,
-  cacheKeyUrl: string,
-  publicBaseUrl: string,
-  env: Env,
-  context?: BackendExecutionContext,
-  dependencies: Partial<ProxyDependencies> = {},
+  request: Request, sourceUrl: string, cacheKeyUrl: string, publicBaseUrl: string, env: Env,
+  context?: BackendExecutionContext, dependencies: Partial<ProxyDependencies> = {},
 ) {
   if (request.method !== "GET" && request.method !== "HEAD") return jsonError(405, "method_not_allowed");
 
-  const cacheKey = new Request(cacheKeyUrl, { method: "GET" });
+  const cacheKey = new Request(cacheKeyUrl);
   const cache = dependencies.cache || env.DOWNLOAD_PROXY_CACHE;
+  const now = dependencies.now || Date.now;
+  const rangeHeader = request.method === "GET" ? request.headers.get("range") : null;
+  const ifRange = rangeHeader ? request.headers.get("if-range") : null;
   if (cache) {
-    try {
-      const cached = await cache.match(cacheKey);
-      if (cached?.status === 200 && cached.body) {
-        const cacheResponse = serveCachedResponse(request, cached);
-        if (cacheResponse) return cacheResponse;
-      }
-    } catch {
-      // Cache failures do not block the streamed origin response.
-    }
+    const cached = await readCache(cache, cacheKey, rangeHeader, ifRange, request.method, now()).catch(() => null);
+    if (cached) return cached;
   }
 
+  const upstreamAbort = new AbortController();
+  const signal = AbortSignal.any([upstreamAbort.signal, request.signal]);
   const fetcher = dependencies.fetch || fetch;
-  const now = dependencies.now || Date.now;
-  const fetched = await fetchFollowingRedirects(request, sourceUrl, publicBaseUrl, fetcher, now);
+  let effectiveRange = rangeHeader;
+  let fetched = await fetchFollowingRedirects(sourceUrl, publicBaseUrl, request.method, rangeHeader, ifRange, fetcher, now, signal, upstreamAbort);
   if (fetched instanceof Response) return fetched;
-  const { response: upstream, finalUrl, signedExpiry, unknownSignedExpiry } = fetched;
-
+  if ([206, 416].includes(fetched.response.status) && ifRange && !ifRangeMatches(ifRange, fetched.response.headers)) {
+    cancelBody(fetched.response.body);
+    effectiveRange = null;
+    fetched = await fetchFollowingRedirects(sourceUrl, publicBaseUrl, request.method, null, null, fetcher, now, signal, upstreamAbort);
+    if (fetched instanceof Response) return fetched;
+  }
+  const { response: upstream, signedExpiry, unknownSignedExpiry } = fetched;
   if (upstream.status === 416) {
-    return new Response(null, { status: 416, headers: selectHeaders(upstream.headers, true) });
+    cancelBody(upstream.body);
+    const headers = selectHeaders(upstream.headers);
+    headers.delete("content-length");
+    headers.set(CACHE_STATUS, "BYPASS");
+    return new Response(null, { status: 416, headers });
   }
   if (upstream.status !== 200 && upstream.status !== 206) {
-    await cancelBody(upstream.body);
+    cancelBody(upstream.body);
     return jsonError(upstream.status >= 400 && upstream.status < 600 ? upstream.status : 502, "upstream_download_unavailable");
   }
-  if (isHtml(upstream.headers.get("content-type"))) {
-    await cancelBody(upstream.body);
+  if (/(?:text\/html|application\/xhtml\+xml)/i.test(upstream.headers.get("content-type") || "")) {
+    cancelBody(upstream.body);
     return jsonError(502, "upstream_did_not_return_a_file");
   }
-  if (upstream.status === 206 && !validContentRange(upstream.headers.get("content-range"))) {
-    await cancelBody(upstream.body);
+  const encoding = upstream.headers.get("content-encoding");
+  if (encoding && encoding.toLowerCase() !== "identity") {
+    cancelBody(upstream.body);
+    return jsonError(502, "upstream_invalid_content_encoding");
+  }
+
+  let length = contentLength(upstream.headers);
+  const range = upstream.status === 206 ? contentRange(upstream.headers) : null;
+  if (upstream.status === 206 && (!range || !effectiveRange ||
+      !sameRange(range, parseByteRange(effectiveRange, range.total)) ||
+      (length !== null && length !== range.end - range.start + 1))) {
+    cancelBody(upstream.body);
     return jsonError(502, "upstream_invalid_range_response");
   }
-
-  let body = upstream.body;
-  const contentRangeStart = upstream.status === 206
-    ? Number(/^bytes\s+(\d+)-/i.exec(upstream.headers.get("content-range") || "")?.[1])
-    : 0;
-  if (request.method === "GET" && body && (upstream.status === 200 || contentRangeStart === 0)) {
-    const peeked = await peekBody(body, 2);
-    body = peeked.stream;
-    if (!peeked.prefix || peeked.prefix[0] !== 0x50 || peeked.prefix[1] !== 0x4b) {
-      await cancelBody(body);
-      return jsonError(502, "upstream_did_not_return_an_apk");
-    }
-  } else if (request.method === "GET" && !body) {
-    return jsonError(502, "upstream_did_not_return_a_file");
-  }
-
+  if (range) length = range.end - range.start + 1;
   const headers = selectHeaders(upstream.headers);
   headers.set("content-type", APK_CONTENT_TYPE);
-  headers.set("content-disposition", `attachment; filename="${APK_FILENAME}"`);
-  headers.set("accept-ranges", "bytes");
-  const response = new Response(request.method === "HEAD" ? null : body, {
-    status: upstream.status,
-    statusText: upstream.statusText,
-    headers,
-  });
-
-  if (request.method === "GET" && upstream.status === 200 && cache && response.body) {
-    const policy = cachePolicy(upstream.headers, finalUrl, signedExpiry, unknownSignedExpiry, now());
-    const lengthText = upstream.headers.get("content-length");
-    const knownLength = lengthText && /^\d+$/.test(lengthText) ? Number(lengthText) : null;
-    const vary = upstream.headers.get("vary") || "";
-    if (policy.cacheable && policy.ttlSeconds > 0 && knownLength !== null &&
-        knownLength <= MAX_CACHE_BYTES && vary.trim() !== "*") {
-      const cacheHeaders = new Headers(response.headers);
-      cacheHeaders.set("cache-control", `public, max-age=${policy.ttlSeconds}`);
-      cacheHeaders.delete("vary");
-      const cacheResponse = new Response(response.clone().body, {
-        status: 200,
-        headers: cacheHeaders,
-      });
-      const cacheWrite = cache.put(cacheKey, cacheResponse).catch(() => undefined);
-      if (context) context.waitUntil(cacheWrite);
-      else void cacheWrite;
-      response.headers.set("cache-control", `public, max-age=${policy.ttlSeconds}`);
-    }
+  headers.set("content-disposition", 'attachment; filename="' + APK_FILENAME + '"');
+  if (range) headers.set("accept-ranges", "bytes");
+  else headers.delete("content-range");
+  if (length !== null) headers.set("content-length", String(length));
+  else headers.delete("content-length");
+  headers.set(CACHE_STATUS, "BYPASS");
+  headers.set("cache-control", "no-store");
+  if (request.method === "HEAD") {
+    cancelBody(upstream.body);
+    return new Response(null, { status: upstream.status, headers });
   }
-  return response;
+  if (!upstream.body) return jsonError(502, "upstream_did_not_return_a_file");
+
+  const source = readDownload(upstream.body, signal, upstreamAbort, dependencies.idleTimeoutMs ?? IDLE_TIMEOUT_MS);
+  const prefix: Uint8Array[] = [];
+  const sniffBytes = range?.start ? 0 : length === 1 && range ? 1 : 2;
+  try {
+    const magic: number[] = [];
+    while (magic.length < sniffBytes) {
+      const item = await source.read();
+      if (item.done) break;
+      if (!item.value.byteLength) continue;
+      prefix.push(item.value);
+      for (const byte of item.value.subarray(0, sniffBytes - magic.length)) magic.push(byte);
+    }
+    if ((sniffBytes >= 1 && magic[0] !== 0x50) || (sniffBytes === 2 && magic[1] !== 0x4b)) {
+      source.cancel();
+      return jsonError(502, "upstream_did_not_return_an_apk");
+    }
+  } catch {
+    source.cancel();
+    return request.signal.aborted ? jsonError(499, "client_cancelled")
+      : upstreamAbort.signal.aborted ? jsonError(504, "upstream_idle_timeout") : jsonError(502, "upstream_connection_failed");
+  }
+
+  const time = now();
+  const ttl = cacheLifetime(upstream.headers, signedExpiry, unknownSignedExpiry, time);
+  const cacheWrite = cache && upstream.status === 200 && ttl > 0 && length !== null && length <= MAX_CACHE_BYTES
+    ? startCacheWrite(cache, cacheKey, headers, length, time, ttl, dependencies.cacheWriteTimeoutMs ?? CACHE_WRITE_STALL_MS, context)
+    : undefined;
+  if (cacheWrite) headers.set(CACHE_STATUS, "MISS");
+  const body = transferDownload(source, prefix, length, cacheWrite);
+  return new Response(withKnownLength(body, length), { status: upstream.status, headers });
+}
+
+async function readCache(
+  cache: DownloadProxyCache, key: Request, rangeHeader: string | null, ifRange: string | null, method: string, now: number,
+) {
+  const full = await cache.match(key);
+  if (!full) return null;
+  const total = contentLength(full.headers);
+  const expiry = Number(full.headers.get(CACHE_EXPIRY));
+  if (full.status !== 200 || total === null || !full.body || expiry <= now) {
+    cancelBody(full.body);
+    return null;
+  }
+  if (!rangeHeader || (ifRange && !ifRangeMatches(ifRange, full.headers))) {
+    return serveCached(full, method, total);
+  }
+  cancelBody(full.body);
+  const wanted = parseByteRange(rangeHeader, total);
+  if (wanted === "invalid") return null;
+  if (wanted === "unsatisfiable") {
+    return new Response(null, { status: 416, headers: {
+      "content-range": "bytes */" + total, "accept-ranges": "bytes", [CACHE_STATUS]: "HIT",
+    } });
+  }
+  const ranged = await cache.match(new Request(key, { headers: { range: rangeHeader } }));
+  if (!ranged) return null;
+  if (ranged.status !== 206 || !sameRange(contentRange(ranged.headers), wanted) ||
+      ranged.headers.get(CACHE_EXPIRY) !== full.headers.get(CACHE_EXPIRY) ||
+      ranged.headers.get("etag") !== full.headers.get("etag")) {
+    cancelBody(ranged.body);
+    return null;
+  }
+  return serveCached(ranged, method, wanted.end - wanted.start + 1);
+}
+
+function serveCached(cached: Response, method: string, length: number) {
+  const headers = new Headers(cached.headers);
+  headers.delete(CACHE_EXPIRY);
+  headers.set(CACHE_STATUS, "HIT");
+  headers.set("content-length", String(length));
+  // The Cache API retains the remaining lifetime internally.
+  headers.set("cache-control", "no-store");
+  if (method === "HEAD") cancelBody(cached.body);
+  const body = method === "HEAD" || !cached.body ? null : withKnownLength(cached.body, length);
+  return new Response(body, { status: cached.status, headers });
+}
+
+function startCacheWrite(
+  cache: DownloadProxyCache, key: Request, headers: Headers, length: number,
+  now: number, ttl: number, stallMs: number, context?: BackendExecutionContext,
+) {
+  const branch = typeof FixedLengthStream === "undefined" ? new TransformStream<Uint8Array, Uint8Array>() : new FixedLengthStream(length);
+  const writer = branch.writable.getWriter();
+  const storedHeaders = new Headers(headers);
+  storedHeaders.delete(CACHE_STATUS);
+  storedHeaders.delete("vary");
+  storedHeaders.set(CACHE_EXPIRY, String(now + ttl * 1000));
+  storedHeaders.set("cache-control", "public, max-age=" + ttl);
+
+  let active = true;
+  let detachWrite: (() => void) | undefined;
+  function stop(reason?: unknown) {
+    if (!active) return;
+    active = false;
+    detachWrite?.();
+    if (!branch.readable.locked) cancelBody(branch.readable);
+    void writer.abort(reason).catch(() => undefined);
+  }
+  const put = Promise.resolve().then(() =>
+    cache.put(key, new Response(branch.readable, { status: 200, headers: storedHeaders })),
+  ).then(() => { active = false; detachWrite?.(); }, stop);
+  context?.waitUntil(put);
+
+  return {
+    async write(chunk: Uint8Array) {
+      if (!active) return;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          writer.write(chunk),
+          new Promise<void>((resolve, reject) => {
+            detachWrite = resolve;
+            timer = setTimeout(() => reject(new Error("cdn_cache_write_stalled")), stallMs);
+          }),
+        ]);
+      } catch (error) {
+        stop(error);
+      } finally {
+        clearTimeout(timer);
+        detachWrite = undefined;
+      }
+    },
+    close() {
+      if (active) void writer.close().catch(stop);
+    },
+    stop,
+  };
+}
+
+function transferDownload(
+  source: ReturnType<typeof readDownload>, prefix: Uint8Array[], length: number | null,
+  cacheWrite?: ReturnType<typeof startCacheWrite>,
+) {
+  let sent = 0;
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        let bytes = prefix.shift();
+        if (!bytes) {
+          const result = await source.read();
+          if (result.done) {
+            if (length !== null && sent !== length) throw new Error("upstream_download_incomplete");
+            cacheWrite?.close();
+            controller.close();
+            return;
+          }
+          bytes = result.value;
+        }
+        sent += bytes.byteLength;
+        if (length !== null && sent > length) throw new Error("upstream_download_length_mismatch");
+        controller.enqueue(bytes);
+        await cacheWrite?.write(bytes);
+      } catch (error) {
+        cacheWrite?.stop(error);
+        controller.error(error);
+        source.cancel(error);
+      }
+    },
+    cancel(reason) { cacheWrite?.stop(reason); source.cancel(reason); },
+  }, { highWaterMark: 0 });
+}
+
+function withKnownLength(stream: ReadableStream<Uint8Array>, length: number | null) {
+  if (length === null || typeof FixedLengthStream === "undefined") return stream;
+  const fixed = new FixedLengthStream(length);
+  void stream.pipeTo(fixed.writable).catch(() => undefined);
+  return fixed.readable;
+}
+
+function readDownload(body: ReadableStream<Uint8Array>, signal: AbortSignal, upstreamAbort: AbortController, idleMs: number) {
+  const reader = body.getReader();
+  let closed = false;
+  function close() {
+    closed = true;
+    signal.removeEventListener("abort", onAbort);
+    reader.releaseLock();
+  }
+  function cancel(reason?: unknown) {
+    if (closed) return;
+    closed = true;
+    signal.removeEventListener("abort", onAbort);
+    if (!upstreamAbort.signal.aborted) upstreamAbort.abort(reason);
+    void reader.cancel(reason).catch(() => undefined).finally(() => reader.releaseLock());
+  }
+  const onAbort = () => cancel(signal.reason);
+  if (signal.aborted) onAbort();
+  else signal.addEventListener("abort", onAbort, { once: true });
+  return {
+    async read() {
+      signal.throwIfAborted();
+      if (closed) return { done: true } as const;
+      const timeout = setTimeout(() => upstreamAbort.abort(new Error("upstream_idle_timeout")), idleMs);
+      try {
+        const result = await reader.read();
+        signal.throwIfAborted();
+        if (result.done) close();
+        return result;
+      } finally { clearTimeout(timeout); }
+    },
+    cancel,
+  };
 }
 
 async function fetchFollowingRedirects(
-  request: Request,
-  sourceUrl: string,
-  publicBaseUrl: string,
-  fetcher: typeof fetch,
-  now: () => number,
+  sourceUrl: string, publicBaseUrl: string, method: string, range: string | null, ifRange: string | null,
+  fetcher: typeof fetch, now: () => number, signal: AbortSignal, controller: AbortController,
 ) {
   let current: URL;
   try { current = parsePublicHttpUrl(sourceUrl); } catch { return jsonError(400, "invalid_download_source"); }
   const visited = new Set<string>();
-  let redirects = 0;
-  let earliestSignedExpiry: number | null = null;
+  const headers = new Headers({ "accept-encoding": "identity" });
+  if (range) headers.set("range", range);
+  if (ifRange) headers.set("if-range", ifRange);
+  let signedExpiry: number | null = null;
   let unknownSignedExpiry = false;
-  const controller = new AbortController();
-  const onClientAbort = () => controller.abort(request.signal.reason);
-  if (request.signal.aborted) controller.abort(request.signal.reason);
-  else request.signal.addEventListener("abort", onClientAbort, { once: true });
 
-  try {
-    while (true) {
-      if (isSelfDownloadUrl(current, publicBaseUrl)) return jsonError(400, "download_proxy_loop_rejected");
-      if (visited.has(current.href)) return jsonError(502, "upstream_redirect_loop");
-      visited.add(current.href);
-      const signature = signedUrlExpiry(current, now());
-      if (signature.isSigned && signature.expiry === null) unknownSignedExpiry = true;
-      if (signature.expiry !== null) earliestSignedExpiry = earliestSignedExpiry === null
-        ? signature.expiry : Math.min(earliestSignedExpiry, signature.expiry);
+  for (let redirects = 0; ; redirects += 1) {
+    if (isSelfDownloadUrl(current, publicBaseUrl)) return jsonError(400, "download_proxy_loop_rejected");
+    if (visited.has(current.href)) return jsonError(502, "upstream_redirect_loop");
+    visited.add(current.href);
+    const signature = signedUrlExpiry(current, now());
+    if (signature.isSigned && signature.expiry === null) unknownSignedExpiry = true;
+    if (signature.expiry !== null) signedExpiry = Math.min(signedExpiry ?? Infinity, signature.expiry);
 
-      const headers = new Headers({ "accept-encoding": "identity" });
-      const range = request.headers.get("range");
-      const ifRange = request.headers.get("if-range");
-      if (range) headers.set("range", range);
-      if (ifRange) headers.set("if-range", ifRange);
-      const timeout = setTimeout(() => controller.abort(new Error("upstream_timeout")), CONNECT_TIMEOUT_MS);
-      let upstream: Response;
-      try {
-        upstream = await fetcher(current.href, {
-          method: request.method,
-          headers,
-          redirect: "manual",
-          signal: controller.signal,
-        });
-      } catch {
-        if (request.signal.aborted) return jsonError(499, "client_cancelled");
-        if (controller.signal.aborted) return jsonError(504, "upstream_timeout");
-        return jsonError(502, "upstream_connection_failed");
-      } finally {
-        clearTimeout(timeout);
-      }
-
-      if (![301, 302, 303, 307, 308].includes(upstream.status)) {
-        return { response: upstream, finalUrl: current, signedExpiry: earliestSignedExpiry, unknownSignedExpiry };
-      }
-      const location = upstream.headers.get("location");
-      await cancelBody(upstream.body);
-      if (!location || redirects >= MAX_REDIRECTS) return jsonError(502, "upstream_redirect_rejected");
-      let target: URL;
-      try {
-        target = parsePublicHttpUrl(new URL(location, current).href);
-      } catch {
-        return jsonError(502, "upstream_redirect_rejected");
-      }
-      if (target.hash || isSelfDownloadUrl(target, publicBaseUrl)) return jsonError(502, "upstream_redirect_rejected");
-      current = target;
-      redirects += 1;
-    }
-  } finally {
-    request.signal.removeEventListener("abort", onClientAbort);
+    let response: Response;
+    const timeout = setTimeout(() => controller.abort(new Error("upstream_timeout")), CONNECT_TIMEOUT_MS);
+    try {
+      response = await fetcher(current.href, { method, headers, redirect: "manual", signal });
+    } catch {
+      return controller.signal.aborted ? jsonError(504, "upstream_timeout")
+        : signal.aborted ? jsonError(499, "client_cancelled") : jsonError(502, "upstream_connection_failed");
+    } finally { clearTimeout(timeout); }
+    if (![301, 302, 303, 307, 308].includes(response.status)) return { response, signedExpiry, unknownSignedExpiry };
+    cancelBody(response.body);
+    const location = response.headers.get("location");
+    if (!location || redirects >= MAX_REDIRECTS) return jsonError(502, "upstream_redirect_rejected");
+    try {
+      current = parsePublicHttpUrl(new URL(location, current).href);
+      if (current.hash || isSelfDownloadUrl(current, publicBaseUrl)) throw new Error();
+    } catch { return jsonError(502, "upstream_redirect_rejected"); }
   }
 }
 
-function serveCachedResponse(request: Request, cached: Response) {
-  const total = Number(cached.headers.get("content-length"));
-  if (!Number.isSafeInteger(total) || total < 0) return null;
-  const ifRange = request.headers.get("if-range");
-  if (ifRange && !ifRangeMatches(ifRange, cached.headers)) return request.method === "HEAD"
-    ? new Response(null, { status: 200, headers: cached.headers })
-    : cached;
-
-  const rangeHeader = request.headers.get("range");
-  if (!rangeHeader) return request.method === "HEAD"
-    ? new Response(null, { status: 200, headers: cached.headers })
-    : cached;
-  const range = parseByteRange(rangeHeader, total);
-  if (range === "multiple_or_invalid") return null;
-  if (range === "unsatisfiable") {
-    return new Response(null, {
-      status: 416,
-      headers: { "content-range": `bytes */${total}`, "accept-ranges": "bytes" },
-    });
-  }
-  const length = range.end - range.start + 1;
-  const headers = new Headers(cached.headers);
-  headers.set("content-range", `bytes ${range.start}-${range.end}/${total}`);
-  headers.set("content-length", String(length));
-  headers.set("accept-ranges", "bytes");
-  return new Response(request.method === "HEAD" ? null : sliceBody(cached.body!, range.start, length), {
-    status: 206,
-    headers,
-  });
-}
-
-function parseByteRange(header: string, total: number): RangeSpec | "unsatisfiable" | "multiple_or_invalid" {
-  if (!header.startsWith("bytes=") || header.includes(",")) return "multiple_or_invalid";
-  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
-  if (!match || (!match[1] && !match[2])) return "multiple_or_invalid";
-  let start: number;
-  let end: number;
-  if (!match[1]) {
-    const suffix = Number(match[2]);
-    if (!Number.isSafeInteger(suffix) || suffix <= 0) return "unsatisfiable";
-    start = Math.max(0, total - suffix);
-    end = total - 1;
-  } else {
-    start = Number(match[1]);
-    end = match[2] ? Number(match[2]) : total - 1;
-  }
-  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= total || end < start) {
+function parseByteRange(header: string, total: number): RangeSpec | "unsatisfiable" | "invalid" {
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
+  if (!match || (!match[1] && !match[2])) return "invalid";
+  const suffix = match[1] ? null : Number(match[2]);
+  const start = suffix === null ? Number(match[1]) : Math.max(0, total - suffix);
+  const end = suffix !== null || !match[2] ? total - 1 : Number(match[2]);
+  if (suffix === 0 || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= total || end < start) {
     return "unsatisfiable";
   }
   return { start, end: Math.min(end, total - 1), total };
 }
 
-function sliceBody(body: ReadableStream<Uint8Array>, start: number, length: number) {
-  const reader = body.getReader();
-  let skipped = 0;
-  let sent = 0;
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      try {
-        while (sent < length) {
-          const item = await reader.read();
-          if (item.done) {
-            controller.close();
-            return;
-          }
-          let chunk = item.value;
-          if (skipped < start) {
-            const skip = Math.min(start - skipped, chunk.byteLength);
-            skipped += skip;
-            chunk = chunk.subarray(skip);
-            if (!chunk.byteLength) continue;
-          }
-          const take = Math.min(length - sent, chunk.byteLength);
-          controller.enqueue(chunk.subarray(0, take));
-          sent += take;
-          if (sent === length) {
-            void reader.cancel();
-            controller.close();
-          }
-          return;
-        }
-        controller.close();
-      } catch (error) {
-        controller.error(error);
-      }
-    },
-    cancel(reason) { return reader.cancel(reason); },
-  });
+function sameRange(range: RangeSpec | null, wanted: ReturnType<typeof parseByteRange>) {
+  return Boolean(range && typeof wanted === "object" &&
+    wanted.start === range.start && wanted.end === range.end && wanted.total === range.total);
 }
 
-async function peekBody(body: ReadableStream<Uint8Array>, count: number) {
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  let byteCount = 0;
-  while (byteCount < count) {
-    const item = await reader.read();
-    if (item.done) break;
-    chunks.push(item.value);
-    byteCount += item.value.byteLength;
-  }
-  const prefix = new Uint8Array(Math.min(byteCount, count));
-  let offset = 0;
-  for (const chunk of chunks) {
-    const take = Math.min(prefix.length - offset, chunk.byteLength);
-    if (take > 0) prefix.set(chunk.subarray(0, take), offset);
-    offset += take;
-    if (offset >= prefix.length) break;
-  }
-  let sent = false;
-  const stream = new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      if (!sent) {
-        sent = true;
-        if (chunks.length) {
-          for (const chunk of chunks) controller.enqueue(chunk);
-          return;
-        }
-      }
-      try {
-        const item = await reader.read();
-        if (item.done) controller.close();
-        else controller.enqueue(item.value);
-      } catch (error) {
-        controller.error(error);
-      }
-    },
-    cancel(reason) { return reader.cancel(reason); },
-  });
-  return { prefix, stream };
+function contentLength(headers: Headers) {
+  const raw = headers.get("content-length");
+  const size = Number(raw);
+  return raw && /^\d+$/.test(raw) && Number.isSafeInteger(size) ? size : null;
 }
 
-function cachePolicy(headers: Headers, url: URL, signedExpiry: number | null, unknownSignedExpiry: boolean, now: number): CachePolicy {
-  const cacheControl = headers.get("cache-control") || "";
-  if (/\b(?:no-store|private|no-cache)\b/i.test(cacheControl) || unknownSignedExpiry) {
-    return { ttlSeconds: 0, cacheable: false };
-  }
-  const maxAgeMatch = /(?:^|,)\s*(?:s-maxage|max-age)\s*=\s*"?(\d+)/i.exec(cacheControl);
-  const expiresHeader = headers.get("expires");
-  const expiresAt = expiresHeader ? Date.parse(expiresHeader) : NaN;
-  let ttl = maxAgeMatch ? Number(maxAgeMatch[1])
-    : Number.isFinite(expiresAt) ? Math.floor((expiresAt - now) / 1000)
-      : 300;
+function contentRange(headers: Headers): RangeSpec | null {
+  const match = /^bytes\s+(\d+)-(\d+)\/(\d+)$/i.exec(headers.get("content-range")?.trim() || "");
+  if (!match) return null;
+  const [start, end, total] = match.slice(1).map(Number);
+  return [start, end, total].every(Number.isSafeInteger) && end >= start && total > end ? { start, end, total } : null;
+}
+
+function cacheLifetime(headers: Headers, signedExpiry: number | null, unknownSignedExpiry: boolean, now: number) {
+  const control = headers.get("cache-control") || "";
+  const vary = headers.get("vary");
+  if (/\b(?:no-store|private|no-cache)\b/i.test(control) || unknownSignedExpiry ||
+      (vary && vary.trim().toLowerCase() !== "accept-encoding") || headers.has("set-cookie")) return 0;
+  const seconds = (name: string) => {
+    const values = Array.from(control.matchAll(new RegExp("(?:^|,)\\s*" + name + '\\s*=\\s*"?(\\d+)', "gi")),
+      (item) => Number(item[1]));
+    return values.length ? Math.min(...values) : NaN;
+  };
+  const sMaxAge = seconds("s-maxage");
+  const maxAge = seconds("max-age");
+  const expiresAt = Date.parse(headers.get("expires") || "");
+  const date = Date.parse(headers.get("date") || "");
+  const age = Math.max(0, Number(headers.get("age")) || 0, Number.isFinite(date) ? Math.floor((now - date) / 1000) : 0);
+  let ttl = Number.isFinite(sMaxAge) ? sMaxAge - age : Number.isFinite(maxAge) ? maxAge - age
+    : Number.isFinite(expiresAt) ? Math.floor((expiresAt - now) / 1000) : 300;
   if (signedExpiry !== null) ttl = Math.min(ttl, Math.floor((signedExpiry - now) / 1000));
-  const urlSignature = signedUrlExpiry(url, now);
-  if (urlSignature.isSigned && urlSignature.expiry === null) return { ttlSeconds: 0, cacheable: false };
-  if (urlSignature.expiry !== null) ttl = Math.min(ttl, Math.floor((urlSignature.expiry - now) / 1000));
-  ttl = Math.min(ttl, MAX_CACHE_SECONDS);
-  return { ttlSeconds: Math.max(0, ttl), cacheable: ttl > 0 };
+  return Math.max(0, Math.min(ttl, MAX_CACHE_SECONDS));
 }
 
 function signedUrlExpiry(url: URL, now: number) {
   const keys = Array.from(url.searchParams.keys(), (key) => key.toLowerCase());
   const isSigned = keys.some((key) => /(?:token|signature|^sig$|x-amz-|x-goog-|^se$|^sp$|^sv$|policy|key-pair-id|^auth$)/i.test(key));
   if (!isSigned) return { isSigned: false, expiry: null as number | null };
-  const value = (key: string) => url.searchParams.get(key) || url.searchParams.get(key.toLowerCase()) || "";
+  const params = new Map(Array.from(url.searchParams, ([key, value]) => [key.toLowerCase(), value]));
+  const value = (key: string) => params.get(key.toLowerCase()) || "";
   let expiry: number | null = null;
   for (const key of ["expires", "expiry", "expires_at", "exp", "se"]) {
     const raw = value(key);
@@ -368,7 +419,7 @@ function signedUrlExpiry(url: URL, now: number) {
       ? Date.parse(`${dateText.slice(0, 4)}-${dateText.slice(4, 6)}-${dateText.slice(6, 8)}T${dateText.slice(9, 11)}:${dateText.slice(11, 13)}:${dateText.slice(13, 15)}Z`)
       : NaN;
     const duration = Number(durationText);
-    if (Number.isFinite(date) && Number.isFinite(duration) && duration >= 0) expiry = date + duration * 1000;
+    if (Number.isFinite(date) && /^\d+$/.test(durationText) && Number.isFinite(duration)) expiry = date + duration * 1000;
   }
   if (expiry !== null && expiry <= now) return { isSigned: true, expiry: now };
   return { isSigned: true, expiry };
@@ -381,43 +432,28 @@ function ifRangeMatches(value: string, headers: Headers) {
   return Boolean(modified && Date.parse(value) === Date.parse(modified));
 }
 
-function validContentRange(value: string | null) {
-  const match = /^bytes\s+(\d+)-(\d+)\/(\d+)$/i.exec(value?.trim() || "");
-  if (!match) return false;
-  const start = Number(match[1]);
-  const end = Number(match[2]);
-  const total = Number(match[3]);
-  return Number.isSafeInteger(start) && Number.isSafeInteger(end) && Number.isSafeInteger(total) &&
-    start >= 0 && end >= start && total > end;
-}
 
 function isSelfDownloadUrl(url: URL, publicBaseUrl: string) {
   const base = new URL(publicBaseUrl);
   return url.origin === base.origin && /^\/download(?:\/|$)/.test(url.pathname);
 }
 
-function isHtml(value: string | null) {
-  return Boolean(value && /(?:text\/html|application\/xhtml\+xml)/i.test(value));
-}
-
-function selectHeaders(upstream: Headers, rangeOnly = false) {
+function selectHeaders(upstream: Headers) {
   const headers = new Headers();
   for (const name of RESPONSE_HEADERS) {
-    if (rangeOnly && !["content-range", "accept-ranges", "etag", "last-modified"].includes(name)) continue;
     const value = upstream.get(name);
     if (value !== null) headers.set(name, value);
   }
   return headers;
 }
 
-async function cancelBody(body: ReadableStream<Uint8Array> | null) {
-  if (!body) return;
-  try { await body.cancel(); } catch {}
+function cancelBody(body: ReadableStream | null) {
+  if (body) void body.cancel().catch(() => undefined);
 }
 
 function jsonError(status: number, error: string) {
   return new Response(JSON.stringify({ error }), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", [CACHE_STATUS]: "BYPASS" },
   });
 }

@@ -3,8 +3,8 @@ import type {
   DatabaseResult,
   PreparedStatement,
 } from "../../infrastructure/storage/contracts.ts";
-import { APK_UPLOAD_PART_BYTES } from "../../infrastructure/storage/managed-apk.ts";
-import type { ManagedApkStorage, ManagedApkStorageStatus, StoredApkObject } from "../../infrastructure/storage/managed-apk.ts";
+import { APK_MAX_UPLOAD_BYTES, APK_MIN_UPLOAD_BYTES, APK_UPLOAD_EXPIRY_MS, APK_UPLOAD_PART_BYTES, readValidationEvidence, sameApkObject, validApkRange } from "../../infrastructure/storage/managed-apk.ts";
+import type { ApkValidationEvidence, ManagedApkStorage, StoredApkObject } from "../../infrastructure/storage/managed-apk.ts";
 import { APK_FILENAME } from "../../shared/apk-branding.ts";
 
 class CloudflarePreparedStatement implements PreparedStatement {
@@ -77,161 +77,225 @@ export interface WorkerBindings extends Omit<
 
 function createR2ApkStorage(objects: R2Bucket | undefined, staging: R2Bucket | undefined): ManagedApkStorage | undefined {
   if (!objects) return undefined;
-  const rangeCacheBytes = 8 * 1024 * 1024;
-  const stagingObjectMaxAgeMs = 24 * 60 * 60 * 1000;
-  let cachedRangeKey = "";
-  let cachedRangeOffset = -1;
-  let cachedRange = new Uint8Array(0);
-  const listObjects = async (): Promise<StoredApkObject[]> => {
-    const result: StoredApkObject[] = [];
-    let cursor: string | undefined;
-    do {
-      const page = await objects.list({ prefix: "v", limit: 1000, ...(cursor ? { cursor } : {}) });
-      for (const item of page.objects) {
-        const version = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))\//.exec(item.key)?.[1];
-        if (!version || item.key !== `v${version}/${APK_FILENAME}`) continue;
-        result.push({ key: item.key, size: item.size, uploadedAt: item.uploaded.toISOString(), etag: item.etag });
-      }
-      cursor = page.truncated ? page.cursor : undefined;
-    } while (cursor);
-    return result.sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));
-  };
-  const status = async (): Promise<ManagedApkStorageStatus> => {
-    if (staging) {
-      let cursor: string | undefined;
-      do {
-        const page = await staging.list({ prefix: "uploads/", limit: 1000, ...(cursor ? { cursor } : {}) });
-        const expired = page.objects.filter((object) => Date.now() - object.uploaded.getTime() > stagingObjectMaxAgeMs);
-        await Promise.all(expired.map((object) => staging.delete(object.key)));
-        cursor = page.truncated ? page.cursor : undefined;
-      } while (cursor);
-    }
-    const listed = await listObjects();
-    return {
-      backend: "r2", status: "connected", uploadAvailable: Boolean(staging),
-      fileCount: listed.length, usedBytes: listed.reduce((sum, object) => sum + object.size, 0),
-      availableBytes: null, message: staging ? "" : "apk_staging_binding_not_configured",
-    };
-  };
-  const decodeSession = (value: string) => {
-    let decoded: unknown;
+  const recordSuffix = ".validation";
+  const stagePrefix = "apk-stage:";
+  let cached: { key: string; identity: string; offset: number; data: Uint8Array } | undefined;
+
+  function target(key: string) {
+    const temporary = key.startsWith(stagePrefix);
+    const bucket = temporary ? staging : objects;
+    if (!bucket) throw new Error("apk_storage_unavailable");
+    return { bucket, path: temporary ? key.slice(stagePrefix.length) : key };
+  }
+  function toObject(item: R2Object, key = item.key): StoredApkObject {
+    return { key, size: item.size, uploadedAt: item.uploaded.toISOString(), etag: item.etag, identity: item.version };
+  }
+  function decodeSession(value: string) {
+    let fields: Record<string, unknown>;
     try {
       const encoded = value.replace(/-/g, "+").replace(/_/g, "/");
-      decoded = JSON.parse(atob(encoded + "=".repeat((4 - encoded.length % 4) % 4)));
+      fields = JSON.parse(atob(encoded + "=".repeat((4 - encoded.length % 4) % 4)));
+      if (!fields || typeof fields !== "object") throw new Error();
     } catch { throw new Error("invalid_apk_upload_session"); }
-    if (!decoded || typeof decoded !== "object" || Array.isArray(decoded)) throw new Error("invalid_apk_upload_session");
-    const fields = decoded as Record<string, unknown>;
-    if (typeof fields.key !== "string" || !/^uploads\/[0-9a-f-]{36}\/[a-zA-Z0-9][a-zA-Z0-9._-]*\.apk$/.test(fields.key) ||
-        typeof fields.id !== "string" || fields.id.length < 8 || fields.id.length > 512 ||
-        typeof fields.size !== "number" || !Number.isSafeInteger(fields.size)) throw new Error("invalid_apk_upload_session");
-    return { key: fields.key, id: fields.id, size: fields.size };
-  };
+    const safeKey = typeof fields.key === "string" && /^uploads\/[0-9a-f-]{36}\//.test(fields.key) &&
+      fields.key.split("/")[2] === APK_FILENAME && fields.key.split("/").length === 3;
+    if (!safeKey || typeof fields.id !== "string" || fields.id.length < 8 || fields.id.length > 512 ||
+        typeof fields.size !== "number" || !Number.isSafeInteger(fields.size) ||
+        fields.size < APK_MIN_UPLOAD_BYTES || fields.size > APK_MAX_UPLOAD_BYTES) throw new Error("invalid_apk_upload_session");
+    return { key: fields.key as string, id: fields.id, size: fields.size };
+  }
+
+  async function getObject(key: string, expected: StoredApkObject, range?: R2Range) {
+    const { bucket, path } = target(key);
+    const result = await bucket.get(path, { onlyIf: { etagMatches: expected.etag }, ...(range ? { range } : {}) });
+    if (!result || !("body" in result) || result.version !== expected.identity || result.size !== expected.size) {
+      if (result && "body" in result) await result.body.cancel().catch(() => undefined);
+      throw new Error("apk_object_changed");
+    }
+    return result;
+  }
+
   return {
     backend: "r2",
-    getStatus: status,
-    listObjects,
-    async readRange(key, offset, length) {
-      const temporary = key.startsWith("apk-stage:");
-      const bucket = temporary ? staging : objects;
-      const path = temporary ? key.slice("apk-stage:".length) : key;
-      if (!bucket) throw new Error("apk_storage_unavailable");
-      if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length < 0) {
-        throw new Error("apk_storage_range_invalid");
+    async getStatus() {
+      let message = staging ? "" : "apk_staging_binding_not_configured";
+      if (staging && staging !== objects) {
+        try { await staging.head("uploads/"); } catch { message = "apk_staging_storage_unavailable"; }
       }
-      const rangeKey = `${temporary ? "staging" : "objects"}:${path}`;
-      if (length <= rangeCacheBytes && offset >= cachedRangeOffset &&
-          offset + length <= cachedRangeOffset + cachedRange.length && rangeKey === cachedRangeKey) {
-        return cachedRange.slice(offset - cachedRangeOffset, offset - cachedRangeOffset + length);
-      }
-      const rangeOffset = length <= rangeCacheBytes ? Math.floor(offset / rangeCacheBytes) * rangeCacheBytes : offset;
-      const rangeLength = length <= rangeCacheBytes ? rangeCacheBytes : length;
-      const object = await bucket.get(path, { range: { offset: rangeOffset, length: rangeLength } });
+      return { backend: "r2", status: "connected", uploadAvailable: !message, availableBytes: null, message };
+    },
+    async listObjects() {
+      const result: StoredApkObject[] = [];
+      const evidence = new Map<string, ApkValidationEvidence>();
+      let cursor: string | undefined;
+      do {
+        const page: R2Objects = await objects.list({ prefix: "v", limit: 1000, include: ["customMetadata"], ...(cursor ? { cursor } : {}) });
+        for (const item of page.objects) {
+          const version = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))\//.exec(item.key)?.[1];
+          if (!version) continue;
+          const key = "v" + version + "/" + APK_FILENAME;
+          if (item.key === key) result.push(toObject(item));
+          if (item.key === key + recordSuffix) {
+            const record = readValidationEvidence(item.customMetadata?.validation);
+            if (record) evidence.set(key, record);
+          }
+        }
+        cursor = page.truncated ? page.cursor : undefined;
+      } while (cursor);
+      for (const object of result) object.validation = evidence.get(object.key);
+      return result.sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));
+    },
+    async statObject(key, withValidation) {
+      const { bucket, path } = target(key);
+      const [item, sidecar] = await Promise.all([
+        bucket.head(path),
+        withValidation ? bucket.head(path + recordSuffix) : null,
+      ]);
+      return item ? { ...toObject(item, key), validation: readValidationEvidence(sidecar?.customMetadata?.validation) } : null;
+    },
+    async readRange(key, offset, length, expected, exact = false) {
+      if (!validApkRange(offset, length)) throw new Error("apk_storage_range_invalid");
+      const object = expected || await this.statObject(key);
       if (!object) throw new Error("apk_object_not_found");
-      const bytes = new Uint8Array(await object.arrayBuffer());
-      if (length <= rangeCacheBytes) {
-        cachedRangeKey = rangeKey;
-        cachedRangeOffset = rangeOffset;
-        cachedRange = bytes;
-        if (offset + length > cachedRangeOffset + cachedRange.length) throw new Error("apk_storage_range_invalid");
-        return cachedRange.slice(offset - cachedRangeOffset, offset - cachedRangeOffset + length);
+      if (offset + length > object.size) throw new Error("apk_storage_range_invalid");
+      if (!length) return new Uint8Array(0);
+      const blockStart = Math.floor(offset / APK_UPLOAD_PART_BYTES) * APK_UPLOAD_PART_BYTES;
+      const blockEnd = Math.min(blockStart + APK_UPLOAD_PART_BYTES, object.size);
+      if (!exact && cached?.key === key && cached.identity === object.identity && offset >= cached.offset &&
+          offset + length <= cached.offset + cached.data.length) {
+        return cached.data.slice(offset - cached.offset, offset - cached.offset + length);
       }
-      return bytes;
+      // Use one exact R2 read for a range that straddles aligned blocks.
+      const align = !exact && offset + length <= blockEnd;
+      const readOffset = align ? blockStart : offset;
+      const readLength = align ? blockEnd - blockStart : length;
+      const response = await getObject(key, object, { offset: readOffset, length: readLength });
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.length !== readLength) throw new Error("apk_storage_range_incomplete");
+      if (!align) return bytes;
+      cached = { key, identity: object.identity, offset: readOffset, data: bytes };
+      return bytes.slice(offset - readOffset, offset - readOffset + length);
+    },
+    async hashObject(object, signal) {
+      const response = await getObject(object.key, object);
+      const digest = new crypto.DigestStream("SHA-256");
+      const [result] = await Promise.all([digest.digest, response.body.pipeTo(digest, { signal })]);
+      if (digest.bytesWritten !== BigInt(object.size)) throw new Error("apk_file_read_incomplete");
+      return hex(new Uint8Array(result));
     },
     async readChecksum(key) {
-      const object = await objects.get(`${key}.sha256`);
+      const { bucket, path } = target(key);
+      const object = await bucket.get(path + ".sha256");
       if (!object) return null;
-      if (object.size > 1024) throw new Error("apk_checksum_invalid");
-      return await object.text();
+      if (object.size > 1024) {
+        await object.body.cancel();
+        throw new Error("apk_checksum_invalid");
+      }
+      return object.text();
+    },
+    async writeValidation(object, evidence) {
+      const current = await this.statObject(object.key);
+      if (!sameApkObject(object, current)) throw new Error("apk_object_changed");
+      const { bucket, path } = target(object.key);
+      await bucket.put(path + recordSuffix, "", { customMetadata: { validation: JSON.stringify(evidence) } });
+    },
+    validationCheckpoint(key) {
+      const { bucket, path } = target(key);
+      const checkpoint = path + ".validation-work";
+      return {
+        async read() {
+          const data = await bucket.get(checkpoint);
+          if (!data) return null;
+          if (data.size > 256 * 1024) {
+            await data.body.cancel();
+            throw new Error("apk_validation_checkpoint_invalid");
+          }
+          return { data: await data.json(), etag: data.etag };
+        },
+        async write(data, etag) {
+          const result = await bucket.put(checkpoint, JSON.stringify(data), {
+            onlyIf: etag ? { etagMatches: etag } : { etagDoesNotMatch: "*" },
+          });
+          return Boolean(result);
+        },
+        async clear() { await bucket.delete(checkpoint); },
+      };
     },
     async beginUpload(expectedSize) {
-      if (!staging) throw new Error("apk_storage_not_configured");
-      const nonce = crypto.randomUUID();
-      const key = `uploads/${nonce}/${APK_FILENAME}`;
+      if (!staging) throw new Error("apk_upload_not_configured");
+      // Lifecycle rules handle abandoned multipart uploads. This bounded sweep also
+      // removes previously completed staging objects without slowing list refreshes.
+      const page = await staging.list({ prefix: "uploads/", limit: 100 });
+      const expired = page.objects.filter((object) => Date.now() - object.uploaded.getTime() > APK_UPLOAD_EXPIRY_MS);
+      if (expired.length) await staging.delete(expired.map((object) => object.key));
+      const key = "uploads/" + crypto.randomUUID() + "/" + APK_FILENAME;
       const upload = await staging.createMultipartUpload(key, {
         httpMetadata: { contentType: "application/vnd.android.package-archive" },
       });
       return btoa(JSON.stringify({ key, id: upload.uploadId, size: expectedSize })).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
     },
     async uploadPart(session, partNumber, bytes) {
-      if (!staging) throw new Error("apk_storage_not_configured");
+      if (!staging) throw new Error("apk_upload_not_configured");
       const upload = decodeSession(session);
-      const expectedLength = Math.min(APK_UPLOAD_PART_BYTES,
-        upload.size - (partNumber - 1) * APK_UPLOAD_PART_BYTES);
-      if (!Number.isSafeInteger(partNumber) || partNumber < 1 || expectedLength < 1 || bytes.length !== expectedLength) {
-        throw new Error("apk_upload_part_invalid");
-      }
+      const expected = Math.min(APK_UPLOAD_PART_BYTES, upload.size - (partNumber - 1) * APK_UPLOAD_PART_BYTES);
+      if (expected < 1 || bytes.length !== expected) throw new Error("apk_upload_part_invalid");
       return (await staging.resumeMultipartUpload(upload.key, upload.id).uploadPart(partNumber, bytes)).etag;
     },
     async finishUpload(session, parts) {
-      if (!staging) throw new Error("apk_storage_not_configured");
+      if (!staging) throw new Error("apk_upload_not_configured");
       const upload = decodeSession(session);
-      const ordered = parts.slice().sort((a, b) => a.partNumber - b.partNumber);
-      const object = await staging.resumeMultipartUpload(upload.key, upload.id).complete(ordered);
-      if (object.size !== upload.size) throw new Error("apk_upload_incomplete");
-      return { stagingKey: `apk-stage:${upload.key}`, size: object.size };
+      if (parts.length !== Math.ceil(upload.size / APK_UPLOAD_PART_BYTES)) throw new Error("apk_upload_incomplete");
+      const object = await staging.head(upload.key) || await staging.resumeMultipartUpload(upload.key, upload.id).complete(parts);
+      if (object.size !== upload.size) {
+        await staging.delete(upload.key);
+        throw new Error("apk_upload_incomplete");
+      }
     },
+    stagingKey(session) { return stagePrefix + decodeSession(session).key; },
     async abortUpload(session) {
       if (!staging) return;
       const upload = decodeSession(session);
-      await staging.resumeMultipartUpload(upload.key, upload.id).abort();
+      try { await staging.resumeMultipartUpload(upload.key, upload.id).abort(); } catch { /* It may already be completed. */ }
+      await this.deleteStaging(stagePrefix + upload.key);
     },
-    async deleteStaging(stagingKey) {
-      const sourceKey = stagingKey.startsWith("apk-stage:") ? stagingKey.slice("apk-stage:".length) : "";
-      if (!staging || !sourceKey || !/^uploads\/[0-9a-f-]{36}\/[a-zA-Z0-9][a-zA-Z0-9._-]*\.apk$/.test(sourceKey)) {
-        throw new Error("invalid_apk_upload_session");
-      }
-      await staging.delete(sourceKey);
+    async deleteStaging(key) {
+      if (!key.startsWith(stagePrefix)) throw new Error("invalid_apk_upload_session");
+      const { bucket, path } = target(key);
+      await bucket.delete([path, path + ".validation-work"]);
     },
-    async commitUpload(stagingKey, version, expectedSize, sha256) {
-      const sourceKey = stagingKey.startsWith("apk-stage:") ? stagingKey.slice("apk-stage:".length) : "";
-      if (!staging || !sourceKey) throw new Error("apk_storage_unavailable");
-      const source = await staging.get(sourceKey);
-      if (!source || source.size !== expectedSize || !source.body) throw new Error("apk_upload_incomplete");
-      const result = await objects.put(`v${version}/${APK_FILENAME}`, source.body, {
-        onlyIf: { etagDoesNotMatch: "*" },
-        httpMetadata: { contentType: "application/vnd.android.package-archive" },
-        customMetadata: { sha256 },
-      });
-      if (!result) throw new Error("apk_version_already_exists");
-      cachedRangeKey = "";
-      try {
-        const checksumResult = await objects.put(`v${version}/${APK_FILENAME}.sha256`, `${sha256}  ${APK_FILENAME}\n`, {
-          onlyIf: { etagDoesNotMatch: "*" },
-          httpMetadata: { contentType: "text/plain; charset=utf-8" },
-        });
-        if (!checksumResult) throw new Error("apk_version_already_exists");
-      } catch (error) {
-        await objects.delete(`v${version}/${APK_FILENAME}`);
+    async commitUpload(source, version, sha256, guard) {
+      const response = await getObject(source.key, source);
+      try { await guard(); } catch (error) {
+        await response.body.cancel().catch(() => undefined);
         throw error;
       }
-      await staging.delete(sourceKey);
+      const key = "v" + version + "/" + APK_FILENAME;
+      const result = await objects.put(key, response.body, {
+        onlyIf: { etagDoesNotMatch: "*" },
+        httpMetadata: { contentType: "application/vnd.android.package-archive" },
+        sha256,
+      });
+      if (!result) {
+        await response.body.cancel().catch(() => undefined);
+        throw new Error("apk_version_already_exists");
+      }
+      await objects.put(key + ".sha256", sha256 + "  " + APK_FILENAME + "\n", {
+        httpMetadata: { contentType: "text/plain; charset=utf-8" },
+      });
+      return toObject(result);
     },
-    async deleteObject(key) { await objects.delete(key); await objects.delete(`${key}.sha256`); cachedRangeKey = ""; },
+    async deleteObject(key) {
+      await objects.delete([key, key + ".sha256", key + recordSuffix, key + ".validation-work"]);
+    },
     async hasObject(key, expectedSize) {
-      const object = await objects.head(key);
+      const object = await this.statObject(key);
       return Boolean(object && (expectedSize === undefined || object.size === expectedSize));
     },
   };
+}
+
+function hex(bytes: Uint8Array) {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 export function createWorkerEnv(bindings: WorkerBindings) {

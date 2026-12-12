@@ -1,103 +1,110 @@
-<section class="card tab-panel" role="tabpanel" data-panel="update-management">
-  <div class="settings-sections">
-    <section class="settings-section app-update-section">
-      <div class="app-update-heading">
-        <div>
-          <h3 class="settings-section-title">安装包分发管理</h3>
-          <p class="settings-section-description">管理客户端更新来源、分发地址以及托管安装包。</p>
-        </div>
-        <div class="app-update-source-switch" role="group" aria-label="资源来源">
-          <span>资源来源</span>
-          <button type="button" class="secondary" data-resource-mode="remote" aria-pressed="true">远程资源</button>
-          <button type="button" class="secondary" data-resource-mode="managed" aria-pressed="false">托管资源</button>
-        </div>
+<section class="card tab-panel app-update-page" role="tabpanel" data-panel="update-management">
+  <section class="app-update-card" aria-labelledby="appUpdateCurrentTitle">
+    <h3 id="appUpdateCurrentTitle">当前发布</h3>
+    <dl class="app-update-summary">
+      <div><dt>发布版本</dt><dd id="currentAppVersion">未发布</dd></div>
+      <div><dt>生效来源</dt><dd id="currentAppSource">—</dd></div>
+      <div><dt>分发方式</dt><dd id="currentAppStrategy">—</dd></div>
+    </dl>
+    <div class="app-update-address">
+      <div>
+        <span class="app-update-label">分发地址</span>
+        <p id="currentDistributionUrl">尚未生成</p>
       </div>
+      <div class="app-update-actions">
+        <button type="button" class="secondary" id="copyAppDownloadUrl" disabled>复制地址</button>
+        <button type="button" class="secondary" id="openAppDownloadUrl" disabled>打开地址</button>
+      </div>
+    </div>
+    <p id="appUpdateDistributionStatus" class="app-update-status" role="status"></p>
+    <p id="managedMigrationNotice" class="app-update-status app-update-notice" hidden></p>
+  </section>
 
-      <section class="app-update-current" aria-labelledby="appUpdateCurrentTitle">
-        <div>
-          <h4 id="appUpdateCurrentTitle">当前客户端更新</h4>
-          <p>生效版本：<strong id="currentAppVersion">未发布</strong></p>
-          <p>分发地址：<span id="currentDistributionUrl">尚未生成</span></p>
-        </div>
-        <div class="app-update-preview-actions">
-          <button type="button" class="secondary" id="copyAppDownloadUrl" disabled>复制地址</button>
-          <button type="button" class="secondary" id="openAppDownloadUrl" disabled>打开地址</button>
-        </div>
-      </section>
+  <section class="app-update-card" aria-label="资源管理">
+    <div class="app-update-tabs" role="tablist" aria-label="资源管理">
+      <button type="button" class="app-update-tab" id="remoteResourceTab" role="tab" data-resource-mode="remote" aria-controls="remoteResourcePanel" aria-selected="true">远程资源</button>
+      <button type="button" class="app-update-tab" id="managedResourceTab" role="tab" data-resource-mode="managed" aria-controls="managedResourcePanel" aria-selected="false" tabindex="-1">托管资源</button>
+    </div>
 
-      <section class="app-update-mode-fields" data-resource-panel="remote">
-        <div class="grid app-update-grid">
-          <div class="field">
-            <label for="latestAppVersion">最新应用版本</label>
-            <input id="latestAppVersion" inputmode="numeric" placeholder="例如 4.3.1" autocomplete="off">
-            <small class="hint">仅使用三段式数字 SemVer。保存远程配置后立即成为客户端更新版本。</small>
-          </div>
-          <div class="field">
-            <label for="remoteSourceUrl">源文件 URL</label>
-            <input id="remoteSourceUrl" type="url" placeholder="https://github.com/.../lychee-vpn.apk" autocomplete="url">
-            <small class="hint">客户端会直接跳转到分发地址。CDN 开关不会清空此源地址。</small>
-          </div>
+    <section class="app-update-mode-fields" id="remoteResourcePanel" role="tabpanel" data-resource-panel="remote" aria-labelledby="remoteResourceTab">
+      <div class="app-update-heading">
+        <h3>远程配置</h3>
+        <button type="button" class="secondary" id="fetchGithubRelease" aria-describedby="githubReleaseHint">获取 GitHub 最新版本</button>
+      </div>
+      <div class="field app-update-version-field">
+        <label for="latestAppVersion">应用版本</label>
+        <input id="latestAppVersion" inputmode="decimal" placeholder="例如 4.4.4" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="remoteSourceUrl">源文件 URL</label>
+        <input id="remoteSourceUrl" type="url" placeholder="https://example.com/lychee-vpn.apk" autocomplete="url" aria-describedby="githubVersionNotice">
+        <p id="githubVersionNotice" class="app-update-status app-update-notice" role="status"></p>
+      </div>
+      <p id="githubReleaseHint" class="app-update-status"></p>
+      <p id="githubReleaseStatus" class="app-update-status" role="status"></p>
+      <div id="githubReleaseAssetPicker" class="github-release-picker" hidden>
+        <div class="field">
+          <label for="githubReleaseAssetSelect">APK 附件</label>
+          <select id="githubReleaseAssetSelect"></select>
         </div>
-
-        <div class="app-update-github-tools">
-          <button type="button" class="secondary" id="fetchGithubRelease">获取 GitHub 最新版本</button>
-          <span id="githubReleaseHint" class="hint"></span>
-          <p id="githubReleaseStatus" class="app-update-status" role="status"></p>
-          <div id="githubReleaseAssetPicker" class="github-release-picker" hidden>
-            <label for="githubReleaseAssetSelect">选择 APK 附件</label>
-            <select id="githubReleaseAssetSelect"></select>
-            <button type="button" class="secondary" id="applyGithubReleaseAsset" disabled>应用所选附件</button>
-          </div>
-        </div>
-
-        <label class="app-update-cdn-toggle">
-          <span class="subscription-switch-control">
-            <input id="cdnEnabled" type="checkbox" aria-label="启用 Worker CDN 代理">
-            <span class="subscription-switch-track"><span></span></span>
-          </span>
-          <span><strong>启用 CDN 代理</strong><small>复用现有 Cloudflare Worker，为远程 APK 生成版本化分发地址。</small></span>
-        </label>
-        <p id="cdnProxyStatus" class="app-update-status" role="status"></p>
-        <div class="app-update-final-section">
-          <label for="appDownloadUrlPreview">最终分发地址</label>
-          <input id="appDownloadUrlPreview" readonly placeholder="保存后显示客户端实际获得的地址">
-          <p id="appDownloadPreviewStatus" class="app-update-status"></p>
-        </div>
-      </section>
-
-      <section class="app-update-mode-fields" data-resource-panel="managed" hidden data-managed-apk-controls>
-        <div class="managed-apk-status-grid">
-          <div><span>存储后端</span><strong id="managedStorageBackend">读取中</strong></div>
-          <div><span>连接状态</span><strong id="managedStorageStatus">读取中</strong></div>
-          <div><span>托管文件</span><strong id="managedStorageCount">—</strong></div>
-          <div><span>存储占用</span><strong id="managedStorageUsage">—</strong></div>
-        </div>
-        <p id="managedStorageMessage" class="app-update-status" role="status"></p>
-        <p id="managedMigrationNotice" class="managed-migration-notice" hidden></p>
-
-        <div class="managed-apk-upload" id="managedApkDropZone" tabindex="0" role="button" aria-label="选择或拖放 APK 安装包">
-          <input id="managedApkFileInput" type="file" accept=".apk,application/vnd.android.package-archive" hidden>
-          <strong>拖放 APK 到此处，或点击选择文件</strong>
-          <small>上传会校验 APK 包名、版本、版本代码、完整性和签名证书。上传完成后不会自动发布。</small>
-        </div>
-        <div class="managed-apk-upload-progress" data-managed-apk-progress hidden>
-          <div class="managed-apk-progress-heading"><span id="managedApkUploadName">正在上传</span><span id="managedApkUploadPercent">0%</span></div>
-          <progress id="managedApkUploadProgress" max="100" value="0"></progress>
-          <button type="button" class="secondary" id="cancelManagedApkUpload">取消上传</button>
-        </div>
-        <p id="managedApkOperationStatus" class="app-update-status" role="status"></p>
-
-        <div class="managed-apk-list-heading">
-          <div><h4>托管安装包</h4><p class="hint">列表来自实际存储对象，不维护重复的 APK 文件索引。</p></div>
-          <button type="button" class="secondary" id="refreshManagedApks">刷新列表</button>
-        </div>
-        <div class="managed-apk-table-wrap">
-          <table class="managed-apk-table">
-            <thead><tr><th>版本</th><th>文件</th><th>更新时间</th><th>SHA-256</th><th>校验与发布状态</th><th>操作</th></tr></thead>
-            <tbody id="managedApkRows"><tr><td colspan="6">正在读取托管安装包…</td></tr></tbody>
-          </table>
-        </div>
-      </section>
+        <button type="button" class="secondary" id="applyGithubReleaseAsset" disabled>应用所选附件</button>
+      </div>
+      <label class="app-update-cdn-toggle">
+        <span class="subscription-switch-control">
+          <input id="cdnEnabled" type="checkbox" role="switch">
+          <span class="subscription-switch-track"><span></span></span>
+        </span>
+        <span>CDN 代理加速</span>
+      </label>
+      <p class="app-update-status">保存远程配置后，客户端将使用该版本和地址。</p>
     </section>
-  </div>
+
+    <section class="app-update-mode-fields" id="managedResourcePanel" role="tabpanel" data-resource-panel="managed" aria-labelledby="managedResourceTab" hidden data-managed-apk-controls>
+      <h3>托管存储</h3>
+      <dl class="app-update-summary managed-apk-summary">
+        <div><dt>存储后端</dt><dd id="managedStorageBackend">—</dd></div>
+        <div><dt>连接状态</dt><dd id="managedStorageStatus">尚未读取</dd></div>
+        <div><dt>安装包</dt><dd id="managedStorageCount">—</dd></div>
+        <div><dt>已用空间</dt><dd id="managedStorageUsage">—</dd></div>
+        <div id="managedStorageDisk" hidden><dt>可用空间</dt><dd id="managedStorageAvailable">—</dd></div>
+      </dl>
+      <p id="managedStorageMessage" class="app-update-status" role="status"></p>
+
+      <div class="app-update-heading managed-apk-list-heading">
+        <h3>安装包管理</h3>
+        <button type="button" class="secondary" id="refreshManagedApks">重新加载</button>
+      </div>
+      <div class="managed-apk-upload" id="managedApkDropZone" aria-disabled="true">
+        <div><strong>拖放 APK 到此处</strong><p class="app-update-status">上传后校验，请在列表中单独发布。</p></div>
+        <input id="managedApkFileInput" type="file" accept=".apk,application/vnd.android.package-archive" disabled hidden>
+        <button type="button" id="chooseManagedApk" disabled>选择 APK</button>
+      </div>
+      <div class="managed-apk-upload-progress" data-managed-apk-progress hidden>
+        <div class="managed-apk-progress-info">
+          <strong id="managedApkUploadName"></strong>
+          <span id="managedApkUploadStage" role="status"></span>
+          <progress id="managedApkUploadProgress" aria-label="APK 上传进度" max="100" value="0"></progress>
+          <span id="managedApkUploadBytes"></span>
+        </div>
+        <button type="button" class="secondary" id="cancelManagedApkUpload">取消上传</button>
+      </div>
+      <p id="managedApkOperationStatus" class="app-update-status" role="status"></p>
+
+      <p id="managedApkEmpty" class="managed-apk-empty">尚未读取安装包。</p>
+      <div class="managed-apk-table-wrap" role="region" aria-label="托管安装包列表" tabindex="0" hidden>
+        <table class="managed-apk-table">
+          <thead><tr><th scope="col">版本</th><th scope="col">文件大小</th><th scope="col">更新时间</th><th scope="col">校验状态</th><th scope="col">发布状态</th><th scope="col">操作</th></tr></thead>
+          <tbody id="managedApkRows"></tbody>
+        </table>
+      </div>
+      <dialog id="managedApkDetails" class="managed-apk-details" aria-labelledby="managedApkDetailsTitle">
+        <form method="dialog" class="app-update-heading">
+          <h3 id="managedApkDetailsTitle">安装包详情</h3>
+          <button type="submit" class="secondary">关闭</button>
+        </form>
+        <dl id="managedApkDetailsFields"></dl>
+        <p id="managedApkDetailsStatus" class="app-update-status" role="status"></p>
+      </dialog>
+    </section>
+  </section>
 </section>

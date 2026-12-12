@@ -6,7 +6,7 @@ Worker 使用 Cloudflare D1，Linux 使用 Node.js 内置 SQLite。两端通过 
 
 ### USERS_DB · users.sqlite
 
-用户库 schema 为 v43。下表列出全部运行时表，DDL 包含完整字段、约束、索引及触发器。[用户库 schema.sql](../schema.sql) · [迁移实现](../server/infrastructure/storage/user-schema.ts)
+用户库 schema 为 v44。下表列出全部运行时表，DDL 包含完整字段、约束、索引及触发器。[用户库 schema.sql](../schema.sql) · [迁移实现](../server/infrastructure/storage/user-schema.ts)
 
 | 表 | 主键及职责 |
 | --- | --- |
@@ -33,7 +33,7 @@ Worker 使用 Cloudflare D1，Linux 使用 Node.js 内置 SQLite。两端通过 
 | `notifications_mb` | `id`，公告正文、可见时段、状态和发布时间 |
 | `notification_reads_mb` | `(notification_id, user_id)`，公告已读时间 |
 | `app_display_settings` | 单行展示配置，包含站点、反馈邮箱、反馈链接、GitHub 和 Telegram |
-| `app_update_settings` | 单行更新配置，保存资源来源、版本、源 URL 或托管对象引用及发布操作锁；最终客户端 URL 运行时生成 |
+| `app_update_settings` | 单行更新配置，保存当前来源与版本、上次保存的远程版本和源 URL、托管对象引用、操作租约及 CDN 同步记录。客户端 URL 在运行时生成 |
 | `download_proxy_authorizations` | 单行、最小化的 Worker 远程代理授权状态，供独立 Linux USERS_DB 同步使用；不覆盖 Worker 自身发布配置 |
 | `registration_settings` | 单行注册策略，含 `registration_enabled` 和 `require_admin_registration_code` |
 
@@ -76,6 +76,8 @@ v40 为 `client_security_reports_mb` 增加 `user_uid` 外键，用户删除时�
 
 v42 将旧更新 URL 迁移到四种下载模式。v43 将其收敛为 `remote|managed`：`direct_url` 成为远程直连，`cdn_proxy_url` 成为带 CDN 开关的远程资源，`r2` 和 `local_file` 成为托管资源。迁移会保留当前生效版本与来源；不一致的远程双 URL 存入 `migration_legacy_json` 并标记冲突。旧 R2 或 Linux 发布保留原公开基址作为临时分发回退，同时标记 `managed_migration_pending`；不会将远程对象冒充本地文件，也不会自动搬运或删除文件。管理员完成真实存储校验并发布托管 APK 后，回退状态清除。新表还包含发布操作锁和单独的 `download_proxy_authorizations` 行，后者仅保存 Linux 管理端授权给 Worker 的远程代理资源，不覆盖 Worker 自身设置。
 
+v44 在 USERS_DB 增加 `remote_app_version` 和 `cdn_proxy_pending_sync_key`。当前发布为远程资源时回填远程版本。发布托管资源后仍保留已保存的远程版本、源 URL 和 CDN 开关。同步尝试记录随发布设置的原子写入清除，客户端接口保持原结构。
+
 Wrangler 通过各库的 `d1_migrations` 记录已执行 SQL，Linux 通过 `linux_backend_migrations` 记录共享 SQL。旧数据工具为已核验的每个库记录一条 `storage_cutover_receipt`。这些是部署和迁移记录。
 
 ## 旧数据迁移过程
@@ -114,10 +116,11 @@ npx wrangler d1 time-travel info SUBSCRIPTIONS_DB --config wrangler.jsonc
 npx wrangler d1 time-travel info LOGS_DB --config wrangler.jsonc
 ```
 
-现有 Worker 的 USERS_DB 结构升级需在部署依赖新结构的 Worker 之前执行对应用户库 SQL 迁移。确认远端 schema 版本后，记录三个库的 bookmark，再应用并核对新版本及外键：
+现有 Worker 的 USERS_DB 结构升级需在部署依赖新结构的 Worker 之前执行对应用户库 SQL 迁移。确认远端 schema 版本和三个库的 bookmark 后，仅执行尚未应用的对应迁移，再核对版本及外键。v43 环境从 0034 开始。
 
 ```sh
 npx wrangler d1 execute USERS_DB --remote --file migrations/users/0033_app_update_resource_modes.sql --config wrangler.jsonc --yes
+npx wrangler d1 execute USERS_DB --remote --file migrations/users/0034_app_update_release_state.sql --config wrangler.jsonc --yes
 npx wrangler d1 execute USERS_DB --remote --command "SELECT version FROM app_schema_mb WHERE component = 'users'" --config wrangler.jsonc --json
 npx wrangler d1 execute USERS_DB --remote --command "PRAGMA foreign_key_check" --config wrangler.jsonc --json
 ```
@@ -142,17 +145,23 @@ npx wrangler d1 migrations apply LOGS_DB --remote --config wrangler.jsonc
 
 ## APK 资源来源与安装包管理
 
-`USERS_DB.app_update_settings` 只保存当前发布状态：资源来源 `remote|managed`、最新版本、远程源 URL、CDN 布尔开关、托管对象 key 与校验摘要。分发策略由 `cdnEnabled` 推导；托管存储后端由运行平台推导。`/api/app/update` 和 `/api/client` 仍只返回现有客户端字段 `latestAppVersion`、`appDownloadUrl`。APK 对象使用 `android/branding.properties` 生成的文件名，并沿用 `vMAJOR.MINOR.PATCH/<releaseApkName>` 目录。
+`USERS_DB.app_update_settings` 保存当前发布的 `remote|managed` 来源、最新版本和托管对象引用，同时保留上次保存的远程版本、源 URL 与 CDN 开关。分发策略由 `cdnEnabled` 推导；托管存储后端由运行平台推导。`/api/app/update` 和 `/api/client` 仍只返回现有客户端字段 `latestAppVersion`、`appDownloadUrl`。APK 对象使用 `android/branding.properties` 生成的文件名，并沿用 `vMAJOR.MINOR.PATCH/<releaseApkName>` 目录。
 
 - **远程资源**：管理员保存一个 HTTP/HTTPS 源文件 URL。关闭 CDN 时客户端直接访问该 URL，APK 不经过业务后端。开启 CDN 时复用现有 Worker `/download/v<version>/<resource-id>/<releaseApkName>` 代理，URL 切换不会清除源地址。GitHub Release 查询和附件选择与 CDN 开关无关。Worker 会校验公网地址、重定向、Range 和缓存条件。
 - **托管资源**：Worker 自动使用配置的 R2 Binding，Linux 自动使用本地文件系统。后台列出实际版本目录中的 APK；R2 的计数和空间仅统计本系统管理的 APK 对象，Linux 另显示底层文件系统可用空间。`latest/` 不作为历史包列出。
-- **显式发布**：管理员分片上传 APK 后，服务端解析真实 manifest 和 versionCode、计算 SHA-256、检查 ZIP/APK 结构并验证 APK v2/v3 签名证书指纹。上传不会改动当前客户端版本。发布前服务端重新校验对象、路径、分发地址和回退；已存在版本不能覆盖，当前发布包不能删除，版本回退必须确认。
+- **显式发布**。管理员分片上传并校验 APK 后，可单独发布。服务端读取真实 manifest，验证包名、版本、版本代码、APK v2/v3 签名和配置的证书指纹，并计算整文件 SHA-256。校验记录绑定对象路径、大小、资源代次、ETag 和校验策略。发布前只重新核对这些元数据及现有校验记录。当前发布包不能删除，版本回退需要确认。
 
-Worker 使用 R2 Multipart Upload，每个 HTTP 分片最大 8 MiB；未完成上传位于独立的 `APK_STAGING_BUCKET`，校验通过后复制到正式版本路径，再删除临时对象。后台读取存储状态时会清理超过 24 小时的已完成暂存对象；现有 staging bucket 还应配置 `uploads/` 前缀的一天后中止未完成 Multipart Upload 规则，以清除进程或浏览器异常退出后无法显式中止的分片。Linux 采用 8 MiB 顺序分片写入 `/var/lib/lychee-vpn/apk/.uploads`，校验后在目标版本目录内以不覆盖链接提交 APK 及 `.sha256` 伴随文件。两端最多接受 1 GiB APK，实际可通过 `APK_MAX_FILE_BYTES` 降低上限。临时文件不会由 Nginx 提供服务。
+两端均采用最大 8 MiB 的上传分片，并可通过 `APK_MAX_FILE_BYTES` 将 1 GiB 的文件上限调低。Worker 在现有私有 `APK_STAGING_BUCKET` 完成 R2 Multipart Upload，校验通过后以条件写入流式复制到正式路径。Linux 写入 `/var/lib/lychee-vpn/apk/.uploads`，校验通过后以排他链接提交 APK。两端同时写入 `.sha256` 伴随文件，已存在版本的 APK 保持原样。取消和完成会清理暂存文件，新建上传时会清扫过期暂存。现有 staging bucket 可对 `uploads/` 配置一天后中止未完成的 Multipart Upload 和过期完成的暂存对象规则，处理连接断开后的残留。
+
+校验清单只读取 R2 的列表元数据或 Linux 文件属性及简短的 `.validation` 伴随记录。记录由服务端签名校验流程写入。R2 使用对象代次与 ETag，Linux 使用设备号、inode 和纳秒级修改时间与状态变更时间。证书、策略或对象变化后，需要重新校验。
 
 Worker R2 配置由部署环境提供，不保存到账户设置。`APK_BUCKET` 必须绑定到现有存放版本化 APK 的 bucket；`R2_PUBLIC_BASE_URL` 指向一次性设置的公开自定义域名。上传还要求 `APK_STAGING_BUCKET` 指向已有的私有暂存 bucket。不要为了本功能新建 bucket；若只能复用同一个 bucket，必须在其公开域名上阻断 `/uploads/*`。`APK_SIGNING_CERT_SHA256` 是 APK 签名证书 DER 编码的 SHA-256 指纹，不是私钥。缺少目标 R2 binding 时远程模式继续运行，托管上传/发布保持不可用；没有配置正式公开 URL 时可以检查对象，但不能发布。
 
-现有 `.github/workflows/sync-apk-to-r2.yml` 上传到版本目录并写入 SHA256 伴随文件。只要 `APK_BUCKET` 指向同一个现有 bucket，后台会自动列出这些对象，仍会执行真实 APK/签名校验；`latest/` 不作为版本记录。既有对象不会自动搬运、覆盖或删除。
+现有 GitHub Actions 上传的版本对象会出现在清单中；只有通过服务端校验并记录结果的对象才可发布。历史对象及 Actions 新同步的对象通常显示待校验，可在列表中点击「校验」。`.sha256` 伴随文件用于核对内容摘要。清单排除 `latest/`。
+
+Linux 使用 `node:crypto` 从文件流计算完整 SHA-256。Worker 对最多 1 MiB 的文件使用原生 `crypto.DigestStream`。更大的文件通过多次管理员请求续算，每次读取至多一个 1 MiB 签名分块，同时借助锁定版本的 `@noble/hashes` 续算整文件 SHA-256。R2 保存有界、中途可重试的校验状态。签名分块与证书验签仍用 Web Crypto。Worker 限定 ZIP 中央目录为 1 MiB、条目为 12,000、签名块为 2 MiB、manifest 为 256 KiB。当前策略校验固定证书，不支持签名密钥轮换。结构超出范围、校验失败或执行中断时，记录显示待校验或校验失败。
+
+Workers Free 每个 HTTP 请求 CPU 额度为 10 ms，内存为每个 isolate 128 MB。文档列出每次调用 50 次子请求以及内部服务单独的额度。HTTP 请求可随客户端连接继续，`waitUntil()` 在响应或断开后最多延长 30 秒。本地 workerd 对 54,295,488 字节的 4.4.3 APK 使用 7 个上传分片和 57 次校验请求，完整摘要与 Node.js 原生结果一致。一次续算读取对象身份、读取并更新校验状态，以及读取一个 R2 范围。R2 的 List/Put 计入 A 类，Head/Get 计入 B 类。真实 Free Worker 的 CPU 和 R2 时延待验证。[Workers 限制](https://developers.cloudflare.com/workers/platform/limits/) · [R2 计费](https://developers.cloudflare.com/r2/pricing/) · [APK 签名 v2](https://source.android.com/docs/security/features/apksigning/v2)
 
 Linux 部署需要设置：
 
@@ -179,11 +188,11 @@ DOWNLOAD_PROXY_WORKER_ADMIN_TOKEN=<WORKER_ADMIN_TOKEN>
 DOWNLOAD_PROXY_PUBLIC_BASE_URL=https://<WORKER_DOWNLOAD_HOST>
 ```
 
-`DOWNLOAD_PROXY_WORKER_ADMIN_URL` 必须指向现有 Worker 的 HTTPS 管理接口，令牌复用该 Worker 的 `ADMIN_TOKEN`。同步接口只写入 Worker USERS_DB 的独立 `download_proxy_authorizations` 行，字段仅包括启用状态、版本、远程源、资源标识和同步校验值。Linux 修改/开启远程 CDN 前先授权同步；关闭 CDN 或切换托管资源时先撤销远程代理授权。同步失败时 Linux 不保存会下发新 CDN 地址的设置；两个独立数据库之间没有跨库事务，失败由管理页面报告。Worker 自己的发布设置和 Linux 托管路径不会被同步覆盖。Linux 本身不代理 APK；Nginx 与 DNS/CDN 负责托管包下载。Worker 管理后台与 Linux 后台不需要重复填写来源链接。
+`DOWNLOAD_PROXY_WORKER_ADMIN_URL` 必须指向现有 Worker 的 HTTPS 管理接口，令牌复用该 Worker 的 `ADMIN_TOKEN`。同步接口只写入 Worker USERS_DB 的独立 `download_proxy_authorizations` 行，字段仅包括启用状态、版本、远程源、资源标识和同步校验值。Linux 在当前发布切换前同步 Worker 授权，先将待同步标识写入本地 USERS_DB。授权成功后，本地在同一条更新中提交发布状态和同步标识。如果同步或本地提交中断，下次更新会按已知的旧标识及待同步标识恢复，再提交新设置。各项发布写入由可过期的操作租约保护，过期持有者的提交会被拒绝。Worker 自身发布和 Linux 托管路径独立管理。Linux 本身不代理 APK；Nginx 与 DNS/CDN 负责托管包下载。Worker 管理后台与 Linux 后台不需要重复填写来源链接。
 
-Worker CDN 代理只转发 Range 与 If-Range，不转发客户端 Cookie、Authorization 或其他请求头。它用 Fetch 的 `redirect: "manual"` 自行处理 301、302、303、307、308，每跳拒绝非 HTTP/HTTPS、IP 字面量、保留本地域名和自身下载路由。Cloudflare Cache API 只缓存验证为 ZIP/APK 的完整 200 响应；4xx/5xx、HTML、206、重定向、来源 `private/no-store/no-cache` 或无法确定时效的签名 URL 不会作为 APK 缓存。可识别的签名有效期会限制缓存 TTL。缓存键使用版本和完整来源 URL 的 SHA-256 摘要，因此换地址或换版本自然换键，不需清缓存。
+Worker CDN 代理只向上游转发下载所需的 Range 和 If-Range，并逐跳检查手动重定向地址。命中后由 Cloudflare Cache API 原生读取 Range，If-Range 使用缓存对象的 ETag 或 Last-Modified 判断。源站返回完整文件时保留 200。仅完整、有已知大小且符合上游缓存条件的 ZIP/APK 响应进入缓存，签名到期时间约束 TTL。版本与完整源 URL 的摘要继续隔离缓存对象。
 
-已知 Content-Length 超过 512 MiB 的文件会绕过缓存，继续流式回源；没有 Content-Length 的响应也不进入缓存，以避免对大小未知的 APK 建立不确定缓存。其他符合条件的响应最多缓存一天并尊重来源 Cache-Control/Expires 和可识别的签名到期时间。Cloudflare Cache API 的存储是数据中心本地缓存，不提供 Tiered Cache；本地模拟测试只能验证代理逻辑，不能证明线上边缘命中或下载提速。不要把免费 Worker 额度理解为独立下载额度或无限大文件分发能力。
+已知大小超过 512 MiB 或大小未知时流式回源。缓存与客户端共享有背压的流，已知长度使用 `FixedLengthStream`，缓存写入失败或阻塞时退出缓存分支。客户端取消及源站流空闲超时均终止读取。`X-Lychee-Cache` 区分 `HIT`、`MISS` 与 `BYPASS`，`MISS` 表示已尝试填充。Cloudflare Cache API 按数据中心缓存。真实边缘命中率、上游吞吐量和负载限制需要在部署后测量。[Cloudflare Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/) · [FixedLengthStream](https://developers.cloudflare.com/workers/runtime-apis/streams/transformstream/)
 
 ## Linux
 

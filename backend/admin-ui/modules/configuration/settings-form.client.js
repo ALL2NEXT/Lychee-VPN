@@ -1,97 +1,318 @@
 import { setValue, value } from "../../shared/util/dom.client.js";
 import { show } from "../../shared/components/status.client.js";
 import { ADMIN_API_PREFIX, ADMIN_GITHUB_RELEASE_PATH } from "../../../contracts/admin-api.ts";
-import { adminApiUrl, headers } from "../../core/network/admin-api.client.js";
-import { initializeManagedApkManagement } from "./managed-apks.client.js";
+import { ADMIN_API_BASE, adminJsonRequest } from "../../core/network/admin-api.client.js";
+import { hasAdminSession } from "../../core/session/admin-session.client.js";
+import {
+  initializeManagedApkManagement, refreshManagedApks, resetManagedApks, setManagedApkPanelActive,
+} from "./managed-apks.client.js";
 
 const aboutFields = ["websiteUrl", "feedbackEmail", "feedbackUrl", "githubUrl", "telegramUrl"];
 const semverPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const defaultGithubRepository = { owner: "ALL2NEXT", repo: "Lychee-VPN", preferredAssetName: "" };
-let refreshGithubReleaseAvailability = function() {};
+const get = (id) => document.getElementById(id);
+const page = { open: false, panel: "remote", published: null, remoteDraft: null, github: { phase: "idle" } };
+const tabModes = ["remote", "managed"];
 
 export function fillAboutSettings(settings) {
-  aboutFields.forEach(function(field) { setValue(field, settings[field]); });
+  aboutFields.forEach((field) => setValue(field, settings[field]));
 }
 
-export function fillAppUpdateSettings(settings) {
-  setValue("latestAppVersion", settings.latestAppVersion);
-  setValue("remoteSourceUrl", settings.remoteSourceUrl);
-  const cdnEnabled = document.getElementById("cdnEnabled");
-  if (cdnEnabled) cdnEnabled.checked = Boolean(settings.cdnEnabled);
-  updateResourcePanels(settings.resourceMode || "remote");
-  refreshGithubReleaseAvailability();
+export function fillAppUpdateSettings(settings, { preserveDraft = false } = {}) {
+  const firstLoad = !page.published;
   fillPublishedAppUpdateSummary(settings);
-  setPreviewStatus(settings);
-  setPreviewActions(Boolean(settings.appDownloadUrl));
+  if (firstLoad) selectResourcePanel(settings.resourceMode === "managed" ? "managed" : "remote");
+  if (!preserveDraft && !["loading", "choose"].includes(page.github.phase)) {
+    const draft = {
+      latestAppVersion: settings.remoteAppVersion ?? (settings.resourceMode === "managed" ? "" : settings.latestAppVersion) ?? "",
+      remoteSourceUrl: settings.remoteSourceUrl || "",
+      cdnEnabled: Boolean(settings.cdnEnabled),
+    };
+    if (!page.remoteDraft || Object.keys(draft).some((key) => page.remoteDraft[key] !== draft[key])) {
+      setValue("latestAppVersion", draft.latestAppVersion);
+      setValue("remoteSourceUrl", draft.remoteSourceUrl);
+      const toggle = get("cdnEnabled");
+      if (toggle) toggle.checked = draft.cdnEnabled;
+      page.remoteDraft = draft;
+    }
+  }
+  renderGithub();
+  renderVersionNotice();
 }
 
 export function fillPublishedAppUpdateSummary(settings) {
-  const version = document.getElementById("currentAppVersion");
-  const distribution = document.getElementById("currentDistributionUrl");
-  if (version) version.textContent = settings.appDownloadUrl ? settings.latestAppVersion : "未发布";
-  if (distribution) distribution.textContent = settings.appDownloadUrl || "尚未生成";
-  setValue("appDownloadUrlPreview", settings.appDownloadUrl || "");
-  setPreviewActions(Boolean(settings.appDownloadUrl));
+  page.published = settings;
+  const version = settings.latestAppVersion || "";
+  const managed = settings.resourceMode === "managed";
+  const downloadUrl = safeHttpUrl(settings.appDownloadUrl);
+  const strategy = managed
+    ? { r2: "Cloudflare R2", filesystem: "Linux 文件系统" }[settings.storageBackend] || "托管存储"
+    : settings.cdnEnabled ? "CDN 代理" : "直接下载";
+  setText("currentAppVersion", version || "未发布");
+  setText("currentAppSource", version ? (managed ? "托管资源" : "远程资源") : "—");
+  setText("currentAppStrategy", version ? strategy : "—");
+  setText("currentDistributionUrl", downloadUrl || "尚未生成");
+  const messages = {
+    download_source_incomplete: "当前发布缺少源文件 URL。",
+    worker_public_url_not_configured: "Worker 公开服务地址未配置。",
+    worker_connection_not_configured: "Linux 后端尚未配置 Worker 管理连接。",
+    worker_sync_required: "Worker 分发授权需要同步。",
+    managed_storage_not_configured: "托管存储未配置。",
+    managed_storage_unavailable: "暂时无法读取托管存储。",
+    managed_resource_unavailable: "在存储中找不到当前发布对象。",
+    managed_public_url_not_configured: "托管存储公开下载域名未配置。",
+  };
+  setText("appUpdateDistributionStatus", downloadUrl ? "" : messages[settings.cdnProxyStatus] || "");
+  const migration = get("managedMigrationNotice");
+  const migrationMessages = {
+    managed_migration_pending: "当前仍使用迁移前的分发地址。校验并发布托管安装包后完成切换。",
+    remote_source_conflict: "迁移发现多个远程源地址。请检查源文件 URL 后保存。",
+  };
+  if (migration) {
+    migration.textContent = migrationMessages[settings.migrationStatus] || "";
+    migration.hidden = !migration.textContent;
+  }
+  for (const id of ["copyAppDownloadUrl", "openAppDownloadUrl"]) {
+    const button = get(id);
+    if (button) button.disabled = !downloadUrl;
+  }
 }
 
 export function readAboutSettings() {
-  return Object.fromEntries(aboutFields.map(function(field) { return [field, value(field)]; }));
+  return Object.fromEntries(aboutFields.map((field) => [field, value(field)]));
 }
 
 export function readAppUpdateSettings() {
-  const cdnEnabled = document.getElementById("cdnEnabled");
-  return {
+  page.remoteDraft = {
     latestAppVersion: value("latestAppVersion"),
-    resourceMode: "remote",
     remoteSourceUrl: value("remoteSourceUrl"),
-    cdnEnabled: Boolean(cdnEnabled && cdnEnabled.checked),
+    cdnEnabled: Boolean(get("cdnEnabled")?.checked),
   };
+  return { ...page.remoteDraft, resourceMode: "remote" };
 }
 
 export function validateAppUpdateSettings(settings) {
-  const version = String(settings.latestAppVersion || "").trim();
+  const version = settings.latestAppVersion.trim();
+  const source = settings.remoteSourceUrl.trim();
   if (version && !semverPattern.test(version)) return "invalid_latest_app_version";
-  if (!version) return "";
-  if (!String(settings.remoteSourceUrl || "").trim()) return "incomplete_app_update_config";
-  if (!validHttpUrl(settings.remoteSourceUrl, false)) return "invalid_remote_source_url";
+  if (version && !source) return "incomplete_app_update_config";
+  if (source && !safeHttpUrl(source)) return "invalid_remote_source_url";
   return "";
 }
 
-export function initializeAppUpdateSettings() {
-  document.querySelectorAll("[data-resource-mode]").forEach(function(button) {
-    button.addEventListener("click", function() { updateResourcePanels(button.dataset.resourceMode); });
-  });
-  initializeGithubReleaseLookup();
-  ["input", "change"].forEach(function(type) {
-    document.addEventListener(type, function(event) {
-      if (!event.target.closest || !event.target.closest('[data-panel="update-management"]')) return;
-      if (event.target.closest("[data-managed-apk-controls]")) return;
-      clearDraftPreview();
-    });
-  });
+export function setAppUpdatePageActive(active) {
+  page.open = active;
+  setManagedApkPanelActive(active && page.panel === "managed");
+}
 
-  const copyButton = document.getElementById("copyAppDownloadUrl");
-  if (copyButton) copyButton.addEventListener("click", async function() {
-    const url = document.getElementById("currentDistributionUrl")?.textContent || "";
-    if (!url.startsWith("http://") && !url.startsWith("https://")) return;
+export function isManagedAppUpdatePanel() {
+  return page.panel === "managed";
+}
+
+export function refreshAppUpdateInventory() {
+  return refreshManagedApks();
+}
+
+function selectResourcePanel(mode) {
+  page.panel = mode;
+  for (const panel of document.querySelectorAll("[data-resource-panel]")) {
+    panel.hidden = panel.dataset.resourcePanel !== mode;
+  }
+  for (const button of document.querySelectorAll("[data-resource-mode]")) {
+    const selected = button.dataset.resourceMode === mode;
+    button.setAttribute("aria-selected", String(selected));
+    button.tabIndex = selected ? 0 : -1;
+  }
+  setManagedApkPanelActive(page.open && mode === "managed");
+  document.dispatchEvent?.(new Event("lychee:app-update-panel-changed"));
+}
+
+export function resetAppUpdateSettings() {
+  page.open = false;
+  page.published = null;
+  page.remoteDraft = null;
+  page.github.request?.abort();
+  page.github = { phase: "idle" };
+  resetManagedApks();
+  selectResourcePanel("remote");
+  fillAppUpdateSettings({});
+  page.published = null;
+}
+
+export function initializeAppUpdateSettings() {
+  const tabs = Array.from(document.querySelectorAll("[data-resource-mode]"));
+  for (const button of tabs) {
+    button.addEventListener("click", () => selectResourcePanel(button.dataset.resourceMode));
+    button.addEventListener("keydown", (event) => {
+      const index = tabModes.indexOf(button.dataset.resourceMode);
+      const keys = { ArrowLeft: 1 - index, ArrowRight: 1 - index, Home: 0, End: 1 };
+      if (!Object.hasOwn(keys, event.key)) return;
+      event.preventDefault();
+      tabs[keys[event.key]].focus();
+      selectResourcePanel(tabModes[keys[event.key]]);
+    });
+  }
+  for (const id of ["latestAppVersion", "remoteSourceUrl", "cdnEnabled"]) {
+    get(id)?.addEventListener("input", (event) => {
+      readAppUpdateSettings();
+      if (event.target.id !== "cdnEnabled" && page.github.phase !== "idle") {
+        const wasLoading = page.github.phase === "loading";
+        page.github.request?.abort();
+        page.github = wasLoading
+          ? { phase: "error", message: "获取期间配置已更改，请重新获取。" }
+          : { phase: "idle" };
+      }
+      renderVersionNotice();
+      renderGithub();
+    });
+  }
+
+  get("copyAppDownloadUrl")?.addEventListener("click", async () => {
+    const url = safeHttpUrl(page.published?.appDownloadUrl);
+    if (!url) return;
     try {
       await navigator.clipboard.writeText(url);
-      show("已复制客户端最终下载地址");
-    } catch (_) {
-      const input = document.getElementById("appDownloadUrlPreview");
-      if (!input) return;
-      input.focus();
-      input.select();
-      show("浏览器未授予剪贴板权限，请手动复制地址", true);
+      show("已复制分发地址");
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(get("currentDistributionUrl"));
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      show("请手动复制选中的地址", true);
     }
   });
-
-  const openButton = document.getElementById("openAppDownloadUrl");
-  if (openButton) openButton.addEventListener("click", function() {
-    const url = document.getElementById("currentDistributionUrl")?.textContent || "";
-    if (url.startsWith("http://") || url.startsWith("https://")) window.open(url, "_blank", "noopener,noreferrer");
+  get("openAppDownloadUrl")?.addEventListener("click", () => {
+    const url = safeHttpUrl(page.published?.appDownloadUrl);
+    if (url) window.open(url, "_blank", "noopener,noreferrer");
   });
-  initializeManagedApkManagement();
+  get("fetchGithubRelease")?.addEventListener("click", loadGithubRelease);
+  get("applyGithubReleaseAsset")?.addEventListener("click", () => {
+    const release = page.github.release;
+    const asset = release?.assets[Number(get("githubReleaseAssetSelect").value)];
+    if (page.github.phase === "choose" && asset) applyGithubRelease(release, asset);
+  });
+  renderGithub();
+  initializeManagedApkManagement({
+    onPublication: fillPublishedAppUpdateSummary,
+    currentVersion: () => page.published?.latestAppVersion || "",
+    isRollback: (version) => {
+      const current = page.published?.latestAppVersion || "";
+      return semverPattern.test(current) && compareVersions(version, current) < 0;
+    },
+  });
+}
+
+function setText(id, message) {
+  const element = get(id);
+  if (element) element.textContent = message;
+}
+
+function safeHttpUrl(value) {
+  if (!value) return "";
+  try {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password ? value : "";
+  } catch {
+    return "";
+  }
+}
+
+function renderVersionNotice() {
+  const notice = get("githubVersionNotice");
+  if (!notice) return;
+  const source = value("remoteSourceUrl");
+  let tag = "";
+  if (parseGithubRepositoryUrl(source) && source) {
+    const parts = new URL(source).pathname.split("/").filter(Boolean).map(decodeURIComponent);
+    if (parts[2] === "releases" && ["tag", "download"].includes(parts[3])) tag = parts[4]?.replace(/^v/, "") || "";
+  }
+  const version = value("latestAppVersion").trim();
+  notice.textContent = semverPattern.test(tag) && semverPattern.test(version) && tag !== version
+    ? "GitHub Release 标签 v" + tag + " 与应用版本 " + version + " 不一致，请检查。" : "";
+}
+
+function renderGithub() {
+  const { phase, message, release } = page.github;
+  const source = value("remoteSourceUrl");
+  const repo = parseGithubRepositoryUrl(source);
+  const button = get("fetchGithubRelease");
+  if (!button) return;
+  button.disabled = !repo || phase === "loading" || !hasAdminSession();
+  button.textContent = phase === "loading" ? "正在获取…" : "获取 GitHub 最新版本";
+  setText("githubReleaseHint", !repo ? "当前链接支持手动填写直链。"
+    : !source.trim() ? "留空时查询 Lychee VPN 官方仓库。" : "");
+  setText("githubReleaseStatus", message || "");
+  get("githubReleaseStatus")?.classList.toggle("error", phase === "error");
+  const picker = get("githubReleaseAssetPicker");
+  const pickerWasHidden = picker?.hidden;
+  if (picker) picker.hidden = phase !== "choose";
+  const apply = get("applyGithubReleaseAsset");
+  if (apply) apply.disabled = phase !== "choose";
+  const select = get("githubReleaseAssetSelect");
+  if (select && phase !== "choose") select.innerHTML = "";
+  if (select && phase === "choose" && pickerWasHidden) {
+    select.innerHTML = release.assets.map((asset, index) =>
+      '<option value="' + index + '">' + escapeHtml(asset.name) + '</option>').join("");
+    select.value = "0";
+  }
+}
+
+async function loadGithubRelease() {
+  const repository = parseGithubRepositoryUrl(value("remoteSourceUrl"));
+  if (!repository || page.github.phase === "loading" || !hasAdminSession()) return;
+  const request = new AbortController();
+  page.github = { phase: "loading", request, message: "正在查询 GitHub 最新正式版本…" };
+  renderGithub();
+  try {
+    const url = ADMIN_API_BASE + ADMIN_GITHUB_RELEASE_PATH.slice(ADMIN_API_PREFIX.length);
+    const release = await adminJsonRequest(url, {
+      method: "POST",
+      body: JSON.stringify(repository),
+      signal: request.signal,
+    });
+    if (page.github.request !== request) return;
+    if (!semverPattern.test(release.version || "") || !Array.isArray(release.assets) ||
+        !release.assets.length || !release.assets.every(isGithubApkAsset)) {
+      throw Object.assign(new Error(), { code: "github_release_invalid_response" });
+    }
+    const selected = release.selectedAsset && release.assets.find((asset) =>
+      asset.browserDownloadUrl === release.selectedAsset.browserDownloadUrl);
+    if (selected || release.assets.length === 1) {
+      page.github = { phase: "idle" };
+      applyGithubRelease(release, selected || release.assets[0]);
+    } else {
+      page.github = { phase: "choose", release, message: "此版本有多个 APK，请选择要使用的附件。" };
+      renderGithub();
+    }
+  } catch (error) {
+    if (page.github.request !== request) return;
+    page.github = { phase: "error", message: githubReleaseErrorMessage(error.code) };
+    renderGithub();
+  }
+}
+
+function applyGithubRelease(release, asset) {
+  const currentVersion = value("latestAppVersion").trim();
+  const currentSource = value("remoteSourceUrl").trim();
+  if (currentVersion === release.version && currentSource === asset.browserDownloadUrl) {
+    page.github = { phase: "success", message: "当前配置已使用最新版本 " + release.version + "。" };
+    renderGithub();
+    return;
+  }
+  if (semverPattern.test(currentVersion) && compareVersions(release.version, currentVersion) < 0 &&
+      !window.confirm("GitHub 最新版本 " + release.version + " 低于当前配置 " + currentVersion + "。确认填写回退版本？")) {
+    page.github = { ...page.github, message: "已取消填写。" };
+    renderGithub();
+    return;
+  }
+  const sourceInput = get("remoteSourceUrl");
+  setValue("latestAppVersion", release.version);
+  setValue("remoteSourceUrl", asset.browserDownloadUrl);
+  page.github = { phase: "idle" };
+  sourceInput.dispatchEvent(new Event("input", { bubbles: true }));
+  page.github = { phase: "success", message: "已填入版本 " + release.version + " 和 APK 下载地址。" };
+  renderGithub();
 }
 
 export function parseGithubRepositoryUrl(rawValue) {
@@ -122,131 +343,6 @@ export function parseGithubRepositoryUrl(rawValue) {
     return null;
   }
   return { owner, repo, preferredAssetName };
-}
-
-function initializeGithubReleaseLookup() {
-  const sourceInput = document.getElementById("remoteSourceUrl");
-  const lookupButton = document.getElementById("fetchGithubRelease");
-  const status = document.getElementById("githubReleaseStatus");
-  const hint = document.getElementById("githubReleaseHint");
-  const picker = document.getElementById("githubReleaseAssetPicker");
-  const assetSelect = document.getElementById("githubReleaseAssetSelect");
-  const applyButton = document.getElementById("applyGithubReleaseAsset");
-  if (!sourceInput || !lookupButton) return;
-
-  let loading = false;
-  let pendingRelease = null;
-  function updateAvailability() {
-    const repository = parseGithubRepositoryUrl(sourceInput.value);
-    lookupButton.disabled = loading || !repository;
-    if (hint) {
-      hint.textContent = repository
-        ? String(sourceInput.value || "").trim()
-          ? "将通过后端查询该 GitHub 仓库的最新正式 Release。"
-          : "当前输入为空，将使用 ALL2NEXT/Lychee-VPN 官方仓库。"
-        : "当前内容不是受支持的 GitHub 仓库或 Release 地址；仍可手动填写直链并使用 CDN 加速。";
-    }
-  }
-  refreshGithubReleaseAvailability = updateAvailability;
-  function clearPicker() {
-    pendingRelease = null;
-    if (picker) picker.hidden = true;
-    if (assetSelect) assetSelect.innerHTML = "";
-    if (applyButton) applyButton.disabled = true;
-  }
-  function setLoading(next) {
-    loading = next;
-    lookupButton.disabled = loading || !parseGithubRepositoryUrl(sourceInput.value);
-    lookupButton.textContent = loading ? "正在获取…" : "获取 GitHub 最新版本";
-  }
-
-  ["input", "change"].forEach(function(type) {
-    sourceInput.addEventListener(type, function() {
-      clearPicker();
-      updateAvailability();
-    });
-  });
-  if (assetSelect) assetSelect.addEventListener("change", function() {
-    if (applyButton) applyButton.disabled = !pendingRelease || !pendingRelease.assets[Number(assetSelect.value)];
-  });
-  if (applyButton) applyButton.addEventListener("click", function() {
-    if (!pendingRelease || !assetSelect) return;
-    const asset = pendingRelease.assets[Number(assetSelect.value)];
-    if (asset) applyGithubRelease(pendingRelease, asset, status, clearPicker);
-  });
-
-  lookupButton.addEventListener("click", async function() {
-    if (loading) return;
-    const repository = parseGithubRepositoryUrl(sourceInput.value);
-    if (!repository) {
-      if (status) status.textContent = "请输入支持的 GitHub 仓库或 Release 地址。";
-      updateAvailability();
-      return;
-    }
-    const requestedSourceUrl = sourceInput.value.trim();
-    clearPicker();
-    setLoading(true);
-    if (status) status.textContent = "正在从 GitHub 官方 API 获取最新正式版本…";
-    try {
-      const releaseApiPath = ADMIN_GITHUB_RELEASE_PATH.slice(ADMIN_API_PREFIX.length);
-      const response = await fetch(adminApiUrl(releaseApiPath), {
-        method: "POST",
-        headers: headers(),
-        body: JSON.stringify(repository),
-        cache: "no-store",
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(githubReleaseErrorMessage(data.error));
-      if (sourceInput.value.trim() !== requestedSourceUrl) {
-        throw new Error("原始下载地址在获取过程中已更改，请确认当前地址后重新获取。");
-      }
-      if (!semverPattern.test(String(data.version || "")) || !Array.isArray(data.assets) || !data.assets.length) {
-        throw new Error(githubReleaseErrorMessage("github_release_invalid_response"));
-      }
-      if (data.selectedAsset && isGithubApkAsset(data.selectedAsset)) {
-        applyGithubRelease(data, data.selectedAsset, status, clearPicker);
-      } else if (data.assets.every(isGithubApkAsset)) {
-        pendingRelease = data;
-        if (assetSelect) {
-          assetSelect.innerHTML = data.assets.map(function(asset, index) {
-            return '<option value="' + index + '">' + escapeHtml(asset.name) + "</option>";
-          }).join("");
-          assetSelect.value = "0";
-        }
-        if (picker) picker.hidden = false;
-        if (applyButton) applyButton.disabled = !data.assets.length;
-        if (status) status.textContent = "此 Release 含有多个 APK，无法自动确定目标文件，请选择后应用。";
-      } else {
-        throw new Error(githubReleaseErrorMessage("github_release_invalid_response"));
-      }
-    } catch (error) {
-      if (status) status.textContent = error.message || githubReleaseErrorMessage("github_api_request_failed");
-    } finally {
-      setLoading(false);
-      updateAvailability();
-    }
-  });
-  updateAvailability();
-}
-
-function applyGithubRelease(release, asset, status, clearPicker) {
-  const currentVersion = value("latestAppVersion").trim();
-  if (semverPattern.test(currentVersion) && compareVersions(release.version, currentVersion) < 0 &&
-      !window.confirm("GitHub 最新版本 " + release.version + " 低于当前配置 " + currentVersion + "。确认回退版本并填写吗？")) {
-    if (status) status.textContent = "已取消填写，现有版本和下载直链保持不变。";
-    return;
-  }
-
-  const versionInput = document.getElementById("latestAppVersion");
-  const sourceInput = document.getElementById("remoteSourceUrl");
-  if (!versionInput || !sourceInput) return;
-  versionInput.value = release.version;
-  sourceInput.value = asset.browserDownloadUrl;
-  [versionInput, sourceInput].forEach(function(input) {
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  clearPicker();
-  if (status) status.textContent = "已填写版本 " + release.version + " 和 APK 原始下载地址；请按当前保存设置提交。";
 }
 
 function compareVersions(left, right) {
@@ -291,61 +387,4 @@ function githubReleaseErrorMessage(code) {
     github_release_invalid_response: "GitHub 返回的数据无效，现有配置保持不变。",
   };
   return messages[code] || "获取 GitHub Release 失败，请稍后重试；现有配置保持不变。";
-}
-
-export function clearDraftPreview() {
-  setValue("appDownloadUrlPreview", "");
-  const status = document.getElementById("appDownloadPreviewStatus");
-  if (status) status.textContent = "保存成功后刷新预览。";
-}
-
-function validHttpUrl(rawValue, isBase) {
-  try {
-    const url = new URL(String(rawValue || "").trim());
-    if (!new Set(["http:", "https:"]).has(url.protocol) || !url.hostname || url.username || url.password) return false;
-    return !isBase || (!url.search && !url.hash);
-  } catch (_) {
-    return false;
-  }
-}
-
-function updateResourcePanels(mode) {
-  const selectedMode = mode === "managed" ? "managed" : "remote";
-  document.querySelectorAll("[data-resource-panel]").forEach(function(panel) {
-    panel.hidden = panel.dataset.resourcePanel !== selectedMode;
-  });
-  document.querySelectorAll("[data-resource-mode]").forEach(function(button) {
-    button.setAttribute("aria-pressed", button.dataset.resourceMode === selectedMode ? "true" : "false");
-  });
-}
-
-function setPreviewStatus(settings) {
-  const status = document.getElementById("appDownloadPreviewStatus");
-  const cdnStatus = document.getElementById("cdnProxyStatus");
-  const messages = {
-    ready: "已就绪。客户端会直接打开该地址。",
-    version_not_configured: "尚未配置最新应用版本。",
-    download_source_incomplete: "当前远程资源缺少源文件 URL。",
-    worker_public_url_not_configured: "Worker 公开服务地址未配置，CDN 加速链接不可用。",
-    worker_connection_not_configured: "Linux 后端尚未配置现有 Worker 管理连接。",
-    worker_sync_required: "Worker 配置尚未同步，CDN 加速链接不可用。",
-    managed_storage_not_configured: "托管存储尚未配置。",
-    managed_migration_pending: "托管资源迁移待完成，现有下载地址仍在使用。",
-    remote_source_conflict: "迁移发现多个不同的远程源地址，请检查后重新保存。",
-  };
-  if (status) status.textContent = messages[settings.cdnProxyStatus] || "保存后显示客户端实际获得的地址。";
-  if (cdnStatus) {
-    cdnStatus.textContent = settings.cdnProxyStatus === "ready"
-      ? "现有 Worker 已就绪；更换来源后保存即可同步，无需重启或重新部署。"
-      : messages[settings.cdnProxyStatus] || "保存后由后端生成 Worker 加速地址。";
-    cdnStatus.classList.toggle("error", Boolean(settings.cdnProxyStatus && settings.cdnProxyStatus !== "ready" &&
-      settings.cdnProxyStatus !== "version_not_configured"));
-  }
-}
-
-function setPreviewActions(enabled) {
-  const copyButton = document.getElementById("copyAppDownloadUrl");
-  const openButton = document.getElementById("openAppDownloadUrl");
-  if (copyButton) copyButton.disabled = !enabled;
-  if (openButton) openButton.disabled = !enabled;
 }

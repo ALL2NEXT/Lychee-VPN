@@ -61,6 +61,7 @@ export async function createDownloadSyncKey(
 export async function resolveFinalDownloadUrl(
   settings: AppUpdateSettings,
   env: Env,
+  managedObjectExists?: boolean,
 ): Promise<{ url: string; status: string }> {
   if (!settings.latestAppVersion) return { url: "", status: "version_not_configured" };
   const path = versionedApkPath(settings.latestAppVersion);
@@ -93,8 +94,8 @@ export async function resolveFinalDownloadUrl(
   if (!env.APK_STORAGE) return { url: "", status: "managed_storage_not_configured" };
   const expectedKey = path;
   if (settings.managedResourceKey !== expectedKey) return { url: "", status: "managed_resource_unavailable" };
-  let exists = false;
-  try { exists = await env.APK_STORAGE.hasObject(expectedKey); } catch {
+  let exists: boolean;
+  try { exists = managedObjectExists ?? await env.APK_STORAGE.hasObject(expectedKey); } catch {
     return { url: "", status: "managed_storage_unavailable" };
   }
   if (!exists) return { url: "", status: "managed_resource_unavailable" };
@@ -102,6 +103,19 @@ export async function resolveFinalDownloadUrl(
   const publicBaseUrl = normalizePublicBaseUrl(configuredBase || "");
   if (!publicBaseUrl) return { url: "", status: "managed_public_url_not_configured" };
   return { url: `${publicBaseUrl}/${expectedKey}`, status: "ready" };
+}
+
+export async function describeAppUpdatePublication(settings: AppUpdateSettings, env: Env, managedExists?: boolean) {
+  const resolution = await resolveFinalDownloadUrl(settings, env, managedExists);
+  return {
+    latestAppVersion: settings.latestAppVersion,
+    resourceMode: settings.resourceMode,
+    cdnEnabled: settings.cdnEnabled,
+    appDownloadUrl: resolution.url,
+    cdnProxyStatus: resolution.status,
+    migrationStatus: settings.migrationStatus,
+    storageBackend: env.APK_STORAGE?.backend || (env.runtimePlatform === "worker" ? "r2" : "filesystem"),
+  };
 }
 
 async function sha256(value: string) {

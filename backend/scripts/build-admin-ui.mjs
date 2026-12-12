@@ -1,9 +1,20 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolve } from "node:path";
+import { readFile } from "node:fs/promises";
 import { build } from "esbuild";
 import "./sync-apk-branding.mjs";
 
 const backendDirectory = fileURLToPath(new URL("../", import.meta.url));
+
+export const adminUiBundleText = {
+  name: "admin-ui-bundle-text",
+  setup(build) {
+    build.onLoad({ filter: /admin-ui\.bundle\.client\.js$/ }, async ({ path }) => ({
+      contents: await readFile(path, "utf8"),
+      loader: "text",
+    }));
+  },
+};
 
 export async function buildAdminUi() {
   await build({

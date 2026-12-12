@@ -1,6 +1,6 @@
 import { cpSync, mkdirSync } from "node:fs";
 import { build } from "esbuild";
-import { buildAdminUi } from "./build-admin-ui.mjs";
+import { adminUiBundleText, buildAdminUi } from "./build-admin-ui.mjs";
 import { pathToFileURL } from "node:url";
 
 export async function buildLinux(outputDirectory = "dist/linux") {
@@ -11,11 +11,12 @@ export async function buildLinux(outputDirectory = "dist/linux") {
     platform: "node",
     format: "esm",
     target: "node22",
+    banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
     loader: {
       ".html": "text",
       ".css": "text",
-      ".js": "text",
     },
+    plugins: [adminUiBundleText],
     outfile: `${outputDirectory}/server.mjs`,
   });
 

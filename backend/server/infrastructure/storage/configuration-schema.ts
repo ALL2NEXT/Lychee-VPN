@@ -14,6 +14,7 @@ export const CONFIGURATION_SCHEMA_STATEMENTS = [
     resource_mode TEXT NOT NULL DEFAULT 'remote'
       CHECK (resource_mode IN ('remote', 'managed')),
     remote_source_url TEXT NOT NULL DEFAULT '',
+    remote_app_version TEXT NOT NULL DEFAULT '',
     cdn_enabled INTEGER NOT NULL DEFAULT 0 CHECK (cdn_enabled IN (0, 1)),
     managed_resource_key TEXT NOT NULL DEFAULT '',
     managed_sha256 TEXT NOT NULL DEFAULT '',
@@ -21,6 +22,7 @@ export const CONFIGURATION_SCHEMA_STATEMENTS = [
     migration_fallback_url TEXT NOT NULL DEFAULT '',
     migration_legacy_json TEXT NOT NULL DEFAULT '',
     cdn_proxy_sync_key TEXT NOT NULL DEFAULT '',
+    cdn_proxy_pending_sync_key TEXT NOT NULL DEFAULT '',
     managed_operation_lock TEXT NOT NULL DEFAULT '',
     managed_operation_expires_at INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL DEFAULT ''

@@ -1,8 +1,9 @@
-import { ADMIN_STATE_URL, headers, parseResponseJson, adminErrorMessage } from "../core/network/admin-api.client.js";
+import { ADMIN_STATE_URL, adminJsonRequest, adminErrorMessage } from "../core/network/admin-api.client.js";
 import { show } from "../shared/components/status.client.js";
 import {
   fillAboutSettings, fillAppUpdateSettings, fillPublishedAppUpdateSummary, readAboutSettings,
-  readAppUpdateSettings, validateAppUpdateSettings,
+  isManagedAppUpdatePanel, readAppUpdateSettings, refreshAppUpdateInventory, resetAppUpdateSettings,
+  validateAppUpdateSettings,
 } from "../modules/configuration/index.client.js";
 import { fillRegistrationSettings, loadRegistrationCodes, readRegistrationSettings } from "../modules/registration/index.client.js";
 import {
@@ -21,6 +22,7 @@ function setSavedState(state) {
 export function clearSavedSettings() {
   setSavedState(null);
   resetSettingsDrafts();
+  resetAppUpdateSettings();
 }
 
 export function isSettingsSaveInFlight() {
@@ -28,17 +30,30 @@ export function isSettingsSaveInFlight() {
 }
 
 export function isSettingsRefreshBlocked(section) {
+  if (section === 'update-management') return settingsSaveInFlight === section && !isManagedAppUpdatePanel();
   return SETTINGS_SECTIONS.includes(section) && (settingsDirtySections.has(section) ||
     settingsSaveInFlight === section || settingsManualSaveRun);
 }
 
 export async function refreshAdminSettingsPanel(section) {
-  const response = await fetch(ADMIN_STATE_URL, { headers: headers(), cache: 'no-store' });
-  const data = parseResponseJson(await response.text());
-  if (!response.ok) {
-    show(data.error || ('???????HTTP ' + response.status + '?'), true);
-    return false;
+  if (section === 'update-management') {
+    if (isManagedAppUpdatePanel()) return refreshAppUpdateInventory();
+    if (appUpdateRefresh) return appUpdateRefresh.promise;
+    const session = settingsSession;
+    const controller = new AbortController();
+    const promise = adminJsonRequest(ADMIN_STATE_URL + '?section=update-management', { signal: controller.signal }).then(function(data) {
+      if (controller.signal.aborted || session !== settingsSession || isManagedAppUpdatePanel() || settingsSaveInFlight === section) return false;
+      fillAppUpdateSettings(data.settings || {}, { preserveDraft: settingsDirtySections.has(section) });
+      return true;
+    });
+    appUpdateRefresh = { controller, promise };
+    try {
+      return await promise;
+    } finally {
+      if (appUpdateRefresh?.promise === promise) appUpdateRefresh = null;
+    }
   }
+  const data = await adminJsonRequest(ADMIN_STATE_URL);
   fillState(data, section);
   return true;
 }
@@ -67,6 +82,16 @@ let settingsAutoSaveEnabled = true;
 let settingsManualSaveRun = false;
 let settingsFilling = false;
 let settingsSession = 0;
+let appUpdateRefresh = null;
+
+function cancelAppUpdateRefresh() {
+  appUpdateRefresh?.controller.abort();
+  appUpdateRefresh = null;
+}
+
+function canSaveSection(section) {
+  return section !== 'update-management' || !isManagedAppUpdatePanel();
+}
 
 function updateSettingsSaveControls() {
   const status = document.getElementById('settingsSaveStatus');
@@ -90,7 +115,7 @@ function updateSettingsSaveControls() {
   }
   if (autoSave && autoSave.checked !== settingsAutoSaveEnabled) autoSave.checked = settingsAutoSaveEnabled;
   if (save) {
-    save.disabled = isSaving || dirtyCount === 0;
+    save.disabled = isSaving || ![...settingsDirtySections].some(canSaveSection);
     save.textContent = isSaving ? '保存中…' : '保存配置';
   }
 
@@ -131,13 +156,15 @@ function setSettingsAutoSaveEnabled(enabled) {
 }
 
 function scheduleSettingsSave(section, delay) {
-  if (!settingsAutoSaveEnabled || settingsManualSaveRun || !SETTINGS_SECTIONS.includes(section) || !settingsDirtySections.has(section)) return;
+  if (!settingsAutoSaveEnabled || settingsManualSaveRun || !SETTINGS_SECTIONS.includes(section) ||
+      !settingsDirtySections.has(section) || !canSaveSection(section)) return;
   // 输入暂停后再提交，合并连续键入产生的保存请求。
   const previousTimer = settingsSaveTimers.get(section);
   if (settingsSaveTimers.has(section)) clearTimeout(previousTimer);
   const timer = setTimeout(function() {
     settingsSaveTimers.delete(section);
-    if (!settingsAutoSaveEnabled || settingsManualSaveRun || !settingsDirtySections.has(section) || settingsSaveInFlight) return;
+    if (!settingsAutoSaveEnabled || settingsManualSaveRun || !settingsDirtySections.has(section) ||
+        settingsSaveInFlight || !canSaveSection(section)) return;
     void pushSection(section);
   }, delay == null ? SETTINGS_SAVE_DEBOUNCE_MS : delay);
   settingsSaveTimers.set(section, timer);
@@ -165,6 +192,7 @@ export function markSettingsDirty(section) {
 
 function resetSettingsDrafts() {
   settingsSession += 1;
+  cancelAppUpdateRefresh();
   settingsSaveTimers.forEach(function(timer) { clearTimeout(timer); });
   settingsSaveTimers.clear();
   settingsDirtySections.clear();
@@ -188,7 +216,7 @@ async function saveAllSettings() {
     // 按模块串行保存，失败的草稿保留，避免覆盖尚未提交的修改。
     while (session === settingsSession) {
       const section = SETTINGS_SECTIONS.find(function(name) {
-        return settingsDirtySections.has(name) &&
+        return canSaveSection(name) && settingsDirtySections.has(name) &&
           attemptedVersions.get(name) !== (settingsDraftVersions.get(name) || 0);
       });
       if (!section) break;
@@ -234,6 +262,8 @@ export function initializeSettingsDrafts() {
       if (event.target.closest('[data-managed-apk-controls]')) return;
       const panel = event.target.closest('.tab-panel[data-panel]');
       if (panel) {
+        if (panel.dataset.panel === 'update-management' &&
+            !['latestAppVersion', 'remoteSourceUrl', 'cdnEnabled'].includes(event.target.id)) return;
         if (panel.dataset.panel === 'subscriptions' && !event.target.matches('[data-field], [data-editor-field]')) return;
         if (panel.dataset.panel === 'registration-control' && !event.target.matches('input[name="registrationMode"]')) return;
         markSettingsDirty(panel.dataset.panel);
@@ -241,14 +271,9 @@ export function initializeSettingsDrafts() {
       }
     });
   });
-  window.addEventListener('lychee:managed-apk-published', async function() {
-    try {
-      const response = await fetch(ADMIN_STATE_URL, { headers: headers(), cache: 'no-store' });
-      const data = parseResponseJson(await response.text());
-      if (!response.ok) return;
-      setSavedState(data);
-      fillPublishedAppUpdateSummary(data.settings || {});
-    } catch (_) {}
+  document.addEventListener('lychee:app-update-panel-changed', function() {
+    if (isManagedAppUpdatePanel()) cancelAppUpdateRefresh();
+    updateSettingsSaveControls();
   });
   window.addEventListener('beforeunload', function(event) {
     if (!hasUnsavedAdminChanges()) return;
@@ -281,9 +306,10 @@ export function fillState(state, section) {
 }
 
 async function pushSection(section) {
-  if (!currentState || settingsSaveInFlight || !SETTINGS_SECTIONS.includes(section)) return false;
+  if (!currentState || settingsSaveInFlight || !SETTINGS_SECTIONS.includes(section) || !canSaveSection(section)) return false;
   const session = settingsSession;
   const version = settingsDraftVersions.get(section) || 0;
+  if (section === 'update-management') cancelAppUpdateRefresh();
   let saveSucceeded = false;
   settingsSaveInFlight = section;
   settingsSaveMessages.delete(section);
@@ -302,20 +328,18 @@ async function pushSection(section) {
     const state = section === 'subscriptions'
       ? {subscriptionGroups: form.subscriptionGroups}
       : {settings: draft};
-    const response = await fetch(ADMIN_STATE_URL, {
+    const data = await adminJsonRequest(ADMIN_STATE_URL, {
       method: 'PUT',
-      headers: headers(),
       body: JSON.stringify(state)
     });
-    const data = await response.json();
     if (session !== settingsSession) return false;
-    if (!response.ok) throw new Error(adminErrorMessage(data.error, '保存失败'));
     setSavedState(data.state);
     if ((settingsDraftVersions.get(section) || 0) === version) {
       fillState(data.state, section);
       settingsDirtySections.delete(section);
       settingsSaveMessages.set(section, {text: '已保存' + (data.state.updatedAt ? ' · ' + data.state.updatedAt.replace('T', ' ') : ''), error: false});
     } else {
+      if (section === 'update-management') fillPublishedAppUpdateSummary(data.state.settings || {});
       settingsSaveMessages.set(section, {text: '正在保存最新修改…', error: false});
     }
     saveSucceeded = true;

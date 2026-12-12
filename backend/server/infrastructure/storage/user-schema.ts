@@ -178,7 +178,7 @@ const USER_EMAIL_REQUIRED_TRIGGERS = [
    BEGIN SELECT RAISE(ABORT, 'user_email_required'); END`,
 ];
 
-export const USER_SCHEMA_VERSION = 43;
+export const USER_SCHEMA_VERSION = 44;
 const LEGACY_APP_UPDATE_SETTINGS_SCHEMA = `CREATE TABLE IF NOT EXISTS app_update_settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   latest_app_version TEXT NOT NULL DEFAULT '',
@@ -978,6 +978,11 @@ export const USER_SCHEMA_MIGRATIONS: Record<number, string[]> = {
     )`,
     `INSERT OR IGNORE INTO download_proxy_authorizations (id) VALUES (1)`,
   ],
+  44: [
+    "ALTER TABLE app_update_settings ADD COLUMN remote_app_version TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE app_update_settings ADD COLUMN cdn_proxy_pending_sync_key TEXT NOT NULL DEFAULT ''",
+    "UPDATE app_update_settings SET remote_app_version = latest_app_version WHERE resource_mode = 'remote'",
+  ],
 };
 
 export function usersDb(env: Env) {
@@ -1031,6 +1036,15 @@ export async function initializeUserSchemaDatabase(db: Database) {
           "INSERT OR IGNORE INTO download_proxy_authorizations (id) VALUES (1)",
         ];
         else if (!columns.has("download_mode")) throw new Error("app_update_settings_schema_invalid");
+      }
+      if (nextVersion === 44) {
+        const table = await db.prepare("PRAGMA table_info(app_update_settings)").all<{ name: string }>();
+        const columns = new Set((table.results || []).map((row) => row.name));
+        // Earlier schema.sql snapshots could label a fresh database with an older version.
+        statements = statements.filter((statement) => {
+          const addedColumn = /ADD COLUMN (\w+)/.exec(statement)?.[1];
+          return !addedColumn || !columns.has(addedColumn);
+        });
       }
       await db.batch([
         ...statements.map((statement) => db.prepare(statement)),

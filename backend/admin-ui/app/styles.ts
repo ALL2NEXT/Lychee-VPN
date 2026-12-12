@@ -16,6 +16,7 @@ import subscriptionWorkspaceStyles from "../modules/subscription/workspace.css";
 import responsiveStyles from "../shared/styles/responsive.css";
 import notificationStyles from "../modules/notification/notifications.css";
 import themeStyles from "../shared/styles/theme.css";
+import appUpdateStyles from "../modules/configuration/app-update.css";
 
 export const adminStyles = [
   layoutStyles,
@@ -36,4 +37,5 @@ export const adminStyles = [
   responsiveStyles,
   notificationStyles,
   themeStyles,
+  appUpdateStyles,
 ].join("");

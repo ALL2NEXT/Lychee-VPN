@@ -1,12 +1,59 @@
 import { ADMIN_API_PREFIX, ADMIN_STATE_PATH } from "../../../contracts/admin-api.ts";
-import { getAdminToken } from "../session/admin-session.client.js";
+import { expireAdminSession, getAdminSession, getAdminToken } from "../session/admin-session.client.js";
 
 const ADMIN_BASE_PATH = "__ADMIN_BASE_PATH__";
 export const ADMIN_API_BASE = ADMIN_BASE_PATH + ADMIN_API_PREFIX;
 export const ADMIN_STATE_URL = ADMIN_BASE_PATH + ADMIN_STATE_PATH;
 
-export function headers() {
-  return { 'content-type': 'application/json', 'authorization': 'Bearer ' + getAdminToken() };
+export function headers(token = getAdminToken()) {
+  return { 'content-type': 'application/json', 'authorization': 'Bearer ' + token };
+}
+
+export async function adminJsonRequest(url, options = {}) {
+  const session = getAdminSession();
+  if (!session) throw new DOMException('管理员会话已结束', 'AbortError');
+  const requestHeaders = new Headers(options.headers);
+  requestHeaders.set('authorization', 'Bearer ' + session.token);
+  if (options.body && !requestHeaders.has('content-type')) requestHeaders.set('content-type', 'application/json');
+  const signal = options.signal ? AbortSignal.any([options.signal, session.signal]) : session.signal;
+  const { onUploadProgress, ...init } = options;
+  const response = onUploadProgress
+    ? await sendUploadPart(url, { ...init, headers: requestHeaders, signal }, onUploadProgress)
+    : await fetch(url, { ...init, headers: requestHeaders, signal, cache: 'no-store' });
+  signal.throwIfAborted();
+  if (response.status === 401) {
+    expireAdminSession(session);
+    throw new DOMException('管理员会话已失效，请重新登录', 'AbortError');
+  }
+  const data = parseResponseJson(await response.text());
+  signal.throwIfAborted();
+  if (!response.ok) {
+    const error = new Error(adminErrorMessage(data.error, '请求失败（HTTP ' + response.status + '）'));
+    error.code = data.error;
+    throw error;
+  }
+  return data;
+}
+
+function sendUploadPart(url, { method, headers, body, signal }, onProgress) {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    const cancel = () => request.abort();
+    request.open(method, url);
+    headers.forEach((value, name) => request.setRequestHeader(name, value));
+    request.upload.onprogress = (event) => onProgress(event.loaded);
+    request.onload = () => resolve({
+      status: request.status,
+      ok: request.status >= 200 && request.status < 300,
+      text: () => request.responseText,
+    });
+    request.onerror = () => reject(new Error('分片上传连接失败'));
+    request.onabort = () => reject(signal.reason || new DOMException('上传已取消', 'AbortError'));
+    request.onloadend = () => signal.removeEventListener('abort', cancel);
+    signal.addEventListener('abort', cancel, { once: true });
+    request.send(body);
+  });
 }
 
 export function parseResponseJson(responseText) {
@@ -22,6 +69,7 @@ export function adminErrorMessage(error, fallback) {
   if (error === 'managed_release_required') return '托管资源必须在托管安装包列表中完成校验后发布';
   if (error === 'incomplete_app_update_config') return '请填写最新版本和源文件 URL';
   if (error === 'app_update_operation_in_progress') return '托管安装包操作正在进行，请稍后重试';
+  if (error === 'download_proxy_sync_conflict') return 'Worker 分发配置已变化，请重新加载并检查同步设置';
   if (error === 'download_proxy_worker_public_url_not_configured') return '当前 Worker 未配置可信的公开服务地址，CDN 加速配置未保存';
   if (error === 'download_proxy_worker_not_configured') return 'Linux 后端未配置现有 Worker 的一次性管理连接，CDN 加速配置未保存';
   if (error === 'download_proxy_worker_sync_failed') return '无法同步到现有 Worker，CDN 加速配置未保存；请检查 Worker 连接后重试';

@@ -1,66 +1,121 @@
-import { APK_FILENAME, APK_PACKAGE_NAME } from "../../../shared/apk-branding.ts";
-
-export interface ApkValidationResult {
-  versionName: string;
-  versionCode: number;
-  packageName: string;
-  size: number;
-  sha256: string;
-  signatureSha256: string;
-}
+import type { ApkValidationResult } from "../../../infrastructure/storage/managed-apk.ts";
+import { APK_MAX_UPLOAD_BYTES } from "../../../infrastructure/storage/managed-apk.ts";
+import { APK_PACKAGE_NAME } from "../../../shared/apk-branding.ts";
 
 export type ApkRangeReader = (offset: number, length: number) => Promise<Uint8Array>;
+type ApkHash = "SHA-256" | "SHA-512";
 
 const MAX_ZIP_DIRECTORY_BYTES = 16 * 1024 * 1024;
 const MAX_SIGNING_BLOCK_BYTES = 32 * 1024 * 1024;
 const MAX_MANIFEST_BYTES = 4 * 1024 * 1024;
+const CONTENT_CHUNK_BYTES = 1024 * 1024;
 const SIGNING_BLOCK_MAGIC = new TextEncoder().encode("APK Sig Block 42");
 const V2_BLOCK_ID = 0x7109871a;
 const V3_BLOCK_ID = 0xf05368c0;
+const V31_BLOCK_ID = 0x1b93ad61;
+const V3_STRIPPING_PROTECTION = 0xbeeff00d;
+const PROOF_OF_ROTATION = 0x3ba06f8c;
+const ROTATION_MIN_SDK = 0x559f8b02;
+
+export interface ApkValidationPlan {
+  metadata: Omit<ApkValidationResult, "sha256">;
+  signingBlockStart: number;
+  centralDirectoryOffset: number;
+  eocdOffset: number;
+  contentDigests: Partial<Record<ApkHash, string>>;
+}
 
 export async function validateApk(
-  readRange: ApkRangeReader,
+  read: ApkRangeReader,
   size: number,
   expectedVersion: string,
-  expectedCertificateSha256: string,
+  certificate: string,
+  hashFile: () => Promise<string>,
+  worker = false,
 ): Promise<ApkValidationResult> {
-  if (!Number.isSafeInteger(size) || size < 22 || size > 1024 * 1024 * 1024) throw new Error("apk_file_size_invalid");
-  const zip = await readZipLayout(readRange, size);
-  const manifestEntry = zip.entries.find((entry) => entry.name === "AndroidManifest.xml");
-  if (!manifestEntry || manifestEntry.uncompressedSize < 1 || manifestEntry.uncompressedSize > MAX_MANIFEST_BYTES) {
-    throw new Error("apk_manifest_missing_or_invalid");
+  const plan = await prepareApkValidation(read, size, expectedVersion, certificate, worker);
+  const chunks: Partial<Record<ApkHash, string[]>> = {};
+  for (let offset = 0; offset < size;) {
+    offset = await digestApkSection(read, plan, offset, chunks);
   }
-  const manifest = await readZipEntry(readRange, zip, manifestEntry);
+  return finishApkValidation(plan, chunks, await hashFile());
+}
+
+export async function prepareApkValidation(
+  read: ApkRangeReader, size: number, expectedVersion: string, certificate: string, worker: boolean,
+): Promise<ApkValidationPlan> {
+  if (!Number.isSafeInteger(size) || size < 22 || size > APK_MAX_UPLOAD_BYTES) throw new Error("apk_file_size_invalid");
+  const zip = await readZipLayout(read, size, worker);
+  const manifestEntry = zip.entries.find((entry) => entry.name === "AndroidManifest.xml");
+  if (!manifestEntry || manifestEntry.uncompressedSize < 1 || manifestEntry.uncompressedSize > MAX_MANIFEST_BYTES ||
+      manifestEntry.compressedSize > MAX_MANIFEST_BYTES) throw new Error("apk_manifest_missing_or_invalid");
+  if (worker && Math.max(manifestEntry.compressedSize, manifestEntry.uncompressedSize) > 256 * 1024) {
+    throw new Error("apk_validation_worker_limit");
+  }
+
+  const signature = await readApkSignature(read, zip, normalizeFingerprint(certificate), worker);
+  const manifest = await readZipEntry(read, zip, manifestEntry, signature.blockStart);
   const app = parseAndroidManifest(manifest);
   if (app.packageName !== APK_PACKAGE_NAME) throw new Error("apk_package_name_mismatch");
   if (expectedVersion && app.versionName !== expectedVersion) throw new Error("apk_version_path_mismatch");
   if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(app.versionName)) throw new Error("apk_version_name_invalid");
   if (!Number.isSafeInteger(app.versionCode) || app.versionCode < 1) throw new Error("apk_version_code_invalid");
-
-  const signatureSha256 = await verifyApkSignature(
-    readRange,
-    zip,
-    size,
-    normalizeFingerprint(expectedCertificateSha256),
-  );
   return {
-    versionName: app.versionName,
-    versionCode: app.versionCode,
-    packageName: app.packageName,
-    size,
-    sha256: await hashApkFile(readRange, size),
-    signatureSha256,
+    metadata: { ...app, size, signatureSha256: signature.fingerprint },
+    signingBlockStart: signature.blockStart,
+    centralDirectoryOffset: zip.centralDirectoryOffset,
+    eocdOffset: zip.eocdOffset,
+    contentDigests: signature.digests,
   };
 }
 
-export async function hashApkFile(readRange: ApkRangeReader, size: number) {
-  if (!Number.isSafeInteger(size) || size < 1 || size > 1024 * 1024 * 1024) throw new Error("apk_file_size_invalid");
-  const fileHash = new Sha256();
-  const chunkBytes = 8 * 1024 * 1024;
-  for (let offset = 0; offset < size; offset += chunkBytes) {
-    fileHash.update(await readExact(readRange, offset, Math.min(chunkBytes, size - offset)));
+export async function digestApkSection(
+  read: ApkRangeReader, plan: ApkValidationPlan, offset: number,
+  chunks: Partial<Record<ApkHash, string[]>>, hashRaw?: (bytes: Uint8Array) => void,
+) {
+  const { signingBlockStart, centralDirectoryOffset, eocdOffset, metadata } = plan;
+  const inBlock = offset >= signingBlockStart && offset < centralDirectoryOffset;
+  const end = offset < signingBlockStart ? signingBlockStart
+    : inBlock ? centralDirectoryOffset : offset < eocdOffset ? eocdOffset : metadata.size;
+  const length = Math.min(CONTENT_CHUNK_BYTES, end - offset);
+  if (inBlock && !hashRaw) return end;
+  const bytes = await readExact(read, offset, length);
+  hashRaw?.(bytes);
+  if (inBlock) return offset + length;
+
+  // v2/v3 hash each ZIP section independently, substituting the signing-block offset in EOCD.
+  if (offset === eocdOffset) new DataView(bytes.buffer, bytes.byteOffset).setUint32(16, signingBlockStart, true);
+  const input = new Uint8Array(5 + length);
+  input[0] = 0xa5;
+  new DataView(input.buffer).setUint32(1, length, true);
+  input.set(bytes, 5);
+  for (const algorithm of Object.keys(plan.contentDigests) as ApkHash[]) {
+    const digest = new Uint8Array(await crypto.subtle.digest(algorithm, input));
+    (chunks[algorithm] ??= []).push(btoa(String.fromCharCode(...digest)));
   }
-  return toHex(fileHash.digest());
+  return offset + length;
+}
+
+export async function finishApkValidation(
+  plan: ApkValidationPlan, chunks: Partial<Record<ApkHash, string[]>>, sha256: string,
+): Promise<ApkValidationResult> {
+  for (const algorithm of Object.keys(plan.contentDigests) as ApkHash[]) {
+    const hashes = chunks[algorithm] || [];
+    const hashBytes = algorithm === "SHA-256" ? 32 : 64;
+    const input = new Uint8Array(5 + hashes.length * hashBytes);
+    input[0] = 0x5a;
+    new DataView(input.buffer).setUint32(1, hashes.length, true);
+    let index = 5;
+    for (const hash of hashes) {
+      const bytes = atob(hash);
+      if (bytes.length !== hashBytes) throw new Error("apk_validation_checkpoint_invalid");
+      for (let offset = 0; offset < hashBytes; offset += 1) input[index++] = bytes.charCodeAt(offset);
+    }
+    if (toHex(new Uint8Array(await crypto.subtle.digest(algorithm, input))) !== plan.contentDigests[algorithm]) {
+      throw new Error("apk_signature_invalid");
+    }
+  }
+  return { ...plan.metadata, sha256 };
 }
 
 interface ZipEntry {
@@ -80,7 +135,7 @@ interface ZipLayout {
   eocdOffset: number;
 }
 
-async function readZipLayout(read: ApkRangeReader, size: number): Promise<ZipLayout> {
+async function readZipLayout(read: ApkRangeReader, size: number, worker: boolean): Promise<ZipLayout> {
   const tailStart = Math.max(0, size - 65_557);
   const tail = await readExact(read, tailStart, size - tailStart);
   let eocdIndex = -1;
@@ -103,9 +158,11 @@ async function readZipLayout(read: ApkRangeReader, size: number): Promise<ZipLay
       directoryOffset + directorySize !== eocdOffset || directoryOffset > eocdOffset) {
     throw new Error("apk_zip_directory_invalid");
   }
+  if (worker && (directorySize > 1024 * 1024 || entryCount > 12_000)) throw new Error("apk_validation_worker_limit");
   const directory = await readExact(read, directoryOffset, directorySize);
   const entries: ZipEntry[] = [];
   const names = new Set<string>();
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
   let cursor = 0;
   while (cursor < directory.length) {
     if (u32(directory, cursor) !== 0x02014b50 || cursor + 46 > directory.length) throw new Error("apk_zip_directory_invalid");
@@ -119,16 +176,18 @@ async function readZipLayout(read: ApkRangeReader, size: number): Promise<ZipLay
     const commentLength = u16(directory, cursor + 32);
     const localHeaderOffset = u32(directory, cursor + 42);
     const end = cursor + 46 + nameLength + extraLength + commentLength;
-    if (end > directory.length || (flags & 1) !== 0 || compressedSize === 0xffffffff ||
-        uncompressedSize === 0xffffffff || localHeaderOffset === 0xffffffff) throw new Error("apk_zip_entry_invalid");
-    const name = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(directory.subarray(cursor + 46, cursor + 46 + nameLength));
+    if (end > directory.length || (flags & 1) !== 0 || uncompressedSize === 0xffffffff ||
+        localHeaderOffset + 30 + compressedSize > directoryOffset) throw new Error("apk_zip_entry_invalid");
+    const name = decoder.decode(directory.subarray(cursor + 46, cursor + 46 + nameLength));
     if (!name || names.has(name) || name.includes("\\") || name.startsWith("/")) throw new Error("apk_zip_entry_invalid");
     names.add(name);
     entries.push({ name, flags, method, crc32, compressedSize, uncompressedSize, localHeaderOffset });
     cursor = end;
   }
   if (cursor !== directory.length || entries.length !== entryCount) throw new Error("apk_zip_directory_invalid");
-  for (const entry of entries) {
+  // The Worker authenticates all content through the signing digest. Its structural
+  // pass checks directory bounds and the actual manifest without per-entry R2 reads.
+  for (const entry of worker ? [] : entries) {
     if (entry.localHeaderOffset + 30 > directoryOffset) throw new Error("apk_zip_entry_invalid");
     const header = await readExact(read, entry.localHeaderOffset, 30);
     if (u32(header, 0) !== 0x04034b50 || u16(header, 8) !== entry.method) throw new Error("apk_zip_local_header_invalid");
@@ -141,16 +200,35 @@ async function readZipLayout(read: ApkRangeReader, size: number): Promise<ZipLay
   return { entries, centralDirectoryOffset: directoryOffset, centralDirectorySize: directorySize, eocdOffset };
 }
 
-async function readZipEntry(read: ApkRangeReader, zip: ZipLayout, entry: ZipEntry) {
+async function readZipEntry(read: ApkRangeReader, zip: ZipLayout, entry: ZipEntry, blockStart: number) {
   const localHeader = await readExact(read, entry.localHeaderOffset, 30);
-  const dataStart = entry.localHeaderOffset + 30 + u16(localHeader, 26) + u16(localHeader, 28);
+  const nameLength = u16(localHeader, 26);
+  const localName = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(await readExact(read, entry.localHeaderOffset + 30, nameLength));
+  const dataStart = entry.localHeaderOffset + 30 + nameLength + u16(localHeader, 28);
+  if (u32(localHeader, 0) !== 0x04034b50 || u16(localHeader, 8) !== entry.method || localName !== entry.name ||
+      dataStart + entry.compressedSize > blockStart) throw new Error("apk_zip_local_header_invalid");
   const compressed = await readExact(read, dataStart, entry.compressedSize);
   let content: Uint8Array;
   if (entry.method === 0) content = compressed;
   else if (entry.method === 8) {
     try {
       const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("deflate-raw" as never));
-      content = new Uint8Array(await new Response(stream).arrayBuffer());
+      const reader = stream.getReader();
+      content = new Uint8Array(entry.uncompressedSize);
+      let offset = 0;
+      try {
+        while (true) {
+          const item = await reader.read();
+          if (item.done) break;
+          if (offset + item.value.length > content.length) {
+            await reader.cancel();
+            throw new Error("apk_manifest_integrity_invalid");
+          }
+          content.set(item.value, offset);
+          offset += item.value.length;
+        }
+      } finally { reader.releaseLock(); }
+      if (offset !== content.length) throw new Error("apk_manifest_integrity_invalid");
     } catch { throw new Error("apk_manifest_decompression_failed"); }
   } else throw new Error("apk_manifest_compression_unsupported");
   if (content.length !== entry.uncompressedSize || crc32(content) !== entry.crc32 || zip.centralDirectoryOffset <= dataStart) {
@@ -258,8 +336,7 @@ function stringValue(type: number, data: number, strings: string[]) {
   return "";
 }
 
-async function verifyApkSignature(read: ApkRangeReader, zip: ZipLayout, size: number, expectedFingerprint: string) {
-  if (!expectedFingerprint) throw new Error("apk_signing_certificate_not_configured");
+async function readApkSignature(read: ApkRangeReader, zip: ZipLayout, fingerprint: string, worker: boolean) {
   if (zip.centralDirectoryOffset < 24) throw new Error("apk_signature_block_missing");
   const footer = await readExact(read, zip.centralDirectoryOffset - 24, 24);
   if (!equalBytes(footer.subarray(8), SIGNING_BLOCK_MAGIC)) throw new Error("apk_signature_block_missing");
@@ -267,63 +344,97 @@ async function verifyApkSignature(read: ApkRangeReader, zip: ZipLayout, size: nu
   if (blockSize < 24 || blockSize > MAX_SIGNING_BLOCK_BYTES || blockSize + 8 > zip.centralDirectoryOffset) {
     throw new Error("apk_signature_block_invalid");
   }
+  if (worker && blockSize > 2 * 1024 * 1024) throw new Error("apk_validation_worker_limit");
   const blockStart = zip.centralDirectoryOffset - blockSize - 8;
   const leadingSize = await readExact(read, blockStart, 8);
   if (u64Safe(leadingSize, 0) !== blockSize) throw new Error("apk_signature_block_invalid");
   const pairs = await readExact(read, blockStart + 8, blockSize - 24);
-  let pairOffset = 0;
-  let v2: Uint8Array | null = null;
-  let v3: Uint8Array | null = null;
-  while (pairOffset < pairs.length) {
-    const length = u64Safe(pairs, pairOffset);
-    if (length < 4 || pairOffset + 8 + length > pairs.length) throw new Error("apk_signature_block_invalid");
-    const id = u32(pairs, pairOffset + 8);
-    const value = pairs.subarray(pairOffset + 12, pairOffset + 8 + length);
-    if (id === V2_BLOCK_ID) v2 = value;
-    if (id === V3_BLOCK_ID) v3 = value;
-    pairOffset += 8 + length;
+  let offset = 0;
+  const schemes = new Map<number, Uint8Array>();
+  while (offset < pairs.length) {
+    if (offset + 12 > pairs.length) throw new Error("apk_signature_block_invalid");
+    const length = u64Safe(pairs, offset);
+    if (length < 4 || offset + 8 + length > pairs.length) throw new Error("apk_signature_block_invalid");
+    const id = u32(pairs, offset + 8);
+    if (id === V31_BLOCK_ID) throw new Error("apk_signature_rotation_unsupported");
+    if (id === V2_BLOCK_ID || id === V3_BLOCK_ID) {
+      if (schemes.has(id)) throw new Error("apk_signature_block_invalid");
+      schemes.set(id, pairs.subarray(offset + 12, offset + 8 + length));
+    }
+    offset += 8 + length;
   }
-  const scheme = v3 ? "v3" : v2 ? "v2" : "";
-  const value = v3 || v2;
-  if (!value) throw new Error("apk_signature_scheme_unsupported");
-  const signerSequence = readLengthPrefixed(value, 0);
-  if (signerSequence.next !== value.length) throw new Error("apk_signature_signer_invalid");
-  const signers = readLengthPrefixedSequence(signerSequence.value);
-  if (!signers.length || signers.length > 32) throw new Error("apk_signature_signer_invalid");
-  let fingerprint = "";
-  for (const signer of signers) {
-    const signerData = readLengthPrefixed(signer, 0);
-    let cursor = signerData.next;
-    if (scheme === "v3") cursor += 8;
-    const signatures = readLengthPrefixed(signer, cursor);
-    const publicKey = readLengthPrefixed(signer, signatures.next);
-    if (publicKey.next !== signer.length) throw new Error("apk_signature_signer_invalid");
+  if (!schemes.size) throw new Error("apk_signature_scheme_unsupported");
 
-    let dataCursor = 0;
-    const digestRecords = readLengthPrefixed(signerData.value, dataCursor);
-    dataCursor = digestRecords.next;
-    const certificates = readLengthPrefixed(signerData.value, dataCursor);
-    dataCursor = certificates.next;
-    if (scheme === "v3") dataCursor += 8;
-    const certificateSequence = readLengthPrefixedSequence(certificates.value);
-    const certificate = certificateSequence[0];
-    if (!certificate) throw new Error("apk_signature_certificate_missing");
-    const spki = certificateSubjectPublicKeyInfo(certificate);
-    if (!equalBytes(spki, publicKey.value)) throw new Error("apk_signature_public_key_mismatch");
-    const certHash = toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", certificate)));
-    if (certHash !== expectedFingerprint) throw new Error("apk_signing_certificate_mismatch");
-    if (fingerprint && fingerprint !== certHash) throw new Error("apk_signature_multiple_signers_unsupported");
-    fingerprint = certHash;
-
-    const digestOptions = readAlgorithmRecords(digestRecords.value);
-    const signaturesByAlgorithm = new Map(readAlgorithmRecords(signatures.value).map((record) => [record.id, record.bytes]));
-    const candidates = digestOptions.filter((record) => supportedAlgorithm(record.id) && signaturesByAlgorithm.has(record.id));
-    if (!candidates.length) throw new Error("apk_signature_algorithm_unsupported");
-    candidates.sort((left, right) => hashBits(right.id) - hashBits(left.id));
-    const verified = await verifySigner(read, zip, size, blockStart, signerData.value, spki, candidates, signaturesByAlgorithm);
-    if (!verified) throw new Error("apk_signature_invalid");
+  const digests: ApkValidationPlan["contentDigests"] = {};
+  for (const [scheme, payload] of schemes) {
+    const signers = readLengthPrefixed(payload, 0);
+    if (signers.next !== payload.length) throw new Error("apk_signature_signer_invalid");
+    const sequence = readLengthPrefixedSequence(signers.value);
+    if (!sequence.length || sequence.length > 32) throw new Error("apk_signature_signer_invalid");
+    for (const signer of sequence) {
+      const { hash, digest } = await verifySigner(signer, scheme === V3_BLOCK_ID, schemes.has(V3_BLOCK_ID), fingerprint);
+      if (digests[hash] && digests[hash] !== digest) throw new Error("apk_signature_invalid");
+      digests[hash] = digest;
+    }
   }
-  return fingerprint;
+  return { blockStart, fingerprint, digests };
+}
+
+async function verifySigner(signer: Uint8Array, v3: boolean, hasV3: boolean, fingerprint: string) {
+  const signed = readLengthPrefixed(signer, 0);
+  const signatures = readLengthPrefixed(signer, signed.next + (v3 ? 8 : 0));
+  const publicKey = readLengthPrefixed(signer, signatures.next);
+  if (publicKey.next !== signer.length) throw new Error("apk_signature_signer_invalid");
+
+  const digests = readLengthPrefixed(signed.value, 0);
+  const certificates = readLengthPrefixed(signed.value, digests.next);
+  if (v3) {
+    const minSdk = u32(signer, signed.next);
+    const maxSdk = u32(signer, signed.next + 4);
+    if (minSdk > maxSdk || u32(signed.value, certificates.next) !== minSdk ||
+        u32(signed.value, certificates.next + 4) !== maxSdk) throw new Error("apk_signature_signer_invalid");
+  }
+  const attributes = readLengthPrefixed(signed.value, certificates.next + (v3 ? 8 : 0));
+  // apksig's v2 encoder may include an empty reserved length-prefixed field after attributes.
+  if (attributes.next !== signed.value.length &&
+      (v3 || attributes.next + 4 !== signed.value.length || u32(signed.value, attributes.next) !== 0)) {
+    throw new Error("apk_signature_signer_invalid");
+  }
+  for (const attribute of readLengthPrefixedSequence(attributes.value)) {
+    if (attribute.length < 4) throw new Error("apk_signature_record_invalid");
+    const kind = u32(attribute, 0);
+    if (v3 && (kind === PROOF_OF_ROTATION || kind === ROTATION_MIN_SDK)) throw new Error("apk_signature_rotation_unsupported");
+    if (!v3 && kind === V3_STRIPPING_PROTECTION &&
+        (attribute.length < 8 || (u32(attribute, 4) === 3 && !hasV3))) throw new Error("apk_signature_stripped");
+  }
+
+  const certificate = readLengthPrefixedSequence(certificates.value)[0];
+  if (!certificate) throw new Error("apk_signature_certificate_missing");
+  const spki = certificateSubjectPublicKeyInfo(certificate);
+  if (!equalBytes(spki, publicKey.value)) throw new Error("apk_signature_public_key_mismatch");
+  const hash = toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", certificate)));
+  if (hash !== fingerprint) throw new Error("apk_signing_certificate_mismatch");
+  const digestRecords = readAlgorithmRecords(digests.value);
+  const signatureRecords = readAlgorithmRecords(signatures.value);
+  const ids = digestRecords.map((record) => record.id);
+  if (ids.length !== signatureRecords.length || new Set(ids).size !== ids.length ||
+      ids.some((id, index) => signatureRecords[index].id !== id)) throw new Error("apk_signature_record_invalid");
+  const selected = digestRecords.filter((record) => supportedAlgorithm(record.id))
+    .sort((left, right) => hashBits(right.id) - hashBits(left.id))[0];
+  const spec = selected && supportedAlgorithm(selected.id);
+  if (!spec) throw new Error("apk_signature_algorithm_unsupported");
+  const signature = signatureRecords[ids.indexOf(selected.id)].bytes;
+  const params = spec.name === "RSA-PSS" ? { name: spec.name, saltLength: spec.saltLength }
+    : spec.name === "ECDSA" ? { name: spec.name, hash: spec.hash } : { name: spec.name };
+  const algorithm = spec.name === "ECDSA"
+    ? { name: spec.name, namedCurve: ecCurve(spki) }
+    : { name: spec.name, hash: spec.hash };
+  try {
+    const key = await crypto.subtle.importKey("spki", spki, algorithm, false, ["verify"]);
+    const encoded = spec.name === "ECDSA" ? derEcdsaSignatureToRaw(signature, spki) : signature;
+    if (!await crypto.subtle.verify(params, key, encoded, signed.value)) throw new Error("apk_signature_invalid");
+  } catch { throw new Error("apk_signature_invalid"); }
+  return { hash: spec.hash, digest: toHex(selected.bytes) };
 }
 
 interface AlgorithmRecord { id: number; bytes: Uint8Array; }
@@ -336,67 +447,6 @@ function readAlgorithmRecords(value: Uint8Array): AlgorithmRecord[] {
     if (field.next !== record.length) throw new Error("apk_signature_record_invalid");
     return { id, bytes: field.value };
   });
-}
-
-async function verifySigner(
-  read: ApkRangeReader,
-  zip: ZipLayout,
-  size: number,
-  blockStart: number,
-  signedData: Uint8Array,
-  publicKey: Uint8Array,
-  candidates: AlgorithmRecord[],
-  signatures: Map<number, Uint8Array>,
-) {
-  for (const digestRecord of candidates) {
-    const spec = supportedAlgorithm(digestRecord.id);
-    if (!spec) continue;
-    const apkDigest = await apkContentDigest(read, zip, size, blockStart, spec.hash);
-    if (!equalBytes(apkDigest, digestRecord.bytes)) continue;
-    const signature = signatures.get(digestRecord.id);
-    if (!signature) continue;
-    try {
-      const importAlgorithm = spec.name === "ECDSA"
-        ? { name: "ECDSA", namedCurve: ecCurve(publicKey) }
-        : { name: spec.name, hash: spec.hash };
-      const key = await crypto.subtle.importKey("spki", publicKey, importAlgorithm, false, ["verify"]);
-      const normalizedSignature = spec.name === "ECDSA" ? derEcdsaSignatureToRaw(signature, publicKey) : signature;
-      const parameters = spec.name === "RSA-PSS" ? { name: "RSA-PSS", saltLength: spec.saltLength }
-        : spec.name === "ECDSA" ? { name: "ECDSA", hash: spec.hash }
-          : { name: spec.name };
-      if (await crypto.subtle.verify(parameters, key, normalizedSignature, signedData)) return true;
-    } catch { /* Try the next supported signature algorithm. */ }
-  }
-  return false;
-}
-
-async function apkContentDigest(read: ApkRangeReader, zip: ZipLayout, size: number, blockStart: number, hash: "SHA-256" | "SHA-512") {
-  const chunks: Uint8Array[] = [];
-  const hashChunk = async (bytes: Uint8Array) => {
-    const input = new Uint8Array(5 + bytes.length);
-    input[0] = 0xa5;
-    new DataView(input.buffer).setUint32(1, bytes.length, true);
-    input.set(bytes, 5);
-    chunks.push(new Uint8Array(await crypto.subtle.digest(hash, input)));
-  };
-  for (let offset = 0; offset < blockStart; offset += 1024 * 1024) {
-    await hashChunk(await readExact(read, offset, Math.min(1024 * 1024, blockStart - offset)));
-  }
-  for (let offset = zip.centralDirectoryOffset; offset < zip.eocdOffset; offset += 1024 * 1024) {
-    await hashChunk(await readExact(read, offset, Math.min(1024 * 1024, zip.eocdOffset - offset)));
-  }
-  for (let offset = zip.eocdOffset; offset < size; offset += 1024 * 1024) {
-    const part = await readExact(read, offset, Math.min(1024 * 1024, size - offset));
-    const eocdField = zip.eocdOffset + 16 - offset;
-    if (eocdField >= 0 && eocdField + 4 <= part.length) new DataView(part.buffer, part.byteOffset).setUint32(eocdField, blockStart, true);
-    await hashChunk(part);
-  }
-  const header = new Uint8Array(5 + chunks.length * (hash === "SHA-256" ? 32 : 64));
-  header[0] = 0x5a;
-  new DataView(header.buffer).setUint32(1, chunks.length, true);
-  let offset = 5;
-  for (const chunk of chunks) { header.set(chunk, offset); offset += chunk.length; }
-  return new Uint8Array(await crypto.subtle.digest(hash, header));
 }
 
 function supportedAlgorithm(id: number) {
@@ -422,7 +472,10 @@ function derEcdsaSignatureToRaw(signature: Uint8Array, spki: Uint8Array) {
   const r = derValue(signature, outer.valueStart);
   const s = derValue(signature, r.end);
   if (r.tag !== 0x02 || s.tag !== 0x02 || s.end !== outer.end) throw new Error("apk_signature_ec_encoding_invalid");
-  return concat(padInteger(signature.subarray(r.valueStart, r.end), coordinateBytes), padInteger(signature.subarray(s.valueStart, s.end), coordinateBytes));
+  const raw = new Uint8Array(2 * coordinateBytes);
+  raw.set(padInteger(signature.subarray(r.valueStart, r.end), coordinateBytes));
+  raw.set(padInteger(signature.subarray(s.valueStart, s.end), coordinateBytes), coordinateBytes);
+  return raw;
 }
 
 function ecCurve(spki: Uint8Array) {
@@ -504,9 +557,9 @@ function readLengthPrefixed(value: Uint8Array, offset: number) {
   return { value: value.subarray(start, end), next: end };
 }
 
-function normalizeFingerprint(value: string) {
-  const normalized = value.trim().replace(/[^a-fA-F0-9]/g, "").toLowerCase();
-  if (normalized.length !== 64) throw new Error("apk_signing_certificate_not_configured");
+export function normalizeFingerprint(value: string) {
+  const normalized = value.trim().replace(/[:\s]/g, "").toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(normalized)) throw new Error("apk_signing_certificate_not_configured");
   return normalized;
 }
 
@@ -538,83 +591,4 @@ function equalBytes(left: Uint8Array, right: Uint8Array) {
   for (let index = 0; index < left.length; index += 1) diff |= left[index] ^ right[index];
   return diff === 0;
 }
-function concat(...values: Uint8Array[]) {
-  const result = new Uint8Array(values.reduce((sum, value) => sum + value.length, 0));
-  let offset = 0;
-  for (const value of values) { result.set(value, offset); offset += value.length; }
-  return result;
-}
 function toHex(bytes: Uint8Array) { return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join(""); }
-
-class Sha256 {
-  private state = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
-  private buffer = new Uint8Array(64);
-  private buffered = 0;
-  private length = 0;
-  private readonly constants = new Uint32Array([
-    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
-  ]);
-  update(input: Uint8Array) {
-    this.length += input.length;
-    let offset = 0;
-    while (offset < input.length) {
-      const count = Math.min(64 - this.buffered, input.length - offset);
-      this.buffer.set(input.subarray(offset, offset + count), this.buffered);
-      this.buffered += count;
-      offset += count;
-      if (this.buffered === 64) { this.transform(this.buffer); this.buffered = 0; }
-    }
-  }
-  digest() {
-    const bitLength = BigInt(this.length) * 8n;
-    this.buffer[this.buffered++] = 0x80;
-    if (this.buffered > 56) { this.buffer.fill(0, this.buffered); this.transform(this.buffer); this.buffered = 0; }
-    this.buffer.fill(0, this.buffered, 56);
-    const view = new DataView(this.buffer.buffer);
-    view.setUint32(56, Number((bitLength >> 32n) & 0xffffffffn), false);
-    view.setUint32(60, Number(bitLength & 0xffffffffn), false);
-    this.transform(this.buffer);
-    const result = new Uint8Array(32);
-    const output = new DataView(result.buffer);
-    this.state.forEach((value, index) => output.setUint32(index * 4, value, false));
-    return result;
-  }
-  private transform(block: Uint8Array) {
-    const words = new Uint32Array(64);
-    const view = new DataView(block.buffer, block.byteOffset, block.byteLength);
-    for (let index = 0; index < 16; index += 1) words[index] = view.getUint32(index * 4, false);
-    for (let index = 16; index < 64; index += 1) {
-      const x = words[index - 15]; const y = words[index - 2];
-      const s0 = rotate(x, 7) ^ rotate(x, 18) ^ (x >>> 3);
-      const s1 = rotate(y, 17) ^ rotate(y, 19) ^ (y >>> 10);
-      words[index] = (words[index - 16] + s0 + words[index - 7] + s1) >>> 0;
-    }
-    let [a, b, c, d, e, f, g, h] = this.state;
-    for (let index = 0; index < 64; index += 1) {
-      const s1 = rotate(e, 6) ^ rotate(e, 11) ^ rotate(e, 25);
-      const choice = (e & f) ^ (~e & g);
-      const temp1 = (h + s1 + choice + this.constants[index] + words[index]) >>> 0;
-      const s0 = rotate(a, 2) ^ rotate(a, 13) ^ rotate(a, 22);
-      const majority = (a & b) ^ (a & c) ^ (b & c);
-      const temp2 = (s0 + majority) >>> 0;
-      [h, g, f, e, d, c, b, a] = [g, f, e, (d + temp1) >>> 0, c, b, a, (temp1 + temp2) >>> 0];
-    }
-    this.state[0] = (this.state[0] + a) >>> 0;
-    this.state[1] = (this.state[1] + b) >>> 0;
-    this.state[2] = (this.state[2] + c) >>> 0;
-    this.state[3] = (this.state[3] + d) >>> 0;
-    this.state[4] = (this.state[4] + e) >>> 0;
-    this.state[5] = (this.state[5] + f) >>> 0;
-    this.state[6] = (this.state[6] + g) >>> 0;
-    this.state[7] = (this.state[7] + h) >>> 0;
-  }
-}
-
-function rotate(value: number, count: number) { return (value >>> count) | (value << (32 - count)); }

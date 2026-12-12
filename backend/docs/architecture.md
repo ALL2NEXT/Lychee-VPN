@@ -24,7 +24,7 @@
 - `SUBSCRIPTIONS_DB` 保存分组、访问条件、来源、版本、正文分块、远程缓存和刷新租约。正文与新版本同批提交。目录只读取元数据，并调度已获授权的到期来源。订阅下载再次校验权限。
 - `LOGS_DB` 保存网络日志、详细正文和采集策略。请求观测复用同一份策略，日志故障由观测层隔离。用户 IP 关联独立采集及查询。
 
-`GET/PUT /<ADMIN_PATH>/api/state` 在应用层组合订阅目录与设置。管理前端按页面提交特定区块。APP 更新以 `remote|managed` 作为资源来源；远程资源的 CDN 分发由 `cdnEnabled` 决定，托管资源的存储后端由运行平台决定。版本、来源及资源引用写入 USERS_DB 同一行。托管 APK 的实际清单直接来自 R2 或 Linux 文件系统，不另建文件索引表。上传只写入版本化对象，不会自动发布；发布路由复验 APK 后，使用行锁和旧配置比较原子切换发布状态。
+`GET/PUT /<ADMIN_PATH>/api/state` 在应用层组合订阅目录与设置。版本管理远程面板通过 `?section=update-management` 读取配置，托管面板通过自己的管理 API 读取存储及发布摘要。APP 更新支持 `remote|managed` 两种来源。USERS_DB 同一行保存当前生效版本及上次保存的远程配置。托管清单读取 R2 或文件系统的对象元数据与校验记录。上传、校验和发布分别执行。发布核对对象代次、策略与可信记录，并持有效租约提交。
 
 Worker 通过 D1 主库直接执行查询及批处理。Linux 通过 SQLite WAL 和事务适配同一接口。Linux 与 Worker 的 CDN 同步只写入 USERS_DB 中独立、最小的远程代理授权记录，不能覆盖 Worker 自己的版本发布状态。托管存储由 Worker R2 Binding 或 Linux 文件系统适配器注入；Linux APK 目录受 systemd `ProtectSystem=strict` 的显式可写路径限制，并通过 Nginx 提供 Range 下载。用户库升级由独立工具或 Linux 启动处理。订阅和日志使用共享 SQL 迁移。迁移与部署说明涵盖完整表结构、正式切换和回滚。[存储与升级](storage.md) · [模块边界](module-boundaries.md)
 
@@ -41,3 +41,5 @@ Worker 通过 D1 主库直接执行查询及批处理。Linux 通过 SQLite WAL 
 ## 工程验证
 
 `npm test` 运行模块边界检查、严格 TypeScript、主 Worker dry-run 和测试。GitHub Actions 在本地 D1 上试跑三个数据库的初始化，另外执行 `npm run build:tiered` 与 `npm run linux:build`。测试使用临时的 Miniflare D1 和 SQLite 数据，包括旧配置导入、完整性检查、断点重试、大文本分块、刷新并发、注册与会话、日志故障隔离和客户端传输。[后台检查工作流](../../.github/workflows/backend.yml)
+
+版本管理回归使用 Playwright 的 Chromium 驱动渲染实际后台页面。已安装 Chrome 或 Edge 的环境可以直接执行 `npm test`。也可事先运行 `npx playwright-core install chromium`。测试覆盖本地 workerd 的 R2、Cache API 和六种视口下的真实浏览器交互。

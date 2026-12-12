@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { mkdir } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath, URL as NodeURL } from "node:url";
@@ -33,6 +34,9 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 }
 
 const storage = await createLinuxStorage(dataDirectory, migrationDirectory);
+if (!process.env.APK_STORAGE_DIR) {
+  await mkdir(apkStorageDirectory, { recursive: true, mode: 0o2750 }).catch(() => undefined);
+}
 const env: Env = {
   ...storage,
   ADMIN_PATH: adminPath,
@@ -122,6 +126,7 @@ async function sendResponse(response: Response, outgoing: ServerResponse) {
 const server = createServer((incoming, outgoing) => {
   const abortController = new AbortController();
   incoming.once("aborted", () => abortController.abort());
+  outgoing.once("close", () => { if (!outgoing.writableFinished) abortController.abort(); });
   void (async () => {
     try {
       const request = requestFromNode(incoming, abortController.signal);
