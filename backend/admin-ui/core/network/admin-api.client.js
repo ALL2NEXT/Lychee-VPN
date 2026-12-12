@@ -66,13 +66,15 @@ export function adminApiUrl(path) {
 export function adminErrorMessage(error, fallback) {
   if (error === 'invalid_latest_app_version') return '最新应用版本格式无效，请使用三段式 SemVer，例如 1.0.0';
   if (error === 'invalid_remote_source_url') return '源文件 URL 必须是有效的 HTTP 或 HTTPS 地址；启用 CDN 时还须可从公网访问';
-  if (error === 'invalid_resource_mode') return '资源来源无效，请刷新管理页后重试';
+  if (error === 'invalid_resource_source') return '资源来源无效，请刷新管理页后重试';
+  if (error === 'invalid_distribution_strategy') return '分发策略无效，请重新选择后重试';
   if (error === 'managed_release_required') return '托管资源必须在托管安装包列表中完成校验后发布';
   if (error === 'incomplete_app_update_config') return '请填写最新版本和源文件 URL';
   if (error === 'app_update_operation_in_progress') return '托管安装包操作正在进行，请稍后重试';
   if (error === 'download_proxy_sync_conflict') return 'Worker 分发配置已变化，请重新加载并检查同步设置';
   if (error === 'download_proxy_worker_public_url_not_configured') return '当前 Worker 未配置可信的公开服务地址，CDN 加速配置未保存';
   if (error === 'download_proxy_public_base_mismatch') return 'Linux 与 Worker 的公开分发域名、协议或端口不一致，请检查 DOWNLOAD_PROXY_PUBLIC_BASE_URL';
+  if (error === 'download_proxy_source_validator_unavailable') return 'Worker 无法确认托管下载源的当前对象身份，请检查公开源站的 HEAD、ETag 和 Content-Length 配置';
   if (error === 'download_proxy_worker_not_configured') return 'Linux 后端未配置现有 Worker 的一次性管理连接，CDN 加速配置未保存';
   if (error === 'download_proxy_worker_sync_failed') return '无法同步到现有 Worker，CDN 加速配置未保存；请检查 Worker 连接后重试';
   if (error === 'invalid_registration_code_count') return '注册码数量必须是 1 到 100 之间的整数';

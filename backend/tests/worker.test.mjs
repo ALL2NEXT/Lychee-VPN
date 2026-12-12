@@ -102,7 +102,7 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
   await t.test("托管 APK 管理接口受管理员鉴权且 R2 缺失不影响远程功能", async () => {
     const denied = await call("/local-admin/api/managed-apks", { status: 401 });
     assert.equal(denied.data.error, "unauthorized");
-    const inventory = await call("/local-admin/api/managed-apks", { admin: true });
+    const inventory = await call("/local-admin/api/managed-apks?source=r2", { admin: true });
     assert.equal(inventory.data.storage.status, "unconfigured");
     assert.equal(inventory.data.storage.uploadAvailable, false);
     assert.deepEqual(inventory.data.files, []);

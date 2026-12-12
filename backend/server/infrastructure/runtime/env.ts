@@ -15,12 +15,17 @@ export interface Env {
   DOWNLOAD_PROXY_WORKER_ADMIN_URL?: string;
   DOWNLOAD_PROXY_WORKER_ADMIN_TOKEN?: string;
   DOWNLOAD_PROXY_CACHE?: DownloadProxyCache;
-  APK_STORAGE?: ManagedApkStorage;
+  APK_STORAGES?: Partial<Record<"r2" | "local_file", ManagedApkStorage>>;
   APK_BUCKET?: R2Bucket;
   APK_STAGING_BUCKET?: R2Bucket;
   APK_STORAGE_DIR?: string;
   APK_PUBLIC_BASE_URL?: string;
   R2_PUBLIC_BASE_URL?: string;
+  R2_ACCOUNT_ID?: string;
+  R2_BUCKET?: string;
+  R2_STAGING_BUCKET?: string;
+  R2_ACCESS_KEY_ID?: string;
+  R2_SECRET_ACCESS_KEY?: string;
   APK_SIGNING_CERT_SHA256?: string;
   APK_MAX_FILE_BYTES?: string;
   runtimePlatform?: RuntimePlatform;

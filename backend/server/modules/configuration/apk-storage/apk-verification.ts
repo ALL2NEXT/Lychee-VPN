@@ -52,21 +52,55 @@ class ResumableApkHash extends _SHA256 {
   }
 }
 
-function objectBinding(object: StoredApkObject) {
+function identityScheme(object: StoredApkObject) {
+  return object.identityScheme || (object.backend === "r2" ? "r2-binding-v1" : "linux-file-v1");
+}
+
+function legacyObjectBinding(object: StoredApkObject) {
   return JSON.stringify([object.key, object.identity, object.etag, object.size]);
+}
+
+function objectBinding(object: StoredApkObject) {
+  return JSON.stringify([object.backend, identityScheme(object), object.key, object.identity, object.etag, object.size]);
 }
 
 export function evidenceFor(
   object: StoredApkObject, certificate: string, result?: ApkValidationResult, error?: string,
-  publication?: ApkValidationEvidence["publication"],
+  publication?: Pick<ApkValidationEvidence, "publication" | "publicationBindings"> | ApkValidationEvidence["publication"],
 ): ApkValidationEvidence {
-  return { policy: VERIFICATION_POLICY + ":" + certificate, identity: objectBinding(object), result, error, publication };
+  const policy = VERIFICATION_POLICY + ":" + certificate;
+  const sameVerifiedBytes = Boolean(result && object.validation?.policy === policy &&
+    object.validation.result?.sha256 === result.sha256);
+  const objectBindings = sameVerifiedBytes ? { ...object.validation?.objectBindings } : {};
+  objectBindings[identityScheme(object)] = objectBinding(object);
+  const previous = sameVerifiedBytes ? object.validation : undefined;
+  let publicationState: Pick<ApkValidationEvidence, "publication" | "publicationBindings"> | undefined;
+  if (publication && ("publication" in publication || "publicationBindings" in publication)) {
+    publicationState = publication as Pick<ApkValidationEvidence, "publication" | "publicationBindings">;
+  } else if (publication) {
+    publicationState = { publication: publication as ApkValidationEvidence["publication"] };
+  }
+  return {
+    policy,
+    identity: objectBinding(object),
+    objectBindings,
+    result,
+    error,
+    publication: publicationState?.publication ?? previous?.publication,
+    publicationBindings: {
+      ...previous?.publicationBindings,
+      ...publicationState?.publicationBindings,
+    },
+  };
 }
 
 export function currentEvidence(object: StoredApkObject, certificate: string, expectedVersion: string) {
   const record = object.validation;
   const expected = evidenceFor(object, certificate);
-  if (!certificate || record?.policy !== expected.policy || record.identity !== expected.identity) return;
+  const boundIdentity = record?.objectBindings?.[identityScheme(object)] ||
+    (record?.identity === expected.identity || record?.identity === legacyObjectBinding(object) ? record.identity : "");
+  if (!certificate || record?.policy !== expected.policy || boundIdentity !== expected.identity &&
+      boundIdentity !== legacyObjectBinding(object)) return;
   const result = record.result;
   if (!result || (result.versionName === expectedVersion && result.size === object.size && result.packageName === APK_PACKAGE_NAME &&
       result.signatureSha256 === certificate && hexSha256.test(result.sha256) &&
@@ -77,23 +111,51 @@ export function isPublishedObjectTrusted(object: StoredApkObject, certificate: s
   const evidence = currentEvidence(object, certificate, version);
   const result = evidence?.result;
   if (!expectedSha256 || !hexSha256.test(expectedSha256) || !result || result.sha256 !== expectedSha256) return false;
-  const published = evidence?.publication;
-  return !published || (published.identity === objectBinding(object) && published.sha256 === expectedSha256);
+  const scheme = identityScheme(object);
+  const published = evidence?.publicationBindings?.[scheme] || evidence?.publication;
+  return !published || (published.sha256 === expectedSha256 &&
+    (published.identity === objectBinding(object) || published.identity === legacyObjectBinding(object)) &&
+    (!("identityScheme" in published) || !published.identityScheme || published.identityScheme === scheme));
 }
 
 export function publicationBindingForObject(object: StoredApkObject, sha256: string) {
-  return { identity: objectBinding(object), sha256 };
+  const publicationBindings: NonNullable<ApkValidationEvidence["publicationBindings"]> = {
+    [identityScheme(object)]: { identity: objectBinding(object), sha256 },
+  };
+  for (const [scheme, binding] of Object.entries(object.validation?.objectBindings || {})) {
+    const details = parseObjectBinding(binding);
+    if (!details || details.backend !== object.backend || details.key !== object.key ||
+        details.etag !== object.etag || details.size !== object.size) continue;
+    publicationBindings[scheme] = { identity: binding, sha256 };
+  }
+  return {
+    publication: { identity: objectBinding(object), identityScheme: identityScheme(object), sha256 },
+    publicationBindings,
+  };
 }
 
 export function priorPublicationBinding(object: StoredApkObject, expectedSha256: string) {
   const evidence = object.validation;
-  if (evidence?.publication) return evidence.publication;
+  if (evidence?.publication || evidence?.publicationBindings) {
+    return { publication: evidence.publication, publicationBindings: evidence.publicationBindings };
+  }
   if (evidence?.identity && evidence.result?.sha256 === expectedSha256) {
-    return { identity: evidence.identity, sha256: expectedSha256 };
+    return { publication: { identity: evidence.identity, sha256: expectedSha256 } };
   }
   // A current release whose old validation record is missing or mismatched stays
   // blocked after revalidation until an administrator explicitly republishes it.
-  return { identity: "", sha256: expectedSha256 };
+  return { publication: { identity: "", sha256: expectedSha256 } };
+}
+
+function parseObjectBinding(binding: string) {
+  try {
+    const value = JSON.parse(binding) as unknown;
+    if (!Array.isArray(value) || value.length !== 6 ||
+        (value[0] !== "r2" && value[0] !== "local_file") || typeof value[1] !== "string" ||
+        typeof value[2] !== "string" || typeof value[3] !== "string" || typeof value[4] !== "string" ||
+        !Number.isSafeInteger(value[5])) return null;
+    return { backend: value[0], key: value[2], etag: value[4], size: value[5] };
+  } catch { return null; }
 }
 
 export function configuredCertificate(raw = "") {
@@ -109,7 +171,7 @@ export async function advanceApkValidation(
     signal?.throwIfAborted();
     return storage.readRange(object.key, offset, length, object, true);
   };
-  if (storage.backend === "filesystem" || object.size <= NATIVE_WORKER_HASH_MAX_BYTES) {
+  if (storage.backend === "local_file" || object.size <= NATIVE_WORKER_HASH_MAX_BYTES) {
     const result = await validateApk(read, object.size, version, certificate, () => storage.hashObject(object, signal), storage.backend === "r2");
     return { result, progress: { checkedBytes: object.size, totalBytes: object.size, stage: "complete" } };
   }

@@ -1,5 +1,5 @@
 import type { Env } from "../../infrastructure/runtime/env.ts";
-import { normalizePublicBaseUrl } from "./download-link.ts";
+import { normalizePublicBaseUrl, resolveSourceUrl } from "./download-link.ts";
 import { prepareDownloadProxySync, recoverDownloadProxySync } from "./download-proxy-sync.application.ts";
 import { UPDATE_FIELDS } from "./settings.domain.ts";
 import {
@@ -9,8 +9,14 @@ import type { SettingsPatch } from "./settings.types.ts";
 
 export async function saveAdminAppSettings(env: Env, settings: SettingsPatch) {
   if (!UPDATE_FIELDS.some((field) => Object.hasOwn(settings, field))) return writeAppSettings(env, settings);
-  if (settings.resourceMode !== "remote") throw new Error("managed_release_required");
-  if (env.runtimePlatform === "worker" && settings.cdnEnabled &&
+  // An empty first-run or legacy update panel is a no-op; it must not block saving unrelated settings.
+  if (!settings.latestAppVersion && !settings.remoteSourceUrl) {
+    const baseSettings = Object.fromEntries(Object.entries(settings).filter(([field]) =>
+      !UPDATE_FIELDS.includes(field as typeof UPDATE_FIELDS[number]) && field !== "remoteAppVersion")) as SettingsPatch;
+    return writeAppSettings(env, baseSettings);
+  }
+  if (settings.resourceSource !== "remote_url") throw new Error("managed_release_required");
+  if (env.runtimePlatform === "worker" && settings.distributionStrategy === "cdn_proxy" &&
       !normalizePublicBaseUrl(env.DOWNLOAD_PROXY_PUBLIC_BASE_URL || "")) {
     throw new Error("download_proxy_worker_public_url_not_configured");
   }
@@ -20,12 +26,15 @@ export async function saveAdminAppSettings(env: Env, settings: SettingsPatch) {
     const current = await recoverDownloadProxySync(env, lockToken);
     const next = {
       ...current,
-      resourceMode: settings.resourceMode,
+      resourceSource: "remote_url" as const,
+      distributionStrategy: settings.distributionStrategy!,
       latestAppVersion: settings.latestAppVersion!,
       remoteSourceUrl: settings.remoteSourceUrl!,
-      cdnEnabled: settings.cdnEnabled!,
+      remoteAppVersion: settings.latestAppVersion!,
     };
-    const proxySyncKey = await prepareDownloadProxySync(env, current, next, lockToken);
+    const source = await resolveSourceUrl(next, env);
+    if (!source.url) throw new Error(source.status);
+    const proxySyncKey = await prepareDownloadProxySync(env, current, next, lockToken, source);
     await writeAppSettings(env, settings, undefined, { lockToken, proxySyncKey });
   } catch (error) {
     await recoverDownloadProxySync(env, lockToken).catch(() => undefined);

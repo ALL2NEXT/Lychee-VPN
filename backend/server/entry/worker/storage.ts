@@ -88,7 +88,8 @@ function createR2ApkStorage(objects: R2Bucket | undefined, staging: R2Bucket | u
     return { bucket, path: temporary ? key.slice(stagePrefix.length) : key };
   }
   function toObject(item: R2Object, key = item.key): StoredApkObject {
-    return { key, size: item.size, uploadedAt: item.uploaded.toISOString(), etag: item.etag, identity: item.version };
+    return { backend: "r2", identityScheme: "r2-binding-v1", key, size: item.size,
+      uploadedAt: item.uploaded.toISOString(), etag: item.etag, identity: item.version };
   }
   function decodeSession(value: string) {
     let fields: Record<string, unknown>;
@@ -313,7 +314,7 @@ export function createWorkerEnv(bindings: WorkerBindings) {
     SERVICE_NAME: bindings.SERVICE_NAME,
     CLIENT_TRANSPORT_PRIVATE_KEY: bindings.CLIENT_TRANSPORT_PRIVATE_KEY,
     DOWNLOAD_PROXY_PUBLIC_BASE_URL: bindings.DOWNLOAD_PROXY_PUBLIC_BASE_URL,
-    APK_STORAGE: apkStorage,
+    APK_STORAGES: apkStorage ? { r2: apkStorage } : {},
     R2_PUBLIC_BASE_URL: bindings.R2_PUBLIC_BASE_URL,
     APK_SIGNING_CERT_SHA256: bindings.APK_SIGNING_CERT_SHA256,
     APK_MAX_FILE_BYTES: bindings.APK_MAX_FILE_BYTES,

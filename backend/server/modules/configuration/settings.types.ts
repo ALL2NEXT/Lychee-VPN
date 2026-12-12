@@ -1,13 +1,19 @@
-export const RESOURCE_MODES = ["remote", "managed"] as const;
-export type ResourceMode = typeof RESOURCE_MODES[number];
+export const RESOURCE_SOURCES = ["remote_url", "r2", "local_file"] as const;
+export type ResourceSource = typeof RESOURCE_SOURCES[number];
+export type ManagedStorageSource = Exclude<ResourceSource, "remote_url">;
 export type DistributionStrategy = "direct" | "cdn_proxy";
-export type StorageBackend = "r2" | "filesystem";
 
 export interface DownloadProxyAuthorization {
   enabled: boolean;
   latestAppVersion: string;
-  remoteSourceUrl: string;
+  sourceUrl: string;
+  resourceSource: ResourceSource | "";
   resourceId: string;
+  resourceIdentity: string;
+  resourceSha256: string;
+  sourceEtag: string;
+  sourceLastModified: string;
+  sourceSize: number;
   syncKey: string;
 }
 
@@ -17,11 +23,14 @@ export interface Settings {
   feedbackUrl: string;
   githubUrl: string;
   telegramUrl: string;
+  /** Current published release. Null is reserved for unresolved legacy data. */
+  resourceSource: ResourceSource | null;
+  distributionStrategy: DistributionStrategy;
   latestAppVersion: string;
-  resourceMode: ResourceMode;
   remoteSourceUrl: string;
-  cdnEnabled: boolean;
+  remoteAppVersion: string;
   managedResourceKey: string;
+  managedResourceIdentity: string;
   managedSha256: string;
   migrationStatus: string;
   migrationFallbackUrl: string;
@@ -33,16 +42,18 @@ export interface Settings {
 }
 
 export type AppUpdateSettings = Pick<Settings,
-  "latestAppVersion" | "resourceMode" | "remoteSourceUrl" | "cdnEnabled" |
-  "managedResourceKey" | "managedSha256" | "migrationStatus" | "migrationFallbackUrl" | "migrationLegacyJson"
+  "resourceSource" | "distributionStrategy" | "latestAppVersion" | "remoteSourceUrl" |
+  "remoteAppVersion" | "managedResourceKey" | "managedResourceIdentity" | "managedSha256" |
+  "migrationStatus" | "migrationFallbackUrl" | "migrationLegacyJson"
 > & { cdnProxySyncKey?: string };
 
 export type SettingsPatch = Partial<Omit<Settings, "appDownloadUrl" | "migrationStatus" |
-  "migrationFallbackUrl" | "migrationLegacyJson" | "managedSha256">>;
+  "migrationFallbackUrl" | "migrationLegacyJson" | "managedSha256" | "managedResourceIdentity">>;
 
 export interface AdminSettings extends Settings {
-  remoteAppVersion: string;
-  storageBackend: StorageBackend | "";
-  managedStorageStatus: "configured" | "unconfigured";
+  storageAvailability: Record<ManagedStorageSource, {
+    status: "connected" | "unconfigured" | "unavailable" | "unsupported";
+    message: string;
+  }>;
   cdnProxyStatus: string;
 }

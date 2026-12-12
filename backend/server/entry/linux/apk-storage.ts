@@ -30,7 +30,8 @@ export function createLinuxApkStorage(configuredDirectory: string): ManagedApkSt
   const recordSuffix = ".validation";
   function toObject(key: string, info: BigIntStats): StoredApkObject {
     const identity = [info.dev, info.ino, info.mtimeNs, info.ctimeNs].join(":");
-    return { key, size: Number(info.size), uploadedAt: info.mtime.toISOString(), etag: identity, identity };
+    return { backend: "local_file", identityScheme: "linux-file-v1", key, size: Number(info.size),
+      uploadedAt: info.mtime.toISOString(), etag: identity, identity };
   }
   async function getValidation(file: string) {
     try {
@@ -151,19 +152,19 @@ export function createLinuxApkStorage(configuredDirectory: string): ManagedApkSt
     }
   }
   return {
-    backend: "filesystem",
+    backend: "local_file",
     async getStatus(): Promise<ManagedApkStorageStatus> {
       try {
         const [disk, directory] = await Promise.all([statfs(root), stat(root)]);
         if (!directory.isDirectory()) throw new Error("apk_storage_unavailable");
         const uploadAvailable = await access(root, constants.W_OK).then(() => true, () => false);
         return {
-          backend: "filesystem", status: "connected", uploadAvailable,
+          backend: "local_file", status: "connected", uploadAvailable,
           availableBytes: Number(disk.bavail) * Number(disk.bsize), message: uploadAvailable ? "" : "apk_storage_read_only",
         };
       } catch {
         return {
-          backend: "filesystem", status: "unavailable", uploadAvailable: false,
+          backend: "local_file", status: "unavailable", uploadAvailable: false,
           availableBytes: null, message: "apk_storage_unavailable",
         };
       }

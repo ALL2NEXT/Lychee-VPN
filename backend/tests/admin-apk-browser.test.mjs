@@ -26,7 +26,7 @@ const endpoint = admin + "/api";
 const managed = endpoint + "/managed-apks";
 const oldSource = "https://github.com/ALL2NEXT/Lychee-VPN/releases/download/v4.4.3/lychee-vpn.apk";
 const sampleUrl = "https://worker.example.com/download/v4.4.4/" + "6f".repeat(32) + "/lychee-vpn.apk";
-const publication = { latestAppVersion: "4.4.4", resourceMode: "remote", cdnEnabled: true, storageBackend: "r2",
+const publication = { latestAppVersion: "4.4.4", resourceSource: "remote_url", distributionStrategy: "cdn_proxy",
   cdnProxyStatus: "ready", appDownloadUrl: sampleUrl };
 const savedSettings = { ...publication, remoteAppVersion: "4.4.4", remoteSourceUrl: oldSource };
 const verified = { versionName: "4.4.4", size: 130023424, uploadedAt: "2026-12-11T09:25:00+08:00",
@@ -34,7 +34,7 @@ const verified = { versionName: "4.4.4", size: 130023424, uploadedAt: "2026-12-1
   sha256: "a9".repeat(32), signatureSha256: "60".repeat(32), downloadUrl: "https://downloads.example/v4.4.4/lychee-vpn.apk" };
 const pending = { versionName: "4.4.3", size: 127926272, uploadedAt: "2026-12-10T16:09:00+08:00",
   validationStatus: "unverified", validationMessage: "apk_validation_required", downloadUrl: "https://downloads.example/v4.4.3/lychee-vpn.apk" };
-const releasePublication = { ...publication, resourceMode: "managed", appDownloadUrl: verified.downloadUrl };
+const releasePublication = { ...publication, resourceSource: "r2", appDownloadUrl: verified.downloadUrl };
 const inventory = {
   storage: { backend: "r2", status: "connected", uploadAvailable: true, validationAvailable: true, publishAvailable: true,
     fileCount: 2, usedBytes: 257949696, availableBytes: null, message: "" },
@@ -94,7 +94,7 @@ async function openUpdate(page) {
   await tab.click();
   await page.locator(".app-update-page").waitFor();
 }
-async function openManaged(page) { await page.locator("#managedResourceTab").click(); }
+async function openManaged(page) { await page.locator("#r2ResourceTab").click(); }
 const row = (page, version) => page.locator("#managedApkRows tr").filter({ hasText: version });
 const shown = (page, selector, visible = true) => page.locator(selector).waitFor({ state: visible ? "visible" : "hidden" });
 const textIs = (page, selector, value) => page.waitForFunction(([selector, value]) =>
@@ -121,15 +121,15 @@ test("托管列表仅在已认证并进入面板后读取，401 清除读取状�
   await shown(page, "#githubReleaseStatus", false);
   assert.equal(requestCount(calls, "GET", managed), 0);
 
-  await page.locator("#remoteResourceTab").focus();
+  await page.locator("#remoteUrlResourceTab").focus();
   await page.keyboard.press("ArrowRight");
   await row(page, "4.4.4").waitFor();
-  assert.equal(await page.locator("#managedResourceTab").getAttribute("aria-selected"), "true");
-  assert.equal(await page.locator("#remoteResourceTab").getAttribute("aria-selected"), "false");
-  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector("#remoteResourceTab")).backgroundColor)
-    === await page.evaluate(() => getComputedStyle(document.querySelector("#managedResourceTab")).backgroundColor), false);
-  assert.equal(await page.evaluate(() => document.activeElement.id), "managedResourceTab");
-  await shown(page, "#remoteResourcePanel", false);
+  assert.equal(await page.locator("#r2ResourceTab").getAttribute("aria-selected"), "true");
+  assert.equal(await page.locator("#remoteUrlResourceTab").getAttribute("aria-selected"), "false");
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector("#remoteUrlResourceTab")).backgroundColor)
+    === await page.evaluate(() => getComputedStyle(document.querySelector("#r2ResourceTab")).backgroundColor), false);
+  assert.equal(await page.evaluate(() => document.activeElement.id), "r2ResourceTab");
+  await shown(page, "#remoteUrlResourcePanel", false);
   await shown(page, "[data-managed-apk-progress]", false);
   assert.equal(calls.find((call) => call.path === managed).headers.authorization, "Bearer fixture-admin");
   unauthorized = true;
@@ -229,8 +229,8 @@ test("自动刷新只加载活动资源并保留远程草稿，GitHub 查询中�
   await page.clock.fastForward(30_000);
   await loaded;
   assert.equal(requestCount(calls, "GET", managed), beforeRefresh + 1);
-  assert.equal(await page.locator("#managedResourceTab").getAttribute("aria-selected"), "true");
-  assert.equal(await page.locator("#currentAppSource").textContent(), "远程资源");
+  assert.equal(await page.locator("#r2ResourceTab").getAttribute("aria-selected"), "true");
+  assert.equal(await page.locator("#currentAppSource").textContent(), "远程链接");
   assert.equal(await page.locator("#latestAppVersion").inputValue(), "9.0.0");
   assert.equal(requestCount(calls, "PUT", endpoint + "/state"), 0);
 });
@@ -411,7 +411,7 @@ test("后端校验进度连续不变时停止轮询并保留可继续的上传�
 test("异常当前发布明确阻断分发，并要求重新校验后显式重新发布", async (t) => {
   let verifiedAgain = false;
   let repaired = false;
-  const invalidPublication = { ...publication, resourceMode: "managed", cdnProxyStatus: "managed_publication_integrity_failed",
+  const invalidPublication = { ...publication, resourceSource: "r2", cdnProxyStatus: "managed_publication_integrity_failed",
     appDownloadUrl: "" };
   const { page, calls } = await openPage(t, (info) => {
     if (info.path === managed) return { json: {
@@ -501,7 +501,7 @@ test("托管发布、校验及删除独立于远程草稿，确认期间防止�
   pendingPublish.resolve();
   await current.getByText("当前发布").waitFor();
   assert.equal(await current.getByRole("button", { name: "删除", exact: true }).isDisabled(), true);
-  assert.equal(await page.locator("#currentAppSource").textContent(), "托管资源");
+  assert.equal(await page.locator("#currentAppSource").textContent(), "Cloudflare R2");
   await old.getByRole("button", { name: "删除", exact: true }).click();
   await old.waitFor({ state: "detached" });
   assert.equal(await page.locator("#latestAppVersion").inputValue(), "8.0.0");
@@ -521,11 +521,11 @@ test("真实远程和托管面板在六种视口下有界，只有表格内部�
   await openUpdate(page);
   for (const width of [1920, 1440, 1280, 1024, 768, 390]) {
     await page.setViewportSize({ width, height: 1000 });
-    for (const mode of ["remote", "managed"]) {
-      await page.locator('[data-resource-mode="' + mode + '"]').click();
-      if (mode === "managed") await row(page, "4.4.4").waitFor();
+    for (const mode of ["remote_url", "r2", "local_file"]) {
+      await page.locator('[data-resource-source-tab="' + mode + '"]').click();
+      if (mode !== "remote_url") await row(page, "4.4.4").waitFor();
       const layout = await page.evaluate(({ mode, wideUrl }) => {
-        const panel = document.querySelector('[data-resource-panel="' + mode + '"]');
+        const panel = document.querySelector('[data-resource-panel="' + (mode === "remote_url" ? "remote_url" : "managed") + '"]');
         const address = document.getElementById("currentDistributionUrl");
         const wrap = document.querySelector(".managed-apk-table-wrap");
         const buttons = Array.from(panel.querySelectorAll("button")).filter((button) => button.getClientRects().length);
@@ -541,7 +541,7 @@ test("真实远程和托管面板在六种视口下有界，只有表格内部�
       }, { mode, wideUrl });
       assert.equal(layout.pageWidth, layout.viewport, width + " / " + mode);
       assert.equal(layout.addressFits && layout.oneAddress && layout.buttonTextFits, true, width + " / " + mode);
-      if (mode === "managed" && width === 390) {
+      if (mode !== "remote_url" && width === 390) {
         assert.equal(layout.tableWide, true);
         assert.equal(layout.tableOverflow, "auto");
       }

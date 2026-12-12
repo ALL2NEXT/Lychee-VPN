@@ -10,6 +10,7 @@ import { normalizeClientIp } from "../../infrastructure/http/client-ip.ts";
 import type { BackendExecutionContext, Env } from "../../infrastructure/runtime/env.ts";
 import { createLinuxStorage } from "./storage.ts";
 import { createLinuxApkStorage } from "./apk-storage.ts";
+import { createLinuxR2ApkStorage } from "./r2-apk-storage.ts";
 
 const host = process.env.HOST?.trim() || "127.0.0.1";
 const port = Number.parseInt(process.env.PORT || "8788", 10);
@@ -47,9 +48,27 @@ const env: Env = {
   DOWNLOAD_PROXY_PUBLIC_BASE_URL: publicBaseUrl,
   DOWNLOAD_PROXY_WORKER_ADMIN_URL: workerAdminUrl,
   DOWNLOAD_PROXY_WORKER_ADMIN_TOKEN: process.env.DOWNLOAD_PROXY_WORKER_ADMIN_TOKEN,
-  APK_STORAGE: createLinuxApkStorage(apkStorageDirectory),
+  APK_STORAGES: {
+    local_file: createLinuxApkStorage(apkStorageDirectory),
+    ...(process.env.R2_ACCOUNT_ID?.trim() && process.env.R2_BUCKET?.trim() &&
+      process.env.R2_ACCESS_KEY_ID?.trim() && process.env.R2_SECRET_ACCESS_KEY?.trim()
+      ? { r2: createLinuxR2ApkStorage({
+          accountId: process.env.R2_ACCOUNT_ID.trim(),
+          bucket: process.env.R2_BUCKET.trim(),
+          stagingBucket: process.env.R2_STAGING_BUCKET?.trim() || undefined,
+          accessKeyId: process.env.R2_ACCESS_KEY_ID.trim(),
+          secretAccessKey: process.env.R2_SECRET_ACCESS_KEY.trim(),
+        }) }
+      : {}),
+  },
   APK_STORAGE_DIR: apkStorageDirectory,
   APK_PUBLIC_BASE_URL: process.env.APK_PUBLIC_BASE_URL?.trim(),
+  R2_ACCOUNT_ID: process.env.R2_ACCOUNT_ID?.trim(),
+  R2_BUCKET: process.env.R2_BUCKET?.trim(),
+  R2_STAGING_BUCKET: process.env.R2_STAGING_BUCKET?.trim(),
+  R2_ACCESS_KEY_ID: process.env.R2_ACCESS_KEY_ID?.trim(),
+  R2_SECRET_ACCESS_KEY: process.env.R2_SECRET_ACCESS_KEY?.trim(),
+  R2_PUBLIC_BASE_URL: process.env.R2_PUBLIC_BASE_URL?.trim(),
   APK_SIGNING_CERT_SHA256: process.env.APK_SIGNING_CERT_SHA256?.trim(),
   APK_MAX_FILE_BYTES: process.env.APK_MAX_FILE_BYTES?.trim(),
   runtimePlatform: "linux",

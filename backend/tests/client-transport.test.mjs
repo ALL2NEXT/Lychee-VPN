@@ -188,8 +188,8 @@ test("客户端加密传输覆盖账号、查询参数、错误响应和持久�
       appDownloadUrl: "https://download.example.com/latest/lychee-vpn.apk",
     };
     const updateSettings = {
-      latestAppVersion: "2.0.0", resourceMode: "remote", remoteSourceUrl: settings.appDownloadUrl,
-      cdnEnabled: false,
+      latestAppVersion: "2.0.0", resourceSource: "remote_url", distributionStrategy: "direct",
+      remoteSourceUrl: settings.appDownloadUrl,
     };
     const saved = await mf.dispatchFetch("https://worker.test/local-admin/api/state", {
       method: "PUT",

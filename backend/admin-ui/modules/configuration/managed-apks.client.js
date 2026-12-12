@@ -4,7 +4,7 @@ import { hasAdminSession } from "../../core/session/admin-session.client.js";
 
 const apiBase = ADMIN_API_BASE + ADMIN_MANAGED_APKS_PATH.slice(ADMIN_API_PREFIX.length);
 const get = (id) => document.getElementById(id);
-const view = { active: false, inventory: null, storage: null, publication: null, loading: null, loadError: "", operation: null, feedback: null, resumeValidation: null };
+const view = { active: false, source: "r2", inventory: null, storage: null, publication: null, loading: null, loadError: "", operation: null, feedback: null, resumeValidation: null };
 let publication;
 
 export function initializeManagedApkManagement(callbacks) {
@@ -38,8 +38,18 @@ export function initializeManagedApkManagement(callbacks) {
   renderInventory();
 }
 
-export function setManagedApkPanelActive(active) {
-  if (view.active === active) return;
+export function setManagedApkPanelActive(active, source = view.source) {
+  if (view.active === active && view.source === source) return;
+  if (view.source !== source) {
+    stopInventoryRequest();
+    view.operation?.controller.abort();
+    view.inventory = null;
+    view.storage = null;
+    view.publication = null;
+    view.loadError = "";
+    view.feedback = null;
+  }
+  view.source = source;
   view.active = active;
   if (active) void refreshManagedApks();
   else stopInventoryRequest();
@@ -70,7 +80,8 @@ export function refreshManagedApks() {
 
 async function loadInventory(request) {
   try {
-    const data = await api("", { signal: request.controller.signal });
+    request.source = view.source;
+    const data = await api("", { signal: request.controller.signal, resourceSource: request.source });
     if (view.loading !== request) return false;
     view.publication = data.publication || null;
     if (data.publication) publication.onPublication(data.publication);
@@ -106,14 +117,14 @@ function renderInventory() {
   const storage = view.storage;
   const files = view.inventory?.files || [];
   const stale = Boolean(view.loadError && view.inventory?.storage?.status === "connected");
-  const backend = { r2: "Cloudflare R2", filesystem: "Linux 文件系统" }[storage?.backend];
-  const statuses = { connected: "已连接", unconfigured: "未配置", unavailable: "不可用" };
+  const backend = { r2: "Cloudflare R2", local_file: "本机文件" }[storage?.backend];
+  const statuses = { connected: "已连接", unconfigured: "未配置", unavailable: "不可用", unsupported: "当前平台不支持" };
   setText("managedStorageBackend", backend || "—");
   setText("managedStorageStatus", view.loadError ? "读取失败" : statuses[storage?.status] || (view.loading ? "读取中…" : "尚未读取"));
   const counts = view.loadError ? null : storage;
   setText("managedStorageCount", counts?.fileCount == null ? "—" : String(counts.fileCount));
   setText("managedStorageUsage", formatBytes(counts?.usedBytes));
-  get("managedStorageDisk").hidden = storage?.backend !== "filesystem";
+  get("managedStorageDisk").hidden = storage?.backend !== "local_file";
   setText("managedStorageAvailable", formatBytes(counts?.availableBytes));
   let storageMessage = storage?.message ? errorMessage(storage.message) : "";
   if (view.loadError) storageMessage = view.loadError + (stale ? " 当前列表为上次读取结果，可能已过期。" : "");
@@ -131,7 +142,7 @@ function renderInventory() {
   empty.hidden = Boolean(files.length);
   empty.textContent = view.loadError ? "暂时无法读取安装包。"
     : view.loading && !view.inventory ? "正在读取安装包…"
-      : storage?.status === "connected" ? "暂无托管安装包。"
+      : storage?.status === "connected" ? "当前来源暂无安装包。"
         : storage ? "存储未连接。" : "尚未读取安装包。";
   rows.closest(".managed-apk-table-wrap").hidden = !files.length;
   rows.replaceChildren(...files.map(renderFileRow));
@@ -176,7 +187,7 @@ function renderFileRow(file) {
   }
   const blocked = Boolean(view.loading || view.operation || view.loadError || view.storage?.status !== "connected");
   const op = view.operation?.version === file.versionName ? view.operation.kind : "";
-  const repairPublication = Boolean(file.isCurrent && view.publication?.resourceMode === "managed" &&
+  const repairPublication = Boolean(file.isCurrent && view.publication?.resourceSource === view.source &&
     view.publication.cdnProxyStatus === "managed_publication_integrity_failed");
   if (!verified) actions.append(button(op === "verify" ? "校验中…" : "校验", () => operate("verify", file),
     blocked || view.storage?.validationAvailable === false));
@@ -250,10 +261,11 @@ async function uploadApk(file) {
     return;
   }
   const operation = startOperation("upload", { file, bytes: 0, phase: "正在创建上传会话…" });
+  operation.source = view.source;
   const { signal } = operation.controller;
   let uploadSession;
   try {
-    const started = await post("/uploads", { size: file.size }, signal);
+    const started = await post("/uploads", { size: file.size }, signal, operation.source);
     uploadSession = started.uploadSession;
     const partSize = Number(started.partSize);
     if (!uploadSession || !Number.isSafeInteger(partSize) || partSize < 1) throw new Error("上传会话响应无效");
@@ -266,6 +278,7 @@ async function uploadApk(file) {
         method: "PUT",
         headers: { "content-type": "application/octet-stream", "x-apk-upload-session": uploadSession },
         body: part,
+        resourceSource: operation.source,
         signal,
         onUploadProgress: (loaded) => {
           operation.bytes = offset + Math.min(loaded, part.size);
@@ -278,24 +291,25 @@ async function uploadApk(file) {
     }
     operation.phase = "正在完成上传…";
     renderProgress();
-    await post("/uploads/complete", { uploadSession, parts }, signal);
+    await post("/uploads/complete", { uploadSession, parts }, signal, operation.source);
     operation.phase = "正在校验 APK…";
     operation.validation = true;
     renderProgress();
-    const result = await runValidation("/uploads/validate", { uploadSession }, signal, operation);
+    const result = await runValidation("/uploads/validate", { uploadSession }, signal, operation, operation.source);
     uploadSession = "";
     await endOperation(operation, result.alreadyExists ? "相同 APK 已在列表中。" : "上传完成，APK 已通过校验，可在列表中发布。", false, true);
   } catch (error) {
     if (view.operation !== operation) return;
     if (["apk_validation_retry_limit_exceeded", "apk_validation_no_progress"].includes(error.code) && uploadSession && !signal.aborted) {
-      view.resumeValidation = { uploadSession, file };
+      view.resumeValidation = { uploadSession, file, source: operation.source };
       uploadSession = "";
       const reason = error.code === "apk_validation_no_progress" ? "校验进度连续多次没有推进，已停止请求。" : "校验请求暂时中断。";
       await endOperation(operation, reason + "已保留上传内容和有效检查点，可继续校验。", true, false);
       return;
     }
     if (uploadSession && hasAdminSession()) {
-      await api("/uploads", { method: "DELETE", body: JSON.stringify({ uploadSession }), signal: AbortSignal.timeout(4000) }).catch(() => {});
+      await api("/uploads", { method: "DELETE", body: JSON.stringify({ uploadSession }), resourceSource: operation.source,
+        signal: AbortSignal.timeout(4000) }).catch(() => {});
     }
     await endOperation(operation, signal.aborted ? "上传已取消。" : "上传失败：" + errorMessage(error.code || error.message), !signal.aborted, false);
   }
@@ -306,11 +320,11 @@ async function resumeManagedApkValidation() {
   if (!pending || !view.active || !hasAdminSession() || view.operation || view.loading) return;
   view.resumeValidation = null;
   const operation = startOperation("upload", {
-    file: pending.file, bytes: pending.file.size, phase: "正在恢复校验…", validation: true,
+    file: pending.file, bytes: pending.file.size, phase: "正在恢复校验…", validation: true, source: pending.source,
   });
   const { signal } = operation.controller;
   try {
-    const result = await runValidation("/uploads/validate", { uploadSession: pending.uploadSession }, signal, operation);
+    const result = await runValidation("/uploads/validate", { uploadSession: pending.uploadSession }, signal, operation, operation.source);
     await endOperation(operation, result.alreadyExists ? "相同 APK 已在列表中。" : "上传完成，APK 已通过校验，可在列表中发布。", false, true);
   } catch (error) {
     if (view.operation !== operation) return;
@@ -322,7 +336,7 @@ async function resumeManagedApkValidation() {
     }
     if (signal.aborted && hasAdminSession()) {
       await api("/uploads", { method: "DELETE", body: JSON.stringify({ uploadSession: pending.uploadSession }),
-        signal: AbortSignal.timeout(4000) }).catch(() => {});
+        resourceSource: operation.source, signal: AbortSignal.timeout(4000) }).catch(() => {});
     }
     await endOperation(operation, signal.aborted ? "上传已取消。" : "校验失败：" + errorMessage(error.code || error.message), true, true);
   }
@@ -332,8 +346,8 @@ async function operate(kind, file) {
   if (!view.active || !hasAdminSession() || view.loading || view.operation || view.loadError) return;
   const version = file.versionName;
   const rollback = kind === "publish" && publication.isRollback(version);
-  const repairPublication = kind === "publish" && file.isCurrent &&
-    view.publication?.cdnProxyStatus === "managed_publication_integrity_failed";
+  const repairPublication = kind === "publish" && file.isCurrent && view.publication?.resourceSource === view.source &&
+    view.publication.cdnProxyStatus === "managed_publication_integrity_failed";
   if (kind === "publish" && !window.confirm(repairPublication
     ? "重新发布已重新校验的安装包 " + version + "？这会恢复该托管对象的分发。"
     : rollback
@@ -342,18 +356,23 @@ async function operate(kind, file) {
   if (kind === "delete" && !window.confirm("确定删除历史安装包 " + version + "？")) return;
 
   const operation = startOperation(kind, { version, ...(kind === "verify" ? { validation: true } : {}) });
+  operation.source = view.source;
   const { signal } = operation.controller;
   const url = "/versions/" + encodeURIComponent(version);
   try {
     if (kind === "publish") {
-      const result = await post(url + "/publish", { rollbackConfirmed: rollback, expectedCurrentVersion: publication.currentVersion() }, signal);
+      const result = await post(url + "/publish", {
+        rollbackConfirmed: rollback,
+        expectedCurrentVersion: publication.currentVersion(),
+        distributionStrategy: publication.distributionStrategy(),
+      }, signal, operation.source);
       if (result.publication) publication.onPublication(result.publication);
       await endOperation(operation, "版本 " + version + " 已发布。", false, true);
     } else if (kind === "delete") {
-      await api(url, { method: "DELETE", signal });
+      await api(url, { method: "DELETE", resourceSource: operation.source, signal });
       await endOperation(operation, "已删除版本 " + version + "。", false, true);
     } else {
-      await runValidation(url + "/validate", {}, signal, operation);
+      await runValidation(url + "/validate", {}, signal, operation, operation.source);
       await endOperation(operation, "版本 " + version + " 已通过校验。", false, true);
     }
   } catch (error) {
@@ -361,7 +380,7 @@ async function operate(kind, file) {
   }
 }
 
-async function runValidation(url, payload, signal, operation) {
+async function runValidation(url, payload, signal, operation, source = operation.source || view.source) {
   const maxRetries = 4;
   const maxRequests = 1030;
   let retries = 0;
@@ -371,7 +390,7 @@ async function runValidation(url, payload, signal, operation) {
   for (let requestNumber = 1; requestNumber <= maxRequests; requestNumber += 1) {
     let result;
     try {
-      result = await post(url, payload, signal);
+      result = await post(url, payload, signal, source);
       retries = 0;
       operation.retryMessage = "";
     } catch (error) {
@@ -431,7 +450,7 @@ function renderResumeValidation() {
   const status = get("managedApkOperationStatus");
   if (!status) return;
   status.textContent = view.feedback?.message || "";
-  if (view.resumeValidation) {
+  if (view.resumeValidation?.source === view.source) {
     status.append(" ", button("继续校验", () => { void resumeManagedApkValidation(); },
       !view.active || !hasAdminSession() || Boolean(view.operation || view.loading)));
   }
@@ -478,8 +497,14 @@ function badge(value, kind) {
   return node;
 }
 function setText(id, message) { get(id).textContent = message; }
-function api(path, options) { return adminJsonRequest(apiBase + path, options); }
-function post(path, body, signal) { return api(path, { method: "POST", body: JSON.stringify(body), signal }); }
+function api(path, options = {}) {
+  const { resourceSource = view.source, ...requestOptions } = options;
+  const separator = path.includes("?") ? "&" : "?";
+  return adminJsonRequest(apiBase + path + separator + "source=" + encodeURIComponent(resourceSource), requestOptions);
+}
+function post(path, body, signal, resourceSource = view.source) {
+  return api(path, { method: "POST", body: JSON.stringify(body), signal, resourceSource });
+}
 
 function formatBytes(bytes) {
   if (!Number.isFinite(bytes) || bytes < 0) return "—";
@@ -497,6 +522,10 @@ function formatDate(value) {
 function errorMessage(code) {
   const messages = {
     apk_storage_not_configured: "托管存储未配置。",
+    apk_local_file_not_supported: "Worker 环境不支持本机文件来源。",
+    apk_r2_s3_not_configured: "Linux 尚未配置现有 R2 Bucket 的 S3 访问凭据。",
+    apk_r2_s3_unavailable: "无法连接 R2 S3 存储，请检查凭据、Bucket 和网络。",
+    apk_staging_bucket_not_configured: "未配置 R2 暂存 Bucket，暂时无法上传。",
     apk_storage_unavailable: "暂时无法读取托管存储，请重新加载。",
     apk_storage_read_only: "当前 Linux 存储为只读，暂时无法上传。",
     apk_staging_binding_not_configured: "未配置 R2 暂存存储，暂时无法上传。",
@@ -525,6 +554,7 @@ function errorMessage(code) {
     app_update_operation_in_progress: "另一个版本操作正在进行，请稍后重试。",
     managed_storage_not_configured: "托管存储未配置。",
     managed_public_url_not_configured: "存储公开下载域名未配置，暂时无法发布。",
+    download_proxy_source_validator_unavailable: "Worker 无法确认托管下载源的对象校验器，暂不允许使用 CDN。",
     apk_upload_incomplete: "上传未完整完成。",
     apk_upload_session_expired: "上传会话已过期，请重新选择文件。",
     apk_checksum_mismatch: "文件与附带的 SHA-256 摘要不一致。",

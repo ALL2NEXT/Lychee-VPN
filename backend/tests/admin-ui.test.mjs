@@ -69,14 +69,14 @@ function harness(t) {
     panel.querySelector = selector => controls.get(selector) || null;
     panels.set(section, panel);
   }
-  const resourcePanels = ['remote', 'managed'].map(mode => {
+  const resourcePanels = ['remote_url', 'managed'].map(mode => {
     const panel = element();
     panel.dataset.resourcePanel = mode;
     return panel;
   });
-  const resourceModeButtons = ['remote', 'managed'].map(mode => {
+  const resourceSourceButtons = ['remote_url', 'r2', 'local_file'].map(mode => {
     const button = element();
-    button.dataset.resourceMode = mode;
+    button.dataset.resourceSourceTab = mode;
     return button;
   });
   get("managedApkRows").closest = () => element();
@@ -126,8 +126,9 @@ function harness(t) {
     if (url.endsWith('/state')) return {state: JSON.parse(options.body)};
     const parsedUrl = new URL(url, 'https://worker.test');
     if (parsedUrl.pathname.endsWith('/managed-apks')) return {
-      storage: {backend: 'filesystem', status: 'connected', uploadAvailable: true, fileCount: 0, usedBytes: 0, availableBytes: 1000000},
-      currentVersion: '', currentResourceKey: '', currentDistributionUrl: '', migrationStatus: '', files: [],
+      storage: {backend: 'local_file', status: 'connected', uploadAvailable: true, fileCount: 0, usedBytes: 0, availableBytes: 1000000},
+      publication: {latestAppVersion: '', resourceSource: null, distributionStrategy: 'direct', appDownloadUrl: '', cdnProxyStatus: 'version_not_configured'},
+      currentVersion: '', files: [],
     };
     if (parsedUrl.pathname.endsWith('/security/policy') && options.method === 'PUT') {
       securityPolicy = JSON.parse(options.body);
@@ -222,7 +223,7 @@ function harness(t) {
       querySelectorAll(selector) {
         if (selector === '[data-settings-discard]') return [...panels.values()].map(panel => panel.querySelector(selector));
         if (selector === '[data-resource-panel]') return resourcePanels;
-        if (selector === '[data-resource-mode]') return resourceModeButtons;
+        if (selector === '[data-resource-source-tab]') return resourceSourceButtons;
         return [];
       },
       addEventListener(type, handler) {
@@ -246,7 +247,7 @@ function harness(t) {
   });
   vm.runInContext(testBundle.text.replaceAll('__ADMIN_BASE_PATH__', '/local-admin'), context);
   const modules = context.modules;
-  for (const id of ['latestAppVersion', 'remoteSourceUrl', 'cdnEnabled']) {
+  for (const id of ['latestAppVersion', 'remoteSourceUrl', 'distributionStrategy']) {
     get(id).closest = selector => selector === '.tab-panel[data-panel]' ? panels.get('update-management') : null;
     get(id).dispatchEvent = event => { event.target = get(id); dispatch(event.type, get(id)); return true; };
   }
@@ -284,7 +285,7 @@ function harness(t) {
       await new Promise(resolve => setImmediate(resolve));
     },
     resourcePanels,
-    resourceModeButtons,
+    resourceSourceButtons,
   };
 }
 

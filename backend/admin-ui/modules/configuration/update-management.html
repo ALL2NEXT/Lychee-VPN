@@ -3,8 +3,8 @@
     <h3 id="appUpdateCurrentTitle">当前发布</h3>
     <dl class="app-update-summary">
       <div><dt>发布版本</dt><dd id="currentAppVersion">未发布</dd></div>
-      <div><dt>生效来源</dt><dd id="currentAppSource">—</dd></div>
-      <div><dt>分发方式</dt><dd id="currentAppStrategy">—</dd></div>
+      <div><dt>资源来源</dt><dd id="currentAppSource">—</dd></div>
+      <div><dt>分发策略</dt><dd id="currentAppStrategy">—</dd></div>
     </dl>
     <div class="app-update-address">
       <div>
@@ -20,16 +20,21 @@
     <p id="managedMigrationNotice" class="app-update-status app-update-notice" hidden></p>
   </section>
 
-  <section class="app-update-card" aria-label="资源管理">
-    <div class="app-update-tabs" role="tablist" aria-label="资源管理">
-      <button type="button" class="app-update-tab" id="remoteResourceTab" role="tab" data-resource-mode="remote" aria-controls="remoteResourcePanel" aria-selected="true">远程资源</button>
-      <button type="button" class="app-update-tab" id="managedResourceTab" role="tab" data-resource-mode="managed" aria-controls="managedResourcePanel" aria-selected="false" tabindex="-1">托管资源</button>
+  <section class="app-update-card" aria-label="资源来源与安装包管理">
+    <div class="app-update-tabs" role="tablist" aria-label="资源来源">
+      <button type="button" class="app-update-tab" id="remoteUrlResourceTab" role="tab"
+        data-resource-source-tab="remote_url" aria-controls="remoteUrlResourcePanel" aria-selected="true">远程链接</button>
+      <button type="button" class="app-update-tab" id="r2ResourceTab" role="tab"
+        data-resource-source-tab="r2" aria-controls="managedResourcesPanel" aria-selected="false" tabindex="-1">Cloudflare R2</button>
+      <button type="button" class="app-update-tab" id="localFileResourceTab" role="tab"
+        data-resource-source-tab="local_file" aria-controls="managedResourcesPanel" aria-selected="false" tabindex="-1">本机文件</button>
     </div>
 
-    <section class="app-update-mode-fields" id="remoteResourcePanel" role="tabpanel" data-resource-panel="remote" aria-labelledby="remoteResourceTab">
+    <section class="app-update-mode-fields" id="remoteUrlResourcePanel" role="tabpanel"
+      data-resource-panel="remote_url" aria-labelledby="remoteUrlResourceTab">
       <div class="app-update-heading">
-        <h3>远程配置</h3>
-        <button type="button" class="secondary" id="fetchGithubRelease" aria-describedby="githubReleaseHint">获取 GitHub 最新版本</button>
+        <h3>远程链接</h3>
+        <button type="button" class="secondary" id="fetchGithubRelease" aria-describedby="githubReleaseHint">从 GitHub 导入</button>
       </div>
       <div class="field app-update-version-field">
         <label for="latestAppVersion">应用版本</label>
@@ -37,7 +42,8 @@
       </div>
       <div class="field">
         <label for="remoteSourceUrl">源文件 URL</label>
-        <input id="remoteSourceUrl" type="url" placeholder="https://example.com/lychee-vpn.apk" autocomplete="url" aria-describedby="githubVersionNotice">
+        <input id="remoteSourceUrl" type="url" placeholder="https://example.com/lychee-vpn.apk"
+          autocomplete="url" aria-describedby="githubVersionNotice">
         <p id="githubVersionNotice" class="app-update-status app-update-notice" role="status"></p>
       </div>
       <p id="githubReleaseHint" class="app-update-status"></p>
@@ -49,33 +55,25 @@
         </div>
         <button type="button" class="secondary" id="applyGithubReleaseAsset" disabled>应用所选附件</button>
       </div>
-      <label class="app-update-cdn-toggle">
-        <span class="subscription-switch-control">
-          <input id="cdnEnabled" type="checkbox" role="switch">
-          <span class="subscription-switch-track"><span></span></span>
-        </span>
-        <span>CDN 代理加速</span>
-      </label>
-      <p class="app-update-status">保存远程配置后，客户端将使用该版本和地址。</p>
+      <p class="app-update-status">保存远程配置后会立即发布该版本和分发策略。</p>
     </section>
 
-    <section class="app-update-mode-fields" id="managedResourcePanel" role="tabpanel" data-resource-panel="managed" aria-labelledby="managedResourceTab" hidden data-managed-apk-controls>
-      <h3>托管存储</h3>
-      <dl class="app-update-summary managed-apk-summary">
-        <div><dt>存储后端</dt><dd id="managedStorageBackend">—</dd></div>
-        <div><dt>连接状态</dt><dd id="managedStorageStatus">尚未读取</dd></div>
-        <div><dt>安装包</dt><dd id="managedStorageCount">—</dd></div>
-        <div><dt>已用空间</dt><dd id="managedStorageUsage">—</dd></div>
-        <div id="managedStorageDisk" hidden><dt>可用空间</dt><dd id="managedStorageAvailable">—</dd></div>
-      </dl>
-      <p id="managedStorageMessage" class="app-update-status" role="status"></p>
-
-      <div class="app-update-heading managed-apk-list-heading">
-        <h3>安装包管理</h3>
+    <section class="app-update-mode-fields" id="managedResourcesPanel" role="tabpanel"
+      data-resource-panel="managed" aria-labelledby="r2ResourceTab" hidden data-managed-apk-controls>
+      <div class="app-update-heading">
+        <h3 id="managedSourceTitle">Cloudflare R2 安装包</h3>
         <button type="button" class="secondary" id="refreshManagedApks">重新加载</button>
       </div>
+      <dl class="app-update-summary managed-apk-summary">
+        <div><dt>存储来源</dt><dd id="managedStorageBackend">—</dd></div>
+        <div><dt>连接状态</dt><dd id="managedStorageStatus">尚未读取</dd></div>
+        <div><dt>安装包数量</dt><dd id="managedStorageCount">—</dd></div>
+        <div><dt>已用空间</dt><dd id="managedStorageUsage">—</dd></div>
+        <div id="managedStorageDisk" hidden><dt>磁盘可用空间</dt><dd id="managedStorageAvailable">—</dd></div>
+      </dl>
+      <p id="managedStorageMessage" class="app-update-status" role="status"></p>
       <div class="managed-apk-upload" id="managedApkDropZone" aria-disabled="true">
-        <div><strong>拖放 APK 到此处</strong><p class="app-update-status">上传后校验，请在列表中单独发布。</p></div>
+        <div><strong>拖放 APK 到此处</strong><p class="app-update-status">上传后校验，再选择分发策略并单独发布。</p></div>
         <input id="managedApkFileInput" type="file" accept=".apk,application/vnd.android.package-archive" disabled hidden>
         <button type="button" id="chooseManagedApk" disabled>选择 APK</button>
       </div>
@@ -89,9 +87,8 @@
         <button type="button" class="secondary" id="cancelManagedApkUpload">取消上传</button>
       </div>
       <p id="managedApkOperationStatus" class="app-update-status" role="status"></p>
-
       <p id="managedApkEmpty" class="managed-apk-empty">尚未读取安装包。</p>
-      <div class="managed-apk-table-wrap" role="region" aria-label="托管安装包列表" tabindex="0" hidden>
+      <div class="managed-apk-table-wrap" role="region" aria-label="安装包列表" tabindex="0" hidden>
         <table class="managed-apk-table">
           <thead><tr><th scope="col">版本</th><th scope="col">文件大小</th><th scope="col">更新时间</th><th scope="col">校验状态</th><th scope="col">发布状态</th><th scope="col">操作</th></tr></thead>
           <tbody id="managedApkRows"></tbody>
@@ -105,6 +102,18 @@
         <dl id="managedApkDetailsFields"></dl>
         <p id="managedApkDetailsStatus" class="app-update-status" role="status"></p>
       </dialog>
+    </section>
+
+    <section class="app-update-distribution" aria-labelledby="distributionStrategyTitle">
+      <h3 id="distributionStrategyTitle">分发策略</h3>
+      <div class="field">
+        <label for="distributionStrategy">分发方式</label>
+        <select id="distributionStrategy">
+          <option value="direct">原始链接</option>
+          <option value="cdn_proxy">CDN 代理加速</option>
+        </select>
+      </div>
+      <p id="distributionStrategyHint" class="app-update-status">托管安装包发布时会先检查资源身份，再同步 Worker 代理授权。</p>
     </section>
   </section>
 </section>

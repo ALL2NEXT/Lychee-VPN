@@ -1,5 +1,5 @@
 export {
-  acquireManagedOperationLock, publishManagedAppRelease,
+  acquireManagedOperationLock, publishAppRelease,
   readAdminAppSettingsRecord, readAdminAppUpdateSettings, readAppSettingsRecord,
   readAppSettingsSyncKey, readAppUpdateRecord, readAppUpdateSettings, readClientAppSettingsRecord,
   readDownloadProxyAuthorization, readRegistrationPolicy, releaseManagedOperationLock,
@@ -7,12 +7,16 @@ export {
 } from "./settings.repository.ts";
 export {
   createDownloadResourceId, createDownloadSyncKey, normalizePublicBaseUrl,
-  resolveFinalDownloadUrl, versionedApkPath, workerAdminUrl,
+  resolveDistributionUrl, resolveSourceUrl, versionedApkPath, workerAdminUrl,
 } from "./download-link.ts";
 export { saveAdminAppSettings } from "./settings.application.ts";
 export {
   beginManagedApkUpload, cancelManagedApkUpload, deleteManagedApk, finishManagedApkUpload,
   publishManagedApk, readManagedApkInventory, uploadManagedApkPart, verifyManagedApkUpload, verifyManagedApk,
 } from "./apk-storage/apk-storage.application.ts";
-export { normalizeAppUpdateSettings, normalizeCdnProxySyncSettings, normalizeResourceMode, parsePublicHttpUrl } from "./settings.domain.ts";
-export type { AdminSettings, AppUpdateSettings, DistributionStrategy, DownloadProxyAuthorization, ResourceMode, Settings, SettingsPatch, StorageBackend } from "./settings.types.ts";
+export { normalizeAppUpdateSettings, normalizeCdnProxySyncSettings, normalizeDistributionStrategy, normalizeResourceSource, parsePublicHttpUrl } from "./settings.domain.ts";
+export type {
+  AdminSettings, AppUpdateSettings, DistributionStrategy, DownloadProxyAuthorization, ManagedStorageSource,
+  ResourceSource, Settings, SettingsPatch,
+} from "./settings.types.ts";
+export type { SourceUrlResolution } from "./download-link.ts";

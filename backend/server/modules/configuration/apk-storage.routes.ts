@@ -7,17 +7,19 @@ import {
   publishManagedApk, readManagedApkInventory, uploadManagedApkPart, verifyManagedApk, verifyManagedApkUpload,
 } from "./apk-storage/apk-storage.application.ts";
 import { plainObject } from "../../shared/values.ts";
+import type { ManagedStorageSource } from "./settings.types.ts";
 
 export async function handleAdminManagedApks(path: string, request: Request, env: Env) {
   if (!path.startsWith(ADMIN_MANAGED_APKS_PATH)) return null;
-  if (request.method === "GET" && path === ADMIN_MANAGED_APKS_PATH) {
-    return json(await readManagedApkInventory(env));
-  }
   try {
+    const source = managedSource(request);
+    if (request.method === "GET" && path === ADMIN_MANAGED_APKS_PATH) {
+      return json(await readManagedApkInventory(env, source));
+    }
     if (request.method === "POST" && path === `${ADMIN_MANAGED_APKS_PATH}/uploads`) {
       const body: unknown = await request.json();
       if (!plainObject(body)) throw new Error("apk_upload_request_invalid");
-      return json(await beginManagedApkUpload(env, body.size), 201);
+      return json(await beginManagedApkUpload(env, source, body.size), 201);
     }
     if (request.method === "PUT") {
       const match = path.slice(ADMIN_MANAGED_APKS_PATH.length).match(/^\/uploads\/parts\/(\d+)$/);
@@ -27,42 +29,44 @@ export async function handleAdminManagedApks(path: string, request: Request, env
         throw new Error("apk_upload_part_invalid");
       }
       const session = request.headers.get("x-apk-upload-session") || "";
-      return json(await uploadManagedApkPart(env, session, Number(match[1]), await readBoundedChunk(request)));
+      return json(await uploadManagedApkPart(env, source, session, Number(match[1]), await readBoundedChunk(request)));
     }
     if (request.method === "POST" && path === `${ADMIN_MANAGED_APKS_PATH}/uploads/complete`) {
       const body: unknown = await request.json();
       if (!plainObject(body) || typeof body.uploadSession !== "string" || !Array.isArray(body.parts)) {
         throw new Error("apk_upload_request_invalid");
       }
-      return json(await finishManagedApkUpload(env, body.uploadSession, body.parts as Array<{ partNumber: number; etag: string }>));
+      return json(await finishManagedApkUpload(env, source, body.uploadSession, body.parts as Array<{ partNumber: number; etag: string }>));
     }
     if (request.method === "POST" && path === ADMIN_MANAGED_APKS_PATH + "/uploads/validate") {
       const body: unknown = await request.json();
       if (!plainObject(body) || typeof body.uploadSession !== "string") throw new Error("apk_upload_request_invalid");
-      return json(await verifyManagedApkUpload(env, body.uploadSession, request.signal));
+      return json(await verifyManagedApkUpload(env, source, body.uploadSession, request.signal));
     }
     if (request.method === "DELETE" && path === `${ADMIN_MANAGED_APKS_PATH}/uploads`) {
       const body: unknown = await request.json();
       if (!plainObject(body) || typeof body.uploadSession !== "string") throw new Error("apk_upload_request_invalid");
-      await cancelManagedApkUpload(env, body.uploadSession);
+      await cancelManagedApkUpload(env, source, body.uploadSession);
       return json({ ok: true });
     }
     const action = path.slice(ADMIN_MANAGED_APKS_PATH.length)
       .match(/^\/versions\/((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))(?:\/(publish|validate))?$/);
     if (request.method === "POST" && action?.[2] === "validate") {
-      return json(await verifyManagedApk(env, action[1], request.signal));
+      return json(await verifyManagedApk(env, source, action[1], request.signal));
     }
     if (request.method === "POST" && action?.[2] === "publish") {
       const body: unknown = await request.json();
       if (!plainObject(body) || typeof body.rollbackConfirmed !== "boolean" ||
+          (body.distributionStrategy !== "direct" && body.distributionStrategy !== "cdn_proxy") ||
           (body.expectedCurrentVersion !== undefined && typeof body.expectedCurrentVersion !== "string")) {
         throw new Error("apk_publish_request_invalid");
       }
-      const { publication, ...file } = await publishManagedApk(env, action[1], body.rollbackConfirmed, body.expectedCurrentVersion);
+      const { publication, ...file } = await publishManagedApk(env, source, action[1], body.distributionStrategy,
+        body.rollbackConfirmed, body.expectedCurrentVersion);
       return json({ ok: true, file, publication });
     }
     if (request.method === "DELETE" && action && !action[2]) {
-      await deleteManagedApk(env, action[1]);
+      await deleteManagedApk(env, source, action[1]);
       return json({ ok: true });
     }
     return null;
@@ -79,6 +83,12 @@ export async function handleAdminManagedApks(path: string, request: Request, env
         : 400;
     return json({ ok: false, error: message }, status);
   }
+}
+
+function managedSource(request: Request): ManagedStorageSource {
+  const source = new URL(request.url).searchParams.get("source");
+  if (source === "r2" || source === "local_file") return source;
+  throw new Error("invalid_resource_source");
 }
 
 async function readBoundedChunk(request: Request) {

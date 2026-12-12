@@ -6,7 +6,7 @@ Worker 使用 Cloudflare D1，Linux 使用 Node.js 内置 SQLite。两端通过 
 
 ### USERS_DB · users.sqlite
 
-用户库 schema 为 v44。下表列出全部运行时表，DDL 包含完整字段、约束、索引及触发器。[用户库 schema.sql](../schema.sql) · [迁移实现](../server/infrastructure/storage/user-schema.ts)
+用户库 schema 为 v45。下表列出全部运行时表，DDL 包含完整字段、约束、索引及触发器。[用户库 schema.sql](../schema.sql) · [迁移实现](../server/infrastructure/storage/user-schema.ts)
 
 | 表 | 主键及职责 |
 | --- | --- |
@@ -78,6 +78,8 @@ v42 将旧更新 URL 迁移到四种下载模式。v43 将其收敛为 `remote|m
 
 v44 在 USERS_DB 增加 `remote_app_version` 和 `cdn_proxy_pending_sync_key`。当前发布为远程资源时回填远程版本。发布托管资源后仍保留已保存的远程版本、源 URL 和 CDN 开关。同步尝试记录随发布设置的原子写入清除，客户端接口保持原结构。
 
+v45 将资源来源与分发策略拆分为独立字段：`resource_source` 为 `remote_url|r2|local_file`，`distribution_strategy` 为 `direct|cdn_proxy`。Linux 可从本地文件系统或 R2 选择资源，Worker 使用 R2；两端均保留直接分发与 CDN 代理选项。迁移从旧来源字段恢复可确认的来源和 CDN 策略，无法确认的托管来源标记为 `resource_source_migration_pending`，等待管理员选择真实来源并重新发布。Linux 的 Worker 代理授权增加来源、对象身份、SHA-256、ETag、修改时间和大小字段，用于绑定实际资源；客户端更新响应保持不变。
+
 Wrangler 通过各库的 `d1_migrations` 记录已执行 SQL，Linux 通过 `linux_backend_migrations` 记录共享 SQL。旧数据工具为已核验的每个库记录一条 `storage_cutover_receipt`。这些是部署和迁移记录。
 
 ## 旧数据迁移过程
@@ -116,11 +118,12 @@ npx wrangler d1 time-travel info SUBSCRIPTIONS_DB --config wrangler.jsonc
 npx wrangler d1 time-travel info LOGS_DB --config wrangler.jsonc
 ```
 
-现有 Worker 的 USERS_DB 结构升级需在部署依赖新结构的 Worker 之前执行对应用户库 SQL 迁移。确认远端 schema 版本和三个库的 bookmark 后，仅执行尚未应用的对应迁移，再核对版本及外键。v43 环境从 0034 开始。
+现有 Worker 的 USERS_DB 结构升级需在部署依赖新结构的 Worker 之前执行对应用户库 SQL 迁移。确认远端 schema 版本和三个库的 bookmark 后，仅执行尚未应用的对应迁移，再核对版本及外键。v43 环境从 0034 开始；v44 环境只执行 0035。
 
 ```sh
 npx wrangler d1 execute USERS_DB --remote --file migrations/users/0033_app_update_resource_modes.sql --config wrangler.jsonc --yes
 npx wrangler d1 execute USERS_DB --remote --file migrations/users/0034_app_update_release_state.sql --config wrangler.jsonc --yes
+npx wrangler d1 execute USERS_DB --remote --file migrations/users/0035_app_update_resource_source.sql --config wrangler.jsonc --yes
 npx wrangler d1 execute USERS_DB --remote --command "SELECT version FROM app_schema_mb WHERE component = 'users'" --config wrangler.jsonc --json
 npx wrangler d1 execute USERS_DB --remote --command "PRAGMA foreign_key_check" --config wrangler.jsonc --json
 ```
@@ -145,7 +148,7 @@ npx wrangler d1 migrations apply LOGS_DB --remote --config wrangler.jsonc
 
 ## APK 资源来源与安装包管理
 
-`USERS_DB.app_update_settings` 保存当前发布的 `remote|managed` 来源、最新版本和托管对象引用，同时保留上次保存的远程版本、源 URL 与 CDN 开关。分发策略由 `cdnEnabled` 推导；托管存储后端由运行平台推导。`/api/app/update` 和 `/api/client` 仍只返回现有客户端字段 `latestAppVersion`、`appDownloadUrl`。APK 对象使用 `android/branding.properties` 生成的文件名，并沿用 `vMAJOR.MINOR.PATCH/<releaseApkName>` 目录。
+`USERS_DB.app_update_settings` 保存当前发布的来源（`remote_url|r2|local_file`）、分发策略（`direct|cdn_proxy`）、最新版本和托管对象引用，同时保留上次保存的远程版本及源 URL。Linux 可选择本地文件或 R2；Worker 使用 R2。`/api/app/update` 和 `/api/client` 仍只返回现有客户端字段 `latestAppVersion`、`appDownloadUrl`。APK 对象使用 `android/branding.properties` 生成的文件名，并沿用 `vMAJOR.MINOR.PATCH/<releaseApkName>` 目录。
 
 - **远程资源**：管理员保存一个 HTTP/HTTPS 源文件 URL。关闭 CDN 时客户端直接访问该 URL，APK 不经过业务后端。开启 CDN 时复用现有 Worker `/download/v<version>/<resource-id>/<releaseApkName>` 代理，URL 切换不会清除源地址。GitHub Release 查询和附件选择与 CDN 开关无关。Worker 会校验公网地址、重定向、Range 和缓存条件。
 - **托管资源**：Worker 自动使用配置的 R2 Binding，Linux 自动使用本地文件系统。后台列出实际版本目录中的 APK；R2 的计数和空间仅统计本系统管理的 APK 对象，Linux 另显示底层文件系统可用空间。`latest/` 不作为历史包列出。
@@ -158,6 +161,8 @@ npx wrangler d1 migrations apply LOGS_DB --remote --config wrangler.jsonc
 已发布托管对象的分发地址解析会重新比对当前对象身份、大小、可信校验记录和已发布 SHA-256；仅查询元数据，不在客户端更新请求中读取完整 APK 或重算摘要。对象缺失或身份、大小、摘要不匹配时，更新接口不返回托管下载地址，后台显示异常并要求重新校验、显式重新发布。系统不删除异常对象，也不自动切换下载源。公开地址或 CDN 缓存一旦已分发，不能由此检查假定为已撤销。
 
 Worker R2 配置不保存在账户设置中。`APK_BUCKET` 必须绑定到现有存放版本化 APK 的 bucket；`R2_PUBLIC_BASE_URL` 指向一次性设置的公开自定义域名。上传还要求 `APK_STAGING_BUCKET` 指向已有的私有暂存 bucket。不要为了本功能新建 bucket；若只能复用同一个 bucket，必须在其公开域名上阻断 `/uploads/*`。`APK_SIGNING_CERT_SHA256` 是 APK 签名证书 DER 编码的 SHA-256 指纹，不是私钥。缺少目标 R2 binding 时远程模式继续运行，托管上传/发布保持不可用；没有配置正式公开 URL 时可以检查对象，但不能发布。
+
+Linux 可选配置 R2 S3 兼容存储，独立于本地文件系统适配器。设置 `R2_ACCOUNT_ID`、`R2_BUCKET`、`R2_ACCESS_KEY_ID` 和 `R2_SECRET_ACCESS_KEY` 后，Linux 管理 API 才提供 R2 资源；需要上传时还要设置 `R2_STAGING_BUCKET`，并将其保留为私有暂存 bucket。`R2_PUBLIC_BASE_URL` 必须是已配置的规范化公开分发基址；Linux 托管本地文件使用 `APK_PUBLIC_BASE_URL`，本地路径使用 `APK_STORAGE_DIR`。`APK_SIGNING_CERT_SHA256` 和 `APK_MAX_FILE_BYTES` 分别控制签名证书校验与上传大小上限。值应来自现有 Cloudflare 账户、bucket 和域名配置，不要填写示例值或为本功能创建资源。缺少 R2 配置只会让 R2 托管来源不可用，远程资源和已配置的本地文件来源仍可使用。
 
 当前仓库的 `wrangler.jsonc` 和 `wrangler.tiered.jsonc` 都没有声明 `r2_buckets`，仓库中也没有现有 APK bucket 的名称；因此本地 dry-run 不包含 R2 bindings，无法据此确认线上 Worker 的 R2 配置。启用或部署托管 R2 前，维护者需将实际已存在的 bucket 名称配置到两份 Wrangler 文件；本次不添加占位名称、不创建资源，也未检查或修改线上配置。
 

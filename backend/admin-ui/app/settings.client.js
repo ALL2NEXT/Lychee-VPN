@@ -262,8 +262,10 @@ export function initializeSettingsDrafts() {
       if (event.target.closest('[data-managed-apk-controls]')) return;
       const panel = event.target.closest('.tab-panel[data-panel]');
       if (panel) {
-        if (panel.dataset.panel === 'update-management' &&
-            !['latestAppVersion', 'remoteSourceUrl', 'cdnEnabled'].includes(event.target.id)) return;
+        if (panel.dataset.panel === 'update-management') {
+          if (isManagedAppUpdatePanel()) return;
+          if (!['latestAppVersion', 'remoteSourceUrl', 'distributionStrategy'].includes(event.target.id)) return;
+        }
         if (panel.dataset.panel === 'subscriptions' && !event.target.matches('[data-field], [data-editor-field]')) return;
         if (panel.dataset.panel === 'registration-control' && !event.target.matches('input[name="registrationMode"]')) return;
         markSettingsDirty(panel.dataset.panel);

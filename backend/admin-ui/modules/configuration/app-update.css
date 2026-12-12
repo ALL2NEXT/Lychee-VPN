@@ -19,7 +19,7 @@ main:has(.app-update-page.active) { min-width: 0; }
 }
 .app-update-summary dt, .app-update-label { color: var(--ink-muted); font-size: 12px; }
 .app-update-summary dd { margin: 3px 0 0; font-weight: 650; }
-.app-update-address, .app-update-heading, .app-update-actions, .app-update-cdn-toggle {
+.app-update-address, .app-update-heading, .app-update-actions {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -64,6 +64,9 @@ main:has(.app-update-page.active) { min-width: 0; }
 .app-update-heading { justify-content: space-between; flex-wrap: wrap; }
 .app-update-mode-fields .field, .app-update-mode-fields input, .github-release-picker select { min-width: 0; }
 .app-update-mode-fields .field { gap: 4px; }
+.app-update-distribution { display: grid; gap: 10px; margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); }
+.app-update-distribution .field { display: grid; gap: 4px; max-width: 320px; }
+.app-update-distribution select { width: 100%; }
 .app-update-version-field { max-width: 168px; }
 .github-release-picker { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
 .github-release-picker .field { flex: 1 1 180px; max-width: 520px; }

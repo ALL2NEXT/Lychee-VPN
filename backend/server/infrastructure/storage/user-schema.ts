@@ -178,7 +178,7 @@ const USER_EMAIL_REQUIRED_TRIGGERS = [
    BEGIN SELECT RAISE(ABORT, 'user_email_required'); END`,
 ];
 
-export const USER_SCHEMA_VERSION = 44;
+export const USER_SCHEMA_VERSION = 45;
 const LEGACY_APP_UPDATE_SETTINGS_SCHEMA = `CREATE TABLE IF NOT EXISTS app_update_settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   latest_app_version TEXT NOT NULL DEFAULT '',
@@ -196,6 +196,22 @@ const APP_UPDATE_SETTINGS_V42_SCHEMA = `CREATE TABLE IF NOT EXISTS app_update_se
   r2_base_url TEXT NOT NULL DEFAULT '',
   local_file_base_url TEXT NOT NULL DEFAULT '',
   cdn_proxy_sync_key TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT ''
+)`;
+const APP_UPDATE_SETTINGS_V43_SCHEMA = `CREATE TABLE IF NOT EXISTS app_update_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  latest_app_version TEXT NOT NULL DEFAULT '',
+  resource_mode TEXT NOT NULL DEFAULT 'remote' CHECK (resource_mode IN ('remote', 'managed')),
+  remote_source_url TEXT NOT NULL DEFAULT '',
+  cdn_enabled INTEGER NOT NULL DEFAULT 0 CHECK (cdn_enabled IN (0, 1)),
+  managed_resource_key TEXT NOT NULL DEFAULT '',
+  managed_sha256 TEXT NOT NULL DEFAULT '',
+  migration_status TEXT NOT NULL DEFAULT '',
+  migration_fallback_url TEXT NOT NULL DEFAULT '',
+  migration_legacy_json TEXT NOT NULL DEFAULT '',
+  cdn_proxy_sync_key TEXT NOT NULL DEFAULT '',
+  managed_operation_lock TEXT NOT NULL DEFAULT '',
+  managed_operation_expires_at INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL DEFAULT ''
 )`;
 const LEGACY_CONFIGURATION_SCHEMA_STATEMENTS = CONFIGURATION_SCHEMA_STATEMENTS
@@ -931,8 +947,7 @@ export const USER_SCHEMA_MIGRATIONS: Record<number, string[]> = {
   ],
   43: [
     `ALTER TABLE app_update_settings RENAME TO app_update_settings_v42`,
-    ...CONFIGURATION_SCHEMA_STATEMENTS.filter((statement) =>
-      statement.includes("CREATE TABLE IF NOT EXISTS app_update_settings")),
+    APP_UPDATE_SETTINGS_V43_SCHEMA,
     `INSERT INTO app_update_settings (
       id, latest_app_version, resource_mode, remote_source_url, cdn_enabled,
       managed_resource_key, managed_sha256, migration_status, migration_fallback_url,
@@ -983,6 +998,38 @@ export const USER_SCHEMA_MIGRATIONS: Record<number, string[]> = {
     "ALTER TABLE app_update_settings ADD COLUMN cdn_proxy_pending_sync_key TEXT NOT NULL DEFAULT ''",
     "UPDATE app_update_settings SET remote_app_version = latest_app_version WHERE resource_mode = 'remote'",
   ],
+  45: [
+    `ALTER TABLE app_update_settings ADD COLUMN resource_source TEXT
+       CHECK (resource_source IS NULL OR resource_source IN ('remote_url', 'r2', 'local_file'))`,
+    `ALTER TABLE app_update_settings ADD COLUMN distribution_strategy TEXT NOT NULL DEFAULT 'direct'
+       CHECK (distribution_strategy IN ('direct', 'cdn_proxy'))`,
+    "ALTER TABLE app_update_settings ADD COLUMN managed_object_identity TEXT NOT NULL DEFAULT ''",
+    `UPDATE app_update_settings
+        SET resource_source = CASE
+              WHEN resource_mode = 'remote' THEN 'remote_url'
+              WHEN resource_mode = 'managed' AND
+                   json_extract(CASE WHEN json_valid(migration_legacy_json) THEN migration_legacy_json ELSE '{}' END,
+                     '$.downloadMode') = 'r2' THEN 'r2'
+              WHEN resource_mode = 'managed' AND
+                   json_extract(CASE WHEN json_valid(migration_legacy_json) THEN migration_legacy_json ELSE '{}' END,
+                     '$.downloadMode') = 'local_file' THEN 'local_file'
+              ELSE NULL END,
+            distribution_strategy = CASE
+              WHEN resource_mode = 'remote' AND cdn_enabled = 1 THEN 'cdn_proxy' ELSE 'direct' END,
+            migration_status = CASE
+              WHEN resource_mode = 'managed' AND NOT (
+                COALESCE(json_extract(CASE WHEN json_valid(migration_legacy_json) THEN migration_legacy_json ELSE '{}' END,
+                  '$.downloadMode'), '') IN ('r2', 'local_file')
+              ) THEN 'resource_source_migration_pending'
+              ELSE migration_status END`,
+    `ALTER TABLE download_proxy_authorizations ADD COLUMN resource_source TEXT NOT NULL DEFAULT 'remote_url'
+       CHECK (resource_source IN ('remote_url', 'r2', 'local_file'))`,
+    "ALTER TABLE download_proxy_authorizations ADD COLUMN resource_identity TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE download_proxy_authorizations ADD COLUMN resource_sha256 TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE download_proxy_authorizations ADD COLUMN source_etag TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE download_proxy_authorizations ADD COLUMN source_last_modified TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE download_proxy_authorizations ADD COLUMN source_size INTEGER NOT NULL DEFAULT 0",
+  ],
 };
 
 export function usersDb(env: Env) {
@@ -1017,13 +1064,14 @@ export async function initializeUserSchemaDatabase(db: Database) {
       if (nextVersion === 42) {
         const table = await db.prepare("PRAGMA table_info(app_update_settings)").all<{ name: string }>();
         const columns = new Set((table.results || []).map((row) => String(row.name || "")));
-        if (columns.has("resource_mode") || columns.has("download_mode")) statements = [];
+        // A database initialized from a newer schema snapshot can carry an older marker.
+        if (columns.has("resource_source") || columns.has("resource_mode") || columns.has("download_mode")) statements = [];
         else if (!columns.has("app_download_url")) throw new Error("app_update_settings_schema_invalid");
       }
       if (nextVersion === 43) {
         const table = await db.prepare("PRAGMA table_info(app_update_settings)").all<{ name: string }>();
         const columns = new Set((table.results || []).map((row) => String(row.name || "")));
-        if (columns.has("resource_mode")) statements = [
+        if (columns.has("resource_source") || columns.has("resource_mode")) statements = [
           `CREATE TABLE IF NOT EXISTS download_proxy_authorizations (
             id INTEGER PRIMARY KEY CHECK (id = 1),
             enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),
@@ -1042,8 +1090,21 @@ export async function initializeUserSchemaDatabase(db: Database) {
         const columns = new Set((table.results || []).map((row) => row.name));
         // Earlier schema.sql snapshots could label a fresh database with an older version.
         statements = statements.filter((statement) => {
+          if (statement.startsWith("UPDATE app_update_settings") && !columns.has("resource_mode")) return false;
           const addedColumn = /ADD COLUMN (\w+)/.exec(statement)?.[1];
           return !addedColumn || !columns.has(addedColumn);
+        });
+      }
+      if (nextVersion === 45) {
+        const updateTable = await db.prepare("PRAGMA table_info(app_update_settings)").all<{ name: string }>();
+        const updateColumns = new Set((updateTable.results || []).map((row) => row.name));
+        const proxyTable = await db.prepare("PRAGMA table_info(download_proxy_authorizations)").all<{ name: string }>();
+        const proxyColumns = new Set((proxyTable.results || []).map((row) => row.name));
+        statements = statements.filter((statement) => {
+          if (statement.startsWith("UPDATE app_update_settings") && !updateColumns.has("resource_mode")) return false;
+          const table = statement.includes("download_proxy_authorizations") ? proxyColumns : updateColumns;
+          const addedColumn = /ADD COLUMN (\w+)/.exec(statement)?.[1];
+          return !addedColumn || !table.has(addedColumn);
         });
       }
       await db.batch([

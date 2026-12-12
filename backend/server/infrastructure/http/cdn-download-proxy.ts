@@ -26,16 +26,29 @@ interface ProxyDependencies {
 
 type RangeSpec = { start: number; end: number; total: number };
 type CacheStatus = "HIT" | "MISS" | "BYPASS";
+export interface DownloadSourceValidator { etag: string; size: number; lastModified: string }
 
 export async function proxyCdnDownload(
   request: Request, sourceUrl: string, cacheKeyUrl: string, publicBaseUrl: string, env: Env,
   context?: BackendExecutionContext, dependencies: Partial<ProxyDependencies> = {},
+  expectedSourceValidator?: DownloadSourceValidator,
 ) {
   if (request.method !== "GET" && request.method !== "HEAD") return jsonError(405, "method_not_allowed");
 
   const cacheKey = new Request(cacheKeyUrl);
   const cache = dependencies.cache || env.DOWNLOAD_PROXY_CACHE;
   const now = dependencies.now || Date.now;
+  if (expectedSourceValidator) {
+    const current = await probeDownloadSource(sourceUrl, publicBaseUrl, {
+      fetch: dependencies.fetch || fetch,
+      now,
+    });
+    if (!current) return jsonError(410, "download_source_changed");
+    if (current.etag !== expectedSourceValidator.etag || current.size !== expectedSourceValidator.size ||
+        current.lastModified !== expectedSourceValidator.lastModified) {
+      return jsonError(410, "download_source_changed");
+    }
+  }
   const rangeHeader = request.method === "GET" ? request.headers.get("range") : null;
   const ifRange = rangeHeader ? request.headers.get("if-range") : null;
   if (cache) {
@@ -131,6 +144,27 @@ export async function proxyCdnDownload(
   if (cacheWrite) headers.set(CACHE_STATUS, "MISS");
   const body = transferDownload(source, prefix, length, cacheWrite);
   return new Response(withKnownLength(body, length), { status: upstream.status, headers });
+}
+
+export async function probeDownloadSource(
+  sourceUrl: string,
+  publicBaseUrl: string,
+  dependencies: Pick<ProxyDependencies, "fetch" | "now"> = { fetch, now: Date.now },
+): Promise<DownloadSourceValidator | null> {
+  const controller = new AbortController();
+  const signal = AbortSignal.timeout(CONNECT_TIMEOUT_MS);
+  const fetched = await fetchFollowingRedirects(sourceUrl, publicBaseUrl, "HEAD", null, null,
+    dependencies.fetch, dependencies.now, signal, controller);
+  if (fetched instanceof Response) return null;
+  const response = fetched.response;
+  const etag = response.headers.get("etag") || "";
+  const rawSize = response.headers.get("content-length") || "";
+  const rawLastModified = response.headers.get("last-modified") || "";
+  cancelBody(response.body);
+  if (response.status !== 200 || !etag || etag.startsWith("W/") ||
+      !/^\d+$/.test(rawSize) || !Number.isSafeInteger(Number(rawSize)) ||
+      !rawLastModified || !Number.isFinite(Date.parse(rawLastModified))) return null;
+  return { etag, size: Number(rawSize), lastModified: new Date(rawLastModified).toUTCString() };
 }
 
 async function readCache(

@@ -104,9 +104,31 @@ function timestamp(value) {
   return Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
+function parseLegacyMigrationRecord(value) {
+  if (typeof value !== "string" || value.length > 16_384) return {};
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
 function normalizeLegacyAppSettings(value) {
   const settings = value && typeof value === "object" && !Array.isArray(value) ? { ...value } : {};
-  if (Object.hasOwn(settings, "resourceMode")) return normalizeSettings(settings);
+  if (Object.hasOwn(settings, "resourceMode")) {
+    const legacy = parseLegacyMigrationRecord(settings.migrationLegacyJson);
+    const source = settings.resourceMode === "remote" ? "remote_url"
+      : legacy.downloadMode === "r2" || legacy.downloadMode === "local_file" ? legacy.downloadMode : null;
+    return normalizeSettings({
+      ...settings,
+      resourceSource: source,
+      distributionStrategy: settings.distributionStrategy || (settings.cdnEnabled ? "cdn_proxy" : "direct"),
+      remoteAppVersion: settings.remoteAppVersion || (source === "remote_url" ? settings.latestAppVersion : ""),
+      migrationStatus: source ? settings.migrationStatus : "resource_source_migration_pending",
+    });
+  }
+  if (Object.hasOwn(settings, "resourceSource")) return normalizeSettings(settings);
 
   const mode = settings.downloadMode || "direct_url";
   const directUrl = String(settings.directUrl ?? settings.appDownloadUrl ?? "").trim();
@@ -121,7 +143,8 @@ function normalizeLegacyAppSettings(value) {
   if (mode === "r2" || mode === "local_file") {
     const fallback = (mode === "r2" ? legacy.r2BaseUrl : legacy.localFileBaseUrl).replace(/\/+$/, "");
     return normalizeSettings({
-      ...settings, resourceMode: "managed", remoteSourceUrl: "", cdnEnabled: false,
+      ...settings, resourceSource: mode, distributionStrategy: "direct", remoteSourceUrl: "",
+      remoteAppVersion: "",
       managedResourceKey: version ? `v${version}` : "", managedSha256: "",
       migrationStatus: version ? "managed_migration_pending" : "",
       migrationFallbackUrl: fallback,
@@ -130,9 +153,10 @@ function normalizeLegacyAppSettings(value) {
   }
   if (mode !== "direct_url" && mode !== "cdn_proxy_url") throw new Error("legacy_download_mode_invalid");
   return normalizeSettings({
-    ...settings, resourceMode: "remote",
+    ...settings, resourceSource: "remote_url",
+    distributionStrategy: mode === "cdn_proxy_url" ? "cdn_proxy" : "direct",
     remoteSourceUrl: mode === "cdn_proxy_url" ? cdnSourceUrl : directUrl,
-    cdnEnabled: mode === "cdn_proxy_url",
+    remoteAppVersion: version,
     managedResourceKey: "", managedSha256: "",
     migrationStatus: remoteConflict ? "remote_source_conflict" : "",
     migrationFallbackUrl: "", migrationLegacyJson: remoteConflict ? JSON.stringify(legacy) : "",

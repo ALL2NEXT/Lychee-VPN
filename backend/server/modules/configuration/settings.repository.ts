@@ -1,12 +1,11 @@
 import type { Env } from "../../infrastructure/runtime/env.ts";
 import { usersDb } from "../../infrastructure/storage/user-schema.ts";
 import { beijingTimestamp } from "../../shared/time.ts";
-import { describeAppUpdatePublication, resolveFinalDownloadUrl } from "./download-link.ts";
+import { describeAppUpdatePublication, resolveDistributionUrl } from "./download-link.ts";
 import type { AppUpdateSettings, DownloadProxyAuthorization, Settings, SettingsPatch } from "./settings.types.ts";
 
 type RegistrationPolicy = Pick<Settings, "registrationEnabled" | "requireAdminRegistrationCode">;
 type UpdateRow = AppUpdateSettings & {
-  remoteAppVersion: string;
   cdnProxySyncKey: string;
   pendingSyncKey: string;
   updatedAt: string;
@@ -14,17 +13,17 @@ type UpdateRow = AppUpdateSettings & {
 type RegistrationRow = { [Field in keyof RegistrationPolicy]: number };
 type SettingsRow = Omit<Settings, "appDownloadUrl" | keyof RegistrationRow> & RegistrationRow & {
   cdnProxySyncKey: string;
-  remoteAppVersion: string;
   updatedAt: string;
 };
 const registrationColumns = `registration_enabled AS registrationEnabled,
   require_admin_registration_code AS requireAdminRegistrationCode`;
-const updateColumns = `latest_app_version AS latestAppVersion, resource_mode AS resourceMode,
-  remote_source_url AS remoteSourceUrl, remote_app_version AS remoteAppVersion, cdn_enabled AS cdnEnabled,
-  managed_resource_key AS managedResourceKey, managed_sha256 AS managedSha256,
+const updateColumns = `latest_app_version AS latestAppVersion, resource_source AS resourceSource,
+  distribution_strategy AS distributionStrategy, remote_source_url AS remoteSourceUrl,
+  remote_app_version AS remoteAppVersion, managed_resource_key AS managedResourceKey,
+  managed_object_identity AS managedResourceIdentity, managed_sha256 AS managedSha256,
   migration_status AS migrationStatus, migration_fallback_url AS migrationFallbackUrl,
   migration_legacy_json AS migrationLegacyJson, cdn_proxy_sync_key AS cdnProxySyncKey`;
-const updateFields = ["latestAppVersion", "resourceMode", "remoteSourceUrl", "cdnEnabled"] as const;
+const updateFields = ["latestAppVersion", "resourceSource", "distributionStrategy", "remoteSourceUrl"] as const;
 
 function registrationFlags(row: RegistrationRow) {
   return {
@@ -47,16 +46,13 @@ export async function readAppUpdateRecord(env: Env): Promise<UpdateRow> {
        FROM app_update_settings WHERE id = 1`,
   ).first<UpdateRow>();
   if (!row) throw new Error("app_update_settings_missing");
-  return { ...row, cdnEnabled: row.cdnEnabled === true || Number(row.cdnEnabled) === 1 };
+  return { ...row, cdnProxySyncKey: row.cdnProxySyncKey || "", pendingSyncKey: row.pendingSyncKey || "" };
 }
 
 export async function readAppUpdateSettings(env: Env) {
   const row = await readAppUpdateRecord(env);
-  const resolution = await resolveFinalDownloadUrl(row, env);
-  return {
-    latestAppVersion: resolution.url ? row.latestAppVersion : "",
-    appDownloadUrl: resolution.url,
-  };
+  const resolution = await resolveDistributionUrl(row, env);
+  return { latestAppVersion: resolution.url ? row.latestAppVersion : "", appDownloadUrl: resolution.url };
 }
 
 export async function readAdminAppUpdateSettings(env: Env) {
@@ -84,25 +80,33 @@ export async function readAdminAppSettingsRecord(env: Env) {
   if (!row) throw new Error("app_settings_missing");
 
   const { updatedAt, cdnProxySyncKey, ...settings } = row;
-  settings.cdnEnabled = settings.cdnEnabled === true || Number(settings.cdnEnabled) === 1;
-  const resolution = await resolveFinalDownloadUrl({ ...settings, cdnProxySyncKey }, env);
-  const storageBackend = env.runtimePlatform === "worker" ? "r2" : env.runtimePlatform === "linux" ? "filesystem" : "";
-  const managedStorageStatus = env.runtimePlatform === "worker"
-    ? env.APK_STORAGE && env.R2_PUBLIC_BASE_URL ? "configured" : "unconfigured"
-    : env.runtimePlatform === "linux"
-      ? env.APK_STORAGE_DIR && env.APK_PUBLIC_BASE_URL ? "configured" : "unconfigured"
-      : "unconfigured";
+  const resolution = await resolveDistributionUrl({ ...settings, cdnProxySyncKey }, env);
   return {
     settings: {
       ...settings,
       appDownloadUrl: resolution.url,
       cdnProxyStatus: resolution.status,
-      storageBackend,
-      managedStorageStatus,
+      storageAvailability: storageAvailability(env),
       ...registrationFlags(row),
     },
     updatedAt,
   };
+}
+
+function storageAvailability(env: Env) {
+  const status = (source: "r2" | "local_file") => {
+    if (env.APK_STORAGES?.[source]) return { status: "connected" as const, message: "" };
+    if (source === "local_file" && env.runtimePlatform === "worker" ||
+        source === "r2" && env.runtimePlatform === "worker" && !env.APK_BUCKET) {
+      return { status: "unsupported" as const, message: source === "local_file" ? "apk_local_file_not_supported" : "apk_storage_not_configured" };
+    }
+    if (source === "r2" && env.runtimePlatform === "linux" &&
+        ![env.R2_ACCOUNT_ID, env.R2_BUCKET, env.R2_ACCESS_KEY_ID, env.R2_SECRET_ACCESS_KEY].every((value) => value?.trim())) {
+      return { status: "unconfigured" as const, message: "apk_r2_s3_not_configured" };
+    }
+    return { status: "unconfigured" as const, message: "apk_storage_not_configured" };
+  };
+  return { r2: status("r2"), local_file: status("local_file") };
 }
 
 export async function readClientAppSettingsRecord(env: Env) {
@@ -150,9 +154,7 @@ export async function writeAppSettings(
   if (hasUpdateField && !updateFields.every((field) => settings[field] !== undefined)) {
     throw new Error("incomplete_app_update_config");
   }
-  if (hasUpdateField && settings.resourceMode !== "remote") {
-    throw new Error("managed_release_required");
-  }
+  if (hasUpdateField && settings.resourceSource !== "remote_url") throw new Error("managed_release_required");
 
   const db = usersDb(env);
   if (hasUpdateField) {
@@ -160,13 +162,13 @@ export async function writeAppSettings(
     const ownership = release ? [release.lockToken, Date.now()] : [Date.now()];
     const result = await db.prepare(
       `UPDATE app_update_settings
-          SET latest_app_version = ?, resource_mode = 'remote', remote_app_version = ?, remote_source_url = ?,
-              cdn_enabled = ?, cdn_proxy_sync_key = ?, cdn_proxy_pending_sync_key = '', managed_resource_key = '',
-              managed_sha256 = '', migration_status = '', migration_fallback_url = '', migration_legacy_json = '',
-              updated_at = ?
+          SET latest_app_version = ?, resource_source = 'remote_url', distribution_strategy = ?,
+              remote_app_version = ?, remote_source_url = ?, cdn_proxy_sync_key = ?, cdn_proxy_pending_sync_key = '',
+              managed_resource_key = '', managed_object_identity = '', managed_sha256 = '',
+              migration_status = '', migration_fallback_url = '', migration_legacy_json = '', updated_at = ?
         WHERE id = 1 AND ${guard}`,
-    ).bind(settings.latestAppVersion, settings.latestAppVersion, settings.remoteSourceUrl, Number(settings.cdnEnabled),
-      release?.proxySyncKey || "", timestamp, ...ownership).run();
+    ).bind(settings.latestAppVersion, settings.distributionStrategy, settings.latestAppVersion,
+      settings.remoteSourceUrl, release?.proxySyncKey || "", timestamp, ...ownership).run();
     requireLockUpdate(result.meta?.changes);
   }
   const statements = Object.entries(configurationFields).flatMap(([table, columns]) => {
@@ -190,21 +192,23 @@ export async function writeAppSettings(
 export async function importMigratedAppSettings(env: Env, settings: Settings, timestamp = beijingTimestamp()) {
   const baseSettings = Object.fromEntries(Object.entries(settings).filter(([field]) =>
     !new Set([
-      "latestAppVersion", "resourceMode", "remoteSourceUrl", "cdnEnabled", "managedResourceKey",
-      "managedSha256", "migrationStatus", "migrationFallbackUrl", "migrationLegacyJson", "appDownloadUrl",
+      "latestAppVersion", "resourceSource", "distributionStrategy", "remoteSourceUrl", "remoteAppVersion",
+      "managedResourceKey", "managedResourceIdentity", "managedSha256", "migrationStatus",
+      "migrationFallbackUrl", "migrationLegacyJson", "appDownloadUrl",
     ]).has(field),
   )) as SettingsPatch;
   await writeAppSettings(env, baseSettings, timestamp);
   const result = await usersDb(env).prepare(
     `UPDATE app_update_settings
-        SET latest_app_version = ?, resource_mode = ?, remote_app_version = ?, remote_source_url = ?, cdn_enabled = ?,
-            managed_resource_key = ?, managed_sha256 = ?, migration_status = ?, migration_fallback_url = ?,
-            migration_legacy_json = ?, cdn_proxy_sync_key = '', cdn_proxy_pending_sync_key = '', updated_at = ?
+        SET latest_app_version = ?, resource_source = ?, distribution_strategy = ?, remote_app_version = ?,
+            remote_source_url = ?, managed_resource_key = ?, managed_object_identity = ?, managed_sha256 = ?,
+            migration_status = ?, migration_fallback_url = ?, migration_legacy_json = ?,
+            cdn_proxy_sync_key = '', cdn_proxy_pending_sync_key = '', updated_at = ?
       WHERE id = 1 AND ${lockAvailable}`,
-  ).bind(settings.latestAppVersion, settings.resourceMode, settings.resourceMode === "remote" ? settings.latestAppVersion : "",
-    settings.remoteSourceUrl, Number(settings.cdnEnabled),
-    settings.managedResourceKey, settings.managedSha256, settings.migrationStatus, settings.migrationFallbackUrl,
-    settings.migrationLegacyJson, timestamp, Date.now()).run();
+  ).bind(settings.latestAppVersion, settings.resourceSource, settings.distributionStrategy,
+    settings.remoteAppVersion, settings.remoteSourceUrl, settings.managedResourceKey,
+    settings.managedResourceIdentity, settings.managedSha256, settings.migrationStatus,
+    settings.migrationFallbackUrl, settings.migrationLegacyJson, timestamp, Date.now()).run();
   requireLockUpdate(result.meta?.changes);
 }
 
@@ -237,21 +241,26 @@ export async function releaseManagedOperationLock(env: Env, token: string) {
   ).bind(token).run();
 }
 
-export async function publishManagedAppRelease(
+export async function publishAppRelease(
   env: Env,
+  source: "r2" | "local_file",
+  strategy: "direct" | "cdn_proxy",
   version: string,
   resourceKey: string,
+  objectIdentity: string,
   sha256: string,
   lockToken: string,
   proxySyncKey: string,
 ) {
   const result = await usersDb(env).prepare(
     `UPDATE app_update_settings
-        SET latest_app_version = ?, resource_mode = 'managed',
-            managed_resource_key = ?, managed_sha256 = ?, cdn_proxy_sync_key = ?, cdn_proxy_pending_sync_key = '',
-            migration_status = '', migration_fallback_url = '', migration_legacy_json = '', updated_at = ?
+        SET latest_app_version = ?, resource_source = ?, distribution_strategy = ?,
+            managed_resource_key = ?, managed_object_identity = ?, managed_sha256 = ?,
+            cdn_proxy_sync_key = ?, cdn_proxy_pending_sync_key = '', migration_status = '',
+            migration_fallback_url = '', migration_legacy_json = '', updated_at = ?
       WHERE id = 1 AND ${lockOwned}`,
-  ).bind(version, resourceKey, sha256, proxySyncKey, beijingTimestamp(), lockToken, Date.now()).run();
+  ).bind(version, source, strategy, resourceKey, objectIdentity, sha256, proxySyncKey, beijingTimestamp(),
+    lockToken, Date.now()).run();
   requireLockUpdate(result.meta?.changes);
 }
 
@@ -276,26 +285,32 @@ export async function readAppSettingsSyncKey(env: Env) {
 
 export async function readDownloadProxyAuthorization(env: Env): Promise<DownloadProxyAuthorization> {
   const row = await usersDb(env).prepare(
-    `SELECT enabled, latest_app_version AS latestAppVersion, remote_source_url AS remoteSourceUrl,
-        resource_id AS resourceId, sync_key AS syncKey
+    `SELECT enabled, latest_app_version AS latestAppVersion, remote_source_url AS sourceUrl,
+        resource_source AS resourceSource, resource_id AS resourceId, resource_identity AS resourceIdentity,
+        resource_sha256 AS resourceSha256, source_etag AS sourceEtag,
+        source_last_modified AS sourceLastModified, source_size AS sourceSize,
+        sync_key AS syncKey
        FROM download_proxy_authorizations WHERE id = 1`,
-  ).first<DownloadProxyAuthorization & { enabled: number | boolean }>();
+  ).first<DownloadProxyAuthorization & { enabled: number | boolean; resourceSha256: string; sourceSize: number | string }>();
   if (!row) throw new Error("download_proxy_authorization_missing");
-  return { ...row, enabled: row.enabled === true || Number(row.enabled) === 1 };
+  return { ...row, enabled: row.enabled === true || Number(row.enabled) === 1, sourceSize: Number(row.sourceSize) || 0 };
 }
 
 export async function writeDownloadProxyAuthorization(
   env: Env,
-  update: DownloadProxyAuthorization,
+  update: DownloadProxyAuthorization & { resourceSha256?: string },
   expectedSyncKey: string,
 ) {
   const current = await readDownloadProxyAuthorization(env);
   if (current.syncKey === update.syncKey) return;
   const result = await usersDb(env).prepare(
     `UPDATE download_proxy_authorizations
-        SET enabled = ?, latest_app_version = ?, remote_source_url = ?, resource_id = ?, sync_key = ?, updated_at = ?
+        SET enabled = ?, latest_app_version = ?, remote_source_url = ?, resource_source = ?,
+            resource_id = ?, resource_identity = ?, resource_sha256 = ?, source_etag = ?, source_last_modified = ?, source_size = ?,
+            sync_key = ?, updated_at = ?
       WHERE id = 1 AND sync_key = ?`,
-  ).bind(Number(update.enabled), update.latestAppVersion, update.remoteSourceUrl,
-    update.resourceId, update.syncKey, beijingTimestamp(), expectedSyncKey).run();
+  ).bind(Number(update.enabled), update.latestAppVersion, update.sourceUrl, update.resourceSource || "remote_url",
+    update.resourceId, update.resourceIdentity, update.resourceSha256 || "", update.sourceEtag,
+    update.sourceLastModified, update.sourceSize, update.syncKey, beijingTimestamp(), expectedSyncKey).run();
   if ((result.meta?.changes || 0) !== 1) throw new Error("download_proxy_sync_conflict");
 }

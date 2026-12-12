@@ -391,7 +391,7 @@ CREATE INDEX idx_api_rate_limits_mb_expiry
     ON api_rate_limits_mb(expires_at);
 
 INSERT INTO app_schema_mb (component, version, applied_at)
-VALUES ('users', 44, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+VALUES ('users', 45, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
 
 CREATE TABLE IF NOT EXISTS app_display_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -406,12 +406,14 @@ CREATE TABLE IF NOT EXISTS app_display_settings (
 CREATE TABLE IF NOT EXISTS app_update_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     latest_app_version TEXT NOT NULL DEFAULT '',
-    resource_mode TEXT NOT NULL DEFAULT 'remote'
-      CHECK (resource_mode IN ('remote', 'managed')),
+    resource_source TEXT DEFAULT 'remote_url'
+      CHECK (resource_source IS NULL OR resource_source IN ('remote_url', 'r2', 'local_file')),
+    distribution_strategy TEXT NOT NULL DEFAULT 'direct'
+      CHECK (distribution_strategy IN ('direct', 'cdn_proxy')),
     remote_source_url TEXT NOT NULL DEFAULT '',
     remote_app_version TEXT NOT NULL DEFAULT '',
-    cdn_enabled INTEGER NOT NULL DEFAULT 0 CHECK (cdn_enabled IN (0, 1)),
     managed_resource_key TEXT NOT NULL DEFAULT '',
+    managed_object_identity TEXT NOT NULL DEFAULT '',
     managed_sha256 TEXT NOT NULL DEFAULT '',
     migration_status TEXT NOT NULL DEFAULT '',
     migration_fallback_url TEXT NOT NULL DEFAULT '',
@@ -436,6 +438,13 @@ CREATE TABLE IF NOT EXISTS download_proxy_authorizations (
     latest_app_version TEXT NOT NULL DEFAULT '',
     remote_source_url TEXT NOT NULL DEFAULT '',
     resource_id TEXT NOT NULL DEFAULT '',
+    resource_source TEXT NOT NULL DEFAULT 'remote_url'
+      CHECK (resource_source IN ('remote_url', 'r2', 'local_file')),
+    resource_identity TEXT NOT NULL DEFAULT '',
+    resource_sha256 TEXT NOT NULL DEFAULT '',
+    source_etag TEXT NOT NULL DEFAULT '',
+    source_last_modified TEXT NOT NULL DEFAULT '',
+    source_size INTEGER NOT NULL DEFAULT 0,
     sync_key TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL DEFAULT ''
 );

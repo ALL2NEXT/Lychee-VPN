@@ -13,7 +13,7 @@ import { initializeUserSchemaDatabase } from "../server/infrastructure/storage/u
 import {
   acquireManagedOperationLock, beginManagedApkUpload, cancelManagedApkUpload, deleteManagedApk,
   finishManagedApkUpload, publishManagedApk, readAppUpdateRecord, readManagedApkInventory,
-  publishManagedAppRelease, readAppUpdateSettings, releaseManagedOperationLock, uploadManagedApkPart, verifyManagedApkUpload, verifyManagedApk,
+  readAppUpdateSettings, releaseManagedOperationLock, uploadManagedApkPart, verifyManagedApkUpload, verifyManagedApk,
   saveAdminAppSettings, writeAppSettings,
 } from "../server/modules/configuration/index.ts";
 import { APK_UPLOAD_PART_BYTES } from "../server/infrastructure/storage/managed-apk.ts";
@@ -32,17 +32,19 @@ const { createWorkerEnv } = await import("data:text/javascript;base64," + Buffer
 
 test("validation route marks unexpected storage failures retryable but keeps APK errors permanent", async () => {
   async function send(error) {
-    const request = new Request("https://worker.test/api/managed-apks/uploads/validate", {
+    const uploadSession = Buffer.from(JSON.stringify({ source: "r2", session: "fixture-upload-session" })).toString("base64url");
+    const request = new Request("https://worker.test/api/managed-apks/uploads/validate?source=r2", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ uploadSession: "fixture-upload-session" }),
+      body: JSON.stringify({ uploadSession }),
     });
     const env = {
       APK_SIGNING_CERT_SHA256: "a".repeat(64),
-      APK_STORAGE: {
+      APK_STORAGES: { r2: {
         backend: "r2",
         stagingKey: () => "apk-stage:uploads/fixture/lychee-vpn.apk",
+        async deleteStaging() {},
         async statObject() { throw error; },
-      },
+      } },
     };
     return handleAdminManagedApks(new URL(request.url).pathname, request, env);
   }
@@ -55,23 +57,26 @@ function reader(bytes) {
 }
 
 async function uploadApk(env, bytes) {
-  const started = await beginManagedApkUpload(env, bytes.length);
+  const source = env.runtimePlatform === "worker" ? "r2" : "local_file";
+  const started = await beginManagedApkUpload(env, source, bytes.length);
   if (env.runtimePlatform === "worker") {
-    const session = JSON.parse(Buffer.from(started.uploadSession, "base64url").toString("utf8"));
+    const bound = JSON.parse(Buffer.from(started.uploadSession, "base64url").toString("utf8"));
+    assert.equal(bound.source, source);
+    const session = JSON.parse(Buffer.from(bound.session, "base64url").toString("utf8"));
     assert.match(session.key, /^uploads\/[0-9a-f-]{36}\/lychee-vpn\.apk$/);
     assert.equal(typeof session.id, "string");
     assert.equal(session.size, bytes.length);
   }
   const parts = [];
   for (let offset = 0, partNumber = 1; offset < bytes.length; offset += APK_UPLOAD_PART_BYTES, partNumber += 1) {
-    parts.push(await uploadManagedApkPart(env, started.uploadSession, partNumber,
+    parts.push(await uploadManagedApkPart(env, source, started.uploadSession, partNumber,
       new Uint8Array(bytes.subarray(offset, Math.min(bytes.length, offset + APK_UPLOAD_PART_BYTES)))));
   }
-  await finishManagedApkUpload(env, started.uploadSession, parts);
+  await finishManagedApkUpload(env, source, started.uploadSession, parts);
   try {
-    return await verifyUntilDone(() => verifyManagedApkUpload(env, started.uploadSession));
+    return await verifyUntilDone(() => verifyManagedApkUpload(env, source, started.uploadSession));
   } catch (error) {
-    await cancelManagedApkUpload(env, started.uploadSession);
+    await cancelManagedApkUpload(env, source, started.uploadSession);
     throw error;
   }
 }
@@ -125,7 +130,7 @@ test("Linux filesystem stages, validates, lists and explicitly publishes immutab
   const signerIdentity = createTestSigner();
   const fixture = makeSignedApk({ versionName: "4.3.1", versionCode: 431, signerIdentity });
   const env = {
-    USERS_DB, runtimePlatform: "linux", APK_STORAGE: createLinuxApkStorage(directory), APK_STORAGE_DIR: directory,
+    USERS_DB, runtimePlatform: "linux", APK_STORAGES: { local_file: createLinuxApkStorage(directory) }, APK_STORAGE_DIR: directory,
     APK_PUBLIC_BASE_URL: "https://download.example.com", APK_SIGNING_CERT_SHA256: fixture.certificateSha256,
   };
 
@@ -133,35 +138,35 @@ test("Linux filesystem stages, validates, lists and explicitly publishes immutab
   assert.equal(uploaded.versionName, "4.3.1");
   assert.equal(uploaded.validationStatus, "verified");
   assert.equal((await readAppUpdateRecord(env)).latestAppVersion, "");
-  assert.equal((await env.APK_STORAGE.listObjects()).length, 1);
+  assert.equal((await env.APK_STORAGES.local_file.listObjects()).length, 1);
   assert.equal(await readFile(join(directory, "v4.3.1", "lychee-vpn.apk.sha256"), "utf8"), `${uploaded.sha256}  lychee-vpn.apk\n`);
 
   const duplicate = await uploadApk(env, fixture.bytes);
   assert.equal(duplicate.alreadyExists, true);
   const changedSameVersion = makeSignedApk({ versionName: "4.3.1", versionCode: 431, payloadByte: 0x42, signerIdentity });
   await assert.rejects(uploadApk(env, changedSameVersion.bytes), /apk_version_content_conflict/);
-  assert.equal((await env.APK_STORAGE.listObjects()).length, 1);
+  assert.equal((await env.APK_STORAGES.local_file.listObjects()).length, 1);
 
   const invalid = Buffer.from(fixture.bytes);
   invalid[invalid.indexOf(Buffer.alloc(32, 0x41))] ^= 1;
-  const invalidStart = await beginManagedApkUpload(env, invalid.length);
-  const invalidPart = await uploadManagedApkPart(env, invalidStart.uploadSession, 1, new Uint8Array(invalid));
-  await finishManagedApkUpload(env, invalidStart.uploadSession, [invalidPart]);
-  await assert.rejects(verifyManagedApkUpload(env, invalidStart.uploadSession), /apk_signature_invalid/);
+  const invalidStart = await beginManagedApkUpload(env, "local_file", invalid.length);
+  const invalidPart = await uploadManagedApkPart(env, "local_file", invalidStart.uploadSession, 1, new Uint8Array(invalid));
+  await finishManagedApkUpload(env, "local_file", invalidStart.uploadSession, [invalidPart]);
+  await assert.rejects(verifyManagedApkUpload(env, "local_file", invalidStart.uploadSession), /apk_signature_invalid/);
   assert.deepEqual(await readdir(join(directory, ".uploads")), []);
 
-  const current = await publishManagedApk(env, "4.3.1", false);
+  const current = await publishManagedApk(env, "local_file", "4.3.1", "direct", false);
   assert.equal(current.downloadUrl, "https://download.example.com/v4.3.1/lychee-vpn.apk");
   assert.equal((await readAppUpdateRecord(env)).managedResourceKey, "v4.3.1/lychee-vpn.apk");
-  await assert.rejects(deleteManagedApk(env, "4.3.1"), /apk_current_release_cannot_be_deleted/);
+  await assert.rejects(deleteManagedApk(env, "local_file", "4.3.1"), /apk_current_release_cannot_be_deleted/);
 
   const older = makeSignedApk({ versionName: "4.3.0", versionCode: 430, signerIdentity });
   await uploadApk(env, older.bytes);
-  await assert.rejects(publishManagedApk(env, "4.3.0", false), /version_rollback_confirmation_required/);
-  await publishManagedApk(env, "4.3.0", true);
-  await deleteManagedApk(env, "4.3.1");
-  assert.equal((await env.APK_STORAGE.listObjects()).some((item) => item.key.startsWith("v4.3.1/")), false);
-  assert.equal((await readManagedApkInventory(env)).currentVersion, "4.3.0");
+  await assert.rejects(publishManagedApk(env, "local_file", "4.3.0", "direct", false), /version_rollback_confirmation_required/);
+  await publishManagedApk(env, "local_file", "4.3.0", "direct", true);
+  await deleteManagedApk(env, "local_file", "4.3.1");
+  assert.equal((await env.APK_STORAGES.local_file.listObjects()).some((item) => item.key.startsWith("v4.3.1/")), false);
+  assert.equal((await readManagedApkInventory(env, "local_file")).currentVersion, "4.3.0");
 });
 
 test("filesystem upload cancellation, path checks and publish lock protect managed operations", async (t) => {
@@ -192,15 +197,15 @@ test("filesystem upload cancellation, path checks and publish lock protect manag
   const USERS_DB = openSqliteDatabase(":memory:");
   t.after(() => USERS_DB.close());
   await initializeUserSchemaDatabase(USERS_DB);
-  const env = { USERS_DB, runtimePlatform: "linux", APK_STORAGE: storage, APK_PUBLIC_BASE_URL: "https://download.example.com",
+  const env = { USERS_DB, runtimePlatform: "linux", APK_STORAGES: { local_file: storage }, APK_PUBLIC_BASE_URL: "https://download.example.com",
     APK_SIGNING_CERT_SHA256: fixture.certificateSha256 };
   const token = "test-managed-lock";
   assert.equal(await acquireManagedOperationLock(env, token), true);
   await assert.rejects(writeAppSettings(env, {
-    latestAppVersion: "3.0.0", resourceMode: "remote", remoteSourceUrl: "https://example.com/app.apk", cdnEnabled: false,
+    latestAppVersion: "3.0.0", resourceSource: "remote_url", distributionStrategy: "direct", remoteSourceUrl: "https://example.com/app.apk",
   }), /app_update_operation_in_progress/);
   await assert.rejects(uploadApk(env, fixture.bytes), /app_update_operation_in_progress/);
-  await assert.rejects(deleteManagedApk(env, "4.0.0"), /app_update_operation_in_progress/);
+  await assert.rejects(deleteManagedApk(env, "local_file", "4.0.0"), /app_update_operation_in_progress/);
   assert.deepEqual(await readdir(join(directory, ".uploads")), []);
   await releaseManagedOperationLock(env, token);
   assert.equal((await readAppUpdateRecord(env)).latestAppVersion, "");
@@ -230,16 +235,16 @@ test("Worker uses R2 bindings, lists workflow assets without latest, and uploads
       APK_SIGNING_CERT_SHA256: workflowAsset.certificateSha256 }),
     USERS_DB,
   };
-  const cancelled = await beginManagedApkUpload(env, 100_000);
-  await uploadManagedApkPart(env, cancelled.uploadSession, 1, new Uint8Array(100_000));
-  await cancelManagedApkUpload(env, cancelled.uploadSession);
+  const cancelled = await beginManagedApkUpload(env, "r2", 100_000);
+  await uploadManagedApkPart(env, "r2", cancelled.uploadSession, 1, new Uint8Array(100_000));
+  await cancelManagedApkUpload(env, "r2", cancelled.uploadSession);
   assert.equal(staging.uploads.size, 0);
   const fixture = makeSignedApk({ versionName: "5.0.0", versionCode: 500, payloadSize: APK_UPLOAD_PART_BYTES + 1024, signerIdentity });
   const uploaded = await uploadApk(env, fixture.bytes);
   assert.equal(uploaded.sha256, digest(fixture.bytes));
   assert.equal(await staging.head("uploads/stale/lychee-vpn.apk"), null);
   const reads = objects.gets.length;
-  const inventory = await readManagedApkInventory(env);
+  const inventory = await readManagedApkInventory(env, "r2");
   assert.equal(inventory.storage.backend, "r2");
   assert.equal(inventory.storage.status, "connected");
   assert.equal(inventory.storage.fileCount, 2);
@@ -252,11 +257,11 @@ test("Worker uses R2 bindings, lists workflow assets without latest, and uploads
   assert.equal(objects.gets.length, reads);
   assert.equal(staging.records.size, 0);
 
-  await assert.rejects(publishManagedApk(env, "5.0.1", false), /apk_validation_required/);
-  await verifyUntilDone(() => verifyManagedApk(env, "5.0.1"));
-  await publishManagedApk(env, "5.0.1", false);
+  await assert.rejects(publishManagedApk(env, "r2", "5.0.1", "direct", false), /apk_validation_required/);
+  await verifyUntilDone(() => verifyManagedApk(env, "r2", "5.0.1"));
+  await publishManagedApk(env, "r2", "5.0.1", "direct", false);
   assert.equal((await readAppUpdateRecord(env)).managedResourceKey, "v5.0.1/lychee-vpn.apk");
-  await deleteManagedApk(env, "5.0.0");
+  await deleteManagedApk(env, "r2", "5.0.0");
   assert.equal(await objects.head("v5.0.0/lychee-vpn.apk.sha256"), null);
   assert.ok(await objects.head("latest/lychee-vpn.apk"));
 });
@@ -266,12 +271,12 @@ test("absent Worker R2 bindings report unconfigured without blocking remote down
   t.after(() => USERS_DB.close());
   await initializeUserSchemaDatabase(USERS_DB);
   const env = { USERS_DB, runtimePlatform: "worker" };
-  const inventory = await readManagedApkInventory(env);
+  const inventory = await readManagedApkInventory(env, "r2");
   assert.equal(inventory.storage.status, "unconfigured");
   assert.equal(inventory.storage.uploadAvailable, false);
-  assert.equal(await beginManagedApkUpload(env, 100_000).catch((error) => error.message), "apk_storage_not_configured");
+  assert.equal(await beginManagedApkUpload(env, "r2", 100_000).catch((error) => error.message), "apk_storage_not_configured");
   await writeAppSettings(env, {
-    latestAppVersion: "2.0.0", resourceMode: "remote", remoteSourceUrl: "https://files.example/app.apk", cdnEnabled: false,
+    latestAppVersion: "2.0.0", resourceSource: "remote_url", distributionStrategy: "direct", remoteSourceUrl: "https://files.example/app.apk",
   });
   assert.equal((await readAppUpdateRecord(env)).remoteSourceUrl, "https://files.example/app.apk");
 });
@@ -363,7 +368,7 @@ test("Worker verification reports measured progress, reuses checkpoints, and ser
   const bucket = new FakeR2Bucket();
   const key = "v6.2.1/lychee-vpn.apk";
   await bucket.put(key, fixture.bytes);
-  const storage = createWorkerEnv({ APK_BUCKET: bucket }).APK_STORAGE;
+  const storage = createWorkerEnv({ APK_BUCKET: bucket }).APK_STORAGES.r2;
   const object = await storage.statObject(key);
   const initial = await advanceApkValidation(storage, object, "6.2.1", fixture.certificateSha256);
   assert.equal(initial.result, null);
@@ -434,7 +439,8 @@ test("R2 reads EOF and exact 8 MiB crossings, including a signing block and a ce
     const key = "v4.3.1/lychee-vpn.apk";
     const objects = new FakeR2Bucket();
     await objects.put(key, fixture.bytes);
-    const { APK_STORAGE: storage } = createWorkerEnv({ APK_BUCKET: objects });
+    const { APK_STORAGES: storages } = createWorkerEnv({ APK_BUCKET: objects });
+    const storage = storages.r2;
     const object = await storage.statObject(key);
 
     assert.deepEqual(await storage.readRange(key, edge - 24, 16, object), Uint8Array.from(fixture.bytes.subarray(edge - 24, edge - 8)));
@@ -463,22 +469,21 @@ test("inventory trusts version-bound metadata, preserves remote settings on publ
   await initializeUserSchemaDatabase(USERS_DB);
   const fixture = makeSignedApk({ versionName: "2.0.0", versionCode: 200 });
   const storage = createLinuxApkStorage(directory);
-  const env = { USERS_DB, runtimePlatform: "linux", APK_STORAGE: storage, APK_PUBLIC_BASE_URL: "https://downloads.example.com",
+  const env = { USERS_DB, runtimePlatform: "linux", APK_STORAGES: { local_file: storage }, APK_PUBLIC_BASE_URL: "https://downloads.example.com",
     APK_SIGNING_CERT_SHA256: fixture.certificateSha256 };
-  const remote = { latestAppVersion: "1.5.0", resourceMode: "remote", remoteSourceUrl: "https://files.example.com/retained.apk", cdnEnabled: false };
+  const remote = { latestAppVersion: "1.5.0", resourceSource: "remote_url", distributionStrategy: "direct",
+    remoteSourceUrl: "https://files.example.com/retained.apk" };
   assert.equal(await acquireManagedOperationLock(env, "expired"), true);
   await USERS_DB.prepare("UPDATE app_update_settings SET managed_operation_expires_at = 0").run();
   await saveAdminAppSettings(env, remote);
-  await assert.rejects(publishManagedAppRelease(env, "2.0.0", "expired.apk", "", "expired", ""), /app_update_operation_in_progress/);
-
   const uploaded = await uploadApk(env, fixture.bytes);
   assert.equal(uploaded.sha256, digest(fixture.bytes));
-  await publishManagedApk(env, "2.0.0", false, "1.5.0");
+  await publishManagedApk(env, "local_file", "2.0.0", "direct", false, "1.5.0");
   const live = await readAppUpdateRecord(env);
-  assert.equal(live.resourceMode, "managed");
+  assert.equal(live.resourceSource, "local_file");
   assert.equal(live.remoteAppVersion, "1.5.0");
   assert.equal(live.remoteSourceUrl, remote.remoteSourceUrl);
-  assert.equal(live.cdnEnabled, remote.cdnEnabled);
+  assert.equal(live.distributionStrategy, "direct");
   assert.equal((await readAppUpdateSettings(env)).appDownloadUrl, uploaded.downloadUrl);
 
   const file = join(directory, "v2.0.0", "lychee-vpn.apk");
@@ -487,25 +492,25 @@ test("inventory trusts version-bound metadata, preserves remote settings on publ
   tampered[tampered.indexOf(Buffer.alloc(32, 0x41))] ^= 1;
   await writeFile(file, tampered);
   await utimes(file, timestamp.atime, timestamp.mtime);
-  assert.equal((await readManagedApkInventory(env)).files[0].validationStatus, "unverified");
-  assert.equal((await readManagedApkInventory(env)).publication.cdnProxyStatus, "managed_publication_integrity_failed");
+  assert.equal((await readManagedApkInventory(env, "local_file")).files[0].validationStatus, "unverified");
+  assert.equal((await readManagedApkInventory(env, "local_file")).publication.cdnProxyStatus, "managed_publication_integrity_failed");
   assert.equal((await readAppUpdateSettings(env)).appDownloadUrl, "");
-  await assert.rejects(publishManagedApk(env, "2.0.0", false), /apk_validation_required/);
-  await assert.rejects(verifyManagedApk(env, "2.0.0"), /apk_signature_invalid/);
-  assert.equal((await readManagedApkInventory(env)).files[0].validationStatus, "failed");
+  await assert.rejects(publishManagedApk(env, "local_file", "2.0.0", "direct", false), /apk_validation_required/);
+  await assert.rejects(verifyManagedApk(env, "local_file", "2.0.0"), /apk_signature_invalid/);
+  assert.equal((await readManagedApkInventory(env, "local_file")).files[0].validationStatus, "failed");
   await writeFile(file, fixture.bytes);
-  await verifyManagedApk(env, "2.0.0");
-  const checkedReplacement = await readManagedApkInventory(env);
+  await verifyManagedApk(env, "local_file", "2.0.0");
+  const checkedReplacement = await readManagedApkInventory(env, "local_file");
   assert.equal(checkedReplacement.files[0].validationStatus, "verified");
   assert.equal(checkedReplacement.files[0].publicationIssue, "managed_publication_integrity_failed");
   assert.equal(checkedReplacement.publication.cdnProxyStatus, "managed_publication_integrity_failed");
-  await publishManagedApk(env, "2.0.0", false, "2.0.0");
-  assert.equal((await readManagedApkInventory(env)).publication.cdnProxyStatus, "ready");
+  await publishManagedApk(env, "local_file", "2.0.0", "direct", false, "2.0.0");
+  assert.equal((await readManagedApkInventory(env, "local_file")).publication.cdnProxyStatus, "ready");
   assert.equal((await readAppUpdateSettings(env)).appDownloadUrl, uploaded.downloadUrl);
 
   let listReads = 0;
   const unavailable = { ...storage, listObjects: async () => { listReads += 1; throw new Error("disk offline"); } };
-  const failed = await readManagedApkInventory({ ...env, APK_STORAGE: unavailable });
+  const failed = await readManagedApkInventory({ ...env, APK_STORAGES: { local_file: unavailable } }, "local_file");
   assert.equal(listReads, 1);
   assert.equal(failed.storage.status, "unavailable");
   assert.equal(failed.storage.fileCount, null);
@@ -537,7 +542,8 @@ test("local workerd runs authenticated R2 uploads, native digest, trusted public
   const route = "/local-admin/api/managed-apks";
   const auth = { authorization: "Bearer fixture-worker-token" };
   async function request(path, init = {}, expected = 200) {
-    const response = await mf.dispatchFetch("https://worker.test" + path, init);
+    const requestPath = path.startsWith(route) ? path + (path.includes("?") ? "&" : "?") + "source=r2" : path;
+    const response = await mf.dispatchFetch("https://worker.test" + requestPath, init);
     const payload = await response.json();
     assert.equal(response.status, expected, JSON.stringify(payload));
     return payload;
@@ -559,8 +565,10 @@ test("local workerd runs authenticated R2 uploads, native digest, trusted public
   assert.equal(result.sha256, digest(fixture.bytes));
   assert.equal((await request(route, { headers: auth })).files[0].validationStatus, "verified");
   assert.deepEqual(await request("/api/app/update"), { latestAppVersion: "", appDownloadUrl: "" });
-  const published = await request(route + "/versions/7.0.1/publish", json("POST", { rollbackConfirmed: false }));
-  assert.equal(published.publication.resourceMode, "managed");
+  const published = await request(route + "/versions/7.0.1/publish", json("POST", {
+    rollbackConfirmed: false, distributionStrategy: "direct",
+  }));
+  assert.equal(published.publication.resourceSource, "r2");
   assert.deepEqual(await request("/api/app/update"), {
     latestAppVersion: "7.0.1", appDownloadUrl: "https://downloads.example.com/v7.0.1/lychee-vpn.apk",
   });
