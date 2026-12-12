@@ -60,6 +60,7 @@ export function fillPublishedAppUpdateSummary(settings) {
     managed_storage_not_configured: "托管存储未配置。",
     managed_storage_unavailable: "暂时无法读取托管存储。",
     managed_resource_unavailable: "在存储中找不到当前发布对象。",
+    managed_publication_integrity_failed: "当前发布对象与可信校验记录或已发布摘要不匹配。请重新校验对象并执行重新发布。",
     managed_public_url_not_configured: "托管存储公开下载域名未配置。",
   };
   setText("appUpdateDistributionStatus", downloadUrl ? "" : messages[settings.cdnProxyStatus] || "");

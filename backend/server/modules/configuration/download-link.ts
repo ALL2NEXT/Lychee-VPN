@@ -1,6 +1,8 @@
 import type { Env } from "../../infrastructure/runtime/env.ts";
 import type { AppUpdateSettings } from "./settings.types.ts";
 import { APK_FILENAME } from "../../shared/apk-branding.ts";
+import type { StoredApkObject } from "../../infrastructure/storage/managed-apk.ts";
+import { configuredCertificate, currentEvidence, isPublishedObjectTrusted } from "./apk-storage/apk-verification.ts";
 
 const RESOURCE_HASH_PREFIX = "lychee-apk-resource-v1";
 const SYNC_HASH_PREFIX = "lychee-apk-worker-sync-v2";
@@ -61,7 +63,8 @@ export async function createDownloadSyncKey(
 export async function resolveFinalDownloadUrl(
   settings: AppUpdateSettings,
   env: Env,
-  managedObjectExists?: boolean,
+  managedObject?: StoredApkObject | null,
+  allowPublicationRepair = false,
 ): Promise<{ url: string; status: string }> {
   if (!settings.latestAppVersion) return { url: "", status: "version_not_configured" };
   const path = versionedApkPath(settings.latestAppVersion);
@@ -94,19 +97,29 @@ export async function resolveFinalDownloadUrl(
   if (!env.APK_STORAGE) return { url: "", status: "managed_storage_not_configured" };
   const expectedKey = path;
   if (settings.managedResourceKey !== expectedKey) return { url: "", status: "managed_resource_unavailable" };
-  let exists: boolean;
-  try { exists = managedObjectExists ?? await env.APK_STORAGE.hasObject(expectedKey); } catch {
+  let object: StoredApkObject | null;
+  try { object = managedObject === undefined ? await env.APK_STORAGE.statObject(expectedKey, true) : managedObject; } catch {
     return { url: "", status: "managed_storage_unavailable" };
   }
-  if (!exists) return { url: "", status: "managed_resource_unavailable" };
+  if (!object) return { url: "", status: "managed_resource_unavailable" };
+  const certificate = configuredCertificate(env.APK_SIGNING_CERT_SHA256);
+  const validated = currentEvidence(object, certificate, settings.latestAppVersion)?.result;
+  const trusted = allowPublicationRepair
+    ? Boolean(validated && validated.sha256 === settings.managedSha256)
+    : isPublishedObjectTrusted(object, certificate, settings.latestAppVersion, settings.managedSha256);
+  if (object.key !== expectedKey || !trusted) {
+    return { url: "", status: "managed_publication_integrity_failed" };
+  }
   const configuredBase = env.APK_STORAGE.backend === "r2" ? env.R2_PUBLIC_BASE_URL : env.APK_PUBLIC_BASE_URL;
   const publicBaseUrl = normalizePublicBaseUrl(configuredBase || "");
   if (!publicBaseUrl) return { url: "", status: "managed_public_url_not_configured" };
   return { url: `${publicBaseUrl}/${expectedKey}`, status: "ready" };
 }
 
-export async function describeAppUpdatePublication(settings: AppUpdateSettings, env: Env, managedExists?: boolean) {
-  const resolution = await resolveFinalDownloadUrl(settings, env, managedExists);
+export async function describeAppUpdatePublication(
+  settings: AppUpdateSettings, env: Env, managedObject?: StoredApkObject | null, allowPublicationRepair = false,
+) {
+  const resolution = await resolveFinalDownloadUrl(settings, env, managedObject, allowPublicationRepair);
   return {
     latestAppVersion: settings.latestAppVersion,
     resourceMode: settings.resourceMode,

@@ -113,6 +113,26 @@ test("redirects are revalidated and cannot target local services or loop into th
   );
   assert.equal(selfLoop.status, 400);
   assert.equal(calls, 1);
+
+  const githubCalls = [];
+  const githubDownload = await proxyCdnDownload(
+    request, "https://github.com/ALL2NEXT/Lychee-VPN/releases/download/v4.4.3/lychee-vpn.apk",
+    `${PUBLIC_BASE_URL}/cache/github-release`, PUBLIC_BASE_URL, { runtimePlatform: "worker" }, undefined,
+    { fetch: async (address) => {
+      githubCalls.push(address);
+      if (address.startsWith("https://github.com/")) return new Response(null, {
+        status: 302, headers: { location: "https://release-assets.githubusercontent.com/github-production-release-asset/fixture.apk?token=fixture" },
+      });
+      return new Response(Uint8Array.of(0x50, 0x4b, 0x03, 0x04), {
+        headers: { "content-length": "4", "cache-control": "no-store" },
+      });
+    } },
+  );
+  assert.equal(githubDownload.status, 200);
+  assert.equal(githubDownload.headers.get("content-length"), "4");
+  assert.deepEqual([...new Uint8Array(await githubDownload.arrayBuffer())], [0x50, 0x4b, 0x03, 0x04]);
+  assert.equal(githubCalls.length, 2);
+  assert.ok(githubCalls[1].startsWith("https://release-assets.githubusercontent.com/"));
 });
 
 test("HEAD requests preserve metadata without forwarding cookies or credentials", async () => {

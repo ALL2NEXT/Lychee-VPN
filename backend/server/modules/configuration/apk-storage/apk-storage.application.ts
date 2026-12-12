@@ -10,7 +10,10 @@ import {
 import { describeAppUpdatePublication, normalizePublicBaseUrl, versionedApkPath } from "../download-link.ts";
 import { prepareDownloadProxySync, recoverDownloadProxySync } from "../download-proxy-sync.application.ts";
 import { normalizeLatestAppVersion } from "../settings.domain.ts";
-import { advanceApkValidation, configuredCertificate, currentEvidence, evidenceFor } from "./apk-verification.ts";
+import {
+  advanceApkValidation, configuredCertificate, currentEvidence, evidenceFor, isPublishedObjectTrusted,
+  priorPublicationBinding, publicationBindingForObject,
+} from "./apk-verification.ts";
 
 export { APK_UPLOAD_PART_BYTES };
 
@@ -21,6 +24,7 @@ interface ManagedApkRecord extends ApkValidationResult {
   validationMessage: string;
   isCurrent: boolean;
   downloadUrl: string;
+  publicationIssue?: string;
 }
 
 export async function readManagedApkInventory(env: Env) {
@@ -45,8 +49,8 @@ export async function readManagedApkInventory(env: Env) {
   const message = status.message || (!certificate ? "apk_signing_certificate_not_configured"
     : !publishAvailable ? "managed_public_url_not_configured" : "");
   const currentKey = record.resourceMode === "managed" ? record.managedResourceKey : "";
-  const connectedObject = connected ? objects.some((object) => currentKey === object.key) : undefined;
-  const publication = await describeAppUpdatePublication(record, env, connectedObject);
+  const publishedObject = connected ? objects.find((object) => currentKey === object.key) || null : undefined;
+  const publication = await describeAppUpdatePublication(record, env, publishedObject);
   return {
     storage: {
       ...status, uploadAvailable: status.uploadAvailable && validationAvailable, validationAvailable, publishAvailable, message,
@@ -55,7 +59,12 @@ export async function readManagedApkInventory(env: Env) {
     },
     currentVersion: currentKey ? record.latestAppVersion : "",
     publication,
-    files: connected ? objects.map((object) => toManagedRecord(env, object, currentKey, certificate)) : [],
+    files: connected ? objects.map((object) => {
+      const file = toManagedRecord(env, object, currentKey, certificate);
+      return file.isCurrent && publication.cdnProxyStatus !== "ready"
+        ? { ...file, downloadUrl: "", publicationIssue: publication.cdnProxyStatus }
+        : file;
+    }) : [],
   };
 }
 
@@ -109,8 +118,9 @@ export async function verifyManagedApkUpload(env: Env, session: string, signal?:
   if (!object) throw new Error("apk_upload_session_expired");
 
   try {
-    const validation = await advanceApkValidation(storage, object, "", certificate, signal);
-    if (!validation) return { pending: true };
+    const advanced = await advanceApkValidation(storage, object, "", certificate, signal);
+    if (!advanced.result) return { pending: true, progress: advanced.progress };
+    const validation = advanced.result;
     const result = await withOperationLock(env, async (token) => {
       signal?.throwIfAborted();
       const key = versionedApkPath(validation.versionName);
@@ -128,14 +138,17 @@ export async function verifyManagedApkUpload(env: Env, session: string, signal?:
         signal?.throwIfAborted();
       });
       await renewManagedOperationLock(env, token);
-      const evidence = evidenceFor(stored, certificate, validation);
+      const publication = currentKey === stored.key
+        ? { identity: "", sha256: current.managedSha256 }
+        : undefined;
+      const evidence = evidenceFor(stored, certificate, validation, undefined, publication);
       await storage.writeValidation(stored, evidence);
       return { ...toManagedRecord(env, { ...stored, validation: evidence }, currentKey, certificate), alreadyExists: false };
     });
     await storage.deleteStaging(stagingKey).catch(() => undefined);
-    return result;
+    return { ...result, progress: advanced.progress };
   } catch (error) {
-    if (!(error instanceof Error) || error.message !== "app_update_operation_in_progress") {
+    if (error instanceof Error && /^apk_(?:zip|manifest|signature|signing_certificate_mismatch|package|version|checksum|file_size|validation_worker_limit|version_content_conflict|version_already_exists)/.test(error.message)) {
       await storage.deleteStaging(stagingKey).catch(() => undefined);
     }
     throw error;
@@ -151,23 +164,29 @@ export async function verifyManagedApk(env: Env, version: string, signal?: Abort
   if (!object) throw new Error("apk_not_found");
   if (currentEvidence(object, certificate, version)?.result) return { ok: true };
 
-  let validation: ApkValidationResult | null;
+  let advanced: Awaited<ReturnType<typeof advanceApkValidation>>;
   try {
-    validation = await advanceApkValidation(storage, object, version, certificate, signal);
-    if (!validation) return { pending: true };
+    advanced = await advanceApkValidation(storage, object, version, certificate, signal);
+    if (!advanced.result) return { pending: true, progress: advanced.progress };
     const checksum = await storage.readChecksum(key);
-    if (checksum && !checksumMatches(checksum, validation.sha256)) throw new Error("apk_checksum_mismatch");
+    if (checksum && !checksumMatches(checksum, advanced.result.sha256)) throw new Error("apk_checksum_mismatch");
   } catch (error) {
     const code = error instanceof Error ? error.message : "";
     if (code === "apk_validation_checkpoint_invalid") {
       await storage.validationCheckpoint?.(key).clear().catch(() => undefined);
     } else if (/^apk_(?:zip|manifest|signature|signing_certificate_mismatch|package|version|checksum|file_size|validation_worker_limit)/.test(code)) {
-      await storeEvidence(env, storage, object, evidenceFor(object, certificate, undefined, code), signal);
+      const record = await readAppUpdateRecord(env);
+      const publication = record.resourceMode === "managed" && record.managedResourceKey === key
+        ? priorPublicationBinding(object, record.managedSha256) : undefined;
+      await storeEvidence(env, storage, object, evidenceFor(object, certificate, undefined, code, publication), signal);
     }
     throw error;
   }
-  await storeEvidence(env, storage, object, evidenceFor(object, certificate, validation), signal);
-  return { ok: true };
+  const record = await readAppUpdateRecord(env);
+  const publication = record.resourceMode === "managed" && record.managedResourceKey === key
+    ? priorPublicationBinding(object, record.managedSha256) : undefined;
+  await storeEvidence(env, storage, object, evidenceFor(object, certificate, advanced.result, undefined, publication), signal);
+  return { ok: true, progress: advanced.progress };
 }
 
 async function storeEvidence(
@@ -218,7 +237,7 @@ export async function publishManagedApk(env: Env, version: string, rollbackConfi
         ...current, latestAppVersion: version, resourceMode: "managed" as const,
         managedResourceKey: key, managedSha256: validation.sha256, migrationStatus: "", migrationFallbackUrl: "",
       };
-      const publication = await describeAppUpdatePublication(next, env, true);
+      const publication = await describeAppUpdatePublication(next, env, object, true);
       if (!publication.appDownloadUrl || publication.cdnProxyStatus !== "ready") throw new Error(publication.cdnProxyStatus);
       const proxySyncKey = await prepareDownloadProxySync(env, current, next, token);
       const actual = await storage.statObject(key, true);
@@ -227,6 +246,9 @@ export async function publishManagedApk(env: Env, version: string, rollbackConfi
         throw new Error("apk_object_changed");
       }
       await publishManagedAppRelease(env, version, key, validation.sha256, token, proxySyncKey);
+      await storage.writeValidation(actual, evidenceFor(actual, certificate, validation, undefined,
+        publicationBindingForObject(actual, validation.sha256)));
+      await storage.validationCheckpoint?.(key).clear().catch(() => undefined);
       return { ...toManagedRecord(env, object, key, certificate), publication };
     } catch (error) {
       await recoverDownloadProxySync(env, token).catch(() => undefined);

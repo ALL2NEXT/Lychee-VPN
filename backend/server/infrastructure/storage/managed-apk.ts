@@ -12,6 +12,8 @@ export interface ApkValidationEvidence {
   identity: string;
   result?: ApkValidationResult;
   error?: string;
+  /** Snapshot of the object identity and digest bound to its most recent publication. */
+  publication?: { identity: string; sha256: string };
 }
 
 export interface StoredApkObject {

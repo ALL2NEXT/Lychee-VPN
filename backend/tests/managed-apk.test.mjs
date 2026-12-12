@@ -13,11 +13,13 @@ import { initializeUserSchemaDatabase } from "../server/infrastructure/storage/u
 import {
   acquireManagedOperationLock, beginManagedApkUpload, cancelManagedApkUpload, deleteManagedApk,
   finishManagedApkUpload, publishManagedApk, readAppUpdateRecord, readManagedApkInventory,
-  publishManagedAppRelease, releaseManagedOperationLock, uploadManagedApkPart, verifyManagedApkUpload, verifyManagedApk,
+  publishManagedAppRelease, readAppUpdateSettings, releaseManagedOperationLock, uploadManagedApkPart, verifyManagedApkUpload, verifyManagedApk,
   saveAdminAppSettings, writeAppSettings,
 } from "../server/modules/configuration/index.ts";
 import { APK_UPLOAD_PART_BYTES } from "../server/infrastructure/storage/managed-apk.ts";
 import { validateApk } from "../server/modules/configuration/apk-storage/apk-validation.ts";
+import { advanceApkValidation } from "../server/modules/configuration/apk-storage/apk-verification.ts";
+import { handleAdminManagedApks } from "../server/modules/configuration/apk-storage.routes.ts";
 import { createTestSigner, makeSignedApk } from "./support/apk-fixture.mjs";
 import { initializeWorkerDatabases, workerDatabases } from "./support/storage.mjs";
 
@@ -27,6 +29,26 @@ const { outputFiles: [workerStorageBundle] } = await build({
   bundle: true, platform: "browser", format: "esm", write: false,
 });
 const { createWorkerEnv } = await import("data:text/javascript;base64," + Buffer.from(workerStorageBundle.text).toString("base64"));
+
+test("validation route marks unexpected storage failures retryable but keeps APK errors permanent", async () => {
+  async function send(error) {
+    const request = new Request("https://worker.test/api/managed-apks/uploads/validate", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ uploadSession: "fixture-upload-session" }),
+    });
+    const env = {
+      APK_SIGNING_CERT_SHA256: "a".repeat(64),
+      APK_STORAGE: {
+        backend: "r2",
+        stagingKey: () => "apk-stage:uploads/fixture/lychee-vpn.apk",
+        async statObject() { throw error; },
+      },
+    };
+    return handleAdminManagedApks(new URL(request.url).pathname, request, env);
+  }
+  assert.equal((await send(new Error("R2 transport reset"))).status, 503);
+  assert.equal((await send(new Error("apk_signature_invalid"))).status, 400);
+});
 
 function reader(bytes) {
   return async (offset, length) => new Uint8Array(bytes.subarray(offset, offset + length));
@@ -57,6 +79,12 @@ async function uploadApk(env, bytes) {
 async function verifyUntilDone(advance) {
   for (let step = 0; step < 100; step += 1) {
     const result = await advance();
+    if (result.progress) {
+      assert.equal(Number.isSafeInteger(result.progress.checkedBytes), true);
+      assert.equal(Number.isSafeInteger(result.progress.totalBytes), true);
+      assert.ok(result.progress.checkedBytes >= 0 && result.progress.checkedBytes <= result.progress.totalBytes);
+      if (result.pending) assert.notEqual(result.progress.stage, "complete");
+    }
     if (!result.pending) return result;
   }
   throw new Error("APK verification did not finish within the fixture's request budget");
@@ -279,6 +307,8 @@ class FakeR2Bucket {
     if (options.onlyIf?.etagDoesNotMatch === "*" && this.records.has(key)) return null;
     if (options.onlyIf?.etagMatches && options.onlyIf.etagMatches !== this.records.get(key)?.etag) return null;
     const bytes = await toBytes(value);
+    if (options.onlyIf?.etagDoesNotMatch === "*" && this.records.has(key)) return null;
+    if (options.onlyIf?.etagMatches && options.onlyIf.etagMatches !== this.records.get(key)?.etag) return null;
     const etag = digest(bytes);
     if (options.sha256) assert.equal(options.sha256, etag);
     const record = { bytes, etag, version: String(++this.sequence), uploaded: new Date(), customMetadata: options.customMetadata || {} };
@@ -324,6 +354,66 @@ async function toBytes(value) {
   if (value?.arrayBuffer) return Buffer.from(await value.arrayBuffer());
   throw new Error("unsupported_fake_r2_value");
 }
+
+test("Worker verification reports measured progress, reuses checkpoints, and serializes concurrent checkpoint advancement", async (t) => {
+  const oldCaches = globalThis.caches;
+  globalThis.caches = { default: {} };
+  t.after(() => { if (oldCaches === undefined) delete globalThis.caches; else globalThis.caches = oldCaches; });
+  const fixture = makeSignedApk({ versionName: "6.2.1", versionCode: 621, payloadSize: 3 * 1024 * 1024 });
+  const bucket = new FakeR2Bucket();
+  const key = "v6.2.1/lychee-vpn.apk";
+  await bucket.put(key, fixture.bytes);
+  const storage = createWorkerEnv({ APK_BUCKET: bucket }).APK_STORAGE;
+  const object = await storage.statObject(key);
+  const initial = await advanceApkValidation(storage, object, "6.2.1", fixture.certificateSha256);
+  assert.equal(initial.result, null);
+  assert.deepEqual(initial.progress, { checkedBytes: 0, totalBytes: fixture.bytes.length, stage: "preparing" });
+
+  const checkpointFactory = storage.validationCheckpoint.bind(storage);
+  let readers = 0;
+  let releaseReaders;
+  const bothRead = new Promise((resolve) => { releaseReaders = resolve; });
+  storage.validationCheckpoint = (candidate) => {
+    const checkpoint = checkpointFactory(candidate);
+    return {
+      ...checkpoint,
+      async read() {
+        const saved = await checkpoint.read();
+        if (saved && readers < 2) {
+          readers += 1;
+          if (readers === 2) releaseReaders();
+          await bothRead;
+        }
+        return saved;
+      },
+    };
+  };
+  const concurrent = await Promise.all([
+    advanceApkValidation(storage, object, "6.2.1", fixture.certificateSha256),
+    advanceApkValidation(storage, object, "6.2.1", fixture.certificateSha256),
+  ]);
+  assert.ok(concurrent.every((item) => item.result === null));
+  assert.ok(concurrent.every((item) => item.progress.checkedBytes === 1024 * 1024));
+  const checkpoint = await checkpointFactory(key).read();
+  assert.equal(checkpoint.data.offset, 1024 * 1024);
+  assert.equal(checkpoint.data.raw.bytes, 1024 * 1024);
+
+  const expired = { ...checkpoint.data, updatedAt: Date.now() - 8 * 24 * 60 * 60 * 1000 };
+  assert.equal(await checkpointFactory(key).write(expired, checkpoint.etag), true);
+  const restarted = await advanceApkValidation(storage, object, "6.2.1", fixture.certificateSha256);
+  assert.equal(restarted.result, null);
+  assert.deepEqual(restarted.progress, { checkedBytes: 0, totalBytes: fixture.bytes.length, stage: "preparing" });
+  const refreshed = await checkpointFactory(key).read();
+  assert.ok(Date.now() - refreshed.data.updatedAt < 1000);
+  assert.equal(await checkpointFactory(key).write({ format: 1, binding: "wrong", offset: -1 }, refreshed.etag), true);
+  const invalid = await advanceApkValidation(storage, object, "6.2.1", fixture.certificateSha256);
+  assert.equal(invalid.result, null);
+  assert.deepEqual(invalid.progress, { checkedBytes: 0, totalBytes: fixture.bytes.length, stage: "preparing" });
+  const repaired = await checkpointFactory(key).read();
+  assert.equal(repaired.data.binding, refreshed.data.binding);
+  assert.equal(repaired.data.offset, 0);
+  storage.validationCheckpoint = checkpointFactory;
+});
 
 test("R2 reads EOF and exact 8 MiB crossings, including a signing block and a central directory", async (t) => {
   const originalCaches = globalThis.caches;
@@ -389,6 +479,7 @@ test("inventory trusts version-bound metadata, preserves remote settings on publ
   assert.equal(live.remoteAppVersion, "1.5.0");
   assert.equal(live.remoteSourceUrl, remote.remoteSourceUrl);
   assert.equal(live.cdnEnabled, remote.cdnEnabled);
+  assert.equal((await readAppUpdateSettings(env)).appDownloadUrl, uploaded.downloadUrl);
 
   const file = join(directory, "v2.0.0", "lychee-vpn.apk");
   const timestamp = await stat(file);
@@ -397,9 +488,20 @@ test("inventory trusts version-bound metadata, preserves remote settings on publ
   await writeFile(file, tampered);
   await utimes(file, timestamp.atime, timestamp.mtime);
   assert.equal((await readManagedApkInventory(env)).files[0].validationStatus, "unverified");
+  assert.equal((await readManagedApkInventory(env)).publication.cdnProxyStatus, "managed_publication_integrity_failed");
+  assert.equal((await readAppUpdateSettings(env)).appDownloadUrl, "");
   await assert.rejects(publishManagedApk(env, "2.0.0", false), /apk_validation_required/);
   await assert.rejects(verifyManagedApk(env, "2.0.0"), /apk_signature_invalid/);
   assert.equal((await readManagedApkInventory(env)).files[0].validationStatus, "failed");
+  await writeFile(file, fixture.bytes);
+  await verifyManagedApk(env, "2.0.0");
+  const checkedReplacement = await readManagedApkInventory(env);
+  assert.equal(checkedReplacement.files[0].validationStatus, "verified");
+  assert.equal(checkedReplacement.files[0].publicationIssue, "managed_publication_integrity_failed");
+  assert.equal(checkedReplacement.publication.cdnProxyStatus, "managed_publication_integrity_failed");
+  await publishManagedApk(env, "2.0.0", false, "2.0.0");
+  assert.equal((await readManagedApkInventory(env)).publication.cdnProxyStatus, "ready");
+  assert.equal((await readAppUpdateSettings(env)).appDownloadUrl, uploaded.downloadUrl);
 
   let listReads = 0;
   const unavailable = { ...storage, listObjects: async () => { listReads += 1; throw new Error("disk offline"); } };

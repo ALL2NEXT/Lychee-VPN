@@ -155,11 +155,17 @@ npx wrangler d1 migrations apply LOGS_DB --remote --config wrangler.jsonc
 
 校验清单只读取 R2 的列表元数据或 Linux 文件属性及简短的 `.validation` 伴随记录。记录由服务端签名校验流程写入。R2 使用对象代次与 ETag，Linux 使用设备号、inode 和纳秒级修改时间与状态变更时间。证书、策略或对象变化后，需要重新校验。
 
-Worker R2 配置由部署环境提供，不保存到账户设置。`APK_BUCKET` 必须绑定到现有存放版本化 APK 的 bucket；`R2_PUBLIC_BASE_URL` 指向一次性设置的公开自定义域名。上传还要求 `APK_STAGING_BUCKET` 指向已有的私有暂存 bucket。不要为了本功能新建 bucket；若只能复用同一个 bucket，必须在其公开域名上阻断 `/uploads/*`。`APK_SIGNING_CERT_SHA256` 是 APK 签名证书 DER 编码的 SHA-256 指纹，不是私钥。缺少目标 R2 binding 时远程模式继续运行，托管上传/发布保持不可用；没有配置正式公开 URL 时可以检查对象，但不能发布。
+已发布托管对象的分发地址解析会重新比对当前对象身份、大小、可信校验记录和已发布 SHA-256；仅查询元数据，不在客户端更新请求中读取完整 APK 或重算摘要。对象缺失或身份、大小、摘要不匹配时，更新接口不返回托管下载地址，后台显示异常并要求重新校验、显式重新发布。系统不删除异常对象，也不自动切换下载源。公开地址或 CDN 缓存一旦已分发，不能由此检查假定为已撤销。
+
+Worker R2 配置不保存在账户设置中。`APK_BUCKET` 必须绑定到现有存放版本化 APK 的 bucket；`R2_PUBLIC_BASE_URL` 指向一次性设置的公开自定义域名。上传还要求 `APK_STAGING_BUCKET` 指向已有的私有暂存 bucket。不要为了本功能新建 bucket；若只能复用同一个 bucket，必须在其公开域名上阻断 `/uploads/*`。`APK_SIGNING_CERT_SHA256` 是 APK 签名证书 DER 编码的 SHA-256 指纹，不是私钥。缺少目标 R2 binding 时远程模式继续运行，托管上传/发布保持不可用；没有配置正式公开 URL 时可以检查对象，但不能发布。
+
+当前仓库的 `wrangler.jsonc` 和 `wrangler.tiered.jsonc` 都没有声明 `r2_buckets`，仓库中也没有现有 APK bucket 的名称；因此本地 dry-run 不包含 R2 bindings，无法据此确认线上 Worker 的 R2 配置。启用或部署托管 R2 前，维护者需将实际已存在的 bucket 名称配置到两份 Wrangler 文件；本次不添加占位名称、不创建资源，也未检查或修改线上配置。
 
 现有 GitHub Actions 上传的版本对象会出现在清单中；只有通过服务端校验并记录结果的对象才可发布。历史对象及 Actions 新同步的对象通常显示待校验，可在列表中点击「校验」。`.sha256` 伴随文件用于核对内容摘要。清单排除 `latest/`。
 
 Linux 使用 `node:crypto` 从文件流计算完整 SHA-256。Worker 对最多 1 MiB 的文件使用原生 `crypto.DigestStream`。更大的文件通过多次管理员请求续算，每次读取至多一个 1 MiB 签名分块，同时借助锁定版本的 `@noble/hashes` 续算整文件 SHA-256。R2 保存有界、中途可重试的校验状态。签名分块与证书验签仍用 Web Crypto。Worker 限定 ZIP 中央目录为 1 MiB、条目为 12,000、签名块为 2 MiB、manifest 为 256 KiB。当前策略校验固定证书，不支持签名密钥轮换。结构超出范围、校验失败或执行中断时，记录显示待校验或校验失败。
+
+Worker 校验接口逐次返回已处理摘要分段字节数、对象总字节数和 `preparing`、`hashing`、`finalizing` 或 `complete` 阶段；管理页只按这些实际值更新进度。续算状态绑定对象身份、大小、校验策略、证书和版本，使用 R2 ETag 条件写入以拒绝并发覆盖，闲置 7 天后重新准备。管理页只对瞬时网络或服务错误做最多 4 次指数退避重试；进度连续不变或请求总数到达上限时停止，并保留有效检查点供管理员继续校验。
 
 Workers Free 每个 HTTP 请求 CPU 额度为 10 ms，内存为每个 isolate 128 MB。文档列出每次调用 50 次子请求以及内部服务单独的额度。HTTP 请求可随客户端连接继续，`waitUntil()` 在响应或断开后最多延长 30 秒。本地 workerd 对 54,295,488 字节的 4.4.3 APK 使用 7 个上传分片和 57 次校验请求，完整摘要与 Node.js 原生结果一致。一次续算读取对象身份、读取并更新校验状态，以及读取一个 R2 范围。R2 的 List/Put 计入 A 类，Head/Get 计入 B 类。真实 Free Worker 的 CPU 和 R2 时延待验证。[Workers 限制](https://developers.cloudflare.com/workers/platform/limits/) · [R2 计费](https://developers.cloudflare.com/r2/pricing/) · [APK 签名 v2](https://source.android.com/docs/security/features/apksigning/v2)
 
@@ -187,6 +193,8 @@ DOWNLOAD_PROXY_WORKER_ADMIN_TOKEN=<WORKER_ADMIN_TOKEN>
 # 可选；默认从上述管理 API 地址取 origin。
 DOWNLOAD_PROXY_PUBLIC_BASE_URL=https://<WORKER_DOWNLOAD_HOST>
 ```
+
+Worker 同步接口只返回 Wrangler 中配置的规范化公开分发基址，不采信请求 Host。Linux 在写入 Worker 代理授权之前，核对该值与自己的 `DOWNLOAD_PROXY_PUBLIC_BASE_URL`（或从 Worker 管理接口推导出的默认 origin）中的协议、主机名和有效端口；不一致时同步失败并保留现有 pending sync key，直到配置一致后重试。
 
 `DOWNLOAD_PROXY_WORKER_ADMIN_URL` 必须指向现有 Worker 的 HTTPS 管理接口，令牌复用该 Worker 的 `ADMIN_TOKEN`。同步接口只写入 Worker USERS_DB 的独立 `download_proxy_authorizations` 行，字段仅包括启用状态、版本、远程源、资源标识和同步校验值。Linux 在当前发布切换前同步 Worker 授权，先将待同步标识写入本地 USERS_DB。授权成功后，本地在同一条更新中提交发布状态和同步标识。如果同步或本地提交中断，下次更新会按已知的旧标识及待同步标识恢复，再提交新设置。各项发布写入由可过期的操作租约保护，过期持有者的提交会被拒绝。Worker 自身发布和 Linux 托管路径独立管理。Linux 本身不代理 APK；Nginx 与 DNS/CDN 负责托管包下载。Worker 管理后台与 Linux 后台不需要重复填写来源链接。
 

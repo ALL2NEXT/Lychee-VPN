@@ -280,7 +280,7 @@ test("GitHub 版本与 APK URL 原子进入草稿保存，且仅在多个候选�
   assert.equal(calls.find((call) => call.path.endsWith("/github-release")).headers.authorization, "Bearer fixture-admin");
 });
 
-test("上传在实际分片完成后显示 100%，校验、失败、取消与完成独立反馈", async (t) => {
+test("上传进度与后端实测校验进度分开显示，失败、取消与完成独立反馈", async (t) => {
   let validation = deferred();
   let started = deferred();
   let index = 0;
@@ -296,7 +296,8 @@ test("上传在实际分片完成后显示 100%，校验、失败、取消与完
       return { json: { partNumber: Number(info.path.split("/").at(-1)), etag: "fixture" } };
     }
     if (info.path === managed + "/uploads/validate") {
-      if (++index === 1) return { json: { pending: true } };
+      if (++index === 1) return { json: { pending: true,
+        progress: { checkedBytes: 64 * 1024, totalBytes: 128 * 1024, stage: "hashing" } } };
       started.resolve();
       return validation.promise;
     }
@@ -314,9 +315,10 @@ test("上传在实际分片完成后显示 100%，校验、失败、取消与完
     started = deferred();
     await page.locator("#managedApkFileInput").setInputFiles(fixtureFile);
     await started.promise;
-    await textIs(page, "#managedApkUploadBytes", "128 KiB / 128 KiB · 100%");
-    await textIs(page, "#managedApkUploadStage", "正在校验");
-    assert.equal(await page.locator("#managedApkUploadProgress").evaluate((progress) => progress.value), 100);
+    await textIs(page, "#managedApkUploadBytes", "64.0 KiB / 128 KiB · 50%");
+    await textIs(page, "#managedApkUploadStage", "正在校验签名与 SHA-256");
+    assert.equal(await page.locator("#managedApkUploadProgress").evaluate((progress) => progress.value), 50);
+    assert.equal(await page.locator("#managedApkUploadProgress").getAttribute("aria-label"), "APK 校验进度");
     assert.equal(await page.locator("#refreshManagedApks").isDisabled(), true);
     if (stage === "cancel") {
       await page.locator("#cancelManagedApkUpload").click();
@@ -329,12 +331,121 @@ test("上传在实际分片完成后显示 100%，校验、失败、取消与完
       await page.locator("#refreshManagedApks:not([disabled])").waitFor();
       await textIs(page, "#managedApkOperationStatus", "APK 签名验证失败");
     } else {
-      validation.resolve({ json: { ok: true } });
+      validation.resolve({ json: { ok: true,
+        progress: { checkedBytes: 128 * 1024, totalBytes: 128 * 1024, stage: "complete" } } });
       await textIs(page, "#managedApkOperationStatus", "APK 已通过校验");
     }
     await shown(page, "[data-managed-apk-progress]", false);
   }
   assert.equal(requestCount(calls, "DELETE", managed + "/uploads"), 2);
+});
+
+test("校验暂时失败时按退避重试，达到上限后保留会话并允许续算", async (t) => {
+  let validationCalls = 0;
+  const { page, calls } = await openPage(t, (info) => {
+    if (info.path === managed + "/uploads" && info.method === "POST")
+      return { json: { uploadSession: "session-resume", partSize: 128 * 1024 } };
+    if (info.path.startsWith(managed + "/uploads/parts/"))
+      return { json: { partNumber: 1, etag: "fixture" } };
+    if (info.path === managed + "/uploads/complete") return { json: { ok: true } };
+    if (info.path === managed + "/uploads/validate") {
+      assert.equal(info.body.uploadSession, "session-resume");
+      validationCalls += 1;
+      if (validationCalls <= 5) return { status: 503, json: { error: "apk_validation_temporary_failure" } };
+      return { json: { ok: true, progress: { checkedBytes: 128 * 1024, totalBytes: 128 * 1024, stage: "complete" } } };
+    }
+    if (info.path === managed + "/uploads" && info.method === "DELETE") return { json: { ok: true } };
+  });
+  await page.clock.install();
+  await login(page);
+  await openUpdate(page);
+  await openManaged(page);
+  await row(page, "4.4.4").waitFor();
+  await page.locator("#managedApkFileInput").setInputFiles(fixtureFile);
+  await textIs(page, "#managedApkUploadStage", "请求暂时失败，退避重试 1/4…");
+  assert.equal(validationCalls, 1);
+  for (const [delay, retry] of [[250, 2], [500, 3], [1000, 4]]) {
+    await page.clock.fastForward(delay);
+    await textIs(page, "#managedApkUploadStage", "请求暂时失败，退避重试 " + retry + "/4…");
+    assert.equal(validationCalls, retry);
+  }
+  await page.clock.fastForward(2000);
+  await textIs(page, "#managedApkOperationStatus", "校验请求暂时中断");
+  assert.equal(validationCalls, 5);
+  assert.equal(requestCount(calls, "DELETE", managed + "/uploads"), 0);
+  await page.locator("#managedApkOperationStatus").getByRole("button", { name: "继续校验" }).click();
+  await textIs(page, "#managedApkOperationStatus", "上传完成，APK 已通过校验");
+  assert.equal(validationCalls, 6);
+  assert.equal(requestCount(calls, "DELETE", managed + "/uploads"), 0);
+});
+
+test("后端校验进度连续不变时停止轮询并保留可继续的上传会话", async (t) => {
+  let validationCalls = 0;
+  const { page, calls } = await openPage(t, (info) => {
+    if (info.path === managed + "/uploads" && info.method === "POST")
+      return { json: { uploadSession: "session-no-progress", partSize: 128 * 1024 } };
+    if (info.path.startsWith(managed + "/uploads/parts/")) return { json: { partNumber: 1, etag: "fixture" } };
+    if (info.path === managed + "/uploads/complete") return { json: { ok: true } };
+    if (info.path === managed + "/uploads/validate") {
+      validationCalls += 1;
+      if (validationCalls <= 4) return { json: { pending: true,
+        progress: { checkedBytes: 0, totalBytes: 128 * 1024, stage: "preparing" } } };
+      return { json: { ok: true, progress: { checkedBytes: 128 * 1024, totalBytes: 128 * 1024, stage: "complete" } } };
+    }
+    if (info.path === managed + "/uploads" && info.method === "DELETE") return { json: { ok: true } };
+  });
+  await login(page);
+  await openUpdate(page);
+  await openManaged(page);
+  await row(page, "4.4.4").waitFor();
+  await page.locator("#managedApkFileInput").setInputFiles(fixtureFile);
+  await textIs(page, "#managedApkOperationStatus", "校验进度连续多次没有推进");
+  assert.equal(validationCalls, 4);
+  assert.equal(requestCount(calls, "DELETE", managed + "/uploads"), 0);
+  await page.locator("#managedApkOperationStatus").getByRole("button", { name: "继续校验" }).click();
+  await textIs(page, "#managedApkOperationStatus", "上传完成，APK 已通过校验");
+  assert.equal(validationCalls, 5);
+  assert.equal(requestCount(calls, "DELETE", managed + "/uploads"), 0);
+});
+
+test("异常当前发布明确阻断分发，并要求重新校验后显式重新发布", async (t) => {
+  let verifiedAgain = false;
+  let repaired = false;
+  const invalidPublication = { ...publication, resourceMode: "managed", cdnProxyStatus: "managed_publication_integrity_failed",
+    appDownloadUrl: "" };
+  const { page, calls } = await openPage(t, (info) => {
+    if (info.path === managed) return { json: {
+      ...inventory,
+      publication: repaired ? releasePublication : invalidPublication,
+      files: [{ ...verified, isCurrent: true, downloadUrl: repaired ? verified.downloadUrl : "",
+        validationStatus: verifiedAgain ? "verified" : "unverified",
+        publicationIssue: repaired ? "" : "managed_publication_integrity_failed" }],
+    } };
+    if (info.path === managed + "/versions/4.4.4/validate") {
+      verifiedAgain = true;
+      return { json: { ok: true, progress: { checkedBytes: verified.size, totalBytes: verified.size, stage: "complete" } } };
+    }
+    if (info.path === managed + "/versions/4.4.4/publish") {
+      repaired = true;
+      return { json: { publication: releasePublication } };
+    }
+  });
+  await login(page);
+  await openUpdate(page);
+  await openManaged(page);
+  const current = row(page, "4.4.4");
+  await current.getByText("发布异常").waitFor();
+  await current.getByText("当前发布对象与可信校验记录或已发布摘要不匹配").waitFor();
+  assert.equal(await current.locator("a").count(), 0);
+  assert.equal(await current.getByRole("button", { name: "重新发布", exact: true }).isDisabled(), true);
+  await current.getByRole("button", { name: "校验", exact: true }).click();
+  await current.getByText("已校验").waitFor();
+  await current.getByRole("button", { name: "重新发布", exact: true }).waitFor();
+  page.once("dialog", (dialog) => dialog.accept());
+  await current.getByRole("button", { name: "重新发布", exact: true }).click();
+  await current.getByText("当前发布").waitFor();
+  assert.equal(requestCount(calls, "POST", managed + "/versions/4.4.4/validate"), 1);
+  assert.equal(requestCount(calls, "POST", managed + "/versions/4.4.4/publish"), 1);
 });
 
 test("托管发布、校验及删除独立于远程草稿，确认期间防止重复操作并刷新列表", async (t) => {

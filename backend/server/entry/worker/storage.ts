@@ -210,7 +210,8 @@ function createR2ApkStorage(objects: R2Bucket | undefined, staging: R2Bucket | u
             await data.body.cancel();
             throw new Error("apk_validation_checkpoint_invalid");
           }
-          return { data: await data.json(), etag: data.etag };
+          try { return { data: await data.json(), etag: data.etag }; }
+          catch { throw new Error("apk_validation_checkpoint_invalid"); }
         },
         async write(data, etag) {
           const result = await bucket.put(checkpoint, JSON.stringify(data), {

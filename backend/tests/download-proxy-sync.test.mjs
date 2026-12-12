@@ -21,7 +21,7 @@ test("Linux sends only the remote proxy authorization and authenticates to the e
   let captured;
   globalThis.fetch = async (url, init) => {
     captured = { url, init, body: JSON.parse(init.body) };
-    return Response.json({ ok: true, syncKey: captured.body.syncKey });
+    return Response.json({ ok: true, syncKey: captured.body.syncKey, publicBaseUrl: PUBLIC_BASE_URL });
   };
   t.after(() => { globalThis.fetch = originalFetch; });
 
@@ -37,6 +37,7 @@ test("Linux sends only the remote proxy authorization and authenticates to the e
   assert.equal(captured.init.redirect, "error");
   assert.equal(captured.init.headers.authorization, "Bearer worker-admin-token");
   assert.deepEqual(captured.body, {
+    publicBaseUrl: PUBLIC_BASE_URL,
     enabled: true, latestAppVersion: settings.latestAppVersion, remoteSourceUrl: settings.remoteSourceUrl,
     resourceId, expectedSyncKey: "", syncKey,
   });
@@ -44,6 +45,9 @@ test("Linux sends only the remote proxy authorization and authenticates to the e
 
   globalThis.fetch = async () => { throw new Error("worker_unavailable"); };
   await assert.rejects(synchronizeDownloadSettingsWithWorker(env, settings, ""), /download_proxy_worker_sync_failed/);
+
+  globalThis.fetch = async () => Response.json({ ok: true, syncKey, publicBaseUrl: "http://download.example.com" });
+  await assert.rejects(synchronizeDownloadSettingsWithWorker(env, settings, ""), /download_proxy_public_base_mismatch/);
 });
 
 test("Worker sync route authorizes minimal Linux proxy state without overwriting its own update settings", async (t) => {
@@ -64,7 +68,7 @@ test("Worker sync route authorizes minimal Linux proxy state without overwriting
   const resourceId = await createDownloadResourceId(settings.latestAppVersion, settings.remoteSourceUrl);
   const endpoint = "https://worker.example.com/hidden-admin/api/cdn-proxy-sync";
   const body = JSON.stringify({
-    enabled: true, ...settings, resourceId, expectedSyncKey: "", syncKey,
+    enabled: true, ...settings, publicBaseUrl: PUBLIC_BASE_URL, resourceId, expectedSyncKey: "", syncKey,
   });
   const unauthorized = new Request(endpoint, { method: "PUT", headers: { "content-type": "application/json" }, body });
   assert.equal(await isAdmin(unauthorized, env), false);
@@ -75,7 +79,7 @@ test("Worker sync route authorizes minimal Linux proxy state without overwriting
   assert.equal(await isAdmin(authorized, env), true);
   const response = await handleAdminCdnProxySync(ADMIN_CDN_PROXY_SYNC_PATH, authorized, env);
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { ok: true, syncKey });
+  assert.deepEqual(await response.json(), { ok: true, syncKey, publicBaseUrl: PUBLIC_BASE_URL });
   assert.deepEqual(await readDownloadProxyAuthorization(env), {
     enabled: true, latestAppVersion: settings.latestAppVersion, remoteSourceUrl: settings.remoteSourceUrl, resourceId, syncKey,
   });
@@ -84,16 +88,31 @@ test("Worker sync route authorizes minimal Linux proxy state without overwriting
   const disabledKey = await createDownloadSyncKey({ ...settings, resourceMode: "managed", cdnEnabled: false, remoteSourceUrl: "" }, PUBLIC_BASE_URL, WORKER_ADMIN_URL);
   const disabled = await handleAdminCdnProxySync(ADMIN_CDN_PROXY_SYNC_PATH, new Request(endpoint, {
     method: "PUT", headers: { authorization: "Bearer worker-admin-token", "content-type": "application/json" },
-    body: JSON.stringify({ enabled: false, latestAppVersion: "", remoteSourceUrl: "", resourceId: "", expectedSyncKey: syncKey, syncKey: disabledKey }),
+    body: JSON.stringify({ enabled: false, publicBaseUrl: PUBLIC_BASE_URL, latestAppVersion: "", remoteSourceUrl: "", resourceId: "", expectedSyncKey: syncKey, syncKey: disabledKey }),
   }), env);
   assert.equal(disabled.status, 200);
+  assert.equal((await disabled.json()).publicBaseUrl, PUBLIC_BASE_URL);
   assert.equal((await readDownloadProxyAuthorization(env)).enabled, false);
 
   const conflict = await handleAdminCdnProxySync(ADMIN_CDN_PROXY_SYNC_PATH, new Request(endpoint, {
     method: "PUT", headers: { authorization: "Bearer worker-admin-token", "content-type": "application/json" },
-    body: JSON.stringify({ enabled: false, latestAppVersion: "", remoteSourceUrl: "", resourceId: "", expectedSyncKey: syncKey, syncKey: "f".repeat(64) }),
+    body: JSON.stringify({ enabled: false, publicBaseUrl: PUBLIC_BASE_URL, latestAppVersion: "", remoteSourceUrl: "", resourceId: "", expectedSyncKey: syncKey, syncKey: "f".repeat(64) }),
   }), env);
   assert.equal(conflict.status, 409);
+
+  const authorizationBeforeMismatch = await readDownloadProxyAuthorization(env);
+  for (const mismatchedBase of ["http://download.example.com", "https://other.example.com", "https://download.example.com:8443"]) {
+    const mismatch = await handleAdminCdnProxySync(ADMIN_CDN_PROXY_SYNC_PATH, new Request(endpoint, {
+      method: "PUT", headers: { authorization: "Bearer worker-admin-token", "content-type": "application/json" },
+      body: JSON.stringify({ enabled: false, publicBaseUrl: mismatchedBase, latestAppVersion: "", remoteSourceUrl: "", resourceId: "",
+        expectedSyncKey: syncKey, syncKey: disabledKey }),
+    }), env);
+    assert.equal(mismatch.status, 400);
+    assert.deepEqual(await mismatch.json(), {
+      ok: false, error: "download_proxy_public_base_mismatch", publicBaseUrl: PUBLIC_BASE_URL,
+    });
+    assert.deepEqual(await readDownloadProxyAuthorization(env), authorizationBeforeMismatch);
+  }
 });
 
 test("an interrupted Linux save journals the Worker authorization and the next save reconciles it", async (t) => {

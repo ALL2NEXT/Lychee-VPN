@@ -68,10 +68,14 @@ export async function handleAdminManagedApks(path: string, request: Request, env
     return null;
   } catch (error) {
     const message = error instanceof Error ? error.message : "apk_management_failed";
+    const validationRequest = request.method === "POST" &&
+      (path === `${ADMIN_MANAGED_APKS_PATH}/uploads/validate` ||
+        /^\/versions\/[^/]+\/validate$/.test(path.slice(ADMIN_MANAGED_APKS_PATH.length)));
     const status = message.includes("conflict") || message.includes("already_exists") || message.includes("operation_in_progress")
       ? 409
       : message.includes("unavailable") || message.includes("not_configured") || message.includes("space_insufficient")
         ? 503
+        : validationRequest && !message.startsWith("apk_") ? 503
         : 400;
     return json({ ok: false, error: message }, status);
   }

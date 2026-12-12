@@ -11,15 +11,21 @@ export async function handleAdminCdnProxySync(path: string, request: Request, en
   if (env.runtimePlatform !== "worker") return json({ error: "admin_route_not_found" }, 404);
   if (request.method !== "PUT") return null;
   const incoming: unknown = await request.json();
+  const publicBaseUrl = normalizePublicBaseUrl(env.DOWNLOAD_PROXY_PUBLIC_BASE_URL || "");
   try {
     if (!plainObject(incoming) || typeof incoming.enabled !== "boolean" ||
         typeof incoming.syncKey !== "string" || !/^[a-f0-9]{64}$/.test(incoming.syncKey) ||
         typeof incoming.expectedSyncKey !== "string" ||
+        typeof incoming.publicBaseUrl !== "string" ||
         (incoming.expectedSyncKey !== "" && !/^[a-f0-9]{64}$/.test(incoming.expectedSyncKey))) {
       throw new Error("invalid_download_proxy_sync");
     }
+    if (!publicBaseUrl) throw new Error("download_proxy_worker_public_url_not_configured");
+    if (normalizePublicBaseUrl(incoming.publicBaseUrl) !== publicBaseUrl) {
+      throw new Error("download_proxy_public_base_mismatch");
+    }
     const current = await readDownloadProxyAuthorization(env);
-    if (incoming.syncKey === current.syncKey) return json({ ok: true, syncKey: incoming.syncKey });
+    if (incoming.syncKey === current.syncKey) return json({ ok: true, syncKey: incoming.syncKey, publicBaseUrl });
     let authorization;
     if (incoming.enabled) {
       const settings = normalizeCdnProxySyncSettings({
@@ -30,9 +36,6 @@ export async function handleAdminCdnProxySync(path: string, request: Request, en
       });
       const resourceId = await createDownloadResourceId(settings.latestAppVersion, settings.remoteSourceUrl);
       if (incoming.resourceId !== resourceId) throw new Error("invalid_download_proxy_sync");
-      if (!normalizePublicBaseUrl(env.DOWNLOAD_PROXY_PUBLIC_BASE_URL || "")) {
-        throw new Error("download_proxy_worker_public_url_not_configured");
-      }
       authorization = {
         enabled: true,
         latestAppVersion: settings.latestAppVersion,
@@ -50,9 +53,9 @@ export async function handleAdminCdnProxySync(path: string, request: Request, en
     }
     if (incoming.expectedSyncKey !== current.syncKey) throw new Error("download_proxy_sync_conflict");
     await writeDownloadProxyAuthorization(env, authorization, current.syncKey);
-    return json({ ok: true, syncKey: incoming.syncKey });
+    return json({ ok: true, syncKey: incoming.syncKey, publicBaseUrl });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return json({ ok: false, error: message }, message === "download_proxy_sync_conflict" ? 409 : 400);
+    return json({ ok: false, error: message, publicBaseUrl }, message === "download_proxy_sync_conflict" ? 409 : 400);
   }
 }

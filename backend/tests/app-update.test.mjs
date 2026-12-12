@@ -61,19 +61,41 @@ test("CDN strategy is a boolean over the retained remote URL and keeps the clien
   assert.deepEqual(result, { latestAppVersion: "2.0.0", appDownloadUrl: sourceUrl });
 });
 
-test("managed distribution resolves only an existing versioned object through its configured public base", async () => {
+test("managed distribution requires the current object to match trusted validation and publication evidence", async () => {
+  const certificate = "a".repeat(64);
   const settings = normalizeAppUpdateSettings({
     latestAppVersion: "2.0.0", resourceMode: "managed", remoteSourceUrl: "", cdnEnabled: false,
-    managedResourceKey: "v2.0.0/lychee-vpn.apk",
+    managedResourceKey: "v2.0.0/lychee-vpn.apk", managedSha256: "b".repeat(64),
   });
+  const object = { key: settings.managedResourceKey, size: 100, uploadedAt: "2026-12-01T00:00:00.000Z", etag: "etag-1", identity: "r2-version-1" };
+  const objectBinding = JSON.stringify([object.key, object.identity, object.etag, object.size]);
+  object.validation = {
+    policy: "apk-v2-v3-2:" + certificate, identity: objectBinding,
+    result: { versionName: "2.0.0", versionCode: 20, packageName: "io.github.all2next.vpn", size: 100,
+      sha256: settings.managedSha256, signatureSha256: certificate },
+  };
   const env = {
     runtimePlatform: "linux", APK_PUBLIC_BASE_URL: "https://download.example.com",
-    APK_STORAGE: { backend: "filesystem", async hasObject(key) { return key === settings.managedResourceKey; } },
+    APK_SIGNING_CERT_SHA256: certificate,
+    APK_STORAGE: { backend: "filesystem", async statObject(key) { return key === settings.managedResourceKey ? object : null; } },
   };
   assert.deepEqual(await resolveFinalDownloadUrl(settings, env), {
     url: "https://download.example.com/v2.0.0/lychee-vpn.apk", status: "ready",
   });
-  env.APK_STORAGE.hasObject = async () => false;
+  object.identity = "r2-version-2";
+  object.etag = "etag-2";
+  assert.deepEqual(await resolveFinalDownloadUrl(settings, env), { url: "", status: "managed_publication_integrity_failed" });
+  object.validation = {
+    ...object.validation,
+    identity: JSON.stringify([object.key, object.identity, object.etag, object.size]),
+    publication: { identity: objectBinding, sha256: settings.managedSha256 },
+  };
+  assert.deepEqual(await resolveFinalDownloadUrl(settings, env), { url: "", status: "managed_publication_integrity_failed" });
+  object.validation.publication = { identity: object.validation.identity, sha256: settings.managedSha256 };
+  assert.deepEqual(await resolveFinalDownloadUrl(settings, env), {
+    url: "https://download.example.com/v2.0.0/lychee-vpn.apk", status: "ready",
+  });
+  env.APK_STORAGE.statObject = async () => null;
   assert.deepEqual(await resolveFinalDownloadUrl(settings, env), { url: "", status: "managed_resource_unavailable" });
 });
 

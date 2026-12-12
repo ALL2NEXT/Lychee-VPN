@@ -32,6 +32,7 @@ export async function synchronizeDownloadSettingsWithWorker(
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify({
         enabled,
+        publicBaseUrl,
         latestAppVersion: enabled ? settings.latestAppVersion : "",
         remoteSourceUrl: enabled ? settings.remoteSourceUrl : "",
         resourceId,
@@ -45,11 +46,15 @@ export async function synchronizeDownloadSettingsWithWorker(
     throw new Error("download_proxy_worker_sync_failed");
   }
 
-  let result: { ok?: boolean; syncKey?: string; error?: string } = {};
+  let result: { ok?: boolean; syncKey?: string; publicBaseUrl?: string; error?: string } = {};
   try { result = await response.json() as typeof result; } catch {}
+  if (["download_proxy_public_base_mismatch", "download_proxy_worker_public_url_not_configured", "download_proxy_sync_conflict"]
+    .includes(result.error || "")) throw new Error(result.error);
   if (!response.ok || result.ok !== true || result.syncKey !== syncKey) {
-    if (result.error === "download_proxy_sync_conflict") throw new Error(result.error);
     throw new Error("download_proxy_worker_sync_failed");
+  }
+  if (normalizePublicBaseUrl(result.publicBaseUrl || "") !== publicBaseUrl) {
+    throw new Error("download_proxy_public_base_mismatch");
   }
   return syncKey;
 }
