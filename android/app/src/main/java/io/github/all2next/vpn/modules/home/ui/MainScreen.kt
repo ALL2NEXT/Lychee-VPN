@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.*
@@ -255,17 +256,21 @@ internal fun MainScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (homeModuleSettings.showIpAddressTest) {
-                            HomeIpAddressTestCard(
-                                state = ipAddressDetectionState,
-                                settings = ipAddressTestSettings,
-                                countryCodes = ipCountryCodes,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                    Box(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+                        if (homeModuleSettings.showIpAddressTest &&
+                            (ipAddressTestSettings.ipv4Enabled || ipAddressTestSettings.ipv6Enabled)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = MaterialTheme.colorScheme.surface
+                            ) {
+                                HomeIpAddressTestCard(
+                                    state = ipAddressDetectionState,
+                                    settings = ipAddressTestSettings,
+                                    countryCodes = ipCountryCodes,
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
                         }
                     }
 
@@ -301,8 +306,17 @@ internal fun MainScreen(
                                 viewModel.cancelConnection()
                                 vpnState = viewModel.vpnState.value
                             }) { Text("取消连接") }
+                        } else if (!isTesting && vpnState == VpnState.DISCONNECTED) {
+                            Text(
+                                "点击连接 · 长按测速",
+                                modifier = Modifier.padding(top = 12.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
+                    }
 
+                    Box(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 10.dp)) {
                         if (homeModuleSettings.showSelectedGroup || homeModuleSettings.showSelectedNode) {
                             HomeSelectionCard(
                                 name = selectedGroupName,

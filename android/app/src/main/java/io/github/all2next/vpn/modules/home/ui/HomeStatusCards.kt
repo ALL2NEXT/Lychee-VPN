@@ -5,6 +5,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.StopCircle
@@ -57,10 +59,15 @@ internal fun HomeSelectionCard(
     onNodeClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(modifier = modifier.fillMaxWidth()) {
+    Column(
+        modifier = modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surface)
+    ) {
         if (showSelectedGroup) {
             Row(
-                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onGroupSwitchClick).padding(vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onGroupSwitchClick)
+                    .heightIn(min = 54.dp).padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -68,15 +75,17 @@ internal fun HomeSelectionCard(
                 Text(name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(groupType, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Icons.Outlined.ChevronRight, contentDescription = null, modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (showSelectedGroup && showSelectedNode) {
-            Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), thickness = 0.5.dp)
+            HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         }
         if (showSelectedNode) {
             Row(
-                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onNodeClick).padding(vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onNodeClick)
+                    .heightIn(min = 54.dp).padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -87,7 +96,8 @@ internal fun HomeSelectionCard(
                     modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
-                Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Icons.Outlined.ChevronRight, contentDescription = null, modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

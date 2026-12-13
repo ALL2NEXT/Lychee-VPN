@@ -86,7 +86,7 @@ fun ConnectButton(
             if (dark) Color(0xFF90CAF9) else Color(0xFF1565C0)
         vpnState == VpnState.CONNECTED -> if (dark) Color(0xFFA5D6A7) else Color(0xFF2E7D32)
         vpnState == VpnState.DISCONNECTING -> if (dark) Color(0xFFFFCC80) else Color(0xFFEF6C00)
-        else -> MaterialTheme.colorScheme.outline
+        else -> MaterialTheme.colorScheme.primary
     }
     val configuration = LocalConfiguration.current
     val buttonSize = minOf(maxButtonSize.value, configuration.screenWidthDp * 0.48f)
@@ -96,7 +96,7 @@ fun ConnectButton(
     val longPressEnabled = onLongClick != null && gestureEnabled
     val effectiveLongClick = onLongClick.takeIf { longPressEnabled }
     var labelFontSize by remember(stateLabel, buttonSize) {
-        mutableFloatStateOf((buttonSize.value * 0.22f).coerceIn(30f, 42f))
+        mutableFloatStateOf((buttonSize.value * 0.17f).coerceIn(24f, 34f))
     }
 
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier) {
