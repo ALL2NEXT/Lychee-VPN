@@ -1,6 +1,7 @@
 package io.github.all2next.vpn.app
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Build
@@ -48,6 +49,11 @@ class MainActivityConnectionTest {
 
     @Before fun openOfflineHomeOnCleanEmulator() {
         assumeTrue("Run system-permission and network tests on an isolated emulator", Build.HARDWARE == "ranchu")
+        val automation = instrumentation.uiAutomation
+        val accessibility = automation.serviceInfo
+        accessibility.flags = accessibility.flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+            AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        automation.serviceInfo = accessibility
         compose.waitUntil(timeoutMillis = 10_000) {
             compose.onAllNodesWithText("仅本地使用").fetchSemanticsNodes().isNotEmpty() ||
                 compose.onAllNodesWithContentDescription("点击连接").fetchSemanticsNodes().isNotEmpty()
@@ -84,11 +90,14 @@ class MainActivityConnectionTest {
     }
 
     @Test fun kernelPreparationFailureReportsAReasonAndReturnsToIdle() = withNode(
-        validNode.copy(type = NodeType.WIREGUARD, rawLink = "wireguard://192.0.2.10:1080")
+        validNode.copy(type = NodeType.UNKNOWN, rawLink = "unsupported://192.0.2.10:1080")
     ) {
+        shell("appops set ${context.packageName} ACTIVATE_VPN allow")
         val needsPermission = VpnService.prepare(context) != null
         tapConnect()
-        if (needsPermission) clickSystemButton("android:id/button1")
+        if (needsPermission) clickVpnPermission(allow = true)
+        compose.waitUntil(timeoutMillis = 18_000) { ServiceManager.connection.feedback.value != null }
+        assertEquals(ConnectionProblem.CORE_INIT_FAILED, ServiceManager.connection.feedback.value?.problem)
         waitForText(ConnectionProblem.CORE_INIT_FAILED.message)
         waitForButton("点击连接")
         assertFalse(isVpnRunning())
@@ -99,14 +108,15 @@ class MainActivityConnectionTest {
         shell("appops set ${context.packageName} ACTIVATE_VPN default")
         assertNotNull(VpnService.prepare(context))
         tapConnect()
-        clickSystemButton("android:id/button2")
+        clickVpnPermission(allow = false)
         waitForText(ConnectionProblem.PERMISSION_DENIED.message)
         waitForButton("点击连接")
         compose.onNodeWithText("重试").performClick()
-        clickSystemButton("android:id/button1")
+        clickVpnPermission(allow = true)
         clickSystemButton(
             "com.google.android.permissioncontroller:id/permission_deny_button",
-            "com.android.permissioncontroller:id/permission_deny_button"
+            "com.android.permissioncontroller:id/permission_deny_button",
+            labels = listOf("Don't allow", "Don’t allow", "不允许")
         )
         waitForButton("已连接")
         assertTrue(isVpnRunning())
@@ -158,16 +168,26 @@ class MainActivityConnectionTest {
         }
     }
 
-    private fun clickSystemButton(vararg viewIds: String) {
-        val timeout = SystemClock.uptimeMillis() + 18_000L
+    private fun clickVpnPermission(allow: Boolean) {
+        if (allow) clickSystemButton("android:id/button1", labels = listOf("OK", "确定", "允许"))
+        else clickSystemButton("android:id/button2", labels = listOf("Cancel", "取消"))
+    }
+
+    private fun clickSystemButton(vararg viewIds: String, labels: List<String>) {
+        val timeout = SystemClock.uptimeMillis() + 30_000L
+        val automation = instrumentation.uiAutomation
         while (SystemClock.uptimeMillis() < timeout) {
-            val root = instrumentation.uiAutomation.rootInActiveWindow
-            if (root != null && viewIds.any { id ->
-                root.findAccessibilityNodeInfosByViewId(id).any { it.performAction(ACTION_CLICK) }
+            val windows = listOfNotNull(automation.rootInActiveWindow) + automation.windows.mapNotNull { it.root }
+            if (windows.filterNot { it.packageName == context.packageName }.any { window ->
+                val byId = viewIds.flatMap(window::findAccessibilityNodeInfosByViewId)
+                val byLabel = labels.flatMap { label ->
+                    window.findAccessibilityNodeInfosByText(label).filter { it.text?.toString().equals(label, ignoreCase = true) }
+                }
+                (byId + byLabel).any { it.performAction(ACTION_CLICK) || it.parent?.performAction(ACTION_CLICK) == true }
             }) return
             SystemClock.sleep(30)
         }
-        fail("System dialog button was not found (${viewIds.joinToString()})")
+        fail("System dialog button was not found (${viewIds.joinToString()}, ${labels.joinToString()})")
     }
 
     private fun waitForAppWindow() {
