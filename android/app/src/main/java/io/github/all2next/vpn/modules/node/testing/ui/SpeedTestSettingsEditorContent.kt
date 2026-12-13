@@ -103,12 +103,6 @@ internal fun SpeedTestSettingsEditorContent(
         mutableStateOf(settings.bandwidthTestConcurrencyMode)
     }
     var bandwidthConcurrency by remember(settings.bandwidthTestConcurrency) { mutableStateOf(settings.bandwidthTestConcurrency.toString()) }
-    var linkTypeConcurrencyMode by remember(settings.linkTypeConcurrencyMode) {
-        mutableStateOf(settings.linkTypeConcurrencyMode)
-    }
-    var linkTypeConcurrency by remember(settings.linkTypeConcurrency) {
-        mutableStateOf(settings.linkTypeConcurrency.toString())
-    }
     var unlockTestConcurrencyMode by remember(settings.unlockTestConcurrencyMode) {
         mutableStateOf(settings.unlockTestConcurrencyMode)
     }
@@ -328,39 +322,6 @@ internal fun SpeedTestSettingsEditorContent(
             }
         }
 
-        if (stage == SpeedTestStage.LINK_TYPE) {
-                SpeedTestStageCard(
-                    title = SpeedTestStage.LINK_TYPE.title
-                ) {
-                    Text(
-                        "识别直连、普通中转和 CDN 中转线路。",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    ConcurrencyInput(
-                        label = "节点并发",
-                        mode = linkTypeConcurrencyMode,
-                        value = linkTypeConcurrency,
-                        onModeChange = { mode ->
-                            linkTypeConcurrencyMode = mode
-                            persistSettings { it.copy(linkTypeConcurrencyMode = mode) }
-                        },
-                        onValueChange = { text ->
-                            linkTypeConcurrency = text
-                            val max = if (linkTypeConcurrencyMode == SpeedTestSelectionMode.PERCENT) {
-                                100
-                            } else {
-                                SpeedTestSettings.MAX_PRE_VPN_TEST_CONCURRENCY
-                            }
-                            text.toIntOrNull()?.takeIf { it in 1..max }?.let { value ->
-                                persistSettings { it.copy(linkTypeConcurrency = value) }
-                            }
-                        }
-                    )
-                }
-
-        }
-
         if (stage == SpeedTestStage.IP_QUALITY) {
                 SpeedTestStageCard(
                     title = SpeedTestStage.IP_QUALITY.title
@@ -494,19 +455,12 @@ internal fun AutoSelectionRules(settings: SpeedTestSettings, onSave: (SpeedTestS
                             SpeedTestStage.TCPING -> draft.copy(tcpingEnabled = checked)
                             SpeedTestStage.URL_TEST -> draft.copy(urlTestEnabled = checked)
                             SpeedTestStage.BANDWIDTH -> draft.copy(bandwidthEnabled = checked)
-                            SpeedTestStage.LINK_TYPE -> draft.copy(linkTypeTestEnabled = checked)
                             SpeedTestStage.IP_QUALITY -> draft.copy(unlockTestsEnabled = checked)
                         })
                     })
                 }
                 if (enabled) {
                     when (stage) {
-                        SpeedTestStage.LINK_TYPE -> {
-                            Text("保留以下线路类型", style = MaterialTheme.typography.bodyMedium)
-                            LinkTypeFilterRow("直连", draft.linkTypeAcceptDirect) { save(draft.copy(linkTypeAcceptDirect = it)) }
-                            LinkTypeFilterRow("普通中转", draft.linkTypeAcceptRelay) { save(draft.copy(linkTypeAcceptRelay = it)) }
-                            LinkTypeFilterRow("CDN 中转", draft.linkTypeAcceptCdnRelay) { save(draft.copy(linkTypeAcceptCdnRelay = it)) }
-                        }
                         SpeedTestStage.IP_QUALITY -> Text(
                             if (draft.unlockTestIds.isEmpty()) "尚未选择服务，请在节点测试中选择。未选择时跳过此项。"
                             else "仅保留全部支持所选 ${draft.unlockTestIds.size} 项服务的线路。",
@@ -544,23 +498,6 @@ internal fun AutoSelectionRules(settings: SpeedTestSettings, onSave: (SpeedTestS
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun LinkTypeFilterRow(
-    label: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Checkbox(checked = checked, onCheckedChange = onCheckedChange)
-        Text(label)
     }
 }
 

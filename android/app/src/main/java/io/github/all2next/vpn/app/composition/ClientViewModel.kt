@@ -79,7 +79,6 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
         hysteriaDownMbps = connection.hysteriaDownMbps,
         speedTestDownloadUrl = bandwidthUrl,
         speedTestDurationMs = bandwidthDuration,
-        activePhysicalNetwork = session::activePhysicalNetwork
     )
     val settings = AppSettings(application, viewModelScope)
     val routing = RoutingSettingsController(viewModelScope, application, connectionControl::restartVpnIfNeeded)

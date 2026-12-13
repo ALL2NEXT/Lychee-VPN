@@ -47,13 +47,10 @@ internal object SpeedTestCandidateSelector {
             SpeedTestStage.TCPING -> settings.tcpingConcurrencyMode to settings.tcpingConcurrency
             SpeedTestStage.URL_TEST -> settings.urlTestConcurrencyMode to settings.urlTestConcurrency
             SpeedTestStage.BANDWIDTH -> settings.bandwidthTestConcurrencyMode to settings.bandwidthTestConcurrency
-            SpeedTestStage.LINK_TYPE -> settings.linkTypeConcurrencyMode to settings.linkTypeConcurrency
             SpeedTestStage.IP_QUALITY -> settings.unlockTestConcurrencyMode to settings.unlockTestConcurrency
         }
         val normalizedValue = value.coerceAtLeast(1)
-        val maxConcurrency = if (
-            stage == SpeedTestStage.LINK_TYPE || stage == SpeedTestStage.IP_QUALITY
-        ) {
+        val maxConcurrency = if (stage == SpeedTestStage.IP_QUALITY) {
             SpeedTestSettings.MAX_PRE_VPN_TEST_CONCURRENCY
         } else {
             Int.MAX_VALUE

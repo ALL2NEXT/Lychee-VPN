@@ -23,7 +23,7 @@ import io.github.all2next.vpn.shared.model.SmartRoutingSettings
 import io.github.all2next.vpn.shared.model.effectiveOutboundTag
 import io.github.all2next.vpn.shared.model.decodeRoutingRuleValues
 import io.github.all2next.vpn.shared.model.UrlTestTargets
-import io.github.all2next.vpn.shared.model.LinkTypeTestTargets
+import io.github.all2next.vpn.shared.model.ExitIpTestTargets
 import io.github.all2next.vpn.core.platform.vpn.TunnelSpec
 import io.github.all2next.vpn.core.engine.singbox.checkedSingBoxTransport
 import io.github.all2next.vpn.core.engine.createSingBoxTls
@@ -769,7 +769,7 @@ class SingBoxConfigGenerator {
 
         // Exit-IP checks must not measure the phone's direct IP due to a smart rule.
         rules.add(JsonObject().apply {
-            add("domain", JsonArray().apply { LinkTypeTestTargets.hosts.forEach(::add) })
+            add("domain", JsonArray().apply { ExitIpTestTargets.hosts.forEach(::add) })
             addProperty("outbound", "proxy")
         })
         

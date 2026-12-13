@@ -10,7 +10,7 @@ import io.github.all2next.vpn.shared.model.DnsDomainStrategy
 import io.github.all2next.vpn.shared.model.DnsSettings
 import io.github.all2next.vpn.shared.model.IpFamilyRoutingSettings
 import io.github.all2next.vpn.shared.model.LanInboundSettings
-import io.github.all2next.vpn.shared.model.LinkTypeTestTargets
+import io.github.all2next.vpn.shared.model.ExitIpTestTargets
 import io.github.all2next.vpn.shared.model.ProxyCore
 import io.github.all2next.vpn.shared.model.SmartRoutingRuleType
 import io.github.all2next.vpn.shared.model.decodeRoutingRuleValues
@@ -219,7 +219,7 @@ internal object XrayVpnConfig {
             rules.add(rule("direct").apply { add("inboundTag", strings("dns-bootstrap")) })
             rules.add(rule("proxy").apply { add("inboundTag", strings("dns-remote")) })
             rules.add(rule("proxy").apply {
-                add("domain", strings(*LinkTypeTestTargets.hosts.map { "full:$it" }.toTypedArray()))
+                add("domain", strings(*ExitIpTestTargets.hosts.map { "full:$it" }.toTypedArray()))
             })
             rules.add(rule("direct").apply {
                 add("domain", strings(*outboundNodes.map { "full:${it.server}" }.distinct().toTypedArray()))

@@ -58,12 +58,12 @@ class SpeedTestCandidateSelectorTest {
     }
 
     @Test
-    fun `link type stage uses the surviving URL test candidates`() {
+    fun `unlock stage uses the surviving URL test candidates`() {
         assertEquals(
             listOf(3, 1),
             SpeedTestCandidateSelector.candidatesForStage(
-                SpeedTestSettings.default().copy(linkTypeTestEnabled = true),
-                SpeedTestStage.LINK_TYPE, listOf(1, 2, 3), mapOf(SpeedTestStage.URL_TEST to listOf(3, 1))
+                SpeedTestSettings.default().copy(unlockTestsEnabled = true, unlockTestIds = setOf("netflix")),
+                SpeedTestStage.IP_QUALITY, listOf(1, 2, 3), mapOf(SpeedTestStage.URL_TEST to listOf(3, 1))
             )
         )
     }

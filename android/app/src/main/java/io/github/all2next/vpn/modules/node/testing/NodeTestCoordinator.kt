@@ -26,7 +26,6 @@ import kotlinx.coroutines.Job
 import io.github.all2next.vpn.modules.node.data.NodeSelectionPreferences
 import io.github.all2next.vpn.modules.node.api.NodeTestResultSortMode
 import io.github.all2next.vpn.modules.node.grouping.domain.SpeedTestCandidateSelector
-import io.github.all2next.vpn.modules.node.api.LinkTypeTestResult
 
 /** 协调首页、当前节点和分组手动测速流程，并维护测速界面状态。 */
 internal class NodeTestCoordinator(
@@ -41,20 +40,17 @@ internal class NodeTestCoordinator(
     private val protocolCoreSettings: kotlinx.coroutines.flow.StateFlow<ProtocolCoreSettings>,
     private val hysteriaUpMbps: kotlinx.coroutines.flow.StateFlow<Int>,
     private val hysteriaDownMbps: kotlinx.coroutines.flow.StateFlow<Int>,
-    activePhysicalNetwork: () -> android.net.Network?,
     private val bandwidthTest: suspend (Node, Long, String) -> Float,
     private val executor: NodeTestExecutor,
     private val onNodeTestingChanged: (String, Boolean) -> Unit,
     private val _isTesting: kotlinx.coroutines.flow.MutableStateFlow<Boolean>,
     private val _speedTestProgress: kotlinx.coroutines.flow.MutableStateFlow<SpeedTestProgress?>,
     private val _unlockTestState: kotlinx.coroutines.flow.MutableStateFlow<UnlockTestUiState>,
-    private val _linkTypeTestResult: kotlinx.coroutines.flow.MutableStateFlow<LinkTypeTestResult>,
     private val _lastTestResultSortMode: kotlinx.coroutines.flow.MutableStateFlow<NodeTestResultSortMode>,
 ) {
     private val candidateTestRunner = HomeCandidateTestRunner(
         applicationContext = applicationContext,
         resultsStore = resultsStore,
-        activePhysicalNetwork = activePhysicalNetwork,
         protocolCoreSettings = protocolCoreSettings,
         hysteriaUpMbps = hysteriaUpMbps,
         hysteriaDownMbps = hysteriaDownMbps,
@@ -135,8 +131,7 @@ internal class NodeTestCoordinator(
                         SpeedTestStage.TCPING -> "TCPing"
                         SpeedTestStage.URL_TEST -> "URL Test"
                         SpeedTestStage.BANDWIDTH -> "带宽测速"
-                        SpeedTestStage.LINK_TYPE -> "第 4 项链路类型检测"
-                        SpeedTestStage.IP_QUALITY -> "第 5 项流媒体与 AI 解锁检测"
+                        SpeedTestStage.IP_QUALITY -> SpeedTestStage.IP_QUALITY.title
                     }
                     updateSpeedTestProgress(progressTitle, progressStage, total = 1)
 
@@ -197,30 +192,10 @@ internal class NodeTestCoordinator(
                             )
                         }
 
-                        SpeedTestStage.LINK_TYPE -> {
-                            candidateTestRunner.runHomeCandidateFilterTests(
-                                settings = settings.copy(
-                                    linkTypeAcceptDirect = true,
-                                    linkTypeAcceptRelay = true,
-                                    linkTypeAcceptCdnRelay = true
-                                ),
-                                nodes = listOf(node),
-                                runLinkType = true,
-                                runUnlockTests = false,
-                                title = progressTitle,
-                                progressStage = progressStage
-                            )
-                            val storedResults = resultsStore.read(node.id)
-                            _linkTypeTestResult.value = storedResults?.linkType
-                                ?: LinkTypeTestResult()
-                        }
-
                         SpeedTestStage.IP_QUALITY -> {
-                            candidateTestRunner.runHomeCandidateFilterTests(
+                            candidateTestRunner.runUnlockTests(
                                 settings = settings,
                                 nodes = listOf(node),
-                                runLinkType = false,
-                                runUnlockTests = true,
                                 title = progressTitle,
                                 progressStage = progressStage
                             )
@@ -254,8 +229,7 @@ internal class NodeTestCoordinator(
             val shouldRunUnlockTests =
                 settings.unlockTestsEnabled && settings.unlockTestIds.isNotEmpty()
             val hasSelectionTests = settings.enabledQualityStages.isNotEmpty()
-            if (!hasSelectionTests && !settings.linkTypeTestEnabled && !shouldRunUnlockTests
-            ) {
+            if (!hasSelectionTests && !shouldRunUnlockTests) {
                 onUnavailable("请先启用优选检测项，或关闭自动优选线路")
                 return@launch
             }
@@ -446,48 +420,18 @@ internal class NodeTestCoordinator(
                         ?: allNodes
                 }
 
-                if (settings.linkTypeTestEnabled || shouldRunUnlockTests) {
-                    val firstFilterStage = if (settings.linkTypeTestEnabled) {
-                        SpeedTestStage.LINK_TYPE
-                    } else {
-                        SpeedTestStage.IP_QUALITY
-                    }
-                    val candidates = stageCandidates(firstFilterStage)
+                if (shouldRunUnlockTests) {
+                    val candidates = stageCandidates(SpeedTestStage.IP_QUALITY)
                     updateSpeedTestProgress(
                         title = progressTitle,
-                        stage = "第 4、5 项筛选线路",
+                        stage = SpeedTestStage.IP_QUALITY.title,
                         total = candidates.size
                     )
-                    val filterResults = candidateTestRunner.runHomeCandidateFilterTests(
+                    eligibleNodes = candidateTestRunner.runUnlockTests(
                         settings = settings,
                         nodes = candidates,
-                        runLinkType = settings.linkTypeTestEnabled,
-                        runUnlockTests = shouldRunUnlockTests,
                         title = progressTitle
                     )
-                    if (settings.linkTypeTestEnabled) {
-                        val linkTypeCandidates = filterResults
-                            .filter(HomeCandidateFilterResult::linkTypePassed)
-                            .map(HomeCandidateFilterResult::node)
-                        stageResults[SpeedTestStage.LINK_TYPE] = linkTypeCandidates
-                        if (linkTypeCandidates.isEmpty()) {
-                            return@launch noMatch()
-                        }
-                    }
-                    if (shouldRunUnlockTests) {
-                        val unlockCandidates = filterResults
-                            .filter(HomeCandidateFilterResult::unlockTestsPassed)
-                            .map(HomeCandidateFilterResult::node)
-                        stageResults[SpeedTestStage.IP_QUALITY] = unlockCandidates
-                        if (unlockCandidates.isEmpty()) {
-                            return@launch noMatch()
-                        }
-                    }
-                    eligibleNodes = when {
-                        shouldRunUnlockTests -> stageResults[SpeedTestStage.IP_QUALITY].orEmpty()
-                        settings.linkTypeTestEnabled -> stageResults[SpeedTestStage.LINK_TYPE].orEmpty()
-                        else -> eligibleNodes
-                    }
                 }
 
                 val bestNode = eligibleNodes.firstOrNull()
@@ -495,13 +439,8 @@ internal class NodeTestCoordinator(
                     return@launch noMatch()
                 }
 
-                val storedResults = resultsStore.read(bestNode.id)
-                if (settings.linkTypeTestEnabled) {
-                    _linkTypeTestResult.value = storedResults?.linkType
-                        ?: LinkTypeTestResult()
-                }
                 if (shouldRunUnlockTests) {
-                    _unlockTestState.value = storedResults?.unlockTests
+                    _unlockTestState.value = resultsStore.read(bestNode.id)?.unlockTests
                         ?: UnlockTestUiState()
                 }
                 Log.i(
@@ -567,8 +506,7 @@ internal class NodeTestCoordinator(
                 ManualGroupTestStage.TCPING -> "TCPing"
                 ManualGroupTestStage.URL_TEST -> "URL Test"
                 ManualGroupTestStage.BANDWIDTH -> "带宽测速"
-                ManualGroupTestStage.LINK_TYPE -> "第 4 项链路类型检测"
-                ManualGroupTestStage.IP_QUALITY -> "第 5 项流媒体与 AI 解锁检测"
+                ManualGroupTestStage.IP_QUALITY -> SpeedTestStage.IP_QUALITY.title
             }
             updateSpeedTestProgress(
                 title = progressTitle,
@@ -702,28 +640,10 @@ internal class NodeTestCoordinator(
                             NodeTestResultSortMode.DOWNLOAD_BANDWIDTH
                     }
 
-                    ManualGroupTestStage.LINK_TYPE -> {
-                        candidateTestRunner.runHomeCandidateFilterTests(
-                            settings = settings.copy(
-                                linkTypeAcceptDirect = true,
-                                linkTypeAcceptRelay = true,
-                                linkTypeAcceptCdnRelay = true
-                            ),
-                            nodes = currentGroupNodes,
-                            runLinkType = true,
-                            runUnlockTests = false,
-                            title = progressTitle,
-                            progressStage = progressStage,
-                            isManualGroupTest = true
-                        )
-                    }
-
                     ManualGroupTestStage.IP_QUALITY -> {
-                        candidateTestRunner.runHomeCandidateFilterTests(
+                        candidateTestRunner.runUnlockTests(
                             settings = settings,
                             nodes = currentGroupNodes,
-                            runLinkType = false,
-                            runUnlockTests = true,
                             title = progressTitle,
                             progressStage = progressStage,
                             isManualGroupTest = true

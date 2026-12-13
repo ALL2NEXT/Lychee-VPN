@@ -13,7 +13,6 @@ internal interface NodeTests {
     val testingNodeIds: StateFlow<Set<String>>
     val speedTestProgress: StateFlow<SpeedTestProgress?>
     val unlockTestState: StateFlow<UnlockTestUiState>
-    val linkTypeTestResult: StateFlow<LinkTypeTestResult>
     val homeTestNode: StateFlow<Node?>
     val lastTestResultSortMode: StateFlow<NodeTestResultSortMode>
     val nodeTestResultDisplaySelection: StateFlow<NodeTestResultDisplaySelection>
@@ -33,6 +32,5 @@ internal data class NodeTestResult(
     val downloadMbps: Float,
     val lastTestStage: String?,
     val updatedAt: Long,
-    val linkType: LinkTypeTestResult?,
     val unlockTests: UnlockTestUiState?
 )

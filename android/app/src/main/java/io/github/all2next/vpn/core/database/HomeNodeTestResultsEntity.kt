@@ -6,7 +6,7 @@ import androidx.room.ColumnInfo
 
 /**
  * 按节点保存首页测试结果，避免订阅刷新替换节点记录或应用进程回收时丢失。
- * 链路类型与 IP 解锁结果用 JSON 保存，便于结果字段随检测项演进。
+ * 保留旧版结果列以维持 Room 表结构，解锁结果使用 JSON 保存。
  */
 @Entity(tableName = "home_node_test_results")
 data class HomeNodeTestResultsEntity(

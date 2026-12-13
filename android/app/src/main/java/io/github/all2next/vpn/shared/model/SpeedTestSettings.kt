@@ -6,14 +6,8 @@ data class SpeedTestSettings(
     val tcpingEnabled: Boolean = true,
     val urlTestEnabled: Boolean = true,
     val bandwidthEnabled: Boolean = false,
-    val linkTypeTestEnabled: Boolean = false,
-    val linkTypeAcceptDirect: Boolean = true,
-    val linkTypeAcceptRelay: Boolean = true,
-    val linkTypeAcceptCdnRelay: Boolean = true,
     val unlockTestsEnabled: Boolean = false,
     val unlockTestIds: Set<String> = emptySet(),
-    val linkTypeConcurrencyMode: SpeedTestSelectionMode = SpeedTestSelectionMode.COUNT,
-    val linkTypeConcurrency: Int = 3,
     val unlockTestConcurrencyMode: SpeedTestSelectionMode = SpeedTestSelectionMode.COUNT,
     val unlockTestConcurrency: Int = 3,
     val unlockTestRequestConcurrency: Int = 4,
@@ -48,7 +42,6 @@ data class SpeedTestSettings(
             tcpingEnabled = true,
             urlTestEnabled = true,
             bandwidthEnabled = false,
-            linkTypeTestEnabled = false,
             tcpingSelectionMode = SpeedTestSelectionMode.COUNT,
             tcpingSelectionValue = 10,
             urlTestSelectionMode = SpeedTestSelectionMode.COUNT,
@@ -78,7 +71,6 @@ fun SpeedTestSettings.isStageEnabled(stage: SpeedTestStage): Boolean = when (sta
     SpeedTestStage.TCPING -> tcpingEnabled
     SpeedTestStage.URL_TEST -> urlTestEnabled
     SpeedTestStage.BANDWIDTH -> bandwidthEnabled
-    SpeedTestStage.LINK_TYPE -> linkTypeTestEnabled
     SpeedTestStage.IP_QUALITY -> unlockTestsEnabled
 }
 

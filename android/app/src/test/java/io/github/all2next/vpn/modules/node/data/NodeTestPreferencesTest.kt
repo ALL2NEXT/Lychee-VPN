@@ -25,7 +25,7 @@ class NodeTestPreferencesTest {
                 this[stringPreferencesKey("home_speed_test_settings_json")] =
                     """{"urlTestSelectionMode":"PERCENT","urlTestSelectionValue":50,"tcpingTimeoutMs":2000}"""
                 this[stringPreferencesKey("group_manual_speed_test_settings_json")] =
-                    """{"urlTestSelectionMode":"COUNT","urlTestSelectionValue":4,"linkTypeTestEnabled":false}"""
+                    """{"urlTestSelectionMode":"COUNT","urlTestSelectionValue":4}"""
             }
         }
         val context = RuntimeEnvironment.getApplication()
@@ -60,21 +60,38 @@ class NodeTestPreferencesTest {
     }
 
     @Test
-    fun linkTypeToggleSurvivesReloadWithoutChangingUnlockTests() = runBlocking {
+    fun obsoleteStageIsIgnoredWithoutResettingOtherSettings() = runBlocking {
+        val store = MemoryPreferences()
+        val key = stringPreferencesKey("home_speed_test_settings_json")
+        store.updateData {
+            it.toMutablePreferences().apply {
+                this[key] = """{"stageOrder":["LINK_TYPE","IP_QUALITY","TCPING"],"tcpingTimeoutMs":3200,"unlockTestsEnabled":true}"""
+            }
+        }
+        val preferences = NodeTestPreferences(RuntimeEnvironment.getApplication(), store)
+        val restored = preferences.speedTestSettings.first()
+        assertEquals(3200L, restored.tcpingTimeoutMs)
+        assertEquals(true, restored.unlockTestsEnabled)
+        assertEquals("IP_QUALITY", restored.stageOrder.first().name)
+        preferences.setSpeedTestSettings(restored)
+        assertEquals(false, store.data.first()[key]!!.contains("LINK_TYPE"))
+    }
+
+    @Test
+    fun unlockTogglePreservesSelectedServices() = runBlocking {
         val store = MemoryPreferences()
         val context = RuntimeEnvironment.getApplication()
         val preferences = NodeTestPreferences(context, store)
         val saved = SpeedTestSettings.default().copy(
-            linkTypeTestEnabled = true, unlockTestsEnabled = true, unlockTestIds = setOf("netflix")
+            unlockTestsEnabled = true, unlockTestIds = setOf("netflix")
         )
         preferences.setSpeedTestSettings(saved)
         val reloaded = NodeTestPreferences(context, store)
         val restored = reloaded.speedTestSettings.first()
-        assertEquals(true, restored.linkTypeTestEnabled)
         assertEquals(true, restored.unlockTestsEnabled)
         assertEquals(setOf("netflix"), restored.unlockTestIds)
-        preferences.setSpeedTestSettings(restored.copy(linkTypeTestEnabled = false))
-        assertEquals(false, reloaded.speedTestSettings.first().linkTypeTestEnabled)
+        preferences.setSpeedTestSettings(restored.copy(unlockTestsEnabled = false))
+        assertEquals(false, reloaded.speedTestSettings.first().unlockTestsEnabled)
         assertEquals(setOf("netflix"), reloaded.speedTestSettings.first().unlockTestIds)
     }
 }

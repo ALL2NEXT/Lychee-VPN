@@ -191,17 +191,6 @@ fun SkinSettingsScreen(
                 }
             )
             SettingsListSwitchRow(
-                icon = Icons.Outlined.Route,
-                title = "链路类型",
-                subtitle = "",
-                checked = SpeedTestStage.LINK_TYPE in settings.homeTestDisplayStages,
-                onCheckedChange = { enabled ->
-                    updateGlobalSettings {
-                        withHomeTestStageVisible(SpeedTestStage.LINK_TYPE, enabled)
-                    }
-                }
-            )
-            SettingsListSwitchRow(
                 icon = Icons.Outlined.VpnKey,
                 title = "解锁检测",
                 subtitle = "",

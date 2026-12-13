@@ -7,7 +7,6 @@ import io.github.all2next.vpn.modules.home.application.HomeDisplaySettings
 import io.github.all2next.vpn.modules.node.api.NodeGroups
 import io.github.all2next.vpn.modules.node.api.IpLocationLookup
 import io.github.all2next.vpn.modules.node.api.NodeTests
-import io.github.all2next.vpn.modules.node.api.LinkTypeTestState
 import io.github.all2next.vpn.modules.subscription.api.SubscriptionSources
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.SkinSettings
@@ -52,11 +51,10 @@ internal class HomeViewModel(
     val homeTestNode = tests.homeTestNode
     val isTesting = tests.isTesting
     val unlockTestState = tests.unlockTestState
-    val linkTypeTestResult = tests.linkTypeTestResult
     val speedTestProgress = tests.speedTestProgress
-    val isNetworkTesting = combine(isTesting, isHysteriaBandwidthAdapting, unlockTestState, linkTypeTestResult) {
-        testing, adapting, unlock, linkType ->
-        testing || adapting || unlock.isRunning || linkType.state == LinkTypeTestState.TESTING
+    val isNetworkTesting = combine(isTesting, isHysteriaBandwidthAdapting, unlockTestState) {
+        testing, adapting, unlock ->
+        testing || adapting || unlock.isRunning
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), false)
     val ipAddressTestSettings = homeSettings.ipAddressTestSettings
     val homeModuleSettings = homeSettings.homeModuleSettings

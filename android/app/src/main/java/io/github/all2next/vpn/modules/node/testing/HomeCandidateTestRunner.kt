@@ -9,7 +9,6 @@ import io.github.all2next.vpn.shared.model.SpeedTestSettings
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 import io.github.all2next.vpn.modules.node.api.UnlockTestUiState
 import android.util.Log
-import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
@@ -31,23 +30,9 @@ import io.github.all2next.vpn.shared.model.UnlockTestDefinition
 import io.github.all2next.vpn.modules.node.api.UnlockTestResult
 import io.github.all2next.vpn.modules.node.testing.unlock.UnlockTestRunner
 import io.github.all2next.vpn.modules.node.api.UnlockTestState
-import io.github.all2next.vpn.modules.node.api.LinkIpAddress
-import io.github.all2next.vpn.modules.node.api.LinkTypeTestResult
-import io.github.all2next.vpn.modules.node.testing.linktype.LinkTypeTestRunner
-import io.github.all2next.vpn.modules.node.api.LinkTypeTestState
-import io.github.all2next.vpn.core.platform.network.NetworkUtils
-import java.net.InetAddress
-
-internal data class HomeCandidateFilterResult(
-    val node: Node,
-    val linkTypePassed: Boolean,
-    val unlockTestsPassed: Boolean
-)
-
-/** 通过临时代理检测候选节点的链路类型和服务解锁能力。 */
+/** 通过临时代理检测候选线路的服务解锁能力。 */
 internal class HomeCandidateTestRunner(
     private val applicationContext: android.content.Context,
-    private val activePhysicalNetwork: () -> android.net.Network?,
     private val resultsStore: NodeTestResultsStore,
     private val protocolCoreSettings: kotlinx.coroutines.flow.StateFlow<ProtocolCoreSettings>,
     private val hysteriaUpMbps: kotlinx.coroutines.flow.StateFlow<Int>,
@@ -71,46 +56,20 @@ internal class HomeCandidateTestRunner(
         )
     }
 
-    internal suspend fun runHomeCandidateFilterTests(
+    internal suspend fun runUnlockTests(
         settings: SpeedTestSettings,
         nodes: List<Node>,
-        runLinkType: Boolean,
-        runUnlockTests: Boolean,
         title: String,
-        progressStage: String = "第 4、5 项筛选线路",
+        progressStage: String = SpeedTestStage.IP_QUALITY.title,
         isManualGroupTest: Boolean = false
-    ): List<HomeCandidateFilterResult> = coroutineScope {
+    ): List<Node> = coroutineScope {
         if (nodes.isEmpty()) return@coroutineScope emptyList()
 
-        val definitions = if (runUnlockTests) {
-            UnlockTestCatalog.definitions.filter { it.id in settings.unlockTestIds }
-        } else {
-            emptyList()
-        }
-        val linkTypeNodeConcurrency = if (runLinkType) {
-            SpeedTestCandidateSelector.concurrencyForStage(
-                settings,
-                SpeedTestStage.LINK_TYPE,
-                nodes.size
-            )
-        } else {
-            1
-        }
-        val unlockNodeConcurrency = if (runUnlockTests) {
-            SpeedTestCandidateSelector.concurrencyForStage(
-                settings,
-                SpeedTestStage.IP_QUALITY,
-                nodes.size
-            )
-        } else {
-            1
-        }
-        // 节点会话、链路检测、解锁节点数和服务请求数分别受各自并发上限约束。
+        val definitions = UnlockTestCatalog.definitions.filter { it.id in settings.unlockTestIds }
+        if (definitions.isEmpty()) return@coroutineScope emptyList()
         val nodeSemaphore = Semaphore(
-            nodes.size.coerceAtMost(maxOf(linkTypeNodeConcurrency, unlockNodeConcurrency))
+            SpeedTestCandidateSelector.concurrencyForStage(settings, SpeedTestStage.IP_QUALITY, nodes.size)
         )
-        val linkTypeSemaphore = Semaphore(linkTypeNodeConcurrency)
-        val unlockNodeSemaphore = Semaphore(unlockNodeConcurrency)
         val unlockRequestSemaphore = Semaphore(
             settings.unlockTestRequestConcurrency.coerceIn(
                 1,
@@ -138,103 +97,28 @@ internal class HomeCandidateTestRunner(
                             session.start()
                         } == true
                         if (!started) {
-                            val message = "节点临时代理启动失败，无法执行筛选"
-                            if (runLinkType) {
-                                persistLinkTypeTestResult(
-                                    node.id,
-                                    LinkTypeTestResult(
-                                        state = LinkTypeTestState.ERROR,
-                                        serverAddress = node.server,
-                                        message = message
-                                    )
-                                )
-                            }
-                            if (runUnlockTests) {
-                                persistUnlockTestResult(
-                                    node.id,
-                                    unlockTestFailureState(
-                                        definitions,
-                                        message,
-                                        UnlockTestState.ERROR
-                                    )
-                                )
-                            }
-                            return@withPermit HomeCandidateFilterResult(
-                                node = node,
-                                linkTypePassed = false,
-                                unlockTestsPassed = false
-                            )
+                            val message = "线路临时代理启动失败，无法检测解锁状态"
+                        persistUnlockTestResult(node.id, unlockTestFailureState(definitions, message))
+                        return@withPermit null
                         }
 
-                        val linkTypePassed = if (runLinkType) {
-                            linkTypeSemaphore.withPermit {
-                                val result = runLinkTypeTestForCandidate(node, session.endpoint)
-                                when (result.state) {
-                                    LinkTypeTestState.DIRECT -> settings.linkTypeAcceptDirect
-                                    LinkTypeTestState.RELAY -> settings.linkTypeAcceptRelay
-                                    LinkTypeTestState.CDN_RELAY -> settings.linkTypeAcceptCdnRelay
-                                    else -> false
-                                }
-                            }
-                        } else {
-                            true
-                        }
-
-                        val unlockState = when {
-                            !runUnlockTests -> null
-                            !linkTypePassed -> unlockTestFailureState(
-                                definitions,
-                                "未通过第 4 项线路类型筛选，已跳过解锁检测",
-                                UnlockTestState.NOT_CONNECTED
-                            )
-                            else -> unlockNodeSemaphore.withPermit {
-                                runUnlockTestsForCandidate(
-                                    node = node,
-                                    endpoint = session.endpoint,
-                                    definitions = definitions,
-                                    requestSemaphore = unlockRequestSemaphore
-                                )
-                            }
-                        }
-                        if (runUnlockTests && unlockState != null && !linkTypePassed) {
-                            persistUnlockTestResult(node.id, unlockState)
-                        }
-                        val unlockResults = unlockState?.items.orEmpty()
-                        val unlockTestsPassed = !runUnlockTests || (
-                            unlockResults.size == definitions.size &&
-                                unlockResults.all { it.state == UnlockTestState.UNLOCKED }
-                            )
-                        HomeCandidateFilterResult(
-                            node = node,
-                            linkTypePassed = linkTypePassed,
-                            unlockTestsPassed = unlockTestsPassed
-                        )
+                    val unlockState = runUnlockTestsForCandidate(
+                        node = node,
+                        endpoint = session.endpoint,
+                        definitions = definitions,
+                        requestSemaphore = unlockRequestSemaphore
+                    )
+                    node.takeIf {
+                        unlockState.items.size == definitions.size &&
+                            unlockState.items.all { it.state == UnlockTestState.UNLOCKED }
+                    }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
                         Log.w("NodeTestCoordinator", "Pre-VPN candidate test failed for ${node.id}", error)
-                        val message = "临时代理测试失败：${error.message ?: "未知错误"}"
-                        if (runLinkType) {
-                            persistLinkTypeTestResult(
-                                node.id,
-                                LinkTypeTestResult(
-                                    state = LinkTypeTestState.ERROR,
-                                    serverAddress = node.server,
-                                    message = message
-                                )
-                            )
-                        }
-                        if (runUnlockTests) {
-                            persistUnlockTestResult(
-                                node.id,
-                                unlockTestFailureState(definitions, message, UnlockTestState.ERROR)
-                            )
-                        }
-                        HomeCandidateFilterResult(
-                            node = node,
-                            linkTypePassed = false,
-                            unlockTestsPassed = false
-                        )
+                    val message = "临时代理测试失败：${error.message ?: "未知错误"}"
+                    persistUnlockTestResult(node.id, unlockTestFailureState(definitions, message))
+                    null
                     } finally {
                         // 结果已持久化即可展示，代理清理不占用列表的测试中状态。
                         onNodeTestingChanged(node.id, false)
@@ -257,41 +141,12 @@ internal class HomeCandidateTestRunner(
                 }
                 outcome
             }
-        }.awaitAll()
-    }
-
-    private suspend fun runLinkTypeTestForCandidate(
-        node: Node,
-        endpoint: io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
-    ): LinkTypeTestResult {
-        val result = try {
-            LinkTypeTestRunner(endpoint, resolveServer = ::resolveNodeServerAddresses)
-                .run(node.server)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            LinkTypeTestResult(
-                state = LinkTypeTestState.ERROR,
-                serverAddress = node.server,
-                message = "链路检测失败：${error.message ?: "请稍后重试"}"
-            )
-        }
-        persistLinkTypeTestResult(node.id, result)
-        return result
-    }
-
-    private fun resolveNodeServerAddresses(server: String): List<String> {
-        val host = server.trim().removePrefix("[").removeSuffix("]")
-        LinkIpAddress.normalize(host)?.let { return listOf(it) }
-        val physicalNetwork = activePhysicalNetwork()
-            ?: NetworkUtils.physicalNetwork(applicationContext)
-        val addresses = physicalNetwork?.getAllByName(host) ?: InetAddress.getAllByName(host)
-        return addresses.mapNotNull { it.hostAddress }
+        }.awaitAll().filterNotNull()
     }
 
     private suspend fun runUnlockTestsForCandidate(
         node: Node,
-        endpoint: io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint,
+        endpoint: LocalSocksEndpoint,
         definitions: List<UnlockTestDefinition>,
         requestSemaphore: Semaphore
     ): UnlockTestUiState {
@@ -324,26 +179,18 @@ internal class HomeCandidateTestRunner(
 
     private fun unlockTestFailureState(
         definitions: List<UnlockTestDefinition>,
-        message: String,
-        state: UnlockTestState
+        message: String
     ) = UnlockTestUiState(
         items = definitions.map { definition ->
             UnlockTestResult(
                 definition = definition,
-                state = state,
-                statusText = if (state == UnlockTestState.NOT_CONNECTED) "未检测" else "检测失败",
+                state = UnlockTestState.ERROR,
+                statusText = "检测失败",
                 description = message
             )
         },
         message = message
     )
-
-    private suspend fun persistLinkTypeTestResult(nodeId: String, result: LinkTypeTestResult) {
-        runCatching {
-            resultsStore.saveLinkType(nodeId, result)
-        }.onFailure { error -> Log.w("NodeTestCoordinator", "Failed to persist link type result", error) }
-    }
-
 
     private suspend fun persistUnlockTestResult(nodeId: String, state: UnlockTestUiState) {
         if (state.isRunning || state.items.isEmpty()) return

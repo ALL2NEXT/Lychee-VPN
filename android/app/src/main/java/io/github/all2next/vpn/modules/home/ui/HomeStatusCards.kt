@@ -38,9 +38,6 @@ import io.github.all2next.vpn.shared.model.VpnState
 import io.github.all2next.vpn.R
 import io.github.all2next.vpn.modules.node.api.UnlockTestResult
 import io.github.all2next.vpn.modules.node.api.UnlockTestState
-import io.github.all2next.vpn.modules.node.api.LinkTypeTestResult
-import io.github.all2next.vpn.modules.node.api.LinkTypeTestState
-import io.github.all2next.vpn.modules.node.api.LinkIpAddress
 import java.util.Locale
 
 @Composable
@@ -130,39 +127,22 @@ internal fun HomeTestsCard(
     val node by viewModel.homeTestNode.collectAsStateWithLifecycle()
     val isTesting by viewModel.isTesting.collectAsStateWithLifecycle()
     val ipTestState by viewModel.unlockTestState.collectAsStateWithLifecycle()
-    val linkTypeResult by viewModel.linkTypeTestResult.collectAsStateWithLifecycle()
     val progress by viewModel.speedTestProgress.collectAsStateWithLifecycle()
-    var detailsDialog by remember { mutableStateOf<HomeTestDetails?>(null) }
+    var showUnlockDetails by remember { mutableStateOf(false) }
     val linkStages = displayStages.filter { it.category == SpeedTestCategory.LINK_QUALITY }
     val ipStages = displayStages.filter { it.category == SpeedTestCategory.IP_QUALITY }
     val canStart = !running && (vpnState == VpnState.CONNECTED || vpnState == VpnState.DISCONNECTED)
     val tcping = node?.tcpingLatency ?: -1
     val urlTest = node?.urlTestLatency ?: -1
     val progressStage = progress?.stage
-    val isLinkTypeTesting = linkTypeResult.state == LinkTypeTestState.TESTING ||
-        (isTesting && (progressStage == "第 4 项链路类型检测" || progressStage == "第 4、5 项筛选线路"))
     val isUnlockTesting = ipTestState.isRunning ||
         ipTestState.items.any { it.state == UnlockTestState.TESTING } ||
-        (isTesting && (progressStage == "第 5 项流媒体与 AI 解锁检测" || progressStage == "第 4、5 项筛选线路"))
-    val linkTypeColor = when (linkTypeResult.state) {
-        LinkTypeTestState.ERROR, LinkTypeTestState.NOT_CONNECTED -> MaterialTheme.colorScheme.error
-        LinkTypeTestState.TESTING, LinkTypeTestState.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
-        else -> MaterialTheme.colorScheme.primary
-    }
+        (isTesting && progressStage == SpeedTestStage.IP_QUALITY.title)
     val unlockSummary = if (ipTestState.items.isEmpty()) {
         "未测"
     } else {
         ipTestState.items.count { it.state == UnlockTestState.UNLOCKED }.toString() +
             "/" + ipTestState.items.size
-    }
-    val linkTypeSummary = when (linkTypeResult.state) {
-        LinkTypeTestState.IDLE -> "未测"
-        LinkTypeTestState.TESTING -> "检测中"
-        LinkTypeTestState.DIRECT -> "直连"
-        LinkTypeTestState.RELAY -> "中转"
-        LinkTypeTestState.CDN_RELAY -> "CDN中转"
-        LinkTypeTestState.NOT_CONNECTED -> "未连接"
-        LinkTypeTestState.ERROR -> "失败"
     }
     if (displayStages.isNotEmpty()) {
         Row(
@@ -189,14 +169,9 @@ internal fun HomeTestsCard(
                 QualityPanel("IP 质量", Modifier.weight(1f), canStart,
                     if (ipStages.isEmpty()) null else ({ viewModel.startCurrentNodeDataTest(ipStages) })
                 ) {
-                    if (SpeedTestStage.LINK_TYPE in ipStages) {
-                        QualityMetric("类型", if (isLinkTypeTesting) "检测中" else linkTypeSummary, linkTypeColor) {
-                            detailsDialog = HomeTestDetails.LINK_TYPE
-                        }
-                    }
                     if (SpeedTestStage.IP_QUALITY in ipStages) {
                         QualityMetric("解锁", if (isUnlockTesting) "检测中" else unlockSummary, MaterialTheme.colorScheme.primary) {
-                            detailsDialog = HomeTestDetails.UNLOCK
+                            showUnlockDetails = true
                         }
                     }
                     if (showExit) {
@@ -233,30 +208,11 @@ internal fun HomeTestsCard(
         }
     }
 
-    when (detailsDialog) {
-        HomeTestDetails.LINK_TYPE -> AlertDialog(
-            onDismissRequest = { detailsDialog = null },
+    if (showUnlockDetails) {
+        AlertDialog(
+            onDismissRequest = { showUnlockDetails = false },
             confirmButton = {
-                TextButton(onClick = { detailsDialog = null }) { Text("关闭") }
-            },
-            title = { Text("链路类型详情") },
-            text = {
-                Column(
-                    modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    when {
-                        linkTypeResult.state != LinkTypeTestState.IDLE -> HomeLinkTypeDetails(linkTypeResult)
-                        isLinkTypeTesting -> Text("正在检测链路类型…")
-                        else -> Text("当前线路暂无链路类型检测结果。")
-                    }
-                }
-            }
-        )
-        HomeTestDetails.UNLOCK -> AlertDialog(
-            onDismissRequest = { detailsDialog = null },
-            confirmButton = {
-                TextButton(onClick = { detailsDialog = null }) { Text("关闭") }
+                TextButton(onClick = { showUnlockDetails = false }) { Text("关闭") }
             },
             title = { Text("解锁检测详情") },
             text = {
@@ -271,7 +227,6 @@ internal fun HomeTestsCard(
                 }
             }
         )
-        null -> Unit
     }
 }
 
@@ -327,50 +282,6 @@ private fun QualityMetric(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-}
-
-@Composable
-private fun HomeLinkTypeDetails(result: LinkTypeTestResult) {
-    val color = when (result.state) {
-        LinkTypeTestState.ERROR, LinkTypeTestState.NOT_CONNECTED -> MaterialTheme.colorScheme.error
-        LinkTypeTestState.TESTING -> MaterialTheme.colorScheme.onSurfaceVariant
-        else -> MaterialTheme.colorScheme.primary
-    }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("链路类型", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (result.state == LinkTypeTestState.TESTING) {
-            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = color)
-            Spacer(Modifier.width(6.dp))
-        }
-        Text(result.state.title, style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold, color = color)
-    }
-    if (result.state == LinkTypeTestState.RELAY || result.state == LinkTypeTestState.CDN_RELAY) {
-        if (LinkIpAddress.parse(result.serverAddress) == null) {
-            Text("中转地址：${result.serverAddress}", style = MaterialTheme.typography.bodySmall)
-        }
-        result.entryIps.forEach { ip ->
-            val provider = result.entryCdnProviders[ip]
-            Text("中转点：$ip${provider?.let { "（$it）" }.orEmpty()}",
-                style = MaterialTheme.typography.bodySmall)
-        }
-    }
-    if (result.exitIp.isNotBlank()) {
-        Text("落地点 IP：${result.exitIp}", style = MaterialTheme.typography.bodySmall)
-    }
-    if (result.state == LinkTypeTestState.RELAY) {
-        Text("CDN：未命中已知 CDN 地址段", style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    if (result.message.isNotBlank()) {
-        Text(result.message, style = MaterialTheme.typography.labelSmall, color = color)
-    }
-}
-
-private enum class HomeTestDetails {
-    LINK_TYPE,
-    UNLOCK
 }
 
 @Composable

@@ -3,10 +3,8 @@ package io.github.all2next.vpn.modules.node.testing
 import io.github.all2next.vpn.modules.node.testing.data.NodeTestResultsStore
 import io.github.all2next.vpn.modules.node.data.NodeRepository
 import android.content.Context
-import android.net.Network
 import io.github.all2next.vpn.core.network.socks.Socks5HttpProbe
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
-import io.github.all2next.vpn.modules.node.api.LinkTypeTestResult
 import io.github.all2next.vpn.modules.node.api.NodeTestResultSortMode
 import io.github.all2next.vpn.modules.node.api.NodeTests
 import io.github.all2next.vpn.modules.node.api.SpeedTestProgress
@@ -44,7 +42,6 @@ internal class NodeTesting(
     private val hysteriaDownMbps: StateFlow<Int>,
     private val speedTestDownloadUrl: StateFlow<String>,
     private val speedTestDurationMs: StateFlow<Long>,
-    activePhysicalNetwork: () -> Network?
 ) : NodeTests {
     private val latencyTester = LatencyTester()
     private val bandwidthTester = NodeDownloadBandwidthTester(application)
@@ -65,8 +62,6 @@ internal class NodeTesting(
     private val _unlockTestState = MutableStateFlow(UnlockTestUiState())
     override val unlockTestState = _unlockTestState.asStateFlow()
 
-    private val _linkTypeTestResult = MutableStateFlow(LinkTypeTestResult())
-    override val linkTypeTestResult = _linkTypeTestResult.asStateFlow()
 
     /** 手动排序时使用的最近一次延迟或带宽测试指标。 */
     private val _lastTestResultSortMode = MutableStateFlow(
@@ -123,14 +118,12 @@ internal class NodeTesting(
         protocolCoreSettings = protocolCoreSettings,
         hysteriaUpMbps = hysteriaUpMbps,
         hysteriaDownMbps = hysteriaDownMbps,
-        activePhysicalNetwork = activePhysicalNetwork,
         bandwidthTest = ::testNodeDownloadBandwidthMbps,
         executor = nodeTestExecutor,
         onNodeTestingChanged = ::updateNodeTestingState,
         _isTesting = _isTesting,
         _speedTestProgress = _speedTestProgress,
         _unlockTestState = _unlockTestState,
-        _linkTypeTestResult = _linkTypeTestResult,
         _lastTestResultSortMode = _lastTestResultSortMode
     )
 
@@ -168,8 +161,6 @@ internal class NodeTesting(
         scope.launch {
             homeTestNodeSelection.collect { stored ->
                 val results = stored?.second
-                _linkTypeTestResult.value = results?.linkType
-                    ?: LinkTypeTestResult()
                 _unlockTestState.value = results?.unlockTests
                     ?: UnlockTestUiState()
             }

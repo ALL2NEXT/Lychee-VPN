@@ -458,18 +458,6 @@ internal interface NodeDao {
     suspend fun saveHomeNodeTestResults(results: HomeNodeTestResultsEntity)
 
     @Transaction
-    suspend fun saveLinkTypeTestResult(nodeId: String, resultJson: String) {
-        val stored = getHomeNodeTestResults(nodeId) ?: HomeNodeTestResultsEntity(nodeId = nodeId)
-        saveHomeNodeTestResults(
-            stored.copy(
-                linkTypeResultJson = resultJson,
-                lastTestStage = ManualGroupTestStage.LINK_TYPE.name,
-                updatedAt = System.currentTimeMillis()
-            )
-        )
-    }
-
-    @Transaction
     suspend fun saveUnlockTestResult(nodeId: String, resultJson: String) {
         val stored = getHomeNodeTestResults(nodeId) ?: HomeNodeTestResultsEntity(nodeId = nodeId)
         saveHomeNodeTestResults(

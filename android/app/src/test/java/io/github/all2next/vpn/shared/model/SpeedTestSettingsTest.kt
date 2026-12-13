@@ -27,6 +27,5 @@ class SpeedTestSettingsTest {
         assertEquals(UrlTestTargets.DEFAULT_URL, settings.urlTestUrl)
         assertEquals(UrlTestTargets.DEFAULT_BACKUP_URL, settings.urlTestBackupUrl)
         assertFalse(settings.bandwidthEnabled)
-        assertFalse(settings.linkTypeTestEnabled)
     }
 }

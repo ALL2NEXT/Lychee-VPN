@@ -2,7 +2,6 @@ package io.github.all2next.vpn.modules.node.testing.data
 
 import io.github.all2next.vpn.core.database.NodeDao
 import io.github.all2next.vpn.core.database.NodeLatencyUpdate
-import io.github.all2next.vpn.modules.node.api.LinkTypeTestResult
 import io.github.all2next.vpn.modules.node.api.UnlockTestUiState
 import io.github.all2next.vpn.modules.node.testing.latency.LatencyResult
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -33,10 +32,6 @@ internal class NodeTestResultsStore(private val openDao: suspend () -> NodeDao) 
 
     suspend fun updateTcping(result: LatencyResult, testedAt: Long): Int =
         openDao().updateTcpingResults(listOf(result.toUpdate()), testedAt)
-
-    suspend fun saveLinkType(nodeId: String, result: LinkTypeTestResult) {
-        openDao().saveLinkTypeTestResult(nodeId, HomeTestResultCodec.encodeLinkType(result))
-    }
 
     suspend fun saveUnlockTests(nodeId: String, result: UnlockTestUiState) {
         openDao().saveUnlockTestResult(nodeId, HomeTestResultCodec.encodeUnlockTests(result))

@@ -35,22 +35,6 @@ internal object SpeedTestSettingsCodec {
                 tcpingEnabled = item.optBoolean("tcpingEnabled", defaults.tcpingEnabled),
                 urlTestEnabled = item.optBoolean("urlTestEnabled", defaults.urlTestEnabled),
                 bandwidthEnabled = item.optBoolean("bandwidthEnabled", defaults.bandwidthEnabled),
-                linkTypeTestEnabled = item.optBoolean(
-                    "linkTypeTestEnabled",
-                    defaults.linkTypeTestEnabled
-                ),
-                linkTypeAcceptDirect = item.optBoolean(
-                    "linkTypeAcceptDirect",
-                    defaults.linkTypeAcceptDirect
-                ),
-                linkTypeAcceptRelay = item.optBoolean(
-                    "linkTypeAcceptRelay",
-                    defaults.linkTypeAcceptRelay
-                ),
-                linkTypeAcceptCdnRelay = item.optBoolean(
-                    "linkTypeAcceptCdnRelay",
-                    defaults.linkTypeAcceptCdnRelay
-                ),
                 unlockTestsEnabled = item.optBoolean(
                     "unlockTestsEnabled",
                     defaults.unlockTestsEnabled
@@ -64,15 +48,6 @@ internal object SpeedTestSettingsCodec {
                         }
                     }
                 } ?: defaults.unlockTestIds,
-                linkTypeConcurrencyMode = readSelectionMode(
-                    item,
-                    "linkTypeConcurrencyMode",
-                    defaults.linkTypeConcurrencyMode
-                ),
-                linkTypeConcurrency = item.optInt(
-                    "linkTypeConcurrency",
-                    defaults.linkTypeConcurrency
-                ),
                 unlockTestConcurrencyMode = readSelectionMode(
                     item,
                     "unlockTestConcurrencyMode",
@@ -189,14 +164,8 @@ internal object SpeedTestSettingsCodec {
             put("tcpingEnabled", normalized.tcpingEnabled)
             put("urlTestEnabled", normalized.urlTestEnabled)
             put("bandwidthEnabled", normalized.bandwidthEnabled)
-            put("linkTypeTestEnabled", normalized.linkTypeTestEnabled)
-            put("linkTypeAcceptDirect", normalized.linkTypeAcceptDirect)
-            put("linkTypeAcceptRelay", normalized.linkTypeAcceptRelay)
-            put("linkTypeAcceptCdnRelay", normalized.linkTypeAcceptCdnRelay)
             put("unlockTestsEnabled", normalized.unlockTestsEnabled)
             put("unlockTestIds", JSONArray(normalized.unlockTestIds.sorted()))
-            put("linkTypeConcurrencyMode", normalized.linkTypeConcurrencyMode.name)
-            put("linkTypeConcurrency", normalized.linkTypeConcurrency)
             put("unlockTestConcurrencyMode", normalized.unlockTestConcurrencyMode.name)
             put("unlockTestConcurrency", normalized.unlockTestConcurrency)
             put("unlockTestRequestConcurrency", normalized.unlockTestRequestConcurrency)
@@ -263,16 +232,6 @@ internal object SpeedTestSettingsCodec {
         bandwidthSelectionValue = normalizeSelectionValue(
             bandwidthSelectionMode,
             bandwidthSelectionValue
-        ),
-        linkTypeConcurrency = normalizeSelectionValue(
-            linkTypeConcurrencyMode,
-            linkTypeConcurrency
-        ).coerceAtMost(
-            if (linkTypeConcurrencyMode == SpeedTestSelectionMode.COUNT) {
-                SpeedTestSettings.MAX_PRE_VPN_TEST_CONCURRENCY
-            } else {
-                100
-            }
         ),
         unlockTestConcurrency = normalizeSelectionValue(
             unlockTestConcurrencyMode,

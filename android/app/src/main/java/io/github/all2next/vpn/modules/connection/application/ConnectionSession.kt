@@ -25,5 +25,4 @@ internal class ConnectionSession(scope: CoroutineScope) {
         }
     )
 
-    fun activePhysicalNetwork() = BoxVpnService.activePhysicalNetwork()
 }

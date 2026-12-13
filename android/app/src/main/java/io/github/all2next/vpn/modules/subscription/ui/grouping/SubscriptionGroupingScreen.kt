@@ -58,7 +58,6 @@ import io.github.all2next.vpn.shared.model.NodeDisplaySettings
 import io.github.all2next.vpn.shared.model.ManualGroupTestStage
 import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
 import io.github.all2next.vpn.modules.node.api.NodeTestResult
-import io.github.all2next.vpn.modules.node.api.LinkTypeTestState
 import io.github.all2next.vpn.modules.node.api.UnlockTestState
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
 import io.github.all2next.vpn.modules.node.api.SpeedTestProgress
@@ -207,14 +206,6 @@ internal fun SubscriptionGroupingScreen(
                         onClick = {
                             manualTestMenuExpanded = false
                             onRunManualGroupTest(ManualGroupTestStage.BANDWIDTH)
-                        },
-                        enabled = !isTesting
-                    )
-                    DropdownMenuItem(
-                        text = { Text("链路类型检测") },
-                        onClick = {
-                            manualTestMenuExpanded = false
-                            onRunManualGroupTest(ManualGroupTestStage.LINK_TYPE)
                         },
                         enabled = !isTesting
                     )
@@ -378,7 +369,7 @@ internal fun SubscriptionGroupingScreen(
             title = { Text("清理测试数据？") },
             text = {
                 Text(
-                    "将清除当前列表中 ${nodes.size} 个节点的 TCPing、URL Test、带宽、链路类型和解锁结果。"
+                    "将清除当前列表中 ${nodes.size} 个节点的 TCPing、URL Test、带宽和解锁结果。"
                 )
             },
             dismissButton = {
@@ -422,7 +413,7 @@ internal fun SubscriptionGroupingScreen(
             title = { Text("删除不合格线路？") },
             text = {
                 Text(
-                    "将从当前列表删除 ${pendingUnqualifiedNodes.size} 条线路。按每条线路最近一次测试结果判定：TCPing、URL Test、带宽测速失败，链路检测未连接或失败，或解锁测试没有成功项的线路会被删除；未测试或结果不明确的线路会保留。"
+                    "将从当前列表删除 ${pendingUnqualifiedNodes.size} 条线路。按每条线路最近一次测试结果判定：TCPing、URL Test、带宽测速失败，或解锁测试没有成功项的线路会被删除；未测试或结果不明确的线路会保留。"
                 )
             },
             dismissButton = {
@@ -597,7 +588,7 @@ private fun Node.hasUnqualifiedLatestResult(
     fallbackStage: ManualGroupTestStage
 ): Boolean {
     val latestStage = result?.lastTestStage
-        ?.let { runCatching { ManualGroupTestStage.valueOf(it) }.getOrNull() }
+        ?.let { saved -> ManualGroupTestStage.entries.find { it.name == saved } ?: return false }
         ?: fallbackStage
 
     return when (latestStage) {
@@ -618,11 +609,6 @@ private fun Node.hasUnqualifiedLatestResult(
                 it.lastTestStage == ManualGroupTestStage.BANDWIDTH.name &&
                     it.downloadMbps <= 0f
             } == true
-
-        ManualGroupTestStage.LINK_TYPE -> {
-            val state = result?.linkType?.state
-            state == LinkTypeTestState.NOT_CONNECTED || state == LinkTypeTestState.ERROR
-        }
 
         ManualGroupTestStage.IP_QUALITY -> {
             val results = result?.unlockTests?.items.orEmpty()

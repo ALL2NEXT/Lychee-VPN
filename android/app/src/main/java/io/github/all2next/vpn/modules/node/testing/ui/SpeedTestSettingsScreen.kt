@@ -322,7 +322,7 @@ private fun SpeedTestSettingsPage(
                         Column(Modifier.weight(1f)) {
                             Text("自动优选规则", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                "参与优选的测试项、保留数量和线路类型",
+                                "参与优选的测试项、保留数量和解锁条件",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -523,7 +523,6 @@ private fun SpeedTestStageSummaryCard(
         SpeedTestStage.TCPING -> "连接可达性 · ${settings.tcpingTimeoutMs} ms 超时"
         SpeedTestStage.URL_TEST -> "204 URL 连通性 · ${settings.urlTestUrl}"
         SpeedTestStage.BANDWIDTH -> "下载测速 · ${settings.bandwidthTestDurationMs / 1_000f} 秒"
-        SpeedTestStage.LINK_TYPE -> "检测并记录线路类型"
         SpeedTestStage.IP_QUALITY -> "已选择 ${settings.unlockTestIds.size} 项服务"
     }
     Surface(

@@ -4,7 +4,6 @@ enum class ManualGroupTestStage {
     TCPING,
     URL_TEST,
     BANDWIDTH,
-    LINK_TYPE,
     IP_QUALITY
 }
 

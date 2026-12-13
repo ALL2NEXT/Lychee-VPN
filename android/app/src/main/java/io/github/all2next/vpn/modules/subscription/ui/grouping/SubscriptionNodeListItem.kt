@@ -49,7 +49,6 @@ import io.github.all2next.vpn.shared.model.ManualGroupTestStage
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeDisplaySettings
 import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
-import io.github.all2next.vpn.modules.node.api.LinkTypeTestState
 import io.github.all2next.vpn.modules.node.api.UnlockTestState
 import io.github.all2next.vpn.modules.node.api.ui.unlockTestIconResource
 import io.github.all2next.vpn.modules.node.api.ui.nodeListProtocolLabel
@@ -81,7 +80,7 @@ private fun nodeTestResultDisplay(
     }
 
     val latestStage = stored?.lastTestStage
-        ?.let { runCatching { ManualGroupTestStage.valueOf(it) }.getOrNull() }
+        ?.let { saved -> ManualGroupTestStage.entries.find { it.name == saved } ?: return null }
         ?: stage
 
     return when (latestStage) {
@@ -120,24 +119,6 @@ private fun nodeTestResultDisplay(
                     }
                     NodeTestResultDisplay("$value Mbps", isError = false)
                 }
-            }
-        }
-
-        ManualGroupTestStage.LINK_TYPE -> {
-            val result = stored?.linkType ?: return null
-            when (result.state) {
-                // 测试中状态只读取实时任务，不能从历史记录恢复。
-                LinkTypeTestState.IDLE, LinkTypeTestState.TESTING -> null
-                LinkTypeTestState.DIRECT ->
-                    NodeTestResultDisplay("直连", isError = false)
-                LinkTypeTestState.RELAY ->
-                    NodeTestResultDisplay("中转", isError = false)
-                LinkTypeTestState.CDN_RELAY ->
-                    NodeTestResultDisplay("CDN中转", isError = false)
-                LinkTypeTestState.NOT_CONNECTED ->
-                    NodeTestResultDisplay("未连接", isError = true)
-                LinkTypeTestState.ERROR ->
-                    NodeTestResultDisplay("失败", isError = true)
             }
         }
 
@@ -413,6 +394,5 @@ private fun ManualGroupTestStage.displayName(): String = when (this) {
     ManualGroupTestStage.TCPING -> "TCPing"
     ManualGroupTestStage.URL_TEST -> "URL Test"
     ManualGroupTestStage.BANDWIDTH -> "带宽测速"
-    ManualGroupTestStage.LINK_TYPE -> "链路类型检测"
     ManualGroupTestStage.IP_QUALITY -> "流媒体与 AI 解锁"
 }

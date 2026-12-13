@@ -33,21 +33,16 @@ class SpeedTestStageScopeTest {
                 settings.tcpingEnabled -> SpeedTestStageScope.PreviousResult(SpeedTestStage.TCPING)
                 else -> SpeedTestStageScope.CurrentGroup
             }
-            assertEquals(finalQualityInput, settings.inputScopeFor(SpeedTestStage.LINK_TYPE))
             assertEquals(finalQualityInput, settings.inputScopeFor(SpeedTestStage.IP_QUALITY))
-            assertEquals(
-                SpeedTestStageScope.PreviousResult(SpeedTestStage.LINK_TYPE),
-                settings.copy(linkTypeTestEnabled = true).inputScopeFor(SpeedTestStage.IP_QUALITY)
-            )
         }
     }
 
     @Test
-    fun `categories preserve the five stage execution order`() {
-        assertEquals(listOf(1, 2, 3, 4, 5), SpeedTestStage.entries.map { it.number })
+    fun `categories preserve the four stage execution order`() {
+        assertEquals(listOf(1, 2, 3, 4), SpeedTestStage.entries.map { it.number })
         assertEquals(listOf(SpeedTestStage.TCPING, SpeedTestStage.URL_TEST, SpeedTestStage.BANDWIDTH),
             SpeedTestStage.entries.filter { it.category == SpeedTestCategory.LINK_QUALITY })
-        assertEquals(listOf(SpeedTestStage.LINK_TYPE, SpeedTestStage.IP_QUALITY),
+        assertEquals(listOf(SpeedTestStage.IP_QUALITY),
             SpeedTestStage.entries.filter { it.category == SpeedTestCategory.IP_QUALITY })
     }
 }
