@@ -53,6 +53,7 @@ fun ConnectButton(
         isSpeedTesting -> "测速中"
         else -> when (vpnState) {
             VpnState.DISCONNECTED -> "未连接"
+            VpnState.PREPARING -> "准备连接"
             VpnState.CONNECTING -> "连接中"
             VpnState.CONNECTED -> "已连接"
             VpnState.DISCONNECTING -> "断开中"
@@ -61,7 +62,8 @@ fun ConnectButton(
     val dark = isSystemInDarkTheme()
     val statusColor = when {
         isSpeedTesting -> if (dark) Color(0xFFD7A6F4) else Color(0xFF7B1FA2)
-        vpnState == VpnState.CONNECTING -> if (dark) Color(0xFF90CAF9) else Color(0xFF1565C0)
+        vpnState == VpnState.PREPARING || vpnState == VpnState.CONNECTING ->
+            if (dark) Color(0xFF90CAF9) else Color(0xFF1565C0)
         vpnState == VpnState.CONNECTED -> if (dark) Color(0xFFA5D6A7) else Color(0xFF2E7D32)
         vpnState == VpnState.DISCONNECTING -> if (dark) Color(0xFFFFCC80) else Color(0xFFEF6C00)
         else -> MaterialTheme.colorScheme.outline
@@ -69,7 +71,7 @@ fun ConnectButton(
     val configuration = LocalConfiguration.current
     val buttonSize = minOf(maxButtonSize.value, configuration.screenWidthDp * 0.48f)
         .coerceAtLeast(144f).dp
-    val isTransitioning = vpnState == VpnState.CONNECTING || vpnState == VpnState.DISCONNECTING
+    val isTransitioning = vpnState != VpnState.CONNECTED && vpnState != VpnState.DISCONNECTED
     val gestureEnabled = enabled && !isTransitioning
     val interactionSource = remember { MutableInteractionSource() }
     val longPressEnabled = onLongClick != null && gestureEnabled
@@ -89,19 +91,17 @@ fun ConnectButton(
                     enabled = gestureEnabled,
                     indication = ripple(bounded = true),
                     interactionSource = interactionSource,
-                    onClickLabel = if (!isTesting && vpnState == VpnState.DISCONNECTED) clickActionLabel else null,
+                    onClickLabel = when {
+                        !gestureEnabled || isTesting -> null
+                        vpnState == VpnState.CONNECTED -> "断开连接"
+                        else -> clickActionLabel
+                    },
                     onLongClickLabel = if (effectiveLongClick != null) longClickActionLabel else null,
                     onLongClick = effectiveLongClick,
                     onClick = onClick
                 )
                 .semantics {
-                    contentDescription = when {
-                        isSpeedTesting -> "测速中"
-                        vpnState == VpnState.CONNECTED -> "已连接"
-                        vpnState == VpnState.CONNECTING -> "连接中"
-                        vpnState == VpnState.DISCONNECTING -> "断开中"
-                        else -> "点击连接"
-                    }
+                    contentDescription = if (isTesting || vpnState != VpnState.DISCONNECTED) stateLabel else "点击连接"
                 },
             contentAlignment = Alignment.Center
         ) {

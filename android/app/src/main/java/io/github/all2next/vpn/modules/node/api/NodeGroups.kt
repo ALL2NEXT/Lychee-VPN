@@ -9,8 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 internal interface NodeSelection {
     val currentNode: StateFlow<Node?>
     suspend fun selectedNodeForConnection(): Node?
-    suspend fun saveSelectedNode(nodeId: String)
-    fun selectNodeGroupAndThen(group: NodeGroupKey, action: suspend () -> Unit)
+    suspend fun saveSelectedNode(nodeId: String, group: NodeGroupKey? = null)
 }
 
 internal interface NodeGroups : NodeSelection {

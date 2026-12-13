@@ -31,12 +31,20 @@ internal interface ConnectionActions {
     val isHysteriaBandwidthAdapting: StateFlow<Boolean>
     val protocolCoreSettings: StateFlow<ProtocolCoreSettings>
     val ipAddressDetectionState: StateFlow<IpAddressDetectionState>
+    val feedback: StateFlow<ConnectionFeedback?>
+    val permissionRequest: StateFlow<Long?>
+    val connectionRevision: Long
 
     fun clearCellularWarning()
-    fun toggleVpn()
+    fun connect()
+    fun disconnect()
+    fun cancelConnection()
+    fun retryConnection(feedback: ConnectionFeedback)
+    fun dismissFeedback(feedback: ConnectionFeedback)
+    fun resolveVpnPermission(id: Long, problem: ConnectionProblem?)
+    fun refreshOriginalIp()
     fun selectAndConnectNode(node: Node, group: NodeGroupKey)
-    fun startSelectedOrFirstConnection()
-    fun connectTestWinner(node: Node)
+    fun connectTestWinner(node: Node?, expectedRevision: Long)
     fun setProxyMode(mode: ProxyMode)
     fun setProtocolCore(nodeType: NodeType, mode: CoreSelectionMode)
     fun setVpnInboundMode(core: ProxyCore, mode: VpnInboundMode)

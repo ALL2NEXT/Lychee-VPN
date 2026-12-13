@@ -45,7 +45,6 @@ private data class HomeDrawerSnapshot(
 @Composable
 internal fun MainScreen(
     viewModel: HomeViewModel,
-    onStartVpn: (action: () -> Unit) -> Unit,
     onOpenNetworkSettings: () -> Unit = {},
     onOpenDnsSettings: () -> Unit = {},
     onOpenCoreSettings: () -> Unit = {},
@@ -281,14 +280,14 @@ internal fun MainScreen(
                             enabled = !isTesting,
                             isTesting = isTesting,
                             onClick = {
-                                if (!isTesting) {
-                                    onStartVpn { viewModel.toggleVpn() }
+                                when (vpnState) {
+                                    VpnState.DISCONNECTED -> viewModel.connect()
+                                    VpnState.CONNECTED -> viewModel.disconnect()
+                                    else -> Unit
                                 }
                             },
                             onLongClick = if (vpnState == VpnState.DISCONNECTED && !isTesting) {
-                                {
-                                    onStartVpn { viewModel.startHomeSpeedTest() }
-                                }
+                                viewModel::startHomeSpeedTest
                             } else {
                                 null
                             },
@@ -296,6 +295,9 @@ internal fun MainScreen(
                             clickActionLabel = "连接当前节点",
                             longClickActionLabel = "主页按钮测速"
                         )
+                        if (vpnState == VpnState.PREPARING || vpnState == VpnState.CONNECTING) {
+                            TextButton(onClick = viewModel::cancelConnection) { Text("取消连接") }
+                        }
 
                         if (homeModuleSettings.showSelectedGroup || homeModuleSettings.showSelectedNode) {
                             HomeSelectionCard(

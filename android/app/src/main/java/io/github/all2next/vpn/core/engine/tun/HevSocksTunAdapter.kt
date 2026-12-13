@@ -34,12 +34,13 @@ internal class HevSocksTunAdapter : TunAdapter {
         ipFamilySettings: IpFamilyRoutingSettings,
         onFailure: (String) -> Unit
     ): TunAdapterSession {
+        currentCoroutineContext().ensureActive()
         tunProvider.openTun(HevSocksTunConfig.tunnel(ipFamilySettings))
         return try {
             HevNativeSession(context, tunProvider, onFailure)
                 .start(HevSocksTunConfig.render(endpoint))
         } catch (error: Throwable) {
-            tunProvider.closeTun()
+            runCatching { tunProvider.closeTun() }.onFailure(error::addSuppressed)
             throw error
         }
     }
@@ -64,8 +65,9 @@ private class HevNativeSession(
     private var configFile: File? = null
     @Volatile private var total: CoreTraffic? = null
 
-    suspend fun start(config: String): HevNativeSession = withContext(Dispatchers.IO) {
-        try {
+    suspend fun start(config: String): HevNativeSession = try {
+        withContext(Dispatchers.IO) {
+            ensureActive()
             server = LocalServerSocket(socketName)
             scope.launch {
                 while (isActive && !stopped.get()) {
@@ -82,6 +84,7 @@ private class HevNativeSession(
             file.writeText(config, Charsets.UTF_8)
             val executable = File(context.applicationInfo.nativeLibraryDir, "libhev.so")
             check(executable.isFile) { "未找到 HEV 原生运行器" }
+            ensureActive()
             val started = ProcessBuilder(executable.absolutePath,
                 "--config", file.absolutePath,
                 "--control", "@$socketName",
@@ -109,19 +112,22 @@ private class HevNativeSession(
                 }
                 val exitCode = runCatching { started.exitValue() }.getOrDefault(-1)
                 ready.completeExceptionally(IllegalStateException("HEV 启动失败 ($exitCode)"))
-                if (!stopped.get()) notifyFailure(
-                    if (readError == null) "HEV 意外退出 ($exitCode)"
-                    else "HEV 输出通道已关闭 (${readError.javaClass.simpleName})"
-                )
+                if (!stopped.get()) {
+                    val reason = readError?.javaClass?.simpleName ?: "process exit"
+                    Log.w("HevNativeSession", "HEV stopped unexpectedly ($exitCode, $reason)")
+                    notifyFailure("HEV 意外退出 ($exitCode)")
+                }
             }
             withTimeout(15_000) { ready.await() }
             check(started.isRunningCompat) { "HEV 在就绪后退出" }
             file.delete()
             this@HevNativeSession
-        } catch (error: Throwable) {
-            close()
-            throw error
         }
+    } catch (error: Throwable) {
+        withContext(NonCancellable + Dispatchers.IO) {
+            runCatching { close() }.onFailure(error::addSuppressed)
+        }
+        throw error
     }
 
     private fun serve(socket: LocalSocket) {

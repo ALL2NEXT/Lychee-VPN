@@ -113,12 +113,13 @@ internal class NodeSelectionPreferences(
     }
 
     /** 分组和旧筛选字段一次保存，避免观察者读到混合状态。 */
-    suspend fun setSelectedNodeGroup(group: NodeGroupKey) {
+    suspend fun setSelectedNodeGroup(group: NodeGroupKey, nodeId: String? = null) {
         store.edit { preferences ->
             if (preferences[SELECTED_NODE_GROUP_ID] != group.value) {
                 preferences.remove(SELECTED_NODE_ID)
             }
             preferences[SELECTED_NODE_GROUP_ID] = group.value
+            if (nodeId != null) preferences[SELECTED_NODE_ID] = nodeId
             when (group) {
                 is NodeGroupKey.Subscription -> {
                     preferences[SELECTED_SUBSCRIPTION_SOURCE_ID] = group.sourceId

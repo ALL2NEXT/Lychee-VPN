@@ -6,6 +6,8 @@ import io.github.all2next.vpn.core.network.socks.SocksCredentials
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import io.github.all2next.vpn.core.engine.tun.HevSocksTunAdapter
 import io.github.all2next.vpn.shared.model.Node
@@ -73,11 +75,13 @@ internal class VpnSessionFactory(
         host: AndroidVpnHost,
         onFailure: (String) -> Unit
     ): CoreSession {
+        currentCoroutineContext().ensureActive()
         prepared.releasePortForBinding()
         val coreTun = prepared.core.coreTun != null
         val core = prepared.backend.start(context, scope, prepared.core, host.takeIf { coreTun }, onFailure)
         if (coreTun) return core
         return try {
+            currentCoroutineContext().ensureActive()
             val adapter = dataPlane.start(
                 context,
                 host,
@@ -87,7 +91,7 @@ internal class VpnSessionFactory(
             )
             combineCoreSession(core, adapter)
         } catch (error: Throwable) {
-            core.close()
+            runCatching { core.close() }.onFailure(error::addSuppressed)
             throw error
         }
     }

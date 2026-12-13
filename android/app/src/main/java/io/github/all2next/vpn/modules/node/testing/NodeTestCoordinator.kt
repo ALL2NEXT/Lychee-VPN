@@ -270,6 +270,7 @@ internal class NodeTestCoordinator(
             try {
                 val allNodes = currentNodeListSnapshot()
                 if (allNodes.isEmpty()) {
+                    onConnectDefault()
                     return@launch
                 }
 
@@ -492,11 +493,10 @@ internal class NodeTestCoordinator(
                     _unlockTestState.value = storedResults?.unlockTests
                         ?: UnlockTestUiState()
                 }
-                selection.setSelectedNodeId(bestNode.id)
                 Log.i(
                     "NodeTestCoordinator",
                     "Speed test filters retained ${eligibleNodes.size} routes; " +
-                        "selected ${bestNode.getDisplayName()}"
+                        "requesting a connection for the best route"
                 )
                 onConnectBest(bestNode)
             } catch (cancelled: CancellationException) {

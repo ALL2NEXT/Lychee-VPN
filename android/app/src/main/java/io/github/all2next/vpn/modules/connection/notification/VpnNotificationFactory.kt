@@ -37,6 +37,7 @@ internal class VpnNotificationFactory(
         nodeName: String,
         nodeGroupName: String?,
         proxyMode: ProxyMode,
+        requestId: Long,
         trafficRate: RuntimeTrafficRate? = null,
     ): Notification {
         val contentIntent = PendingIntent.getActivity(
@@ -48,11 +49,11 @@ internal class VpnNotificationFactory(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val targetProxyMode = proxyMode.opposite()
-        val switchModeIntent = serviceAction(3, VpnServiceIntent.ACTION_SET_PROXY_MODE) {
+        val switchModeIntent = serviceAction(3, VpnServiceIntent.ACTION_SET_PROXY_MODE, requestId) {
             putExtra(VpnServiceIntent.EXTRA_PROXY_MODE, targetProxyMode.name)
         }
-        val stopIntent = serviceAction(1, VpnServiceIntent.ACTION_STOP)
-        val restartIntent = serviceAction(2, VpnServiceIntent.ACTION_RESTART)
+        val stopIntent = serviceAction(1, VpnServiceIntent.ACTION_STOP, requestId)
+        val restartIntent = serviceAction(2, VpnServiceIntent.ACTION_RESTART, requestId)
         val detailLines = listOfNotNull(
             nodeGroupName?.trim()?.takeIf(String::isNotEmpty)?.let { "订阅组：$it" },
             "分流规则：${proxyMode.notificationLabel()}"
@@ -82,10 +83,11 @@ internal class VpnNotificationFactory(
         nodeName: String,
         nodeGroupName: String?,
         proxyMode: ProxyMode,
+        requestId: Long,
         trafficRate: RuntimeTrafficRate?
     ) {
         service.getSystemService(NotificationManager::class.java)
-            .notify(AppConfig.NOTIFICATION_ID, build(nodeName, nodeGroupName, proxyMode, trafficRate))
+            .notify(AppConfig.NOTIFICATION_ID, build(nodeName, nodeGroupName, proxyMode, requestId, trafficRate))
     }
 
     private fun RuntimeTrafficRate.toNotificationText(): String =
@@ -106,6 +108,7 @@ internal class VpnNotificationFactory(
     private fun serviceAction(
         requestCode: Int,
         action: String,
+        requestId: Long,
         configure: Intent.() -> Unit = {}
     ): PendingIntent =
         PendingIntent.getService(
@@ -113,6 +116,7 @@ internal class VpnNotificationFactory(
             requestCode,
             Intent(service, service.javaClass).apply {
                 this.action = action
+                putExtra(VpnServiceIntent.EXTRA_REQUEST_ID, requestId)
                 configure()
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

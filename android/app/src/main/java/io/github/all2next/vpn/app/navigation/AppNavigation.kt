@@ -9,8 +9,15 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -48,6 +56,7 @@ import io.github.all2next.vpn.modules.routing.inbound.ui.PerAppInboundViewModel
 import io.github.all2next.vpn.modules.routing.ui.CoreRoutingScreen
 import io.github.all2next.vpn.modules.routing.ui.DnsSettingsScreen
 import io.github.all2next.vpn.modules.connection.ui.FailoverSettingsScreen
+import io.github.all2next.vpn.modules.connection.api.ConnectionProblem
 import io.github.all2next.vpn.modules.connection.ui.HysteriaBandwidthSettingsContent
 import io.github.all2next.vpn.modules.connection.ui.LanSharingScreen
 import io.github.all2next.vpn.modules.connection.ui.VpnInboundSettingsContent
@@ -69,9 +78,8 @@ import kotlinx.coroutines.flow.map
 @Composable
 internal fun AppNavigation(
     activity: ComponentActivity,
-    requestVpnPermission: (() -> Unit) -> Unit
+    client: ClientViewModel
 ) {
-    val client: ClientViewModel = viewModel()
     val home: HomeViewModel = viewModel { client.createHomeViewModel() }
     val grouping = remember(client) {
         NodeGroupingScreenState(
@@ -249,6 +257,30 @@ internal fun AppNavigation(
                         var selectedGroupDetailRequest by remember {
                             mutableStateOf<NodeGroupingDetailRequest?>(null)
                         }
+                        val connectionFeedback by client.connection.feedback.collectAsStateWithLifecycle()
+                        val connectionSnackbar = remember { SnackbarHostState() }
+                        LaunchedEffect(connectionFeedback) {
+                            val feedback = connectionFeedback ?: return@LaunchedEffect
+                            val action = when (feedback.problem) {
+                                ConnectionProblem.NO_NODES -> "订阅管理"
+                                ConnectionProblem.CANCELLED -> null
+                                else -> "重试"
+                            }
+                            val result = connectionSnackbar.showSnackbar(
+                                message = feedback.problem.message,
+                                actionLabel = action,
+                                duration = if (action == null) SnackbarDuration.Short else SnackbarDuration.Long
+                            )
+                            if (result == SnackbarResult.ActionPerformed) {
+                                if (feedback.problem == ConnectionProblem.NO_NODES) {
+                                    selectedGroupDetailRequest = null
+                                    selectedDestination = HomeDestination.SUBSCRIPTION_GROUPING
+                                } else {
+                                    client.connection.retryConnection(feedback)
+                                }
+                            }
+                            client.connection.dismissFeedback(feedback)
+                        }
                         var navigationModalVisible by remember { mutableStateOf(false) }
                         val onBottomNavigationDestinationSelected:
                             (HomeDestination) -> Unit = { destination ->
@@ -268,9 +300,6 @@ internal fun AppNavigation(
                                 when (selectedDestination) {
                                     HomeDestination.HOME -> MainScreen(
                                         viewModel = home,
-                                        onStartVpn = { action ->
-                                            requestVpnPermission(action)
-                                        },
                                         onOpenNetworkSettings = {
                                             navigateTo(AppRoute.NETWORK_SETTINGS)
                                         },
@@ -341,9 +370,7 @@ internal fun AppNavigation(
                                             },
                                             onNodeSelected = { node, group ->
                                                 selectedDestination = HomeDestination.HOME
-                                                requestVpnPermission {
-                                                    client.connection.selectAndConnectNode(node, group)
-                                                }
+                                                client.connection.selectAndConnectNode(node, group)
                                             },
                                             onCreateSubscriptionGroup = { input, onComplete ->
                                                 createSubscriptionGroup(input, onComplete)
@@ -416,6 +443,12 @@ internal fun AppNavigation(
                                     }
                                 }
                             }
+                            SnackbarHost(
+                                hostState = connectionSnackbar,
+                                modifier = Modifier.fillMaxSize()
+                                    .padding(bottom = LocalHomeNavigationContentBottomPadding.current)
+                                    .wrapContentSize(Alignment.BottomCenter)
+                            )
                         }
                     }
 

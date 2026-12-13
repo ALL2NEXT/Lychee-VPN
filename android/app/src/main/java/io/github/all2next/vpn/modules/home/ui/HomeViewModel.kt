@@ -101,12 +101,19 @@ internal class HomeViewModel(
 
     fun clearCellularWarning() = connection.clearCellularWarning()
 
-    fun toggleVpn() = connection.toggleVpn()
+    fun connect() = connection.connect()
+    fun disconnect() = connection.disconnect()
+    fun cancelConnection() = connection.cancelConnection()
 
     fun startCurrentNodeDataTest(stages: List<SpeedTestStage>) = tests.startCurrentNodeDataTest(stages)
 
-    fun startHomeSpeedTest() =
-        tests.startHomeSpeedTest(connection::startSelectedOrFirstConnection, connection::connectTestWinner)
+    fun startHomeSpeedTest() {
+        val revision = connection.connectionRevision
+        tests.startHomeSpeedTest(
+            onConnectDefault = { connection.connectTestWinner(null, revision) },
+            onConnectBest = { connection.connectTestWinner(it, revision) }
+        )
+    }
 
     fun forceCancelAllTests() = tests.cancelTests(connection::cancelHysteriaBandwidthAdaptation)
 

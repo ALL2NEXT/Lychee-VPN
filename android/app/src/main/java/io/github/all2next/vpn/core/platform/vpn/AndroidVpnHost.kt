@@ -55,6 +55,8 @@ internal interface TunProvider {
     fun closeTun()
 }
 
+internal class VpnInterfaceException(cause: RuntimeException) : IllegalStateException(cause)
+
 internal fun TunProvider.sendTunDescriptor(socket: LocalSocket) {
     socket.setFileDescriptorsForSend(arrayOf(tunDescriptor()))
     try {
@@ -124,11 +126,10 @@ internal class AndroidVpnHost(
 
     private fun setDefaultNetwork(network: Network?) {
         if (network == currentNetwork) return
-        val hadPreviousNetwork = currentNetwork != null
         currentNetwork = network
-        if (hadPreviousNetwork) onNetworkChanged()
         applyUnderlyingNetwork()
         publishInterface()
+        onNetworkChanged()
         if (network?.let { connectivity.getNetworkCapabilities(it) }
                 ?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true) onCellular()
     }
@@ -146,7 +147,7 @@ internal class AndroidVpnHost(
         onInterfaceChanged?.invoke(name, index)
     }
 
-    @Synchronized override fun openTun(spec: TunnelSpec): Int {
+    @Synchronized override fun openTun(spec: TunnelSpec): Int = try {
         check(!closed && tun == null) { "TUN is already owned by another session" }
         require(spec.addresses.isNotEmpty() && spec.routes.isNotEmpty()) {
             "TUN addresses and routes must not be empty"
@@ -162,7 +163,9 @@ internal class AndroidVpnHost(
         configurePerAppInbound(builder)
         tun = builder.establish() ?: error("系统未授予 VPN 接口")
         applyUnderlyingNetwork()
-        return tun!!.fd
+        tun!!.fd
+    } catch (error: RuntimeException) {
+        throw VpnInterfaceException(error)
     }
 
     private fun configurePerAppInbound(builder: VpnService.Builder) {

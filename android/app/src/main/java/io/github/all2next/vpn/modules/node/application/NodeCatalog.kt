@@ -280,7 +280,7 @@ internal class NodeCatalog(
         }
     }
 
-    suspend fun currentNodeListSnapshot(): List<Node> = withContext(Dispatchers.Default) {
+    suspend fun currentNodeListSnapshot(includePersonalWhenUngrouped: Boolean = false): List<Node> = withContext(Dispatchers.Default) {
         val selectedGroup = pendingSelectedNodeGroup.value
             ?: NodeGroupKey.parse(preferences.selectedNodeGroupId.first())
             ?: run {
@@ -298,7 +298,7 @@ internal class NodeCatalog(
             is NodeGroupKey.Subscription -> repository.forOfficialSource(selectedGroup.sourceId)
                 .first()
             is NodeGroupKey.Imported -> repository.forPersonalGroup(selectedGroup.groupId).first()
-            null -> repository.official.first()
+            null -> if (includePersonalWhenUngrouped) repository.all.first() else repository.official.first()
         }
         sortNodesForList(
             WarehouseGroupingCountryResolver.filter(
@@ -314,25 +314,18 @@ internal class NodeCatalog(
         _isInitialized.value = true
     }
 
-    override fun selectNodeGroupAndThen(group: NodeGroupKey, action: suspend () -> Unit) {
-        pendingSelectedNodeGroup.value = group
-        scope.launch {
-            persistSelectedNodeGroup(group)
-            action()
-        }
-    }
-
     override suspend fun selectedNodeForConnection(): Node? {
         val selectedId = preferences.selectedNodeId.first()
-        val candidates = currentNodeListSnapshot()
+        val candidates = currentNodeListSnapshot(includePersonalWhenUngrouped = true)
         return selectedId
             ?.let { repository.findById(it) }
             ?.takeIf { candidate -> candidates.any { it.id == candidate.id } }
-            ?: candidates.firstOrNull()
+            ?: candidates.firstOrNull { it.isAvailable }
     }
 
-    override suspend fun saveSelectedNode(nodeId: String) {
-        preferences.setSelectedNodeId(nodeId)
+    override suspend fun saveSelectedNode(nodeId: String, group: NodeGroupKey?) {
+        if (group == null) preferences.setSelectedNodeId(nodeId)
+        else preferences.setSelectedNodeGroup(group, nodeId)
     }
 
     override suspend fun chooseImportedSource(groupId: String) {

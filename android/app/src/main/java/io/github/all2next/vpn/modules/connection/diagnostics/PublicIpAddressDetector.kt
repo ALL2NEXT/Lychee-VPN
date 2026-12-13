@@ -1,25 +1,36 @@
 package io.github.all2next.vpn.modules.connection.diagnostics
 
+import android.net.Network
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import io.github.all2next.vpn.modules.connection.api.IpAddressProbeResult
 import io.github.all2next.vpn.shared.model.IpAddressProbeSource
 import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 import io.github.all2next.vpn.core.network.socks.Socks5HttpProbe
 import okhttp3.OkHttpClient
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Dns
 import io.github.all2next.vpn.core.network.NetworkClient
 import okhttp3.Request
+import okhttp3.Response
+import java.io.IOException
 import java.net.Inet6Address
 import java.net.InetAddress
+import java.net.Proxy
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
 
 internal data class PublicIpAddressLookup(
     val ipv4Results: List<IpAddressProbeResult>,
-    val ipv6Results: List<IpAddressProbeResult>
+    val ipv6Results: List<IpAddressProbeResult>,
+    val timedOut: Boolean
 )
 
 /** 并发请求多个 IPv4、IPv6 回显服务，供设置页汇总出口地址。 */
@@ -37,11 +48,13 @@ internal object PublicIpAddressDetector {
 
     private val baseClient = NetworkClient.withUserAgent(OkHttpClient.Builder()).build()
 
-    /** VPN 在线时经当前会话的 SOCKS 入站探测，否则使用手机当前网络直连。 */
+    /** Direct probes use the DNS and sockets of the same non-VPN network. */
     suspend fun detect(
-        socksEndpoint: LocalSocksEndpoint?,
-        settings: IpAddressTestSettings
+        settings: IpAddressTestSettings,
+        socksEndpoint: LocalSocksEndpoint? = null,
+        network: Network? = null
     ): PublicIpAddressLookup = coroutineScope {
+        require((socksEndpoint == null) != (network == null))
         val normalized = settings.normalized()
         val sources = normalized.enabledProbeSources.sortedBy { it.ordinal }
         val endpoints = buildList {
@@ -58,15 +71,28 @@ internal object PublicIpAddressDetector {
             .connectTimeout(timeoutSeconds, TimeUnit.SECONDS)
             .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
             .callTimeout(timeoutSeconds, TimeUnit.SECONDS)
+            .apply {
+                if (network != null) {
+                    socketFactory(network.socketFactory)
+                    dns(object : Dns {
+                        override fun lookup(hostname: String): List<InetAddress> = network.getAllByName(hostname).toList()
+                    })
+                    proxy(Proxy.NO_PROXY)
+                }
+            }
             .build()
         val results = endpoints.map { probe ->
             async(Dispatchers.IO) {
-                probe to queryAddress(probe, socksEndpoint, client, timeoutMs)
+                probe to withTimeoutOrNull(timeoutMs) { queryAddress(probe, socksEndpoint, client, timeoutMs) }
             }
         }.awaitAll()
+        val completed = results.map { (probe, result) ->
+            probe to (result ?: IpAddressProbeResult(probe.source.displayName, null))
+        }
         PublicIpAddressLookup(
-            ipv4Results = results.filterNot { (probe, _) -> probe.isIpv6 }.map { it.second },
-            ipv6Results = results.filter { (probe, _) -> probe.isIpv6 }.map { it.second }
+            ipv4Results = completed.filterNot { (probe, _) -> probe.isIpv6 }.map { it.second },
+            ipv6Results = completed.filter { (probe, _) -> probe.isIpv6 }.map { it.second },
+            timedOut = results.any { (_, result) -> result == null }
         )
     }
 
@@ -88,7 +114,7 @@ internal object PublicIpAddressDetector {
         }
     }
 
-    private fun queryAddress(
+    private suspend fun queryAddress(
         probe: ProbeEndpoint,
         endpoint: LocalSocksEndpoint?,
         client: OkHttpClient,
@@ -106,9 +132,7 @@ internal object PublicIpAddressDetector {
                 response.body.takeIf { response.statusCode == 200 }
             } else {
                 val request = Request.Builder().url(probe.url).get().build()
-                client.newCall(request).execute().use { response ->
-                    if (response.isSuccessful) response.body?.string() else null
-                }
+                client.newCall(request).readAddress()
             }
             val parsed = value?.trim()?.let { parseAddress(it, probe.isIpv6) }
             IpAddressProbeResult(probe.source.displayName, parsed?.display, parsed?.normalized)
@@ -117,6 +141,20 @@ internal object PublicIpAddressDetector {
         } catch (_: Exception) {
             IpAddressProbeResult(probe.source.displayName, null)
         }
+    }
+
+    private suspend fun Call.readAddress(): String? = suspendCancellableCoroutine { continuation ->
+        continuation.invokeOnCancellation { cancel() }
+        enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) = continuation.resume(null)
+
+            override fun onResponse(call: Call, response: Response) {
+                val address = response.use {
+                    if (it.isSuccessful) runCatching { it.body?.string() }.getOrNull() else null
+                }
+                continuation.resume(address)
+            }
+        })
     }
 
     /** 校验响应地址族并生成去重键，避免把探针响应当作任意主机名解析。 */

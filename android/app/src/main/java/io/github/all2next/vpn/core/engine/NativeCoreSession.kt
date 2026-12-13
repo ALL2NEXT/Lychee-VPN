@@ -10,8 +10,10 @@ import com.google.gson.JsonParser
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -62,8 +64,9 @@ internal class NativeCoreSession(
         config: String,
         tunProvider: TunProvider? = null,
         tunnel: TunnelSpec? = null
-    ): NativeCoreSession = withContext(Dispatchers.IO) {
-        try {
+    ): NativeCoreSession = try {
+        withContext(Dispatchers.IO) {
+            ensureActive()
             require((tunProvider == null) == (tunnel == null))
             if (tunnel != null) {
                 checkNotNull(tunProvider).openTun(tunnel)
@@ -102,6 +105,7 @@ internal class NativeCoreSession(
                 processBuilder.environment()["XRAY_LOCATION_ASSET"] =
                     RoutingAssetsRepository.assetDirectory(context).absolutePath
             }
+            ensureActive()
             val started = processBuilder.start()
             process = started
             scope.launch {
@@ -113,8 +117,7 @@ internal class NativeCoreSession(
                         "tun-traffic" -> runtimeTun.record(event)
                         "outbound" -> selectedOutboundTag = event.get("tag")?.asString
                         "error" -> {
-                            val message = event.get("message")?.asString.orEmpty()
-                            Log.e(TAG, "$processLabel runner startup failed: $message")
+                            Log.e(TAG, "$processLabel runner reported a startup error")
                             ready.completeExceptionally(
                                 IllegalStateException("$processLabel 原生运行器启动失败")
                             )
@@ -125,19 +128,22 @@ internal class NativeCoreSession(
                 ready.completeExceptionally(
                     IllegalStateException("$processLabel 原生运行器启动失败 ($exitCode)")
                 )
-                if (!stopped.get()) notifyFailure(
-                    if (readError == null) "$processLabel 意外退出 ($exitCode)"
-                    else "$processLabel 输出通道已关闭 (${readError.javaClass.simpleName})"
-                )
+                if (!stopped.get()) {
+                    val reason = readError?.javaClass?.simpleName ?: "process exit"
+                    Log.w(TAG, "$processLabel stopped unexpectedly ($exitCode, $reason)")
+                    notifyFailure("$processLabel 意外退出 ($exitCode)")
+                }
             }
             withTimeout(15_000) { ready.await() }
             check(started.isRunningCompat) { "$processLabel 在就绪后退出" }
             file.delete()
             this@NativeCoreSession
-        } catch (error: Throwable) {
-            close()
-            throw error
         }
+    } catch (error: Throwable) {
+        withContext(NonCancellable + Dispatchers.IO) {
+            runCatching { close() }.onFailure(error::addSuppressed)
+        }
+        throw error
     }
 
     private fun serve(socket: LocalSocket) {

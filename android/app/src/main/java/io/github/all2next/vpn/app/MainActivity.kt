@@ -5,37 +5,48 @@ import android.app.Activity
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
-import android.widget.Toast
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import io.github.all2next.vpn.app.composition.ClientViewModel
 import io.github.all2next.vpn.app.navigation.AppNavigation
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.core.platform.security.NativeSecurityDetector
+import io.github.all2next.vpn.modules.connection.api.ConnectionProblem
+import io.github.all2next.vpn.shared.model.VpnState
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
-    private var pendingVpnAction: (() -> Unit)? = null
+    private val client: ClientViewModel by viewModels()
+    private var launchedVpnPermission: Long? = null
 
     private val vpnPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            pendingVpnAction?.invoke()
-        } else {
-            Toast.makeText(this, "VPN 权限被拒绝", Toast.LENGTH_SHORT).show()
+        val id = launchedVpnPermission
+        launchedVpnPermission = null
+        if (id != null) {
+            val problem = ConnectionProblem.PERMISSION_DENIED.takeIf { result.resultCode != Activity.RESULT_OK }
+            client.connection.resolveVpnPermission(id, problem)
         }
-        pendingVpnAction = null
+        requestPendingVpnPermission()
     }
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { _ -> continueVpnPermission() }
+    ) { _ -> }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,32 +54,53 @@ class MainActivity : ComponentActivity() {
         AppConfig.initialize(this)
         configureEdgeToEdge()
 
-        setContent { AppNavigation(this, ::requestVpnPermission) }
-    }
-
-    private fun requestVpnPermission(action: () -> Unit) {
-        pendingVpnAction = action
-        if (
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            return
+        launchedVpnPermission = savedInstanceState?.takeIf { it.containsKey(VPN_PERMISSION_REQUEST) }
+            ?.getLong(VPN_PERMISSION_REQUEST)
+        setContent { AppNavigation(this, client) }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                client.connection.refreshOriginalIp()
+                launch { client.connection.permissionRequest.collect { requestPendingVpnPermission() } }
+                launch { client.connection.vpnState.collect { if (it == VpnState.CONNECTED) offerNotifications() } }
+            }
         }
-        continueVpnPermission()
     }
 
-    private fun continueVpnPermission() {
-        val action = pendingVpnAction ?: return
-        val intent = android.net.VpnService.prepare(this)
-        if (intent != null) {
-            vpnPermissionLauncher.launch(intent)
-        } else {
-            action()
-            pendingVpnAction = null
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        launchedVpnPermission?.let { outState.putLong(VPN_PERMISSION_REQUEST, it) }
+    }
+
+    private fun requestPendingVpnPermission() {
+        if (launchedVpnPermission != null || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        val id = client.connection.permissionRequest.value ?: return
+        try {
+            val intent = VpnService.prepare(this)
+            if (intent == null) {
+                client.connection.resolveVpnPermission(id, null)
+            } else {
+                launchedVpnPermission = id
+                vpnPermissionLauncher.launch(intent)
+            }
+        } catch (error: RuntimeException) {
+            launchedVpnPermission = null
+            Log.w("MainActivity", "VPN permission unavailable (${error.javaClass.simpleName})")
+            client.connection.resolveVpnPermission(id, ConnectionProblem.VPN_INIT_FAILED)
+        }
+    }
+
+    private fun offerNotifications() {
+        if (client.connection.vpnState.value != VpnState.CONNECTED ||
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        ) return
+        val preferences = getPreferences(MODE_PRIVATE)
+        if (preferences.getBoolean(NOTIFICATION_PERMISSION_OFFERED, false)) return
+        preferences.edit().putBoolean(NOTIFICATION_PERMISSION_OFFERED, true).apply()
+        try {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } catch (error: RuntimeException) {
+            Log.w("MainActivity", "Notification permission unavailable (${error.javaClass.simpleName})")
         }
     }
 
@@ -84,5 +116,10 @@ class MainActivity : ComponentActivity() {
             Configuration.UI_MODE_NIGHT_YES
         insetsController.isAppearanceLightStatusBars = !isDarkTheme
         insetsController.isAppearanceLightNavigationBars = !isDarkTheme
+    }
+
+    private companion object {
+        const val VPN_PERMISSION_REQUEST = "vpnPermissionRequest"
+        const val NOTIFICATION_PERMISSION_OFFERED = "notificationPermissionOffered"
     }
 }

@@ -23,17 +23,21 @@ internal class CoreSessionController {
     suspend fun replace(ticket: Long, start: suspend () -> CoreSession): CoreSession = mutex.withLock {
         checkCurrent(ticket)
         closeCurrent()
-        // Keep ownership observable if cancellation races the return from a native start.
-        val session = withContext(NonCancellable) { start() }
-        try { currentCoroutineContext().ensureActive() } catch (cancelled: CancellationException) {
-            session.close()
+        val session = start()
+        running = session
+        try {
+            currentCoroutineContext().ensureActive()
+            checkCurrent(ticket)
+        } catch (cancelled: CancellationException) {
+            withContext(NonCancellable) {
+                try {
+                    closeCurrent()
+                } catch (error: Exception) {
+                    cancelled.addSuppressed(error)
+                }
+            }
             throw cancelled
         }
-        if (!isCurrent(ticket)) {
-            withContext(NonCancellable) { session.close() }
-            throw CancellationException("连接请求已被替换")
-        }
-        running = session
         session
     }
 
