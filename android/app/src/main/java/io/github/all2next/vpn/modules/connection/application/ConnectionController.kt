@@ -214,6 +214,7 @@ internal class ConnectionController(
     override fun retryConnection(feedback: ConnectionFeedback) = requests.retry(feedback)
     override fun dismissFeedback(feedback: ConnectionFeedback) = lifecycle.dismiss(feedback)
     override fun resolveVpnPermission(id: Long, problem: ConnectionProblem?) = requests.permissionResolved(id, problem)
+    override fun refreshExit() = ipDetection.refreshExit()
     override fun refreshOriginalIp() = ipDetection.refreshBeforeConnection()
 
     override fun selectAndConnectNode(node: Node, group: NodeGroupKey) = requests.selectNode(node, group)

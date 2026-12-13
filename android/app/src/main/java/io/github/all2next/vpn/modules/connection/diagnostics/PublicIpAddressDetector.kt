@@ -43,7 +43,8 @@ internal object PublicIpAddressDetector {
 
     private data class ParsedAddress(
         val display: String,
-        val normalized: String
+        val normalized: String,
+        val bytes: ByteArray
     )
 
     private val baseClient = NetworkClient.withUserAgent(OkHttpClient.Builder()).build()
@@ -135,7 +136,10 @@ internal object PublicIpAddressDetector {
                 client.newCall(request).readAddress()
             }
             val parsed = value?.trim()?.let { parseAddress(it, probe.isIpv6) }
-            IpAddressProbeResult(probe.source.displayName, parsed?.display, parsed?.normalized)
+            IpAddressProbeResult(
+                probe.source.displayName, parsed?.display, parsed?.normalized,
+                parsed?.let { CloudflareRanges.contains(it.bytes) }
+            )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -166,7 +170,7 @@ internal object PublicIpAddressDetector {
             val normalized = address.address.joinToString(separator = "") { byte ->
                 "%02x".format(byte.toInt() and 0xff)
             }
-            return ParsedAddress(value, normalized)
+            return ParsedAddress(value, normalized, address.address)
         }
 
         val octets = value.split('.')
@@ -175,6 +179,6 @@ internal object PublicIpAddressDetector {
             }
         ) return null
         val normalized = octets.joinToString(".") { it.toInt().toString() }
-        return ParsedAddress(value, normalized)
+        return ParsedAddress(value, normalized, ByteArray(4) { octets[it].toInt().toByte() })
     }
 }

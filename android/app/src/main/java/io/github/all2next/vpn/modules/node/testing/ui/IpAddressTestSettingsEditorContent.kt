@@ -38,6 +38,12 @@ internal fun IpAddressTestSettingsEditorContent(
         modifier = modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
+        SettingsListSectionHeader("出口检测")
+        Text(
+            "每次检测同时显示出口 IP、所属地区和 CDN 检测结果。CDN 检测仅匹配本地 Cloudflare（CF）网段，未命中不排除其他 CDN。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         SettingsListSectionHeader("地址类型")
         SettingsListSwitchRow(
             icon = Icons.Outlined.Public,

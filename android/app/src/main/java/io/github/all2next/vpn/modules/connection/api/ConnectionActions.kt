@@ -43,6 +43,7 @@ internal interface ConnectionActions {
     fun dismissFeedback(feedback: ConnectionFeedback)
     fun resolveVpnPermission(id: Long, problem: ConnectionProblem?)
     fun refreshOriginalIp()
+    fun refreshExit()
     fun selectAndConnectNode(node: Node, group: NodeGroupKey)
     fun connectTestWinner(node: Node, expectedRevision: Long)
     fun setProxyMode(mode: ProxyMode)

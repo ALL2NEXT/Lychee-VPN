@@ -144,7 +144,7 @@ internal fun HomeTestsCard(
         ipTestState.items.count { it.state == UnlockTestState.UNLOCKED }.toString() +
             "/" + ipTestState.items.size
     }
-    if (displayStages.isNotEmpty()) {
+    if (displayStages.isNotEmpty() || showExit) {
         Row(
             modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -167,7 +167,7 @@ internal fun HomeTestsCard(
             }
             if (ipStages.isNotEmpty() || showExit) {
                 QualityPanel("IP 质量", Modifier.weight(1f), canStart,
-                    if (ipStages.isEmpty()) null else ({ viewModel.startCurrentNodeDataTest(ipStages) })
+                    { viewModel.startCurrentNodeDataTest(ipStages, includeExit = showExit) }
                 ) {
                     if (SpeedTestStage.IP_QUALITY in ipStages) {
                         QualityMetric("解锁", if (isUnlockTesting) "检测中" else unlockSummary, MaterialTheme.colorScheme.primary) {
@@ -177,18 +177,26 @@ internal fun HomeTestsCard(
                     if (showExit) {
                         val state by viewModel.ipAddressDetectionState.collectAsStateWithLifecycle()
                         val countries by viewModel.ipCountryCodes.collectAsStateWithLifecycle()
-                        val snapshot = state.after
-                        val country = (snapshot.ipv4Results + snapshot.ipv6Results)
-                            .firstNotNullOfOrNull { it.normalizedAddress?.let(countries::get) }
-                        val exit = when {
-                            vpnState != VpnState.CONNECTED -> "未连接"
-                            snapshot.status == IpAddressDetectionStatus.CHECKING -> "检测中"
-                            snapshot.status == IpAddressDetectionStatus.COMPLETE ->
-                                CountryCodeResolver.displayName(country) ?: "地区未知"
-                            snapshot.status == IpAddressDetectionStatus.NOT_CHECKED -> "未测"
+                        val snapshot = if (vpnState == VpnState.CONNECTED) state.after else state.before
+                        val addresses = (snapshot.ipv4Results + snapshot.ipv6Results).filter { it.address != null }
+                        val regions = addresses.mapNotNull { it.normalizedAddress?.let(countries::get) }.distinct()
+                        val placeholder = when (snapshot.status) {
+                            IpAddressDetectionStatus.CHECKING -> "检测中"
+                            IpAddressDetectionStatus.COMPLETE -> null
+                            IpAddressDetectionStatus.NOT_CHECKED -> "未测"
                             else -> "检测失败"
                         }
-                        QualityMetric("出口", exit)
+                        val region = if (regions.size > 1) "多个地区"
+                            else CountryCodeResolver.displayName(regions.firstOrNull()) ?: "地区未知"
+                        val cf = when {
+                            addresses.isEmpty() -> "未知"
+                            addresses.all { it.cloudflare == true } -> "命中"
+                            addresses.any { it.cloudflare == true } -> "部分命中"
+                            addresses.all { it.cloudflare == false } -> "未命中"
+                            else -> "未知"
+                        }
+                        QualityMetric("地区", placeholder ?: region)
+                        QualityMetric("CDN（CF）", placeholder ?: cf)
                     }
                 }
             }

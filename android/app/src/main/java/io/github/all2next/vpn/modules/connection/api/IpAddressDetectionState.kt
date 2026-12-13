@@ -4,7 +4,9 @@ package io.github.all2next.vpn.modules.connection.api
 data class IpAddressProbeResult(
     val source: String,
     val address: String?,
-    val normalizedAddress: String? = address
+    val normalizedAddress: String? = address,
+    /** null 表示没有有效地址或本地网段库不可用。 */
+    val cloudflare: Boolean? = null
 )
 
 enum class IpAddressDetectionStatus {

@@ -268,12 +268,12 @@ internal fun MainScreen(
                                 proxyMode, lanInbound, stackLanControls,
                                 viewModel::setProxyMode, viewModel::setLanInboundProxyMode
                             )
-                            if (!isAutoSelecting && (running || stages.isNotEmpty())) {
+                            if (!isAutoSelecting && (running || stages.isNotEmpty() || showIp)) {
                                 TextButton(
                                     enabled = running || vpnState == VpnState.DISCONNECTED || vpnState == VpnState.CONNECTED,
                                     onClick = {
                                         if (running) viewModel.forceCancelAllTests()
-                                        else viewModel.startCurrentNodeDataTest(stages)
+                                        else viewModel.startCurrentNodeDataTest(stages, includeExit = showIp)
                                     }
                                 ) {
                                     Text(if (running) "停止检测" else "全部检测")

@@ -151,6 +151,9 @@ private fun IpAddressSummaryCell(
                     if (flag != null) Text(flag, fontSize = 14.sp, maxLines = 1)
                     Text(name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (result.cloudflare == true) {
+                        Text("CF", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
                     if (results.size > 1) {
                         Text("+${results.size - 1}", style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary, maxLines = 1)
@@ -192,7 +195,7 @@ private fun IpAddressDetailsDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("${request.family} · ${request.side}") },
+        title = { Text("出口检测 · ${request.family} · ${request.side}") },
         text = {
             Column(
                 modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
@@ -211,7 +214,13 @@ private fun IpAddressDetailsDialog(
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Text(result.address.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                        Text("IP：${result.address.orEmpty()}", style = MaterialTheme.typography.bodyMedium)
+                        val cf = when (result.cloudflare) {
+                            true -> "命中 Cloudflare 网段"
+                            false -> "未命中 Cloudflare 网段"
+                            null -> "网段库不可用"
+                        }
+                        Text("CDN：$cf", style = MaterialTheme.typography.bodyMedium)
                         TextButton(onClick = { clipboard.setText(AnnotatedString(result.address.orEmpty())) }) {
                             Text("复制地址")
                         }

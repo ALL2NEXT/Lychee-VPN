@@ -80,6 +80,15 @@ internal class ConnectionIpDetection(
         }
     }
 
+    fun refreshExit() {
+        if (connection.vpnState.value == VpnState.CONNECTED) {
+            if (afterJob?.isActive != true) startAfterDetection()
+        } else if (canProbeDirectly()) {
+            if (before.snapshot.value.status != IpAddressDetectionStatus.CHECKING) before.clear()
+            refreshBeforeConnection()
+        }
+    }
+
     fun refreshBeforeConnection() {
         val config = settings.value.normalized()
         before.invalidateIfChanged(config)

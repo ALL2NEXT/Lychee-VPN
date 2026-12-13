@@ -484,6 +484,7 @@ private fun IpAddressTestSettingsSummaryCard(
         (if (settings.ipv4Enabled) 1 else 0) +
         settings.enabledProbeSources.size * (if (settings.ipv6Enabled) 1 else 0)
     val summary = buildList {
+        add("IP · 地区 · CDN（CF）")
         add(enabledFamilies)
         add("$enabledProbeCount 个探针")
         add("${settings.timeoutSeconds} 秒超时")
@@ -498,14 +499,14 @@ private fun IpAddressTestSettingsSummaryCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("IP 出口检测", style = MaterialTheme.typography.bodyLarge,
+                Text("出口检测", style = MaterialTheme.typography.bodyLarge,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(summary, style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             }
             IconButton(onClick = onClick) {
-                Icon(Icons.Outlined.Edit, contentDescription = "编辑 IP 出口检测设置")
+                Icon(Icons.Outlined.Edit, contentDescription = "编辑出口检测设置")
             }
         }
     }
