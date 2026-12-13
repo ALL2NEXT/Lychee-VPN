@@ -1,7 +1,6 @@
 package io.github.all2next.vpn.modules.node.testing.ui
 
 import kotlinx.coroutines.flow.StateFlow
-import io.github.all2next.vpn.modules.node.testing.ui.IpAddressTestSettingsEditorContent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -21,20 +20,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material3.Divider
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,14 +38,13 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -64,68 +57,38 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import io.github.all2next.vpn.shared.model.SpeedTestSettings
 import io.github.all2next.vpn.shared.model.SpeedTestStage
-import io.github.all2next.vpn.shared.model.isStageEnabled
 import io.github.all2next.vpn.shared.model.normalizeSpeedTestStageOrder
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SpeedTestSettingsScreen(
-    homeSettingsFlow: StateFlow<SpeedTestSettings>,
-    manualSettingsFlow: StateFlow<SpeedTestSettings>,
+    settingsFlow: StateFlow<SpeedTestSettings>,
     ipAddressSettingsFlow: StateFlow<IpAddressTestSettings>,
-    onHomeSettingsChanged: (SpeedTestSettings) -> Unit,
-    onManualSettingsChanged: (SpeedTestSettings) -> Unit,
+    onSettingsChanged: (SpeedTestSettings) -> Unit,
     onIpAddressSettingsChanged: (IpAddressTestSettings) -> Unit,
     onBack: () -> Unit
 ) {
-    val homeSettings by homeSettingsFlow.collectAsStateWithLifecycle()
-    val manualSettings by manualSettingsFlow.collectAsStateWithLifecycle()
-    val ipAddressTestSettings by ipAddressSettingsFlow.collectAsStateWithLifecycle()
-    val pagerState = rememberPagerState(pageCount = { 2 })
-    val coroutineScope = rememberCoroutineScope()
-
+    val settings by settingsFlow.collectAsStateWithLifecycle()
+    val ipSettings by ipAddressSettingsFlow.collectAsStateWithLifecycle()
+    var editingRules by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = editingRules) { editingRules = false }
     AppScreenScaffold(
-        title = "节点测试",
-        onBack = onBack,
+        title = if (editingRules) "自动优选规则" else "节点测试",
+        onBack = { if (editingRules) editingRules = false else onBack() },
         contentPadding = PaddingValues(0.dp)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            TabRow(selectedTabIndex = pagerState.currentPage) {
-                Tab(
-                    selected = pagerState.currentPage == 0,
-                    onClick = { coroutineScope.launch { pagerState.animateScrollToPage(0) } },
-                    text = { Text("优选测试", maxLines = 1) }
-                )
-                Tab(
-                    selected = pagerState.currentPage == 1,
-                    onClick = { coroutineScope.launch { pagerState.animateScrollToPage(1) } },
-                    text = { Text("手动测试", maxLines = 1) }
-                )
-            }
-
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxWidth().weight(1f)
-            ) { page ->
-                val isHomeTab = page == 0
-                SpeedTestSettingsPage(
-                    settings = if (isHomeTab) homeSettings else manualSettings,
-                    isHomeTab = isHomeTab,
-                    ipAddressTestSettings = ipAddressTestSettings,
-                    onIpAddressTestSettingsChange = onIpAddressSettingsChanged,
-                    onSave = { settings ->
-                        if (isHomeTab) {
-                            onHomeSettingsChanged(settings)
-                        } else {
-                            onManualSettingsChanged(settings)
-                        }
-                    }
-                )
-            }
+        if (editingRules) {
+            AutoSelectionRules(settings, onSettingsChanged)
+        } else {
+            SpeedTestSettingsPage(
+                settings = settings,
+                ipAddressTestSettings = ipSettings,
+                onIpAddressTestSettingsChange = onIpAddressSettingsChanged,
+                onEditRules = { editingRules = true },
+                onSave = onSettingsChanged
+            )
         }
     }
 }
@@ -134,9 +97,9 @@ fun SpeedTestSettingsScreen(
 @Composable
 private fun SpeedTestSettingsPage(
     settings: SpeedTestSettings,
-    isHomeTab: Boolean,
     ipAddressTestSettings: IpAddressTestSettings,
     onIpAddressTestSettingsChange: (IpAddressTestSettings) -> Unit,
+    onEditRules: () -> Unit,
     onSave: (SpeedTestSettings) -> Unit
 ) {
     var editingStage by remember { mutableStateOf<SpeedTestStage?>(null) }
@@ -227,7 +190,7 @@ private fun SpeedTestSettingsPage(
                 ) {
                     // 等待 LazyColumn 完成换位布局，再响应下一次拖动位置变化。
                     predictedDraggedItemTop = if (targetIndex > sourceIndex) {
-                        (targetInfo.offset + targetInfo.size - draggedItemHeight).toFloat()
+                        targetInfo.offset + targetInfo.size - draggedItemHeight
                     } else {
                         targetInfo.offset.toFloat()
                     }
@@ -240,18 +203,6 @@ private fun SpeedTestSettingsPage(
             }
         }
     )
-
-    fun setStageEnabled(stage: SpeedTestStage, enabled: Boolean) {
-        val updatedSettings = when (stage) {
-            SpeedTestStage.TCPING -> currentSettings.copy(tcpingEnabled = enabled)
-            SpeedTestStage.URL_TEST -> currentSettings.copy(urlTestEnabled = enabled)
-            SpeedTestStage.BANDWIDTH -> currentSettings.copy(bandwidthEnabled = enabled)
-            SpeedTestStage.LINK_TYPE -> currentSettings.copy(linkTypeTestEnabled = enabled)
-            SpeedTestStage.IP_QUALITY -> currentSettings.copy(unlockTestsEnabled = enabled)
-        }
-        currentSettings = updatedSettings
-        latestOnSave(updatedSettings)
-    }
 
     LaunchedEffect(isMoveLayoutPending, pendingLayoutIndex, draggedStage) {
         val activeStage = draggedStage
@@ -360,6 +311,29 @@ private fun SpeedTestSettingsPage(
                 contentPadding = PaddingValues(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
+                item(key = "auto-selection-rules") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable(onClick = onEditRules)
+                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("自动优选规则", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "参与优选的测试项、保留数量和线路类型",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(Icons.Outlined.ChevronRight, contentDescription = null)
+                    }
+                    Text(
+                        "共用参数 · 手动测试与自动优选",
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
                 itemsIndexed(
                     items = displayedStages,
                     key = { _, stage -> "stage:${stage.name}" }
@@ -398,9 +372,6 @@ private fun SpeedTestSettingsPage(
                         SpeedTestStageSummaryCard(
                             stage = stage,
                             settings = currentSettings,
-                            isHomeTab = isHomeTab,
-                            enabled = currentSettings.isStageEnabled(stage),
-                            hasSwitch = isHomeTab,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .pointerInput(stage) {
@@ -433,26 +404,29 @@ private fun SpeedTestSettingsPage(
                                     )
                                 },
                             elevation = elevation,
-                            onClick = { editingStage = stage },
-                            onToggle = { enabled -> setStageEnabled(stage, enabled) }
+                            onClick = { editingStage = stage }
                         )
-                        Divider(
+                        HorizontalDivider(
                             modifier = Modifier.padding(horizontal = 12.dp),
                             color = MaterialTheme.colorScheme.outlineVariant
                         )
                     }
                 }
-                if (!isHomeTab) {
-                    item(key = "ip-address-test-settings") {
-                        IpAddressTestSettingsSummaryCard(
-                            settings = ipAddressTestSettings,
-                            onClick = { editingIpAddressSettings = true }
-                        )
-                        Divider(
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant
-                        )
-                    }
+                item(key = "ip-address-test-settings") {
+                    Text(
+                        "首页 IP 检测",
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    IpAddressTestSettingsSummaryCard(
+                        settings = ipAddressTestSettings,
+                        onClick = { editingIpAddressSettings = true }
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant
+                    )
                 }
             }
         } else if (editingIpAddressSettings) {
@@ -460,7 +434,7 @@ private fun SpeedTestSettingsPage(
                 modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp)
             ) {
                 TextButton(onClick = { editingIpAddressSettings = false }) {
-                    Icon(Icons.Outlined.ArrowBack, contentDescription = null)
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null)
                     Text("返回测试项")
                 }
                 IpAddressTestSettingsEditorContent(
@@ -474,13 +448,12 @@ private fun SpeedTestSettingsPage(
                 modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp)
             ) {
                 TextButton(onClick = { editingStage = null }) {
-                    Icon(Icons.Outlined.ArrowBack, contentDescription = null)
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null)
                     Text("返回测试项")
                 }
                 SpeedTestSettingsEditorContent(
                     settings = currentSettings,
                     stage = requireNotNull(selectedStage),
-                    isHomeTab = isHomeTab,
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     onSettingsChange = { updatedSettings ->
                         val settingsWithOrder = updatedSettings.copy(stageOrder = displayedStages)
@@ -520,7 +493,7 @@ private fun IpAddressTestSettingsSummaryCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("6. IP 出口检测", style = MaterialTheme.typography.bodyLarge,
+                Text("IP 出口检测", style = MaterialTheme.typography.bodyLarge,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(summary, style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
@@ -537,33 +510,16 @@ private fun IpAddressTestSettingsSummaryCard(
 private fun SpeedTestStageSummaryCard(
     stage: SpeedTestStage,
     settings: SpeedTestSettings,
-    isHomeTab: Boolean,
-    enabled: Boolean,
-    hasSwitch: Boolean,
     modifier: Modifier = Modifier,
     elevation: androidx.compose.ui.unit.Dp,
-    onClick: () -> Unit,
-    onToggle: (Boolean) -> Unit
+    onClick: () -> Unit
 ) {
     val summary = when (stage) {
         SpeedTestStage.TCPING -> "连接可达性 · ${settings.tcpingTimeoutMs} ms 超时"
         SpeedTestStage.URL_TEST -> "204 URL 连通性 · ${settings.urlTestUrl}"
         SpeedTestStage.BANDWIDTH -> "下载测速 · ${settings.bandwidthTestDurationMs / 1_000f} 秒"
-        SpeedTestStage.LINK_TYPE -> if (isHomeTab) {
-            val acceptedTypes = buildList {
-                if (settings.linkTypeAcceptDirect) add("直连")
-                if (settings.linkTypeAcceptRelay) add("普通中转")
-                if (settings.linkTypeAcceptCdnRelay) add("CDN 中转")
-            }
-            "保留：${acceptedTypes.joinToString().ifBlank { "未选择类型" }}"
-        } else {
-            "检测并记录线路类型"
-        }
-        SpeedTestStage.IP_QUALITY -> if (isHomeTab) {
-            "所选 ${settings.unlockTestIds.size} 项全部支持时保留线路"
-        } else {
-            "检测所选 ${settings.unlockTestIds.size} 项并记录结果"
-        }
+        SpeedTestStage.LINK_TYPE -> "检测并记录线路类型"
+        SpeedTestStage.IP_QUALITY -> "已选择 ${settings.unlockTestIds.size} 项服务"
     }
     Surface(
         modifier = modifier.clickable(onClick = onClick),
@@ -591,24 +547,8 @@ private fun SpeedTestStageSummaryCard(
                 )
 
             }
-            Column(
-                horizontalAlignment = Alignment.End,
-                modifier = Modifier.padding(start = 8.dp)
-            ) {
-                IconButton(onClick = onClick) {
-                    Icon(Icons.Outlined.Edit, contentDescription = "编辑${stage.title}")
-                }
-                if (hasSwitch) {
-                    Switch(
-                        checked = enabled,
-                        onCheckedChange = onToggle,
-                        modifier = Modifier.scale(0.7f),
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = MaterialTheme.colorScheme.onSecondary,
-                            checkedTrackColor = MaterialTheme.colorScheme.secondary
-                        )
-                    )
-                }
+            IconButton(onClick = onClick) {
+                Icon(Icons.Outlined.Edit, contentDescription = "编辑${stage.title}")
             }
         }
     }

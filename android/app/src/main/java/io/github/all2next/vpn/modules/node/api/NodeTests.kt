@@ -17,15 +17,13 @@ internal interface NodeTests {
     val homeTestNode: StateFlow<Node?>
     val lastTestResultSortMode: StateFlow<NodeTestResultSortMode>
     val nodeTestResultDisplaySelection: StateFlow<NodeTestResultDisplaySelection>
-    val homeSpeedTestSettings: StateFlow<SpeedTestSettings>
-    val groupManualSpeedTestSettings: StateFlow<SpeedTestSettings>
+    val speedTestSettings: StateFlow<SpeedTestSettings>
 
     fun startCurrentNodeDataTest(displayStages: List<SpeedTestStage>)
     fun startHomeSpeedTest(onUnavailable: (String) -> Unit, onConnectBest: (Node) -> Unit)
     fun runManualGroupTest(groupNodes: List<Node>, stage: ManualGroupTestStage)
     fun clearNodeTestResults(groupNodes: List<Node>, onComplete: (String, Boolean) -> Unit = { _, _ -> })
-    fun setHomeSpeedTestSettings(settings: SpeedTestSettings)
-    fun setGroupManualSpeedTestSettings(settings: SpeedTestSettings)
+    fun setSpeedTestSettings(settings: SpeedTestSettings)
     fun cancelTests(cancelAuxiliaryTests: () -> Unit)
 }
 

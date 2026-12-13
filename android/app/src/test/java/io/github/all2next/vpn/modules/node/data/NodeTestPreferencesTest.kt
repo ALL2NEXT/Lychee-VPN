@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28], manifest = Config.NONE, application = Application::class)
 class NodeTestPreferencesTest {
     @Test
-    fun loadingSavedHomeTestDefaultsPreservesTheManualTestProfile() = runBlocking {
+    fun sharedSettingsPreferExistingAutoProfileAndKeepRulesWhenEditingTimeout() = runBlocking {
         val store = MemoryPreferences()
         store.updateData {
             it.toMutablePreferences().apply {
@@ -30,17 +30,33 @@ class NodeTestPreferencesTest {
         }
         val context = RuntimeEnvironment.getApplication()
         val preferences = NodeTestPreferences(context, store)
-        val home = preferences.homeSpeedTestSettings.first()
+        val home = preferences.speedTestSettings.first()
         assertEquals(SpeedTestSelectionMode.PERCENT, home.urlTestSelectionMode)
         assertEquals(50, home.urlTestSelectionValue)
         assertEquals(2_000L, home.tcpingTimeoutMs)
-        val manual = preferences.groupManualSpeedTestSettings.first()
-        assertEquals(4, manual.urlTestSelectionValue)
+        preferences.setSpeedTestSettings(home.copy(tcpingTimeoutMs = 3500L))
+        val restored = NodeTestPreferences(context, store).speedTestSettings.first()
+        assertEquals(3500L, restored.tcpingTimeoutMs)
+        assertEquals(50, restored.urlTestSelectionValue)
+        assertEquals(null, store.data.first()[stringPreferencesKey("group_manual_speed_test_settings_json")])
+    }
 
-        preferences.setHomeSpeedTestSettings(home.copy(urlTestSelectionValue = 30))
-        val reloaded = NodeTestPreferences(context, store)
-        assertEquals(30, reloaded.homeSpeedTestSettings.first().urlTestSelectionValue)
-        assertEquals(manual, reloaded.groupManualSpeedTestSettings.first())
+    @Test
+    fun manualOnlySettingsSurviveEditingAutoRules() = runBlocking {
+        val store = MemoryPreferences()
+        store.updateData {
+            it.toMutablePreferences().apply {
+                this[stringPreferencesKey("group_manual_speed_test_settings_json")] =
+                    """{"tcpingTimeoutMs":3200}"""
+            }
+        }
+        val preferences = NodeTestPreferences(RuntimeEnvironment.getApplication(), store)
+        val shared = preferences.speedTestSettings.first()
+        assertEquals(3200L, shared.tcpingTimeoutMs)
+        preferences.setSpeedTestSettings(shared.copy(urlTestSelectionValue = 35))
+        val restored = preferences.speedTestSettings.first()
+        assertEquals(3200L, restored.tcpingTimeoutMs)
+        assertEquals(35, restored.urlTestSelectionValue)
     }
 
     @Test
@@ -51,14 +67,14 @@ class NodeTestPreferencesTest {
         val saved = SpeedTestSettings.default().copy(
             linkTypeTestEnabled = true, unlockTestsEnabled = true, unlockTestIds = setOf("netflix")
         )
-        preferences.setHomeSpeedTestSettings(saved)
+        preferences.setSpeedTestSettings(saved)
         val reloaded = NodeTestPreferences(context, store)
-        val restored = reloaded.homeSpeedTestSettings.first()
+        val restored = reloaded.speedTestSettings.first()
         assertEquals(true, restored.linkTypeTestEnabled)
         assertEquals(true, restored.unlockTestsEnabled)
         assertEquals(setOf("netflix"), restored.unlockTestIds)
-        preferences.setHomeSpeedTestSettings(restored.copy(linkTypeTestEnabled = false))
-        assertEquals(false, reloaded.homeSpeedTestSettings.first().linkTypeTestEnabled)
-        assertEquals(setOf("netflix"), reloaded.homeSpeedTestSettings.first().unlockTestIds)
+        preferences.setSpeedTestSettings(restored.copy(linkTypeTestEnabled = false))
+        assertEquals(false, reloaded.speedTestSettings.first().linkTypeTestEnabled)
+        assertEquals(setOf("netflix"), reloaded.speedTestSettings.first().unlockTestIds)
     }
 }

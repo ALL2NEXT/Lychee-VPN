@@ -46,6 +46,8 @@ import io.github.all2next.vpn.shared.model.BandwidthTestTargets
 import io.github.all2next.vpn.shared.model.SpeedTestSelectionMode
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 import io.github.all2next.vpn.shared.model.SpeedTestSettings
+import io.github.all2next.vpn.shared.model.isStageEnabled
+import io.github.all2next.vpn.shared.model.selectionFor
 import io.github.all2next.vpn.shared.model.UrlTestTargets
 import io.github.all2next.vpn.shared.model.UnlockTestCatalog
 import io.github.all2next.vpn.shared.model.UnlockTestCategory
@@ -55,7 +57,6 @@ import io.github.all2next.vpn.modules.node.api.ui.unlockTestIconResource
 internal fun SpeedTestSettingsEditorContent(
     settings: SpeedTestSettings,
     stage: SpeedTestStage,
-    isHomeTab: Boolean,
     modifier: Modifier = Modifier,
     onSettingsChange: (SpeedTestSettings) -> Unit
 ) {
@@ -69,24 +70,6 @@ internal fun SpeedTestSettingsEditorContent(
 
     var unlockTestIds by remember(settings.unlockTestIds) {
         mutableStateOf(settings.unlockTestIds)
-    }
-    var tcpingSelectionMode by remember(settings.tcpingSelectionMode) {
-        mutableStateOf(settings.tcpingSelectionMode)
-    }
-    var tcpingSelectionValue by remember(settings.tcpingSelectionValue) {
-        mutableStateOf(settings.tcpingSelectionValue.toString())
-    }
-    var urlSelectionMode by remember(settings.urlTestSelectionMode) {
-        mutableStateOf(settings.urlTestSelectionMode)
-    }
-    var urlSelectionValue by remember(settings.urlTestSelectionValue) {
-        mutableStateOf(settings.urlTestSelectionValue.toString())
-    }
-    var bandwidthSelectionMode by remember(settings.bandwidthSelectionMode) {
-        mutableStateOf(settings.bandwidthSelectionMode)
-    }
-    var bandwidthSelectionValue by remember(settings.bandwidthSelectionValue) {
-        mutableStateOf(settings.bandwidthSelectionValue.toString())
     }
     var tcpingAutoDeleteTimeoutNodes by remember(settings.tcpingAutoDeleteTimeoutNodes) {
         mutableStateOf(settings.tcpingAutoDeleteTimeoutNodes)
@@ -183,22 +166,6 @@ internal fun SpeedTestSettingsEditorContent(
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (isHomeTab) {
-                    ResultRetentionInput(
-                        mode = tcpingSelectionMode,
-                        value = tcpingSelectionValue,
-                        onModeChange = { mode ->
-                            tcpingSelectionMode = mode
-                            persistSettings { settings -> settings.copy(tcpingSelectionMode = mode) }
-                        },
-                        onValueChange = { text ->
-                            tcpingSelectionValue = text
-                            text.toIntOrNull()?.takeIf { value -> value >= 1 && (tcpingSelectionMode != SpeedTestSelectionMode.PERCENT || value <= 100) }?.let { value ->
-                                persistSettings { settings -> settings.copy(tcpingSelectionValue = value) }
-                            }
-                        }
-                    )
-                }
             }
         }
 
@@ -284,22 +251,6 @@ internal fun SpeedTestSettingsEditorContent(
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (isHomeTab) {
-                    ResultRetentionInput(
-                        mode = urlSelectionMode,
-                        value = urlSelectionValue,
-                        onModeChange = { mode ->
-                            urlSelectionMode = mode
-                            persistSettings { settings -> settings.copy(urlTestSelectionMode = mode) }
-                        },
-                        onValueChange = { text ->
-                            urlSelectionValue = text
-                            text.toIntOrNull()?.takeIf { value -> value >= 1 && (urlSelectionMode != SpeedTestSelectionMode.PERCENT || value <= 100) }?.let { value ->
-                                persistSettings { settings -> settings.copy(urlTestSelectionValue = value) }
-                            }
-                        }
-                    )
-                }
             }
         }
 
@@ -374,22 +325,6 @@ internal fun SpeedTestSettingsEditorContent(
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (isHomeTab) {
-                    ResultRetentionInput(
-                        mode = bandwidthSelectionMode,
-                        value = bandwidthSelectionValue,
-                        onModeChange = { mode ->
-                            bandwidthSelectionMode = mode
-                            persistSettings { settings -> settings.copy(bandwidthSelectionMode = mode) }
-                        },
-                        onValueChange = { text ->
-                            bandwidthSelectionValue = text
-                            text.toIntOrNull()?.takeIf { value -> value >= 1 && (bandwidthSelectionMode != SpeedTestSelectionMode.PERCENT || value <= 100) }?.let { value ->
-                                persistSettings { settings -> settings.copy(bandwidthSelectionValue = value) }
-                            }
-                        }
-                    )
-                }
             }
         }
 
@@ -398,11 +333,7 @@ internal fun SpeedTestSettingsEditorContent(
                     title = "${SpeedTestStage.LINK_TYPE.number}. ${SpeedTestStage.LINK_TYPE.title}"
                 ) {
                     Text(
-                        if (isHomeTab) {
-                            "VPN 创建前批量检测候选线路，只保留勾选的线路类型。"
-                        } else {
-                            "对当前分组批量检测并记录线路类型，不创建 VPN，也不会筛选线路。"
-                        },
+                        "识别直连、普通中转和 CDN 中转线路。",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -426,30 +357,6 @@ internal fun SpeedTestSettingsEditorContent(
                             }
                         }
                     )
-                    if (isHomeTab) {
-                        Text("保留的线路类型", fontWeight = FontWeight.SemiBold)
-                        LinkTypeFilterRow(
-                            label = "直连",
-                            checked = draftSettings.linkTypeAcceptDirect,
-                            onCheckedChange = { checked ->
-                                persistSettings { it.copy(linkTypeAcceptDirect = checked) }
-                            }
-                        )
-                        LinkTypeFilterRow(
-                            label = "普通中转",
-                            checked = draftSettings.linkTypeAcceptRelay,
-                            onCheckedChange = { checked ->
-                                persistSettings { it.copy(linkTypeAcceptRelay = checked) }
-                            }
-                        )
-                        LinkTypeFilterRow(
-                            label = "CDN 中转",
-                            checked = draftSettings.linkTypeAcceptCdnRelay,
-                            onCheckedChange = { checked ->
-                                persistSettings { it.copy(linkTypeAcceptCdnRelay = checked) }
-                            }
-                        )
-                    }
                 }
 
         }
@@ -464,11 +371,7 @@ internal fun SpeedTestSettingsEditorContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        if (isHomeTab) {
-                            "VPN 创建前批量检测候选线路；所选服务全部显示“支持”才保留线路，部分可用不算通过。"
-                        } else {
-                            "对当前分组检测所选服务并记录结果，不创建 VPN，也不会筛选线路。"
-                        },
+                        "手动测试和自动优选使用相同的服务列表。",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -559,6 +462,89 @@ internal fun SpeedTestSettingsEditorContent(
 }
 
 @Composable
+internal fun AutoSelectionRules(settings: SpeedTestSettings, onSave: (SpeedTestSettings) -> Unit) {
+    var draft by remember(settings) { mutableStateOf(settings) }
+    fun save(updated: SpeedTestSettings) {
+        draft = updated
+        onSave(updated)
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            "仅在首页开启自动优选线路时生效。按以下顺序筛选当前分组，关闭的项目仍可手动测试。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        SpeedTestStage.entries.forEach { stage ->
+            val enabled = draft.isStageEnabled(stage)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${stage.number}. ${stage.title}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Switch(checked = enabled, onCheckedChange = { checked ->
+                        save(when (stage) {
+                            SpeedTestStage.TCPING -> draft.copy(tcpingEnabled = checked)
+                            SpeedTestStage.URL_TEST -> draft.copy(urlTestEnabled = checked)
+                            SpeedTestStage.BANDWIDTH -> draft.copy(bandwidthEnabled = checked)
+                            SpeedTestStage.LINK_TYPE -> draft.copy(linkTypeTestEnabled = checked)
+                            SpeedTestStage.IP_QUALITY -> draft.copy(unlockTestsEnabled = checked)
+                        })
+                    })
+                }
+                if (enabled) {
+                    when (stage) {
+                        SpeedTestStage.LINK_TYPE -> {
+                            Text("保留以下线路类型", style = MaterialTheme.typography.bodyMedium)
+                            LinkTypeFilterRow("直连", draft.linkTypeAcceptDirect) { save(draft.copy(linkTypeAcceptDirect = it)) }
+                            LinkTypeFilterRow("普通中转", draft.linkTypeAcceptRelay) { save(draft.copy(linkTypeAcceptRelay = it)) }
+                            LinkTypeFilterRow("CDN 中转", draft.linkTypeAcceptCdnRelay) { save(draft.copy(linkTypeAcceptCdnRelay = it)) }
+                        }
+                        SpeedTestStage.IP_QUALITY -> Text(
+                            if (draft.unlockTestIds.isEmpty()) "尚未选择服务，请在节点测试中选择。未选择时跳过此项。"
+                            else "仅保留全部支持所选 ${draft.unlockTestIds.size} 项服务的线路。",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        else -> {
+                            val selection = draft.selectionFor(stage)
+                            var input by remember(stage, selection) { mutableStateOf(selection.value.toString()) }
+                            fun retain(mode: SpeedTestSelectionMode, value: Int) {
+                                save(when (stage) {
+                                    SpeedTestStage.TCPING -> draft.copy(tcpingSelectionMode = mode, tcpingSelectionValue = value)
+                                    SpeedTestStage.URL_TEST -> draft.copy(urlTestSelectionMode = mode, urlTestSelectionValue = value)
+                                    SpeedTestStage.BANDWIDTH -> draft.copy(bandwidthSelectionMode = mode, bandwidthSelectionValue = value)
+                                })
+                            }
+                            ResultRetentionInput(
+                                label = "保留排名靠前的线路",
+                                mode = selection.mode,
+                                value = input,
+                                onModeChange = { mode ->
+                                    val count = if (mode == SpeedTestSelectionMode.PERCENT) selection.value.coerceAtMost(100) else selection.value
+                                    retain(mode, count)
+                                },
+                                onValueChange = { text ->
+                                    val max = if (selection.mode == SpeedTestSelectionMode.PERCENT) 100 else Int.MAX_VALUE
+                                    if (text.isEmpty()) input = text
+                                    text.toIntOrNull()?.takeIf { it in 1..max }?.let {
+                                        input = it.toString()
+                                        retain(selection.mode, it)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun LinkTypeFilterRow(
     label: String,
     checked: Boolean,
@@ -636,7 +622,7 @@ private fun ConcurrencyInput(
 
 @Composable
 private fun ResultRetentionInput(
-    label: String = "筛选",
+    label: String,
     mode: SpeedTestSelectionMode,
     value: String,
     onModeChange: (SpeedTestSelectionMode) -> Unit,

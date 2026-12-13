@@ -25,23 +25,15 @@ internal class NodeTestPreferences(
         private val SPEED_TEST_DURATION_MS = longPreferencesKey("speed_test_duration_ms")
         private val TCPING_CONCURRENCY = intPreferencesKey("tcping_concurrency")
         private val BANDWIDTH_TEST_CONCURRENCY = intPreferencesKey("bandwidth_test_concurrency")
-        internal val HOME_SPEED_TEST_SETTINGS_JSON = stringPreferencesKey("home_speed_test_settings_json")
-        internal val GROUP_MANUAL_SPEED_TEST_SETTINGS_JSON =
+        private val SPEED_TEST_SETTINGS_JSON = stringPreferencesKey("home_speed_test_settings_json")
+        private val LEGACY_MANUAL_SETTINGS =
             stringPreferencesKey("group_manual_speed_test_settings_json")
     }
 
-    val homeSpeedTestSettings: Flow<SpeedTestSettings> = store.data.map { preferences ->
-        SpeedTestSettingsCodec.decodeSpeedTestSettings(
-            preferences = preferences,
-            settingsKey = HOME_SPEED_TEST_SETTINGS_JSON
-        )
-    }
-
-    val groupManualSpeedTestSettings: Flow<SpeedTestSettings> = store.data.map { preferences ->
-        SpeedTestSettingsCodec.decodeSpeedTestSettings(
-            preferences = preferences,
-            settingsKey = GROUP_MANUAL_SPEED_TEST_SETTINGS_JSON
-        )
+    val speedTestSettings: Flow<SpeedTestSettings> = store.data.map { preferences ->
+        // 沿用优选配置的存储键。仅设置过手动测试时，首次保存前读取原手动配置。
+        val key = if (SPEED_TEST_SETTINGS_JSON in preferences) SPEED_TEST_SETTINGS_JSON else LEGACY_MANUAL_SETTINGS
+        SpeedTestSettingsCodec.decodeSpeedTestSettings(preferences, key)
     }
 
     /** 节点列表当前展示的测试项和本轮起始时间，进程重启后仍可恢复。 */
@@ -59,15 +51,10 @@ internal class NodeTestPreferences(
             )
         }
 
-    suspend fun setHomeSpeedTestSettings(settings: SpeedTestSettings) {
+    suspend fun setSpeedTestSettings(settings: SpeedTestSettings) {
         store.edit { preferences ->
-            preferences[HOME_SPEED_TEST_SETTINGS_JSON] = SpeedTestSettingsCodec.encodeSpeedTestSettings(settings)
-        }
-    }
-
-    suspend fun setGroupManualSpeedTestSettings(settings: SpeedTestSettings) {
-        store.edit { preferences ->
-            preferences[GROUP_MANUAL_SPEED_TEST_SETTINGS_JSON] = SpeedTestSettingsCodec.encodeSpeedTestSettings(settings)
+            preferences[SPEED_TEST_SETTINGS_JSON] = SpeedTestSettingsCodec.encodeSpeedTestSettings(settings)
+            preferences.remove(LEGACY_MANUAL_SETTINGS)
         }
     }
 

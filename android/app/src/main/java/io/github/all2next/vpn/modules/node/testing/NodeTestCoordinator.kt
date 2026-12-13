@@ -37,8 +37,7 @@ internal class NodeTestCoordinator(
     private val repository: NodeRepository,
     private val currentNodeListSnapshot: suspend () -> List<Node>,
     private val activeConnectionNode: kotlinx.coroutines.flow.StateFlow<Node?>,
-    private val homeSpeedTestSettings: kotlinx.coroutines.flow.StateFlow<SpeedTestSettings>,
-    private val groupManualSpeedTestSettings: kotlinx.coroutines.flow.StateFlow<SpeedTestSettings>,
+    private val speedTestSettings: kotlinx.coroutines.flow.StateFlow<SpeedTestSettings>,
     private val protocolCoreSettings: kotlinx.coroutines.flow.StateFlow<ProtocolCoreSettings>,
     private val hysteriaUpMbps: kotlinx.coroutines.flow.StateFlow<Int>,
     private val hysteriaDownMbps: kotlinx.coroutines.flow.StateFlow<Int>,
@@ -97,14 +96,14 @@ internal class NodeTestCoordinator(
         )
     }
 
-    /** 对当前节点执行面板展示的测试项，并读取手动测试参数；只保存结果，不筛选或连接节点。 */
+    /** 对当前节点执行面板展示的测试项，并读取共用测试参数；只保存结果，不筛选或连接节点。 */
     fun startCurrentNodeDataTest(displayStages: List<SpeedTestStage>) {
         scope.launch {
             if (GlobalTestExecution.isFetching()) {
                 return@launch
             }
 
-            val settings = groupManualSpeedTestSettings.value
+            val settings = speedTestSettings.value
             val stagesToRun = normalizeSpeedTestStageOrder(settings.stageOrder)
                 .filter { it in displayStages }
             if (stagesToRun.isEmpty()) {
@@ -251,7 +250,7 @@ internal class NodeTestCoordinator(
                 onUnavailable("正在更新线路，请稍后重试")
                 return@launch
             }
-            val settings = homeSpeedTestSettings.value
+            val settings = speedTestSettings.value
             val shouldRunUnlockTests =
                 settings.unlockTestsEnabled && settings.unlockTestIds.isNotEmpty()
             val hasSelectionTests = settings.enabledQualityStages.isNotEmpty()
@@ -552,7 +551,7 @@ internal class NodeTestCoordinator(
             if (GlobalTestExecution.isFetching()) {
                 return@launch
             }
-            val settings = groupManualSpeedTestSettings.value
+            val settings = speedTestSettings.value
             if (stage == ManualGroupTestStage.IP_QUALITY && settings.unlockTestIds.isEmpty()) {
                 return@launch
             }

@@ -82,13 +82,7 @@ internal class NodeTesting(
             NodeTestResultDisplaySelection()
         )
 
-    override val homeSpeedTestSettings = preferences.homeSpeedTestSettings.stateIn(
-        scope,
-        SharingStarted.Eagerly,
-        SpeedTestSettings.default()
-    )
-
-    override val groupManualSpeedTestSettings = preferences.groupManualSpeedTestSettings.stateIn(
+    override val speedTestSettings = preferences.speedTestSettings.stateIn(
         scope,
         SharingStarted.Eagerly,
         SpeedTestSettings.default()
@@ -125,8 +119,7 @@ internal class NodeTesting(
         repository = repository,
         currentNodeListSnapshot = currentNodeListSnapshot,
         activeConnectionNode = activeConnectionNode,
-        homeSpeedTestSettings = homeSpeedTestSettings,
-        groupManualSpeedTestSettings = groupManualSpeedTestSettings,
+        speedTestSettings = speedTestSettings,
         protocolCoreSettings = protocolCoreSettings,
         hysteriaUpMbps = hysteriaUpMbps,
         hysteriaDownMbps = hysteriaDownMbps,
@@ -210,12 +203,8 @@ internal class NodeTesting(
         }
     }
 
-    override fun setHomeSpeedTestSettings(settings: SpeedTestSettings) {
-        scope.launch { preferences.setHomeSpeedTestSettings(settings) }
-    }
-
-    override fun setGroupManualSpeedTestSettings(settings: SpeedTestSettings) {
-        scope.launch { preferences.setGroupManualSpeedTestSettings(settings) }
+    override fun setSpeedTestSettings(settings: SpeedTestSettings) {
+        scope.launch { preferences.setSpeedTestSettings(settings) }
     }
 
     override fun cancelTests(cancelAuxiliaryTests: () -> Unit) {
