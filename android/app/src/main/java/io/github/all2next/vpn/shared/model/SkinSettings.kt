@@ -13,11 +13,7 @@ data class SkinSettings(
     val showNodeAddress: Boolean = false,
     val showNodePort: Boolean = false,
     /** 首页圆形测试面板展示的项目，与测速运行开关独立保存。 */
-    val homeTestDisplayStages: List<SpeedTestStage> = listOf(
-        SpeedTestStage.TCPING,
-        SpeedTestStage.URL_TEST,
-        SpeedTestStage.BANDWIDTH
-    )
+    val homeTestDisplayStages: List<SpeedTestStage> = SpeedTestStage.entries
 ) {
     val nodeDisplaySettings: NodeDisplaySettings
         get() = NodeDisplaySettings(

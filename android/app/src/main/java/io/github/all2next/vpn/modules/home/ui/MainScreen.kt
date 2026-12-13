@@ -38,8 +38,7 @@ private data class HomeDrawerSnapshot(
     val currentValue: DrawerValue,
     val targetValue: DrawerValue,
     val isAnimationRunning: Boolean,
-    val offset: Float,
-    val networkTestsOpen: Boolean
+    val offset: Float
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -72,7 +71,6 @@ internal fun MainScreen(
             }
         }
     }
-    var networkTestsOpen by remember { mutableStateOf(false) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val latestOnNavigationModalVisibilityChanged by
         rememberUpdatedState(onNavigationModalVisibilityChanged)
@@ -80,15 +78,14 @@ internal fun MainScreen(
         tween<Float>(durationMillis = 250, easing = FastOutSlowInEasing)
     }
 
-    LaunchedEffect(drawerState, networkTestsOpen) {
+    LaunchedEffect(drawerState) {
         var closedDrawerOffset: Float? = null
         snapshotFlow {
             HomeDrawerSnapshot(
                 currentValue = drawerState.currentValue,
                 targetValue = drawerState.targetValue,
                 isAnimationRunning = drawerState.isAnimationRunning,
-                offset = drawerState.currentOffset,
-                networkTestsOpen = networkTestsOpen
+                offset = drawerState.currentOffset
             )
         }.collect { state ->
             val drawerSettledClosed = state.currentValue == DrawerValue.Closed &&
@@ -100,8 +97,7 @@ internal fun MainScreen(
                 state.offset.isFinite() && abs(state.offset - closedOffset) > 1f
             } == true
             latestOnNavigationModalVisibilityChanged(
-                state.networkTestsOpen ||
-                    state.currentValue != DrawerValue.Closed ||
+                state.currentValue != DrawerValue.Closed ||
                     state.targetValue != DrawerValue.Closed ||
                     state.isAnimationRunning ||
                     drawerOffsetChanged
@@ -136,6 +132,11 @@ internal fun MainScreen(
     val countryOptions by viewModel.countryOptions.collectAsStateWithLifecycle()
     val userSubscriptionGroups by viewModel.userSubscriptionGroups.collectAsStateWithLifecycle()
     val isTesting by viewModel.isTesting.collectAsStateWithLifecycle()
+    val skin by viewModel.skinSettings.collectAsStateWithLifecycle()
+    val stages = skin.homeTestDisplayStages
+    val running by viewModel.isNetworkTesting.collectAsStateWithLifecycle()
+    val showIp = homeModuleSettings.showIpAddressTest &&
+        (ipAddressTestSettings.ipv4Enabled || ipAddressTestSettings.ipv6Enabled)
     val autoSelect by viewModel.autoSelect.collectAsStateWithLifecycle()
     val isAutoSelecting by viewModel.isAutoSelecting.collectAsStateWithLifecycle()
     val selectionMessage by viewModel.selectionMessage.collectAsStateWithLifecycle()
@@ -243,19 +244,19 @@ internal fun MainScreen(
             BoxWithConstraints(
                 modifier = Modifier.fillMaxSize().padding(paddingValues)
             ) {
-                val buttonSize = (maxWidth * 0.48f).coerceIn(160.dp, 200.dp)
+                val buttonSize = minOf(maxWidth * 0.44f, maxHeight * 0.18f).coerceIn(144.dp, 184.dp)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .verticalScroll(homeScrollState)
                         .heightIn(min = maxHeight)
-                        .padding(horizontal = 20.dp, vertical = 8.dp)
+                        .padding(horizontal = 20.dp, vertical = 4.dp)
                         .padding(bottom = LocalHomeNavigationContentBottomPadding.current),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
@@ -267,14 +268,19 @@ internal fun MainScreen(
                                 proxyMode, lanInbound, stackLanControls,
                                 viewModel::setProxyMode, viewModel::setLanInboundProxyMode
                             )
-                            HomeNetworkTestButton(viewModel) {
-                                networkTestsOpen = true
-                                latestOnNavigationModalVisibilityChanged(true)
+                            if (!isAutoSelecting && (running || stages.isNotEmpty())) {
+                                TextButton(
+                                    enabled = running || vpnState == VpnState.DISCONNECTED || vpnState == VpnState.CONNECTED,
+                                    onClick = {
+                                        if (running) viewModel.forceCancelAllTests()
+                                        else viewModel.startCurrentNodeDataTest(stages)
+                                    }
+                                ) {
+                                    Text(if (running) "停止检测" else "全部检测")
+                                }
                             }
                         }
-                        if (homeModuleSettings.showIpAddressTest &&
-                            (ipAddressTestSettings.ipv4Enabled || ipAddressTestSettings.ipv6Enabled)
-                        ) {
+                        if (showIp) {
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
                                 color = MaterialTheme.colorScheme.surface
@@ -287,6 +293,13 @@ internal fun MainScreen(
                                 )
                             }
                         }
+                        HomeTestsCard(
+                            viewModel = viewModel,
+                            displayStages = stages,
+                            showExit = showIp,
+                            vpnState = vpnState,
+                            running = running
+                        )
                     }
 
                     Column(
@@ -321,14 +334,14 @@ internal fun MainScreen(
                         } else if (!isTesting && vpnState == VpnState.DISCONNECTED) {
                             Text(
                                 if (autoSelect == true) "点击优选并连接" else "点击连接",
-                                modifier = Modifier.padding(top = 12.dp),
+                                modifier = Modifier.padding(top = 4.dp),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
 
-                    Box(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 10.dp)) {
+                    Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp)) {
                         HomeSelectionCard(
                             name = selectedGroupName,
                             groupType = selectedGroupType,
@@ -356,13 +369,6 @@ internal fun MainScreen(
                     }
                 }
             }
-        }
-    }
-
-    if (networkTestsOpen) {
-        HomeNetworkTestSheet(viewModel) {
-            networkTestsOpen = false
-            latestOnNavigationModalVisibilityChanged(false)
         }
     }
 }

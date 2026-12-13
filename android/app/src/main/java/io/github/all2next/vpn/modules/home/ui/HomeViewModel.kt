@@ -126,7 +126,20 @@ internal class HomeViewModel(
     fun disconnect() = connection.disconnect()
     fun cancelConnection() = connection.cancelConnection()
 
-    fun startCurrentNodeDataTest(stages: List<SpeedTestStage>) = tests.startCurrentNodeDataTest(stages)
+    fun startCurrentNodeDataTest(stages: List<SpeedTestStage>) {
+        if (homeTestNode.value == null) {
+            _selectionMessage.value = "请先选择或连接一条线路"
+            return
+        }
+        val runnable = stages.filterNot {
+            it == SpeedTestStage.IP_QUALITY && tests.speedTestSettings.value.unlockTestIds.isEmpty()
+        }
+        if (runnable.isEmpty()) {
+            _selectionMessage.value = "请先在节点测试中选择解锁服务"
+            return
+        }
+        tests.startCurrentNodeDataTest(runnable)
+    }
 
     private fun startHomeSpeedTest() {
         val revision = connection.connectionRevision

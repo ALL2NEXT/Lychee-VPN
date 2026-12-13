@@ -30,7 +30,6 @@ class SkinSettingsTest {
     fun installedDefaultsSelectHomeQualityTestCards() {
         val settings = SkinSettings()
 
-        assertEquals(listOf(SpeedTestStage.TCPING, SpeedTestStage.URL_TEST, SpeedTestStage.BANDWIDTH),
-            settings.homeTestDisplayStages)
+        assertEquals(SpeedTestStage.entries, settings.homeTestDisplayStages)
     }
 }
