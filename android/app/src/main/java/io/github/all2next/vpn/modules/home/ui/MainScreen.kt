@@ -136,6 +136,15 @@ internal fun MainScreen(
     val countryOptions by viewModel.countryOptions.collectAsStateWithLifecycle()
     val userSubscriptionGroups by viewModel.userSubscriptionGroups.collectAsStateWithLifecycle()
     val isTesting by viewModel.isTesting.collectAsStateWithLifecycle()
+    val autoSelect by viewModel.autoSelect.collectAsStateWithLifecycle()
+    val isAutoSelecting by viewModel.isAutoSelecting.collectAsStateWithLifecycle()
+    val selectionMessage by viewModel.selectionMessage.collectAsStateWithLifecycle()
+    LaunchedEffect(selectionMessage) {
+        selectionMessage?.let {
+            Toast.makeText(context, it, Toast.LENGTH_LONG).show()
+            viewModel.clearSelectionMessage()
+        }
+    }
 
     val selectedGroup = NodeGroupKey.parse(selectedNodeGroupId)
     val selectedGroupName = when (selectedGroup) {
@@ -288,7 +297,8 @@ internal fun MainScreen(
                         ConnectButton(
                             vpnState = vpnState,
                             maxButtonSize = buttonSize,
-                            enabled = !isTesting,
+                            enabled = !isTesting && autoSelect != null,
+                            isAutoSelecting = isAutoSelecting,
                             isTesting = isTesting,
                             onClick = {
                                 when (vpnState) {
@@ -298,23 +308,19 @@ internal fun MainScreen(
                                 }
                                 vpnState = viewModel.vpnState.value
                             },
-                            onLongClick = if (vpnState == VpnState.DISCONNECTED && !isTesting) {
-                                viewModel::startHomeSpeedTest
-                            } else {
-                                null
-                            },
                             showStatusLabel = false,
-                            clickActionLabel = "连接当前线路",
-                            longClickActionLabel = "主页按钮测速"
+                            clickActionLabel = if (autoSelect == true) "优选并连接" else "连接当前线路"
                         )
-                        if (vpnState == VpnState.PREPARING || vpnState == VpnState.CONNECTING) {
+                        if (isAutoSelecting) {
+                            TextButton(onClick = viewModel::cancelAutoSelection) { Text("取消优选") }
+                        } else if (vpnState == VpnState.PREPARING || vpnState == VpnState.CONNECTING) {
                             TextButton(onClick = {
                                 viewModel.cancelConnection()
                                 vpnState = viewModel.vpnState.value
                             }) { Text("取消连接") }
                         } else if (!isTesting && vpnState == VpnState.DISCONNECTED) {
                             Text(
-                                "点击连接 · 长按测速",
+                                if (autoSelect == true) "点击优选并连接" else "点击连接",
                                 modifier = Modifier.padding(top = 12.dp),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -323,29 +329,30 @@ internal fun MainScreen(
                     }
 
                     Box(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 10.dp)) {
-                        if (homeModuleSettings.showSelectedGroup || homeModuleSettings.showSelectedNode) {
-                            HomeSelectionCard(
-                                name = selectedGroupName,
-                                groupType = selectedGroupType,
-                                node = currentNode,
-                                vpnState = vpnState,
-                                showSelectedGroup = homeModuleSettings.showSelectedGroup,
-                                showSelectedNode = homeModuleSettings.showSelectedNode,
-                                onGroupSwitchClick = {
-                                    onBottomNavigationDestinationSelected(
-                                        if (selectedGroup is NodeGroupKey.Country) {
-                                            HomeDestination.NODE_GROUPING
-                                        } else {
-                                            HomeDestination.SUBSCRIPTION_GROUPING
-                                        }
-                                    )
-                                },
-                                onNodeClick = {
-                                    onOpenCurrentGroupDetails(selectedGroup, selectedGroupName)
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
+                        HomeSelectionCard(
+                            name = selectedGroupName,
+                            groupType = selectedGroupType,
+                            node = currentNode,
+                            autoSelect = autoSelect == true,
+                            canChangeMode = autoSelect != null && !isTesting && vpnState == VpnState.DISCONNECTED,
+                            onAutoSelectChange = viewModel::setAutoSelect,
+                            vpnState = vpnState,
+                            showSelectedGroup = homeModuleSettings.showSelectedGroup,
+                            showSelectedNode = homeModuleSettings.showSelectedNode,
+                            onGroupSwitchClick = {
+                                onBottomNavigationDestinationSelected(
+                                    if (selectedGroup is NodeGroupKey.Country) {
+                                        HomeDestination.NODE_GROUPING
+                                    } else {
+                                        HomeDestination.SUBSCRIPTION_GROUPING
+                                    }
+                                )
+                            },
+                            onNodeClick = {
+                                onOpenCurrentGroupDetails(selectedGroup, selectedGroupName)
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }

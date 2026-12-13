@@ -4,6 +4,7 @@ import io.github.all2next.vpn.modules.node.api.ui.unlockTestIconResource
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -53,6 +54,9 @@ internal fun HomeSelectionCard(
     groupType: String,
     node: Node?,
     vpnState: VpnState,
+    autoSelect: Boolean,
+    canChangeMode: Boolean,
+    onAutoSelectChange: (Boolean) -> Unit,
     showSelectedGroup: Boolean = true,
     showSelectedNode: Boolean = true,
     onGroupSwitchClick: () -> Unit,
@@ -64,6 +68,18 @@ internal fun HomeSelectionCard(
             .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surface)
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .toggleable(autoSelect, enabled = canChangeMode, role = Role.Switch, onValueChange = onAutoSelectChange)
+                .heightIn(min = 54.dp).padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("自动优选线路", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            Switch(checked = autoSelect, enabled = canChangeMode, onCheckedChange = null)
+        }
+        if (showSelectedGroup || showSelectedNode) {
+            HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        }
         if (showSelectedGroup) {
             Row(
                 modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onGroupSwitchClick)
@@ -92,7 +108,12 @@ internal fun HomeSelectionCard(
                 Text(if (vpnState == VpnState.CONNECTED) "当前线路" else "线路", style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    text = node?.let { "${it.getRegionMarker()} ${it.getDisplayName()}" } ?: "未选择线路",
+                    text = when {
+                        autoSelect && vpnState == VpnState.DISCONNECTED -> "连接时自动优选"
+                        autoSelect && vpnState == VpnState.PREPARING -> "正在准备连接"
+                        node != null -> "${node.getRegionMarker()} ${node.getDisplayName()}"
+                        else -> "未选择线路"
+                    },
                     modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )

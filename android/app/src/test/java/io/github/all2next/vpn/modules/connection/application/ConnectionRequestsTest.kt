@@ -220,6 +220,20 @@ class ConnectionRequestsTest {
         assertEquals(listOf(OTHER_NODE.id to GROUP), fixture.selection.saved)
     }
 
+    @Test fun testWinnerIsUsedOnlyForThisConnection() = runTest {
+        val fixture = Fixture(this)
+        fixture.requests.connectTestWinner(OTHER_NODE, fixture.lifecycle.revision)
+        fixture.approvePermission()
+        val id = fixture.completeConnection()
+        assertEquals(OTHER_NODE, fixture.lifecycle.currentNode.value)
+        assertTrue(fixture.selection.saved.isEmpty())
+        fixture.requests.disconnect()
+        fixture.lifecycle.serviceEnded(id)
+        fixture.requests.connect()
+        fixture.approvePermission()
+        assertEquals(NODE, fixture.dispatched.last().second)
+    }
+
     @Test fun automaticSpeedTestResultCannotOverrideManualConnectionOrSelection() = runTest {
         val fixture = Fixture(this)
         val beforeTest = fixture.lifecycle.revision

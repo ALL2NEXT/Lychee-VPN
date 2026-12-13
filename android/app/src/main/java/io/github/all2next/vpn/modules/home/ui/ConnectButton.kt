@@ -1,9 +1,8 @@
 package io.github.all2next.vpn.modules.home.ui
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,17 +51,14 @@ internal fun rememberConnectionButtonState(source: StateFlow<VpnState>): Mutable
     return state
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ConnectButton(
     vpnState: VpnState,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    onLongClick: (() -> Unit)? = null,
-    customLabel: String? = null,
+    isAutoSelecting: Boolean = false,
     showStatusLabel: Boolean = true,
-    clickActionLabel: String = "连接当前节点",
-    longClickActionLabel: String = "测速方案",
+    clickActionLabel: String = "连接当前线路",
     enabled: Boolean = true,
     isTesting: Boolean = false,
     maxButtonSize: Dp = 200.dp
@@ -70,6 +66,7 @@ fun ConnectButton(
     val isTransitioning = vpnState != VpnState.CONNECTED && vpnState != VpnState.DISCONNECTED
     val isSpeedTesting = isTesting && !isTransitioning
     val stateLabel = when {
+        isAutoSelecting -> "优选中"
         isSpeedTesting -> "测速中"
         else -> when (vpnState) {
             VpnState.DISCONNECTED -> "未连接"
@@ -93,8 +90,6 @@ fun ConnectButton(
         .coerceAtLeast(144f).dp
     val gestureEnabled = enabled && !isTransitioning
     val interactionSource = remember { MutableInteractionSource() }
-    val longPressEnabled = onLongClick != null && gestureEnabled
-    val effectiveLongClick = onLongClick.takeIf { longPressEnabled }
     var labelFontSize by remember(stateLabel, buttonSize) {
         mutableFloatStateOf((buttonSize.value * 0.17f).coerceIn(24f, 34f))
     }
@@ -106,7 +101,7 @@ fun ConnectButton(
                 .clip(CircleShape)
                 .background(statusColor.copy(alpha = if (dark) 0.18f else 0.1f))
                 .border(2.dp, statusColor, CircleShape)
-                .combinedClickable(
+                .clickable(
                     enabled = gestureEnabled,
                     indication = ripple(bounded = true),
                     interactionSource = interactionSource,
@@ -115,8 +110,6 @@ fun ConnectButton(
                         vpnState == VpnState.CONNECTED -> "断开连接"
                         else -> clickActionLabel
                     },
-                    onLongClickLabel = if (effectiveLongClick != null) longClickActionLabel else null,
-                    onLongClick = effectiveLongClick,
                     onClick = onClick
                 )
                 .semantics {
@@ -125,7 +118,7 @@ fun ConnectButton(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = customLabel ?: stateLabel,
+                text = stateLabel,
                 modifier = Modifier.align(Alignment.Center),
                 color = statusColor,
                 fontSize = labelFontSize.sp,
@@ -144,7 +137,7 @@ fun ConnectButton(
 
         if (showStatusLabel) {
             Text(
-                text = customLabel ?: stateLabel,
+                text = stateLabel,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = MaterialTheme.typography.labelMedium.fontSize,
                 fontWeight = FontWeight.Medium,

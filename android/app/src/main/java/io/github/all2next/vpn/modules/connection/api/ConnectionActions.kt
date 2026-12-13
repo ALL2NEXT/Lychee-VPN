@@ -44,7 +44,7 @@ internal interface ConnectionActions {
     fun resolveVpnPermission(id: Long, problem: ConnectionProblem?)
     fun refreshOriginalIp()
     fun selectAndConnectNode(node: Node, group: NodeGroupKey)
-    fun connectTestWinner(node: Node?, expectedRevision: Long)
+    fun connectTestWinner(node: Node, expectedRevision: Long)
     fun setProxyMode(mode: ProxyMode)
     fun setProtocolCore(nodeType: NodeType, mode: CoreSelectionMode)
     fun setVpnInboundMode(core: ProxyCore, mode: VpnInboundMode)

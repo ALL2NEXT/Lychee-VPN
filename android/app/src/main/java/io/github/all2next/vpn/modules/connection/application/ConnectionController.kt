@@ -218,7 +218,7 @@ internal class ConnectionController(
 
     override fun selectAndConnectNode(node: Node, group: NodeGroupKey) = requests.selectNode(node, group)
 
-    override fun connectTestWinner(node: Node?, expectedRevision: Long) =
+    override fun connectTestWinner(node: Node, expectedRevision: Long) =
         requests.connectTestWinner(node, expectedRevision)
 
     fun restartVpnIfNeeded(changedMode: ProxyMode? = null) {

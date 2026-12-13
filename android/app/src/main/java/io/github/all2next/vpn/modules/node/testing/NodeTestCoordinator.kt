@@ -62,6 +62,8 @@ internal class NodeTestCoordinator(
         onNodeTestingChanged = onNodeTestingChanged,
         updateProgress = ::updateSpeedTestProgress
     )
+    private val _isAutoSelecting = MutableStateFlow(false)
+    val isAutoSelecting = _isAutoSelecting.asStateFlow()
     private var activeTestJob: kotlinx.coroutines.Job? = null
 
     private suspend fun testNodeDownloadBandwidthMbps(
@@ -242,10 +244,11 @@ internal class NodeTestCoordinator(
         }
     }
 
-    /** 按主页按钮测速设置筛选节点并连接测速结果最好的节点。 */
-    fun startHomeSpeedTest(onConnectDefault: () -> Unit, onConnectBest: (Node) -> Unit) {
+    /** 按自动优选线路设置筛选节点并连接测速结果最好的节点。 */
+    fun startHomeSpeedTest(onUnavailable: (String) -> Unit, onConnectBest: (Node) -> Unit) {
         scope.launch {
             if (GlobalTestExecution.isFetching()) {
+                onUnavailable("正在更新线路，请稍后重试")
                 return@launch
             }
             val settings = homeSpeedTestSettings.value
@@ -254,23 +257,29 @@ internal class NodeTestCoordinator(
             val hasSelectionTests = settings.enabledQualityStages.isNotEmpty()
             if (!hasSelectionTests && !settings.linkTypeTestEnabled && !shouldRunUnlockTests
             ) {
-                // 所有检测均关闭时按普通连接处理。
-                onConnectDefault()
+                onUnavailable("请先启用优选检测项，或关闭自动优选线路")
                 return@launch
             }
-            if (!GlobalTestExecution.tryStart("主页按钮测速")) {
+            if (!GlobalTestExecution.tryStart("自动优选线路")) {
+                onUnavailable("已有检测正在进行，请稍后重试")
                 return@launch
             }
 
             val testJob = currentCoroutineContext()[Job]
             activeTestJob = testJob
+            _isAutoSelecting.value = true
             _isTesting.value = true
-            val progressTitle = "主页按钮测速"
+            suspend fun noMatch() {
+                currentCoroutineContext().ensureActive()
+                onUnavailable("当前分组没有符合优选条件的线路")
+            }
+            val progressTitle = "自动优选线路"
             updateSpeedTestProgress(progressTitle, "准备测试")
             try {
                 val allNodes = currentNodeListSnapshot()
                 if (allNodes.isEmpty()) {
-                    onConnectDefault()
+                    currentCoroutineContext().ensureActive()
+                    onUnavailable("当前分组没有可供优选的线路")
                     return@launch
                 }
 
@@ -298,6 +307,7 @@ internal class NodeTestCoordinator(
                             tcpingNodes.size
                         ),
                         timeoutMs = settings.tcpingTimeoutMs,
+                        protectSelection = true,
                         autoDeleteTimeoutNodes = settings.tcpingAutoDeleteTimeoutNodes,
                         onProgress = { completed, total ->
                             updateSpeedTestProgress(
@@ -317,7 +327,7 @@ internal class NodeTestCoordinator(
                     )
                     stageResults[SpeedTestStage.TCPING] = retainedResults
                     if (retainedResults.isEmpty()) {
-                        return@launch
+                        return@launch noMatch()
                     }
                 }
 
@@ -350,6 +360,7 @@ internal class NodeTestCoordinator(
                     )
                     executor.finishUrlTestResults(
                         urlTestResults,
+                        protectSelection = true,
                         autoDeleteTimeoutNodes = settings.urlTestAutoDeleteTimeoutNodes
                     )
                     val candidates = urlTestResults
@@ -361,7 +372,7 @@ internal class NodeTestCoordinator(
                     )
                     stageResults[SpeedTestStage.URL_TEST] = retainedResults
                     if (retainedResults.isEmpty()) {
-                        return@launch
+                        return@launch noMatch()
                     }
                 }
 
@@ -409,6 +420,7 @@ internal class NodeTestCoordinator(
                     val bandwidthThreshold = settings.bandwidthAutoDeleteThresholdMbps
                     if (deleteLowBandwidth) {
                         executor.deleteNodes(
+                            protectSelection = true,
                             nodeIds = speedResults
                                 .filter { (_, speedMbps) -> speedMbps < bandwidthThreshold.toFloat() }
                                 .map { (node, _) -> node.id }
@@ -460,7 +472,7 @@ internal class NodeTestCoordinator(
                             .map(HomeCandidateFilterResult::node)
                         stageResults[SpeedTestStage.LINK_TYPE] = linkTypeCandidates
                         if (linkTypeCandidates.isEmpty()) {
-                            return@launch
+                            return@launch noMatch()
                         }
                     }
                     if (shouldRunUnlockTests) {
@@ -469,7 +481,7 @@ internal class NodeTestCoordinator(
                             .map(HomeCandidateFilterResult::node)
                         stageResults[SpeedTestStage.IP_QUALITY] = unlockCandidates
                         if (unlockCandidates.isEmpty()) {
-                            return@launch
+                            return@launch noMatch()
                         }
                     }
                     eligibleNodes = when {
@@ -481,7 +493,7 @@ internal class NodeTestCoordinator(
 
                 val bestNode = eligibleNodes.firstOrNull()
                 if (bestNode == null) {
-                    return@launch
+                    return@launch noMatch()
                 }
 
                 val storedResults = resultsStore.read(bestNode.id)
@@ -498,13 +510,17 @@ internal class NodeTestCoordinator(
                     "Speed test filters retained ${eligibleNodes.size} routes; " +
                         "requesting a connection for the best route"
                 )
+                currentCoroutineContext().ensureActive()
                 onConnectBest(bestNode)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                onUnavailable("线路优选失败，请重试")
                 Log.e("NodeTestCoordinator", "Speed test settings failed", e)
             } finally {
                 if (activeTestJob === testJob) activeTestJob = null
+                _isAutoSelecting.value = false
                 _isTesting.value = false
                 _speedTestProgress.value = null
                 GlobalTestExecution.finish()

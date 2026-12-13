@@ -186,8 +186,10 @@ internal class NodeTesting(
     override fun startCurrentNodeDataTest(displayStages: List<SpeedTestStage>) =
         nodeTestCoordinator.startCurrentNodeDataTest(displayStages)
 
-    override fun startHomeSpeedTest(onConnectDefault: () -> Unit, onConnectBest: (Node) -> Unit) =
-        nodeTestCoordinator.startHomeSpeedTest(onConnectDefault, onConnectBest)
+    override val isAutoSelecting = nodeTestCoordinator.isAutoSelecting
+
+    override fun startHomeSpeedTest(onUnavailable: (String) -> Unit, onConnectBest: (Node) -> Unit) =
+        nodeTestCoordinator.startHomeSpeedTest(onUnavailable, onConnectBest)
 
     override fun clearNodeTestResults(
         groupNodes: List<Node>,

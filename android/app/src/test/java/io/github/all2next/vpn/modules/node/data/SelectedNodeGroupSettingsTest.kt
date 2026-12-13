@@ -35,6 +35,20 @@ class SelectedNodeGroupSettingsTest {
     }
 
     @Test
+    fun autoSelectionSurvivesReloadUntilManualSelection() = runBlocking {
+        val group = NodeGroupKey.Country("JP")
+        assertEquals(false, repository.autoSelect.first())
+        repository.setSelectedNodeGroup(group, "manual")
+        repository.setAutoSelect(true)
+        val restored = NodeSelectionPreferences(RuntimeEnvironment.getApplication(), store)
+        assertEquals(true, restored.autoSelect.first())
+        assertEquals("manual", restored.selectedNodeId.first())
+        restored.setSelectedNodeGroup(group, "other")
+        assertEquals(false, repository.autoSelect.first())
+        assertEquals("other", repository.selectedNodeId.first())
+    }
+
+    @Test
     fun personalGroupSurvivesUnrelatedPreferenceChangesAndRepositoryReload() = runBlocking {
         repository.setSelectedNodeGroup(NodeGroupKey.Subscription("official-first"))
         repository.setSelectedNodeGroup(NodeGroupKey.Imported("personal-selected"))

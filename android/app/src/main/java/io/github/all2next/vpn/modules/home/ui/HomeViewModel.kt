@@ -28,7 +28,7 @@ import kotlinx.coroutines.sync.withPermit
 
 internal class HomeViewModel(
     private val connection: ConnectionActions,
-    nodes: NodeGroups,
+    private val nodes: NodeGroups,
     private val tests: NodeTests,
     subscriptions: SubscriptionSources,
     homeSettings: HomeDisplaySettings,
@@ -101,17 +101,45 @@ internal class HomeViewModel(
 
     fun clearCellularWarning() = connection.clearCellularWarning()
 
-    fun connect() = connection.connect()
+    val autoSelect = nodes.autoSelect
+    val isAutoSelecting = tests.isAutoSelecting
+    private val _selectionMessage = MutableStateFlow<String?>(null)
+    val selectionMessage = _selectionMessage.asStateFlow()
+
+    fun clearSelectionMessage() { _selectionMessage.value = null }
+
+    fun setAutoSelect(enabled: Boolean) = nodes.setAutoSelect(enabled)
+
+    fun connect() {
+        if (tests.isTesting.value) return
+        when (autoSelect.value) {
+            true -> startHomeSpeedTest()
+            false -> connection.connect()
+            null -> return
+        }
+    }
+
+    fun cancelAutoSelection() {
+        if (isAutoSelecting.value) tests.cancelTests {}
+    }
+
     fun disconnect() = connection.disconnect()
     fun cancelConnection() = connection.cancelConnection()
 
     fun startCurrentNodeDataTest(stages: List<SpeedTestStage>) = tests.startCurrentNodeDataTest(stages)
 
-    fun startHomeSpeedTest() {
+    private fun startHomeSpeedTest() {
         val revision = connection.connectionRevision
+        val group = selectedNodeGroupId.value
         tests.startHomeSpeedTest(
-            onConnectDefault = { connection.connectTestWinner(null, revision) },
-            onConnectBest = { connection.connectTestWinner(it, revision) }
+            onUnavailable = { _selectionMessage.value = it },
+            onConnectBest = { winner ->
+                if (group == selectedNodeGroupId.value && autoSelect.value == true) {
+                    connection.connectTestWinner(winner, revision)
+                } else {
+                    _selectionMessage.value = "线路选择已更改，请重新连接"
+                }
+            }
         )
     }
 

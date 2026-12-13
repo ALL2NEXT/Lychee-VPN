@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 
 internal interface NodeTests {
     val allNodeTestResults: StateFlow<Map<String, NodeTestResult>>
+    val isAutoSelecting: StateFlow<Boolean>
     val isTesting: StateFlow<Boolean>
     val testingNodeIds: StateFlow<Set<String>>
     val speedTestProgress: StateFlow<SpeedTestProgress?>
@@ -20,7 +21,7 @@ internal interface NodeTests {
     val groupManualSpeedTestSettings: StateFlow<SpeedTestSettings>
 
     fun startCurrentNodeDataTest(displayStages: List<SpeedTestStage>)
-    fun startHomeSpeedTest(onConnectDefault: () -> Unit, onConnectBest: (Node) -> Unit)
+    fun startHomeSpeedTest(onUnavailable: (String) -> Unit, onConnectBest: (Node) -> Unit)
     fun runManualGroupTest(groupNodes: List<Node>, stage: ManualGroupTestStage)
     fun clearNodeTestResults(groupNodes: List<Node>, onComplete: (String, Boolean) -> Unit = { _, _ -> })
     fun setHomeSpeedTestSettings(settings: SpeedTestSettings)

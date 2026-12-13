@@ -42,7 +42,7 @@ internal class ConnectionRequests(
 
     fun connect() = begin(Target())
 
-    fun connectTestWinner(node: Node?, expectedRevision: Long) {
+    fun connectTestWinner(node: Node, expectedRevision: Long) {
         if (lifecycle.revision == expectedRevision) begin(Target(node))
     }
 
@@ -107,7 +107,8 @@ internal class ConnectionRequests(
                 lifecycle.armDeadline(id) { preparation?.cancel() }
                 if (needsOriginalIp) awaitOriginalIp()
                 if (!lifecycle.isPreparing(id) || !checkNetwork(id)) return@launch
-                if (target.node != null) nodes.saveSelectedNode(node.id, target.group)
+                // 仅手动指定线路时携带分组，优选结果只用于本次连接。
+                if (target.group != null) nodes.saveSelectedNode(node.id, target.group)
                 currentCoroutineContext().ensureActive()
                 if (lifecycle.isPreparing(id)) startVpn(id, node, proxyMode())
             } catch (_: TimeoutCancellationException) {

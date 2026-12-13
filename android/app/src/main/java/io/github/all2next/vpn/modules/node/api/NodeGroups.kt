@@ -13,6 +13,8 @@ internal interface NodeSelection {
 }
 
 internal interface NodeGroups : NodeSelection {
+    val autoSelect: StateFlow<Boolean?>
+    fun setAutoSelect(enabled: Boolean)
     val allSubscriptionNodes: StateFlow<List<Node>>
     val allWarehouseNodes: StateFlow<List<Node>>
     val nodes: StateFlow<List<Node>>

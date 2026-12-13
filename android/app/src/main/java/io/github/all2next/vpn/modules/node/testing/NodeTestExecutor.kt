@@ -84,31 +84,34 @@ internal class NodeTestExecutor(
     internal suspend fun finishUrlTestResults(
         results: List<LatencyResult>,
         autoDeleteTimeoutNodes: Boolean,
+        protectSelection: Boolean = false,
         rememberLastTestResultMode: Boolean = true
     ) {
         // 结果已在节点完成时写入；整批结束后只处理排序指标和自动删除。
         if (rememberLastTestResultMode) {
             _lastTestResultSortMode.value = NodeTestResultSortMode.URL_TEST_LATENCY
         }
-        deleteTimedOutNodes(results, isTcping = false, enabled = autoDeleteTimeoutNodes)
+        deleteTimedOutNodes(results, protectSelection = protectSelection, enabled = autoDeleteTimeoutNodes)
     }
 
     private suspend fun deleteTimedOutNodes(
         results: List<LatencyResult>,
-        isTcping: Boolean,
+        protectSelection: Boolean,
         enabled: Boolean
     ) {
         if (!enabled) return
 
-        deleteNodes(results.filter { it.latency == -2 }.map { it.nodeId })
+        deleteNodes(results.filter { it.latency == -2 }.map { it.nodeId }, protectSelection)
     }
 
-    internal suspend fun deleteNodes(nodeIds: List<String>) {
+    internal suspend fun deleteNodes(nodeIds: List<String>, protectSelection: Boolean = false) {
         val connectedNodeId = activeConnectionNode.value?.id
-        val deletableNodeIds = nodeIds.distinct().filterNot { it == connectedNodeId }
+        val selectedNodeId = selection.selectedNodeId.first()
+        val deletableNodeIds = nodeIds.distinct().filterNot {
+            it == connectedNodeId || (protectSelection && it == selectedNodeId)
+        }
         if (deletableNodeIds.isEmpty()) return
 
-        val selectedNodeId = selection.selectedNodeId.first()
         val deletedCount = repository.deleteNodes(deletableNodeIds)
         if (deletedCount == 0) return
         if (selectedNodeId != null && selectedNodeId in deletableNodeIds) {
@@ -121,6 +124,7 @@ internal class NodeTestExecutor(
         concurrency: Int = tcpingConcurrency.value,
         timeoutMs: Long = tcpingTestTimeoutMs.value,
         autoDeleteTimeoutNodes: Boolean,
+        protectSelection: Boolean = false,
         rememberLastTestResultMode: Boolean = true,
         onProgress: ((completed: Int, total: Int) -> Unit)? = null
     ): List<LatencyResult> {
@@ -148,7 +152,7 @@ internal class NodeTestExecutor(
         if (rememberLastTestResultMode) {
             _lastTestResultSortMode.value = NodeTestResultSortMode.TCPING_LATENCY
         }
-        deleteTimedOutNodes(results, isTcping = true, enabled = autoDeleteTimeoutNodes)
+        deleteTimedOutNodes(results, protectSelection = protectSelection, enabled = autoDeleteTimeoutNodes)
         return results
     }
 
