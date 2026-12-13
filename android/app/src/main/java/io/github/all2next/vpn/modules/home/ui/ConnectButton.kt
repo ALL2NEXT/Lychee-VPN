@@ -13,8 +13,11 @@ import androidx.compose.material.ripple
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -31,7 +34,23 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.all2next.vpn.shared.model.VpnState
+import kotlinx.coroutines.flow.StateFlow
+
+@Composable
+internal fun rememberConnectionButtonState(source: StateFlow<VpnState>): MutableState<VpnState> {
+    val state = remember(source) { mutableStateOf(source.value) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(source, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            source.collect { state.value = source.value }
+        }
+    }
+    return state
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

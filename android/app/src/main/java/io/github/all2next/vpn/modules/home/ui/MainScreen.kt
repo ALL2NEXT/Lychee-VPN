@@ -124,7 +124,7 @@ internal fun MainScreen(
     val density = LocalDensity.current
     val windowWidth = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
     val stackLanControls = lanInbound.enabled && (windowWidth < 380.dp || density.fontScale > 1.2f)
-    val vpnState by viewModel.vpnState.collectAsStateWithLifecycle()
+    var vpnState by rememberConnectionButtonState(viewModel.vpnState)
     val ipAddressTestSettings by viewModel.ipAddressTestSettings.collectAsStateWithLifecycle()
     val homeModuleSettings by viewModel.homeModuleSettings.collectAsStateWithLifecycle()
     val ipAddressDetectionState by viewModel.ipAddressDetectionState.collectAsStateWithLifecycle()
@@ -285,6 +285,7 @@ internal fun MainScreen(
                                     VpnState.CONNECTED -> viewModel.disconnect()
                                     else -> Unit
                                 }
+                                vpnState = viewModel.vpnState.value
                             },
                             onLongClick = if (vpnState == VpnState.DISCONNECTED && !isTesting) {
                                 viewModel::startHomeSpeedTest
@@ -296,7 +297,10 @@ internal fun MainScreen(
                             longClickActionLabel = "主页按钮测速"
                         )
                         if (vpnState == VpnState.PREPARING || vpnState == VpnState.CONNECTING) {
-                            TextButton(onClick = viewModel::cancelConnection) { Text("取消连接") }
+                            TextButton(onClick = {
+                                viewModel.cancelConnection()
+                                vpnState = viewModel.vpnState.value
+                            }) { Text("取消连接") }
                         }
 
                         if (homeModuleSettings.showSelectedGroup || homeModuleSettings.showSelectedNode) {

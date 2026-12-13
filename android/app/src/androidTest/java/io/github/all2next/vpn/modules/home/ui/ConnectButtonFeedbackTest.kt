@@ -6,6 +6,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.test.assertIsDisplayed
@@ -14,7 +15,6 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performTouchInput
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.all2next.vpn.modules.connection.session.ConnectionLifecycle
 import io.github.all2next.vpn.shared.model.VpnState
@@ -35,7 +35,7 @@ class ConnectButtonFeedbackTest {
         compose.setContent {
             val scope = rememberCoroutineScope()
             connection = remember(scope) { ConnectionLifecycle(scope) }
-            val state by connection.vpnState.collectAsStateWithLifecycle()
+            var state by rememberConnectionButtonState(connection.vpnState)
             val renderedState = state
             MaterialTheme {
                 ConnectButton(
@@ -43,6 +43,7 @@ class ConnectButtonFeedbackTest {
                     onClick = {
                         clicked.set(SystemClock.elapsedRealtimeNanos())
                         connection.beginPreparation()
+                        state = connection.vpnState.value
                     },
                     modifier = Modifier.drawWithContent {
                         drawContent()
