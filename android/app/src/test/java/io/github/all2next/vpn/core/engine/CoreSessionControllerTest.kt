@@ -36,7 +36,9 @@ class CoreSessionControllerTest {
         val session = Session(mutableListOf(), "late")
         val ticket = controller.invalidate()
         val starting = launch {
-            controller.replace(ticket) { entered.complete(Unit); release.await(); session }
+            controller.replace(ticket) {
+                withContext(NonCancellable) { entered.complete(Unit); release.await(); session }
+            }
         }
         entered.await()
         controller.invalidate()
@@ -58,6 +60,23 @@ class CoreSessionControllerTest {
             fail("Expected cancellation")
         } catch (_: CancellationException) { }
         assertFalse(started)
+    }
+
+    @Test fun cancellingStartupInterruptsTheNativeReadinessWait() = runBlocking {
+        val controller = CoreSessionController()
+        val entered = CompletableDeferred<Unit>()
+        val cleaned = CompletableDeferred<Unit>()
+        val ticket = controller.invalidate()
+        val start = launch {
+            controller.replace(ticket) {
+                entered.complete(Unit)
+                try { awaitCancellation() } finally { cleaned.complete(Unit) }
+            }
+        }
+        entered.await()
+        start.cancel()
+        withTimeout(1_000) { start.join(); cleaned.await() }
+        assertNull(controller.current)
     }
 
     @Test fun failedStopPreventsStartingAnotherReader() = runBlocking {

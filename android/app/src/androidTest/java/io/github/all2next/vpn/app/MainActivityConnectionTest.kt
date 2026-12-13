@@ -1,0 +1,181 @@
+package io.github.all2next.vpn.app
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.VpnService
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.all2next.vpn.core.database.AppDatabase
+import io.github.all2next.vpn.core.platform.network.NetworkUtils
+import io.github.all2next.vpn.modules.connection.api.ConnectionProblem
+import io.github.all2next.vpn.modules.connection.api.isVpnRunning
+import io.github.all2next.vpn.modules.connection.session.ServiceManager
+import io.github.all2next.vpn.shared.model.Node
+import io.github.all2next.vpn.shared.model.NodeSource
+import io.github.all2next.vpn.shared.model.NodeType
+import io.github.all2next.vpn.shared.model.VpnState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class MainActivityConnectionTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+    private val context get() = instrumentation.targetContext
+    private val dao get() = AppDatabase.getInstance(context).nodeDao()
+
+    @Before fun openOfflineHomeOnCleanEmulator() {
+        assumeTrue("Run system-permission and network tests on an isolated emulator", Build.HARDWARE == "ranchu")
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("仅本地使用").fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithContentDescription("点击连接").fetchSemanticsNodes().isNotEmpty()
+        }
+        if (compose.onAllNodesWithText("仅本地使用").fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithText("仅本地使用").performClick()
+        }
+        waitForButton("点击连接")
+        assertTrue("The emulator must use a clean test database", runBlocking(Dispatchers.IO) { dao.getAllNodes().first().isEmpty() })
+    }
+
+    @Test fun noNodeFeedbackOpensSubscriptionManagement() {
+        tapConnect()
+        waitForText(ConnectionProblem.NO_NODES.message)
+        compose.onNodeWithText("订阅管理").performClick()
+        waitForText("暂无仓库源")
+        assertEquals(VpnState.DISCONNECTED, ServiceManager.connection.vpnState.value)
+    }
+
+    @Test fun offlineFeedbackOffersRetryAndLeavesTheServiceIdle() = withNode(validNode) {
+        try {
+            shell("svc data disable")
+            shell("svc wifi disable")
+            compose.waitUntil(timeoutMillis = 15_000) { NetworkUtils.physicalNetwork(context) == null }
+            tapConnect()
+            waitForText(ConnectionProblem.NO_NETWORK.message)
+            compose.onNodeWithText("重试").assertIsDisplayed()
+            assertFalse(isVpnRunning())
+        } finally {
+            shell("svc wifi enable")
+            shell("svc data enable")
+        }
+        compose.waitUntil(timeoutMillis = 15_000) { NetworkUtils.physicalNetwork(context) != null }
+    }
+
+    @Test fun kernelPreparationFailureReportsAReasonAndReturnsToIdle() = withNode(
+        validNode.copy(type = NodeType.WIREGUARD, rawLink = "wireguard://192.0.2.10:1080")
+    ) {
+        val needsPermission = VpnService.prepare(context) != null
+        tapConnect()
+        if (needsPermission) clickSystemButton("android:id/button1")
+        waitForText(ConnectionProblem.CORE_INIT_FAILED.message)
+        waitForButton("点击连接")
+        assertFalse(isVpnRunning())
+    }
+
+    @Test fun vpnDenialThenRetryAndNotificationDenialAllowReconnectAndNormalDisconnect() = withNode(validNode) {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+        shell("appops set ${context.packageName} ACTIVATE_VPN default")
+        assertNotNull(VpnService.prepare(context))
+        tapConnect()
+        clickSystemButton("android:id/button2")
+        waitForText(ConnectionProblem.PERMISSION_DENIED.message)
+        waitForButton("点击连接")
+        compose.onNodeWithText("重试").performClick()
+        clickSystemButton("android:id/button1")
+        clickSystemButton(
+            "com.google.android.permissioncontroller:id/permission_deny_button",
+            "com.android.permissioncontroller:id/permission_deny_button"
+        )
+        waitForButton("已连接")
+        assertTrue(isVpnRunning())
+        assertEquals(PackageManager.PERMISSION_DENIED, ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS))
+
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        assertTrue(isVpnRunning())
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.activityRule.scenario.recreate()
+        waitForButton("已连接")
+
+        compose.onNodeWithContentDescription("已连接").performTouchInput { click() }
+        waitForButton("点击连接")
+        assertFalse(isVpnRunning())
+        tapConnect()
+        waitForButton("已连接")
+        assertTrue(isVpnRunning())
+        compose.onNodeWithContentDescription("已连接").performTouchInput { click() }
+        waitForButton("点击连接")
+        assertFalse(isVpnRunning())
+    }
+
+    private fun tapConnect() = compose.onNodeWithContentDescription("点击连接").performTouchInput { click() }
+
+    private fun waitForButton(description: String) {
+        compose.waitUntil(timeoutMillis = 18_000) {
+            compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription(description).assertIsDisplayed()
+    }
+
+    private fun waitForText(text: String) {
+        compose.waitUntil(timeoutMillis = 18_000) {
+            compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun withNode(node: Node, test: () -> Unit) {
+        runBlocking(Dispatchers.IO) { dao.insertNode(node) }
+        try {
+            test()
+        } finally {
+            val connection = ServiceManager.connection
+            instrumentation.runOnMainSync { connection.stopConnection() }
+            compose.waitUntil(timeoutMillis = 18_000) { connection.vpnState.value == VpnState.DISCONNECTED }
+            runBlocking(Dispatchers.IO) { dao.deleteNodeById(node.id) }
+        }
+    }
+
+    private fun clickSystemButton(vararg viewIds: String) {
+        val timeout = SystemClock.uptimeMillis() + 18_000L
+        while (SystemClock.uptimeMillis() < timeout) {
+            val root = instrumentation.uiAutomation.rootInActiveWindow
+            if (root != null && viewIds.any { id ->
+                root.findAccessibilityNodeInfosByViewId(id).any { it.performAction(ACTION_CLICK) }
+            }) return
+            SystemClock.sleep(30)
+        }
+        fail("System dialog button was not found (${viewIds.joinToString()})")
+    }
+
+    private fun shell(command: String) {
+        ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use {
+            it.readBytes()
+        }
+    }
+
+    private val validNode = Node(
+        "connection-integration-fixture", "Connection test", NodeType.SOCKS, "192.0.2.10", 1080,
+        "socks5://192.0.2.10:1080", source = NodeSource.LOCAL_GROUP
+    )
+}
