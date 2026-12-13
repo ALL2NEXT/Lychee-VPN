@@ -120,9 +120,11 @@ class MainActivityConnectionTest {
 
         compose.onNodeWithContentDescription("已连接").performTouchInput { click() }
         waitForButton("点击连接")
+        waitForAppWindow()
         assertFalse(isVpnRunning())
         tapConnect()
         waitForButton("已连接")
+        waitForAppWindow()
         assertTrue(isVpnRunning())
         compose.onNodeWithContentDescription("已连接").performTouchInput { click() }
         waitForButton("点击连接")
@@ -166,6 +168,12 @@ class MainActivityConnectionTest {
             SystemClock.sleep(30)
         }
         fail("System dialog button was not found (${viewIds.joinToString()})")
+    }
+
+    private fun waitForAppWindow() {
+        compose.waitUntil(timeoutMillis = 3_000) {
+            instrumentation.uiAutomation.rootInActiveWindow?.packageName == context.packageName
+        }
     }
 
     private fun shell(command: String) {

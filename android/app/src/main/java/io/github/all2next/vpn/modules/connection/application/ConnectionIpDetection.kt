@@ -19,6 +19,7 @@ import io.github.all2next.vpn.shared.model.VpnState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal class ConnectionIpDetection(
@@ -42,7 +44,9 @@ internal class ConnectionIpDetection(
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val connection = ServiceManager.connection
     private val before = OriginalIpDetection(scope, ::isCurrentLink) { link, config ->
-        PublicIpAddressDetector.detect(settings = config, network = link.network).toSnapshot()
+        withContext(Dispatchers.IO) {
+            PublicIpAddressDetector.detect(settings = config, network = link.network).toSnapshot()
+        }
     }
     private val after = MutableStateFlow(IpAddressSnapshot())
     val state = combine(before.snapshot, after, ::IpAddressDetectionState)
@@ -230,9 +234,8 @@ internal class OriginalIpDetection<K : Any>(
     }
 
     suspend fun await(network: K, settings: IpAddressTestSettings) {
-        val lookup = refresh(network, settings, retryFailed = true) ?: return
         // The lookup is already bound to the physical link and may finish for the display later.
-        withTimeoutOrNull(300L) { lookup.join() }
+        withTimeoutOrNull(PRECONNECT_WAIT_MS) { refresh(network, settings, retryFailed = true)?.join() }
     }
 
     fun clear() {
@@ -243,6 +246,7 @@ internal class OriginalIpDetection<K : Any>(
     }
 
     private companion object {
+        const val PRECONNECT_WAIT_MS = 300L
         const val CACHE_TTL_MS = 5 * 60_000L
     }
 }

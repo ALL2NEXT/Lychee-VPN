@@ -86,8 +86,10 @@ internal class VpnNotificationFactory(
         requestId: Long,
         trafficRate: RuntimeTrafficRate?
     ) {
-        service.getSystemService(NotificationManager::class.java)
-            .notify(AppConfig.NOTIFICATION_ID, build(nodeName, nodeGroupName, proxyMode, requestId, trafficRate))
+        val manager = service.getSystemService(NotificationManager::class.java)
+        if (manager.areNotificationsEnabled()) {
+            manager.notify(AppConfig.NOTIFICATION_ID, build(nodeName, nodeGroupName, proxyMode, requestId, trafficRate))
+        }
     }
 
     private fun RuntimeTrafficRate.toNotificationText(): String =

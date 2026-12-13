@@ -48,7 +48,8 @@ fun ConnectButton(
     isTesting: Boolean = false,
     maxButtonSize: Dp = 200.dp
 ) {
-    val isSpeedTesting = isTesting
+    val isTransitioning = vpnState != VpnState.CONNECTED && vpnState != VpnState.DISCONNECTED
+    val isSpeedTesting = isTesting && !isTransitioning
     val stateLabel = when {
         isSpeedTesting -> "测速中"
         else -> when (vpnState) {
@@ -71,7 +72,6 @@ fun ConnectButton(
     val configuration = LocalConfiguration.current
     val buttonSize = minOf(maxButtonSize.value, configuration.screenWidthDp * 0.48f)
         .coerceAtLeast(144f).dp
-    val isTransitioning = vpnState != VpnState.CONNECTED && vpnState != VpnState.DISCONNECTED
     val gestureEnabled = enabled && !isTransitioning
     val interactionSource = remember { MutableInteractionSource() }
     val longPressEnabled = onLongClick != null && gestureEnabled
