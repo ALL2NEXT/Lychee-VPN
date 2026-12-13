@@ -47,7 +47,7 @@ class SpeedTestStageScopeTest {
         assertEquals(listOf(1, 2, 3, 4, 5), SpeedTestStage.entries.map { it.number })
         assertEquals(listOf(SpeedTestStage.TCPING, SpeedTestStage.URL_TEST, SpeedTestStage.BANDWIDTH),
             SpeedTestStage.entries.filter { it.category == SpeedTestCategory.LINK_QUALITY })
-        assertEquals(SpeedTestCategory.LINK_TYPE, SpeedTestStage.LINK_TYPE.category)
-        assertEquals(SpeedTestCategory.IP_QUALITY, SpeedTestStage.IP_QUALITY.category)
+        assertEquals(listOf(SpeedTestStage.LINK_TYPE, SpeedTestStage.IP_QUALITY),
+            SpeedTestStage.entries.filter { it.category == SpeedTestCategory.IP_QUALITY })
     }
 }

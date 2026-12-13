@@ -130,7 +130,7 @@ internal fun SpeedTestSettingsEditorContent(
     ) {
         if (stage == SpeedTestStage.TCPING) {
             SpeedTestStageCard(
-                title = "${SpeedTestStage.TCPING.number}. ${SpeedTestStage.TCPING.title}"
+                title = SpeedTestStage.TCPING.title
             ) {
                 NumberInput("超时 (ms)", tcpingTimeout) {
                     tcpingTimeout = it
@@ -171,7 +171,7 @@ internal fun SpeedTestSettingsEditorContent(
 
         if (stage == SpeedTestStage.URL_TEST) {
             SpeedTestStageCard(
-                title = "${SpeedTestStage.URL_TEST.number}. ${SpeedTestStage.URL_TEST.title}"
+                title = SpeedTestStage.URL_TEST.title
             ) {
                 NumberInput("预热建连超时 (ms)", urlWarmupTimeout) {
                     urlWarmupTimeout = it
@@ -256,7 +256,7 @@ internal fun SpeedTestSettingsEditorContent(
 
         if (stage == SpeedTestStage.BANDWIDTH) {
             SpeedTestStageCard(
-                title = "${SpeedTestStage.BANDWIDTH.number}. ${SpeedTestStage.BANDWIDTH.title}"
+                title = SpeedTestStage.BANDWIDTH.title
             ) {
                 NumberInput("测速时长 (ms)", bandwidthDuration) {
                     bandwidthDuration = it
@@ -330,7 +330,7 @@ internal fun SpeedTestSettingsEditorContent(
 
         if (stage == SpeedTestStage.LINK_TYPE) {
                 SpeedTestStageCard(
-                    title = "${SpeedTestStage.LINK_TYPE.number}. ${SpeedTestStage.LINK_TYPE.title}"
+                    title = SpeedTestStage.LINK_TYPE.title
                 ) {
                     Text(
                         "识别直连、普通中转和 CDN 中转线路。",
@@ -363,7 +363,7 @@ internal fun SpeedTestSettingsEditorContent(
 
         if (stage == SpeedTestStage.IP_QUALITY) {
                 SpeedTestStageCard(
-                    title = "${SpeedTestStage.IP_QUALITY.number}. ${SpeedTestStage.IP_QUALITY.title}"
+                    title = SpeedTestStage.IP_QUALITY.title
                 ) {
                     Text(
                         if (unlockTestIds.isEmpty()) "未选择检测项目" else "已选 ${unlockTestIds.size} 项",
@@ -478,7 +478,10 @@ internal fun AutoSelectionRules(settings: SpeedTestSettings, onSave: (SpeedTestS
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        SpeedTestStage.entries.forEach { stage ->
+        SpeedTestStage.entries.forEachIndexed { index, stage ->
+            if (SpeedTestStage.entries.getOrNull(index - 1)?.category != stage.category) {
+                Text(stage.category.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            }
             val enabled = draft.isStageEnabled(stage)
             Column(
                 modifier = Modifier.fillMaxWidth(),

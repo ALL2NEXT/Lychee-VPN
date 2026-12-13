@@ -56,6 +56,7 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import io.github.all2next.vpn.shared.model.SpeedTestSettings
+import io.github.all2next.vpn.shared.model.SpeedTestCategory
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 import io.github.all2next.vpn.shared.model.normalizeSpeedTestStageOrder
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
@@ -172,7 +173,8 @@ private fun SpeedTestSettingsPage(
                     val targetStage = targetName?.let { name ->
                         SpeedTestStage.entries.firstOrNull { it.name == name }
                     }
-                    targetStage != null && targetStage != activeStage &&
+                    targetStage != null && targetStage.category == activeStage.category &&
+                        targetStage != activeStage &&
                         targetCenter >= dragTop && targetCenter <= dragBottom
                 }
                 val targetName = (targetInfo?.key as? String)
@@ -327,98 +329,91 @@ private fun SpeedTestSettingsPage(
                         }
                         Icon(Icons.Outlined.ChevronRight, contentDescription = null)
                     }
-                    Text(
-                        "共用参数 · 手动测试与自动优选",
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
                 }
-                itemsIndexed(
-                    items = displayedStages,
-                    key = { _, stage -> "stage:${stage.name}" }
-                ) { _, stage ->
-                    val isDragging = draggedStage == stage
-                    val isSettling = settlingStage == stage
-                    val elevation by animateDpAsState(
-                        targetValue = if (isDragging) 4.dp else 0.dp,
-                        label = "SpeedTestStageDragElevation"
-                    )
-                    val placementModifier = if (isDragging || isSettling) {
-                        val itemOffset = if (isDragging && isMoveLayoutPending) {
-                            predictedDraggedItemTop
-                        } else {
-                            listState.layoutInfo.visibleItemsInfo
-                                .firstOrNull { it.key == "stage:${stage.name}" }
-                                ?.offset
-                                ?.toFloat() ?: draggedItemTop
-                        }
-                        Modifier.graphicsLayer {
-                            translationY = if (isDragging) {
-                                draggedItemTop + dragDistance - itemOffset
-                            } else {
-                                settleOffsetAnimation.value
-                            }
-                        }
-                    } else {
-                        Modifier.animateItem()
+                SpeedTestCategory.entries.forEach { category ->
+                    item(key = "category:${category.name}") {
+                        TestCategoryHeading(category)
                     }
+                    itemsIndexed(
+                        items = displayedStages.filter { it.category == category },
+                        key = { _, stage -> "stage:${stage.name}" }
+                    ) { _, stage ->
+                        val isDragging = draggedStage == stage
+                        val isSettling = settlingStage == stage
+                        val elevation by animateDpAsState(
+                            targetValue = if (isDragging) 4.dp else 0.dp,
+                            label = "SpeedTestStageDragElevation"
+                        )
+                        val placementModifier = if (isDragging || isSettling) {
+                            val itemOffset = if (isDragging && isMoveLayoutPending) {
+                                predictedDraggedItemTop
+                            } else {
+                                listState.layoutInfo.visibleItemsInfo
+                                    .firstOrNull { it.key == "stage:${stage.name}" }
+                                    ?.offset
+                                    ?.toFloat() ?: draggedItemTop
+                            }
+                            Modifier.graphicsLayer {
+                                translationY = if (isDragging) {
+                                    draggedItemTop + dragDistance - itemOffset
+                                } else {
+                                    settleOffsetAnimation.value
+                                }
+                            }
+                        } else {
+                            Modifier.animateItem()
+                        }
 
-                    Column(
-                        modifier = Modifier
-                            .zIndex(if (isDragging || isSettling) 1f else 0f)
-                            .then(placementModifier)
-                    ) {
-                        SpeedTestStageSummaryCard(
-                            stage = stage,
-                            settings = currentSettings,
+                        Column(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .pointerInput(stage) {
-                                    detectDragGesturesAfterLongPress(
-                                        onDragStart = {
-                                            hapticFeedback.performHapticFeedback(
-                                                HapticFeedbackType.LongPress
-                                            )
-                                            settlingStage = null
-                                            val info = listState.layoutInfo.visibleItemsInfo
-                                                .firstOrNull { it.key == "stage:${stage.name}" }
-                                            isMoveLayoutPending = false
-                                            isDropPending = false
-                                            pendingLayoutIndex = -1
-                                            draggedStage = stage
-                                            draggedItemTop = info?.offset?.toFloat() ?: 0f
-                                            draggedItemHeight = info?.size?.toFloat() ?: 1f
-                                            predictedDraggedItemTop = draggedItemTop
-                                            dragDistance = 0f
-                                            updateAutoScrollAmount.value()
-                                        },
-                                        onDrag = { change, amount ->
-                                            change.consume()
-                                            dragDistance += amount.y
-                                            updateAutoScrollAmount.value()
-                                            draggedStage?.let(moveDraggedStage.value)
-                                        },
-                                        onDragEnd = { requestFinishStageDrag.value() },
-                                        onDragCancel = { requestFinishStageDrag.value() }
-                                    )
-                                },
-                            elevation = elevation,
-                            onClick = { editingStage = stage }
-                        )
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant
-                        )
+                                .zIndex(if (isDragging || isSettling) 1f else 0f)
+                                .then(placementModifier)
+                        ) {
+                            SpeedTestStageSummaryCard(
+                                stage = stage,
+                                settings = currentSettings,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .pointerInput(stage) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = {
+                                                hapticFeedback.performHapticFeedback(
+                                                    HapticFeedbackType.LongPress
+                                                )
+                                                settlingStage = null
+                                                val info = listState.layoutInfo.visibleItemsInfo
+                                                    .firstOrNull { it.key == "stage:${stage.name}" }
+                                                isMoveLayoutPending = false
+                                                isDropPending = false
+                                                pendingLayoutIndex = -1
+                                                draggedStage = stage
+                                                draggedItemTop = info?.offset?.toFloat() ?: 0f
+                                                draggedItemHeight = info?.size?.toFloat() ?: 1f
+                                                predictedDraggedItemTop = draggedItemTop
+                                                dragDistance = 0f
+                                                updateAutoScrollAmount.value()
+                                            },
+                                            onDrag = { change, amount ->
+                                                change.consume()
+                                                dragDistance += amount.y
+                                                updateAutoScrollAmount.value()
+                                                draggedStage?.let(moveDraggedStage.value)
+                                            },
+                                            onDragEnd = { requestFinishStageDrag.value() },
+                                            onDragCancel = { requestFinishStageDrag.value() }
+                                        )
+                                    },
+                                elevation = elevation,
+                                onClick = { editingStage = stage }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant
+                            )
+                        }
                     }
                 }
                 item(key = "ip-address-test-settings") {
-                    Text(
-                        "首页 IP 检测",
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
                     IpAddressTestSettingsSummaryCard(
                         settings = ipAddressTestSettings,
                         onClick = { editingIpAddressSettings = true }
@@ -464,6 +459,16 @@ private fun SpeedTestSettingsPage(
             }
         }
     }
+}
+
+@Composable
+internal fun TestCategoryHeading(category: SpeedTestCategory) {
+    Text(
+        category.title,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary
+    )
 }
 
 @Composable
@@ -532,7 +537,7 @@ private fun SpeedTestStageSummaryCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "${stage.number}. ${stage.title}",
+                    text = stage.title,
                     style = MaterialTheme.typography.bodyLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
