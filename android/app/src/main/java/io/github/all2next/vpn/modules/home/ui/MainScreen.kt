@@ -124,7 +124,7 @@ internal fun MainScreen(
     val lanInbound by viewModel.lanInboundSettings.collectAsStateWithLifecycle()
     val density = LocalDensity.current
     val windowWidth = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
-    val stackLanControls = lanInbound.enabled && (windowWidth < 380.dp || density.fontScale > 1.2f)
+    val stackLanControls = lanInbound.enabled && (windowWidth < 420.dp || density.fontScale > 1.2f)
     var vpnState by rememberConnectionButtonState(viewModel.vpnState)
     val ipAddressTestSettings by viewModel.ipAddressTestSettings.collectAsStateWithLifecycle()
     val homeModuleSettings by viewModel.homeModuleSettings.collectAsStateWithLifecycle()
@@ -198,7 +198,6 @@ internal fun MainScreen(
                 TopAppBar(
                     modifier = Modifier.windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility),
                     windowInsets = WindowInsets(0, 0, 0, 0),
-                    expandedHeight = if (stackLanControls) 88.dp else TopAppBarDefaults.TopAppBarExpandedHeight,
                     navigationIcon = {
                         IconButton(
                             onClick = {
@@ -225,16 +224,6 @@ internal fun MainScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     },
-                    actions = {
-                        HomeProxyModeControls(
-                            proxyMode, lanInbound, stackLanControls,
-                            viewModel::setProxyMode, viewModel::setLanInboundProxyMode
-                        )
-                        HomeNetworkTestButton(viewModel) {
-                            networkTestsOpen = true
-                            latestOnNavigationModalVisibilityChanged(true)
-                        }
-                    },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MonetThemeOverlay.screenBackground
                     )
@@ -256,7 +245,24 @@ internal fun MainScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Box(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            HomeProxyModeControls(
+                                proxyMode, lanInbound, stackLanControls,
+                                viewModel::setProxyMode, viewModel::setLanInboundProxyMode
+                            )
+                            HomeNetworkTestButton(viewModel) {
+                                networkTestsOpen = true
+                                latestOnNavigationModalVisibilityChanged(true)
+                            }
+                        }
                         if (homeModuleSettings.showIpAddressTest &&
                             (ipAddressTestSettings.ipv4Enabled || ipAddressTestSettings.ipv6Enabled)
                         ) {
@@ -298,7 +304,7 @@ internal fun MainScreen(
                                 null
                             },
                             showStatusLabel = false,
-                            clickActionLabel = "连接当前节点",
+                            clickActionLabel = "连接当前线路",
                             longClickActionLabel = "主页按钮测速"
                         )
                         if (vpnState == VpnState.PREPARING || vpnState == VpnState.CONNECTING) {

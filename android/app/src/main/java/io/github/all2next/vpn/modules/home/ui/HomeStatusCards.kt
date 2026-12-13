@@ -89,10 +89,10 @@ internal fun HomeSelectionCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(if (vpnState == VpnState.CONNECTED) "当前节点" else "节点", style = MaterialTheme.typography.bodyMedium,
+                Text(if (vpnState == VpnState.CONNECTED) "当前线路" else "线路", style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    text = node?.let { "${it.getRegionMarker()} ${it.getDisplayName()}" } ?: "未选择节点",
+                    text = node?.let { "${it.getRegionMarker()} ${it.getDisplayName()}" } ?: "未选择线路",
                     modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
@@ -241,7 +241,7 @@ internal fun HomeTestsCard(
                     when {
                         linkTypeResult.state != LinkTypeTestState.IDLE -> HomeLinkTypeDetails(linkTypeResult)
                         isLinkTypeTesting -> Text("正在检测链路类型…")
-                        else -> Text("当前节点暂无链路类型检测结果。")
+                        else -> Text("当前线路暂无链路类型检测结果。")
                     }
                 }
             }
@@ -254,7 +254,7 @@ internal fun HomeTestsCard(
             title = { Text("解锁检测详情") },
             text = {
                 if (ipTestState.items.isEmpty()) {
-                    Text(if (isUnlockTesting) "正在检测流媒体与 AI 服务…" else "当前节点暂无解锁检测结果。")
+                    Text(if (isUnlockTesting) "正在检测流媒体与 AI 服务…" else "当前线路暂无解锁检测结果。")
                 } else {
                     HomeUnlockTestDetails(
                         items = ipTestState.items,
