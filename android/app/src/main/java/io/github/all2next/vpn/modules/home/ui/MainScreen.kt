@@ -8,7 +8,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.outlined.Router
 import androidx.compose.material.icons.outlined.Smartphone
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -220,11 +219,6 @@ internal fun MainScreen(
                                 contentDescription = "打开设置菜单",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = onOpenNodeTests) {
-                            Icon(Icons.Outlined.Settings, contentDescription = "测试设置")
                         }
                     },
                     title = {
