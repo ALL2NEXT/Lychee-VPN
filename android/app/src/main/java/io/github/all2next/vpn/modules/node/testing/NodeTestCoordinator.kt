@@ -13,6 +13,8 @@ import io.github.all2next.vpn.modules.node.api.SpeedTestProgress
 import io.github.all2next.vpn.modules.node.api.UnlockTestUiState
 import io.github.all2next.vpn.shared.tasks.GlobalTestExecution
 import android.util.Log
+import io.github.all2next.vpn.core.platform.network.NetworkUtils
+import io.github.all2next.vpn.modules.node.testing.latency.PacketLossProbe
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -76,6 +78,39 @@ internal class NodeTestCoordinator(
         }
     }
 
+    private suspend fun testPacketLoss(
+        nodes: List<Node>, settings: SpeedTestSettings, title: String, manual: Boolean = false
+    ): List<Pair<Node, Float>> {
+        val network = NetworkUtils.physicalNetwork(applicationContext)
+        val results = mutableMapOf<String, Float>()
+        var completed = 0
+        updateSpeedTestProgress(title, "丢包率", 0, nodes.size, manual)
+        // 同一服务器的不同端口和协议共享本轮 ICMP 样本，避免重复发包。
+        nodes.groupBy { it.server }.entries.chunked(settings.packetLossConcurrency).forEach { batch ->
+            coroutineScope {
+                batch.map { (server, routes) ->
+                    async {
+                        routes.forEach { onNodeTestingChanged(it.id, true) }
+                        try {
+                            val loss = PacketLossProbe.measure(network, server, settings)
+                            for (route in routes) {
+                                currentCoroutineContext().ensureActive()
+                                resultsStore.savePacketLoss(route.id, loss)
+                            }
+                            server to loss
+                        } finally {
+                            routes.forEach { onNodeTestingChanged(it.id, false) }
+                        }
+                    }
+                }.awaitAll().forEach { (server, loss) -> results[server] = loss }
+            }
+            completed += batch.sumOf { it.value.size }
+            updateSpeedTestProgress(title, "丢包率", completed, nodes.size, manual)
+        }
+        if (manual) _lastTestResultSortMode.value = NodeTestResultSortMode.PACKET_LOSS
+        return nodes.map { it to results.getValue(it.server) }
+    }
+
     private fun updateSpeedTestProgress(
         title: String,
         stage: String,
@@ -130,6 +165,7 @@ internal class NodeTestCoordinator(
                     val progressStage = when (stage) {
                         SpeedTestStage.TCPING -> "TCPing"
                         SpeedTestStage.URL_TEST -> "URL Test"
+                        SpeedTestStage.PACKET_LOSS -> "丢包率"
                         SpeedTestStage.BANDWIDTH -> "带宽测速"
                         SpeedTestStage.IP_QUALITY -> SpeedTestStage.IP_QUALITY.title
                     }
@@ -178,6 +214,7 @@ internal class NodeTestCoordinator(
                             )
                         }
 
+                        SpeedTestStage.PACKET_LOSS -> testPacketLoss(listOf(node), settings, progressTitle)
                         SpeedTestStage.BANDWIDTH -> {
                             testNodeDownloadBandwidthMbps(
                                 node = node,
@@ -349,6 +386,14 @@ internal class NodeTestCoordinator(
                     }
                 }
 
+                if (settings.packetLossEnabled) {
+                    val stage = SpeedTestStage.PACKET_LOSS
+                    val measured = testPacketLoss(stageCandidates(stage), settings, progressTitle)
+                    val retained = SpeedTestCandidateSelector.retainPacketLoss(measured, settings.packetLossMaxPercent)
+                    if (retained.isEmpty()) return@launch noMatch()
+                    stageResults[stage] = retained
+                }
+
                 var eligibleNodes = if (settings.bandwidthEnabled) {
                     val speedTestNodes = stageCandidates(SpeedTestStage.BANDWIDTH)
                     updateSpeedTestProgress(
@@ -505,6 +550,7 @@ internal class NodeTestCoordinator(
             val progressStage = when (stage) {
                 ManualGroupTestStage.TCPING -> "TCPing"
                 ManualGroupTestStage.URL_TEST -> "URL Test"
+                ManualGroupTestStage.PACKET_LOSS -> "丢包率"
                 ManualGroupTestStage.BANDWIDTH -> "带宽测速"
                 ManualGroupTestStage.IP_QUALITY -> SpeedTestStage.IP_QUALITY.title
             }
@@ -587,6 +633,9 @@ internal class NodeTestCoordinator(
                             autoDeleteTimeoutNodes = settings.urlTestAutoDeleteTimeoutNodes
                         )
                     }
+
+                    ManualGroupTestStage.PACKET_LOSS ->
+                        testPacketLoss(currentGroupNodes, settings, progressTitle, manual = true)
 
                     ManualGroupTestStage.BANDWIDTH -> {
                         val candidates = currentGroupNodes

@@ -458,6 +458,17 @@ internal interface NodeDao {
     suspend fun saveHomeNodeTestResults(results: HomeNodeTestResultsEntity)
 
     @Transaction
+    suspend fun savePacketLoss(nodeId: String, percent: Float) {
+        if (getNodeById(nodeId) == null) return
+        val stored = getHomeNodeTestResults(nodeId) ?: HomeNodeTestResultsEntity(nodeId = nodeId)
+        saveHomeNodeTestResults(stored.copy(
+            packetLossPercent = percent,
+            lastTestStage = ManualGroupTestStage.PACKET_LOSS.name,
+            updatedAt = System.currentTimeMillis()
+        ))
+    }
+
+    @Transaction
     suspend fun saveUnlockTestResult(nodeId: String, resultJson: String) {
         val stored = getHomeNodeTestResults(nodeId) ?: HomeNodeTestResultsEntity(nodeId = nodeId)
         saveHomeNodeTestResults(

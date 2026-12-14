@@ -207,10 +207,12 @@ internal class NodeCatalog(
     }
 
     /** 供线路信息页根据最后完成的测试阶段排列节点。 */
-    private fun sortNodesByTestResult(
+    private suspend fun sortNodesByTestResult(
         list: List<Node>,
         mode: NodeTestResultSortMode
-    ): List<Node> = NodeTestResultOrdering.sort(list, mode)
+    ): List<Node> = NodeTestResultOrdering.sort(
+        list, mode, if (mode == NodeTestResultSortMode.PACKET_LOSS) repository.packetLossResults() else emptyMap()
+    )
 
     /** 仅在用户从节点列表手动触发时，按测试结果保存节点顺序。 */
     override fun sortNodesByTestResults(

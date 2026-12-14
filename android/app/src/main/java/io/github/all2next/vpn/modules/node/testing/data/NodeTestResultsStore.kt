@@ -25,6 +25,8 @@ internal class NodeTestResultsStore(private val openDao: suspend () -> NodeDao) 
 
     suspend fun backfillLastStage(stage: String) = openDao().initializeMissingLastTestStages(stage)
 
+    suspend fun savePacketLoss(nodeId: String, percent: Float) = openDao().savePacketLoss(nodeId, percent)
+
     suspend fun updateDownloadMbps(nodeId: String, result: Float) = openDao().updateDownloadMbps(nodeId, result)
 
     suspend fun updateUrlTest(result: LatencyResult, testedAt: Long): Int =

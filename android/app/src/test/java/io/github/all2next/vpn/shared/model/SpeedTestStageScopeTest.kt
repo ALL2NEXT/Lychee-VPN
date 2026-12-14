@@ -6,10 +6,11 @@ import org.junit.Test
 class SpeedTestStageScopeTest {
     @Test
     fun `all quality toggle combinations use the nearest enabled predecessor`() {
-        for (mask in 0..7) {
+        for (mask in 0..15) {
             val settings = SpeedTestSettings.default().copy(
                 tcpingEnabled = mask and 1 != 0,
                 urlTestEnabled = mask and 2 != 0,
+                packetLossEnabled = mask and 8 != 0,
                 bandwidthEnabled = mask and 4 != 0
             )
             assertEquals(SpeedTestStageScope.CurrentGroup,
@@ -21,6 +22,7 @@ class SpeedTestStageScopeTest {
             )
             assertEquals(
                 when {
+                    settings.packetLossEnabled -> SpeedTestStageScope.PreviousResult(SpeedTestStage.PACKET_LOSS)
                     settings.urlTestEnabled -> SpeedTestStageScope.PreviousResult(SpeedTestStage.URL_TEST)
                     settings.tcpingEnabled -> SpeedTestStageScope.PreviousResult(SpeedTestStage.TCPING)
                     else -> SpeedTestStageScope.CurrentGroup
@@ -29,6 +31,7 @@ class SpeedTestStageScopeTest {
             )
             val finalQualityInput = when {
                 settings.bandwidthEnabled -> SpeedTestStageScope.PreviousResult(SpeedTestStage.BANDWIDTH)
+                settings.packetLossEnabled -> SpeedTestStageScope.PreviousResult(SpeedTestStage.PACKET_LOSS)
                 settings.urlTestEnabled -> SpeedTestStageScope.PreviousResult(SpeedTestStage.URL_TEST)
                 settings.tcpingEnabled -> SpeedTestStageScope.PreviousResult(SpeedTestStage.TCPING)
                 else -> SpeedTestStageScope.CurrentGroup
@@ -38,9 +41,9 @@ class SpeedTestStageScopeTest {
     }
 
     @Test
-    fun `categories preserve the four stage execution order`() {
-        assertEquals(listOf(1, 2, 3, 4), SpeedTestStage.entries.map { it.number })
-        assertEquals(listOf(SpeedTestStage.TCPING, SpeedTestStage.URL_TEST, SpeedTestStage.BANDWIDTH),
+    fun `categories preserve the five stage execution order`() {
+        assertEquals(listOf(1, 2, 3, 4, 5), SpeedTestStage.entries.map { it.number })
+        assertEquals(listOf(SpeedTestStage.TCPING, SpeedTestStage.URL_TEST, SpeedTestStage.PACKET_LOSS, SpeedTestStage.BANDWIDTH),
             SpeedTestStage.entries.filter { it.category == SpeedTestCategory.LINK_QUALITY })
         assertEquals(listOf(SpeedTestStage.IP_QUALITY),
             SpeedTestStage.entries.filter { it.category == SpeedTestCategory.IP_QUALITY })

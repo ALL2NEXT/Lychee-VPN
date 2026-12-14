@@ -54,6 +54,9 @@ internal class HomeViewModel(
     val subscriptionGroups = nodes.subscriptionGroups
     val userSubscriptionGroups = subscriptions.userSubscriptionGroups
     val homeTestNode = tests.homeTestNode
+    val homePacketLoss = combine(currentNode, tests.allNodeTestResults) { node, results ->
+        node?.let { results[it.id]?.packetLossPercent }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
     val isTesting = tests.isTesting
     val unlockTestState = tests.unlockTestState
     val speedTestProgress = tests.speedTestProgress

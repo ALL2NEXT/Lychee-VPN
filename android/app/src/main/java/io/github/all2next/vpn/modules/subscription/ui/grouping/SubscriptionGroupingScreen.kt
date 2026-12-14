@@ -202,6 +202,14 @@ internal fun SubscriptionGroupingScreen(
                         enabled = !isTesting
                     )
                     DropdownMenuItem(
+                        text = { Text("丢包率") },
+                        onClick = {
+                            manualTestMenuExpanded = false
+                            onRunManualGroupTest(ManualGroupTestStage.PACKET_LOSS)
+                        },
+                        enabled = !isTesting
+                    )
+                    DropdownMenuItem(
                         text = { Text("带宽测速") },
                         onClick = {
                             manualTestMenuExpanded = false
@@ -604,6 +612,7 @@ private fun Node.hasUnqualifiedLatestResult(
             latency != null && latency < 0
         }
 
+        ManualGroupTestStage.PACKET_LOSS -> false
         ManualGroupTestStage.BANDWIDTH ->
             result?.let {
                 it.lastTestStage == ManualGroupTestStage.BANDWIDTH.name &&

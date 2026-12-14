@@ -32,5 +32,6 @@ internal data class NodeTestResult(
     val downloadMbps: Float,
     val lastTestStage: String?,
     val updatedAt: Long,
-    val unlockTests: UnlockTestUiState?
+    val unlockTests: UnlockTestUiState?,
+    val packetLossPercent: Float? = null
 )

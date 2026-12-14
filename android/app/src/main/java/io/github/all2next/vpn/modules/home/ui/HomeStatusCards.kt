@@ -31,6 +31,7 @@ import io.github.all2next.vpn.shared.model.SpeedTestCategory
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 import io.github.all2next.vpn.shared.model.VpnState
 import io.github.all2next.vpn.R
+import io.github.all2next.vpn.modules.node.api.PacketLoss
 import io.github.all2next.vpn.modules.node.api.UnlockTestResult
 import io.github.all2next.vpn.modules.node.api.UnlockTestState
 import java.util.Locale
@@ -73,6 +74,18 @@ internal fun HomeTestsCard(
                 }
                 if (SpeedTestStage.URL_TEST in linkStages) {
                     LinkMetric("204", urlTest.homeLatencyValue() + urlTest.homeLatencyUnit(), urlTest.latencyColor())
+                }
+                if (SpeedTestStage.PACKET_LOSS in linkStages) {
+                    val percent by viewModel.homePacketLoss.collectAsStateWithLifecycle()
+                    val loss = percent
+                    val color = when {
+                        loss == null || loss < 0f -> MaterialTheme.colorScheme.onSurfaceVariant
+                        loss == 0f -> Color(0xFF229960)
+                        loss <= 5f -> Color(0xFFC19600)
+                        loss <= 15f -> Color(0xFFE67819)
+                        else -> MaterialTheme.colorScheme.error
+                    }
+                    LinkMetric("丢包率", PacketLoss.label(loss), color)
                 }
                 if (SpeedTestStage.BANDWIDTH in linkStages) {
                     val speed = node?.downloadMbps ?: 0f

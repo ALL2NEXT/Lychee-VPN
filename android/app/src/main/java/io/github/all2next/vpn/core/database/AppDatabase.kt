@@ -18,7 +18,7 @@ import java.io.File
         NodeGroupMemberEntity::class,
         HomeNodeTestResultsEntity::class
     ],
-    version = 17,
+    version = 18,
     exportSchema = false
 )
 @TypeConverters(NodeTypeConverter::class)
@@ -55,6 +55,12 @@ internal abstract class AppDatabase : RoomDatabase() {
                 db.execSQL(
                     "ALTER TABLE `home_node_test_results` ADD COLUMN `lastTestStage` TEXT DEFAULT NULL"
                 )
+            }
+        }
+
+        private val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `home_node_test_results` ADD COLUMN `packetLossPercent` REAL DEFAULT NULL")
             }
         }
 
@@ -107,7 +113,7 @@ internal abstract class AppDatabase : RoomDatabase() {
                 DB_NAME
             )
                 .openHelperFactory(factory)
-                .addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
+                .addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18)
                 // 发布前开发版允许在表结构变化时重建本地数据库。
                 .fallbackToDestructiveMigration()
                 .build()

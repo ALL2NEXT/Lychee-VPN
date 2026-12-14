@@ -167,6 +167,17 @@ fun SkinSettingsScreen(
                 }
             )
             SettingsListSwitchRow(
+                icon = Icons.Outlined.Public,
+                title = "丢包率",
+                subtitle = "",
+                checked = SpeedTestStage.PACKET_LOSS in settings.homeTestDisplayStages,
+                onCheckedChange = { enabled ->
+                    updateGlobalSettings {
+                        withHomeTestStageVisible(SpeedTestStage.PACKET_LOSS, enabled)
+                    }
+                }
+            )
+            SettingsListSwitchRow(
                 icon = Icons.Outlined.Memory,
                 title = "带宽",
                 subtitle = "",

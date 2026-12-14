@@ -18,5 +18,6 @@ data class HomeNodeTestResultsEntity(
     val unlockTestResultJson: String = "",
     /** 记录该节点最近一次测试类型，供节点卡片独立选择展示结果。 */
     @ColumnInfo(defaultValue = "NULL") val lastTestStage: String? = null,
-    val updatedAt: Long = 0L
+    val updatedAt: Long = 0L,
+    @ColumnInfo(defaultValue = "NULL") val packetLossPercent: Float? = null
 )

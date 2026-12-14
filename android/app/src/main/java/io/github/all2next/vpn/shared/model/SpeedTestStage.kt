@@ -9,13 +9,15 @@ enum class SpeedTestCategory(val title: String) {
 enum class SpeedTestStage(val number: Int, val title: String, val category: SpeedTestCategory) {
     TCPING(1, "TCPing（可达性）", SpeedTestCategory.LINK_QUALITY),
     URL_TEST(2, "204 URL（连通性）", SpeedTestCategory.LINK_QUALITY),
-    BANDWIDTH(3, "带宽测速", SpeedTestCategory.LINK_QUALITY),
-    IP_QUALITY(4, "流媒体与 AI 解锁检测", SpeedTestCategory.IP_QUALITY);
+    PACKET_LOSS(3, "丢包率（ICMP）", SpeedTestCategory.LINK_QUALITY),
+    BANDWIDTH(4, "带宽测速", SpeedTestCategory.LINK_QUALITY),
+    IP_QUALITY(5, "流媒体与 AI 解锁检测", SpeedTestCategory.IP_QUALITY);
 
     val shortTitle: String
         get() = when (this) {
             TCPING -> "TCPing"
             URL_TEST -> "204 URL"
+            PACKET_LOSS -> "丢包率"
             BANDWIDTH -> "带宽"
             IP_QUALITY -> "IP 质量"
         }

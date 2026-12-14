@@ -248,6 +248,27 @@ internal fun SpeedTestSettingsEditorContent(
             }
         }
 
+        if (stage == SpeedTestStage.PACKET_LOSS) {
+            SpeedTestStageCard(title = stage.title) {
+                Text("通过物理网络向线路服务器发送 ICMP 请求。无响应可能是服务器禁用 ICMP，不能据此判断线路不可用。")
+                LossInput("检测次数", settings.packetLossCount, 5..100) { value ->
+                    persistSettings { it.copy(packetLossCount = value) }
+                }
+                LossInput("发包间隔 (ms)", settings.packetLossIntervalMs, 100..2000) { value ->
+                    persistSettings { it.copy(packetLossIntervalMs = value) }
+                }
+                LossInput("单包超时 (ms)", settings.packetLossTimeoutMs, 200..5000) { value ->
+                    persistSettings { it.copy(packetLossTimeoutMs = value) }
+                }
+                LossInput("数据大小 (字节)", settings.packetLossPayloadBytes, 8..1200) { value ->
+                    persistSettings { it.copy(packetLossPayloadBytes = value) }
+                }
+                LossInput("并发服务器数", settings.packetLossConcurrency, 1..32) { value ->
+                    persistSettings { it.copy(packetLossConcurrency = value) }
+                }
+            }
+        }
+
         if (stage == SpeedTestStage.BANDWIDTH) {
             SpeedTestStageCard(
                 title = SpeedTestStage.BANDWIDTH.title
@@ -454,6 +475,7 @@ internal fun AutoSelectionRules(settings: SpeedTestSettings, onSave: (SpeedTestS
                         save(when (stage) {
                             SpeedTestStage.TCPING -> draft.copy(tcpingEnabled = checked)
                             SpeedTestStage.URL_TEST -> draft.copy(urlTestEnabled = checked)
+                            SpeedTestStage.PACKET_LOSS -> draft.copy(packetLossEnabled = checked)
                             SpeedTestStage.BANDWIDTH -> draft.copy(bandwidthEnabled = checked)
                             SpeedTestStage.IP_QUALITY -> draft.copy(unlockTestsEnabled = checked)
                         })
@@ -461,6 +483,12 @@ internal fun AutoSelectionRules(settings: SpeedTestSettings, onSave: (SpeedTestS
                 }
                 if (enabled) {
                     when (stage) {
+                        SpeedTestStage.PACKET_LOSS -> {
+                            LossInput("丢包率上限 (%)", draft.packetLossMaxPercent, 0..100) { value ->
+                                save(draft.copy(packetLossMaxPercent = value))
+                            }
+                            Text("超出上限的线路不参与本轮优选。无响应或检测失败的线路保留并排在后面。")
+                        }
                         SpeedTestStage.IP_QUALITY -> Text(
                             if (draft.unlockTestIds.isEmpty()) "尚未选择服务，请在节点测试中选择。未选择时跳过此项。"
                             else "仅保留全部支持所选 ${draft.unlockTestIds.size} 项服务的线路。",
@@ -609,6 +637,18 @@ private fun ResultRetentionInput(
         },
         modifier = Modifier.fillMaxWidth()
     )
+}
+
+@Composable
+private fun LossInput(label: String, value: Int, range: IntRange, onChange: (Int) -> Unit) {
+    var text by remember(value) { mutableStateOf(value.toString()) }
+    NumberInput("$label（${range.first}–${range.last}）", text) {
+        text = it
+        it.toIntOrNull()?.takeIf { number -> number in range }?.let(onChange)
+    }
+    if (text.toIntOrNull() !in range) {
+        Text("超出范围，仍使用 $value", color = MaterialTheme.colorScheme.error)
+    }
 }
 
 @Composable

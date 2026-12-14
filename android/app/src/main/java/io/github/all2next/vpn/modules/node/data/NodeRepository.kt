@@ -45,6 +45,9 @@ internal class NodeRepository(private val openDao: suspend () -> NodeDao) : Offi
 
     suspend fun deleteNodes(nodeIds: List<String>) = openDao().deleteNodesByIds(nodeIds)
 
+    suspend fun packetLossResults() = openDao().observeAllHomeNodeTestResults().first()
+        .associate { it.nodeId to it.packetLossPercent }
+
     suspend fun reorder(nodeIds: List<String>, groupId: String?) = openDao().reorderNodesByTestResults(nodeIds, groupId)
 
     suspend fun clearLocations() = openDao().clearNodeLocations()

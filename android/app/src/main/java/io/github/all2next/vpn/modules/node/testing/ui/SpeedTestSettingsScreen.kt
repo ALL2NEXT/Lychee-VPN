@@ -532,6 +532,7 @@ private fun SpeedTestStageSummaryCard(
     val summary = when (stage) {
         SpeedTestStage.TCPING -> "连接可达性 · ${settings.tcpingTimeoutMs} ms 超时"
         SpeedTestStage.URL_TEST -> "204 URL 连通性 · ${settings.urlTestUrl}"
+        SpeedTestStage.PACKET_LOSS -> "入口 ICMP · ${settings.packetLossCount} 次 · 间隔 ${settings.packetLossIntervalMs} ms"
         SpeedTestStage.BANDWIDTH -> "下载测速 · ${settings.bandwidthTestDurationMs / 1_000f} 秒"
         SpeedTestStage.IP_QUALITY -> "已选择 ${settings.unlockTestIds.size} 项服务"
     }

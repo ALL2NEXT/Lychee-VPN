@@ -62,6 +62,7 @@ internal object HomeTestResultCodec {
 
 internal fun io.github.all2next.vpn.core.database.HomeNodeTestResultsEntity.toNodeTestResult() =
     io.github.all2next.vpn.modules.node.api.NodeTestResult(
+        packetLossPercent = packetLossPercent,
         tcpingLatency = tcpingLatency,
         urlTestLatency = urlTestLatency,
         downloadMbps = downloadMbps,

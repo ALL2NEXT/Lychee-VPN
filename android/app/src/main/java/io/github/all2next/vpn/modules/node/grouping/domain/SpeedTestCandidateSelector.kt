@@ -38,6 +38,12 @@ internal object SpeedTestCandidateSelector {
         return takeTop(orderedResults, selection.mode, selection.value)
     }
 
+    /** 有效结果按丢包率升序，同分保留上一轮顺序。未知结果只排后，不淘汰。 */
+    fun <T> retainPacketLoss(results: List<Pair<T, Float>>, limit: Int): List<T> =
+        results.filter { it.second <= limit }
+            .sortedBy { it.second.takeIf { loss -> loss >= 0f } ?: Float.POSITIVE_INFINITY }
+            .map { it.first }
+
     fun concurrencyForStage(
         settings: SpeedTestSettings,
         stage: SpeedTestStage,
@@ -46,6 +52,7 @@ internal object SpeedTestCandidateSelector {
         val (mode, value) = when (stage) {
             SpeedTestStage.TCPING -> settings.tcpingConcurrencyMode to settings.tcpingConcurrency
             SpeedTestStage.URL_TEST -> settings.urlTestConcurrencyMode to settings.urlTestConcurrency
+            SpeedTestStage.PACKET_LOSS -> SpeedTestSelectionMode.COUNT to settings.packetLossConcurrency
             SpeedTestStage.BANDWIDTH -> settings.bandwidthTestConcurrencyMode to settings.bandwidthTestConcurrency
             SpeedTestStage.IP_QUALITY -> settings.unlockTestConcurrencyMode to settings.unlockTestConcurrency
         }

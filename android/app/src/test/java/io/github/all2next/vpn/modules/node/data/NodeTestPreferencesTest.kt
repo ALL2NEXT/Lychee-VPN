@@ -18,6 +18,29 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28], manifest = Config.NONE, application = Application::class)
 class NodeTestPreferencesTest {
     @Test
+    fun packetLossSettingsAreSharedAndBounded() = runBlocking {
+        val store = MemoryPreferences()
+        val context = RuntimeEnvironment.getApplication()
+        val prefs = NodeTestPreferences(context, store)
+        val defaults = prefs.speedTestSettings.first()
+        assertEquals(false, defaults.packetLossEnabled)
+        assertEquals(20, defaults.packetLossCount)
+        prefs.setSpeedTestSettings(defaults.copy(
+            packetLossEnabled = true, packetLossCount = 50, packetLossIntervalMs = 0,
+            packetLossTimeoutMs = 1500, packetLossPayloadBytes = 0,
+            packetLossMaxPercent = 0, packetLossConcurrency = 99
+        ))
+        val saved = NodeTestPreferences(context, store).speedTestSettings.first()
+        assertEquals(true, saved.packetLossEnabled)
+        assertEquals(50, saved.packetLossCount)
+        assertEquals(100, saved.packetLossIntervalMs)
+        assertEquals(1500, saved.packetLossTimeoutMs)
+        assertEquals(8, saved.packetLossPayloadBytes)
+        assertEquals(0, saved.packetLossMaxPercent)
+        assertEquals(32, saved.packetLossConcurrency)
+    }
+
+    @Test
     fun sharedSettingsPreferExistingAutoProfileAndKeepRulesWhenEditingTimeout() = runBlocking {
         val store = MemoryPreferences()
         store.updateData {

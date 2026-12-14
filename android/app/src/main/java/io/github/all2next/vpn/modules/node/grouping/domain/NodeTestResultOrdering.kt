@@ -6,7 +6,7 @@ import io.github.all2next.vpn.shared.model.Node
 
 /** 根据选定的测试结果指标排列节点，未测和失败的结果排在后面。 */
 internal object NodeTestResultOrdering {
-    fun sort(nodes: List<Node>, mode: NodeTestResultSortMode): List<Node> =
+    fun sort(nodes: List<Node>, mode: NodeTestResultSortMode, loss: Map<String, Float?> = emptyMap()): List<Node> =
         when (mode) {
             NodeTestResultSortMode.TCPING_LATENCY -> nodes.sortedWith(
                 compareBy<Node> { it.tcpingLatency <= 0 }
@@ -19,6 +19,10 @@ internal object NodeTestResultOrdering {
                     .thenBy { it.urlTestLatency.takeIf { latency -> latency > 0 } ?: Int.MAX_VALUE }
                     .thenBy(Node::sortOrder)
             )
+
+            NodeTestResultSortMode.PACKET_LOSS -> nodes.sortedBy { node ->
+                loss[node.id]?.takeIf { it >= 0f } ?: Float.POSITIVE_INFINITY
+            }
 
             NodeTestResultSortMode.DOWNLOAD_BANDWIDTH -> nodes.sortedWith(
                 compareBy<Node> { it.downloadMbps <= 0f }

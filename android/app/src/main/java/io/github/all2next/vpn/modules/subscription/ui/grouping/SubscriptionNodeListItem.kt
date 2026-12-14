@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.all2next.vpn.modules.node.api.NodeTestResult
+import io.github.all2next.vpn.modules.node.api.PacketLoss
 import io.github.all2next.vpn.shared.model.ManualGroupTestStage
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeDisplaySettings
@@ -98,6 +99,10 @@ private fun nodeTestResultDisplay(
             latency?.let {
                 NodeTestResultDisplay("${if (it < 0) -1 else it} ms", isError = it < 0)
             }
+        }
+
+        ManualGroupTestStage.PACKET_LOSS -> stored?.packetLossPercent?.let {
+            NodeTestResultDisplay(PacketLoss.label(it), isError = it > 15f || it == PacketLoss.FAILED)
         }
 
         ManualGroupTestStage.BANDWIDTH -> {
@@ -393,6 +398,7 @@ internal fun NodeListItem(
 private fun ManualGroupTestStage.displayName(): String = when (this) {
     ManualGroupTestStage.TCPING -> "TCPing"
     ManualGroupTestStage.URL_TEST -> "URL Test"
+    ManualGroupTestStage.PACKET_LOSS -> "丢包率"
     ManualGroupTestStage.BANDWIDTH -> "带宽测速"
     ManualGroupTestStage.IP_QUALITY -> "流媒体与 AI 解锁"
 }

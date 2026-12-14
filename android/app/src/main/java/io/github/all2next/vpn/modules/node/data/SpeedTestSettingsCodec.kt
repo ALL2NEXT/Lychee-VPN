@@ -34,6 +34,13 @@ internal object SpeedTestSettingsCodec {
                 } ?: defaults.stageOrder,
                 tcpingEnabled = item.optBoolean("tcpingEnabled", defaults.tcpingEnabled),
                 urlTestEnabled = item.optBoolean("urlTestEnabled", defaults.urlTestEnabled),
+                packetLossEnabled = item.optBoolean("packetLossEnabled", defaults.packetLossEnabled),
+                packetLossCount = item.optInt("packetLossCount", defaults.packetLossCount),
+                packetLossIntervalMs = item.optInt("packetLossIntervalMs", defaults.packetLossIntervalMs),
+                packetLossTimeoutMs = item.optInt("packetLossTimeoutMs", defaults.packetLossTimeoutMs),
+                packetLossPayloadBytes = item.optInt("packetLossPayloadBytes", defaults.packetLossPayloadBytes),
+                packetLossMaxPercent = item.optInt("packetLossMaxPercent", defaults.packetLossMaxPercent),
+                packetLossConcurrency = item.optInt("packetLossConcurrency", defaults.packetLossConcurrency),
                 bandwidthEnabled = item.optBoolean("bandwidthEnabled", defaults.bandwidthEnabled),
                 unlockTestsEnabled = item.optBoolean(
                     "unlockTestsEnabled",
@@ -163,6 +170,13 @@ internal object SpeedTestSettingsCodec {
             put("stageOrder", JSONArray(normalized.stageOrder.map { it.name }))
             put("tcpingEnabled", normalized.tcpingEnabled)
             put("urlTestEnabled", normalized.urlTestEnabled)
+            put("packetLossEnabled", normalized.packetLossEnabled)
+            put("packetLossCount", normalized.packetLossCount)
+            put("packetLossIntervalMs", normalized.packetLossIntervalMs)
+            put("packetLossTimeoutMs", normalized.packetLossTimeoutMs)
+            put("packetLossPayloadBytes", normalized.packetLossPayloadBytes)
+            put("packetLossMaxPercent", normalized.packetLossMaxPercent)
+            put("packetLossConcurrency", normalized.packetLossConcurrency)
             put("bandwidthEnabled", normalized.bandwidthEnabled)
             put("unlockTestsEnabled", normalized.unlockTestsEnabled)
             put("unlockTestIds", JSONArray(normalized.unlockTestIds.sorted()))
@@ -218,6 +232,12 @@ internal object SpeedTestSettingsCodec {
 
     private fun SpeedTestSettings.normalized(): SpeedTestSettings = copy(
         stageOrder = normalizeSpeedTestStageOrder(stageOrder),
+        packetLossCount = packetLossCount.coerceIn(5..100),
+        packetLossIntervalMs = packetLossIntervalMs.coerceIn(100..2000),
+        packetLossTimeoutMs = packetLossTimeoutMs.coerceIn(200..5000),
+        packetLossPayloadBytes = packetLossPayloadBytes.coerceIn(8..1200),
+        packetLossMaxPercent = packetLossMaxPercent.coerceIn(0..100),
+        packetLossConcurrency = packetLossConcurrency.coerceIn(1..32),
         unlockTestIds = unlockTestIds.map(::canonicalUnlockTestId).toSet().intersect(
             UnlockTestCatalog.definitions.mapTo(mutableSetOf()) { it.id }
         ),
