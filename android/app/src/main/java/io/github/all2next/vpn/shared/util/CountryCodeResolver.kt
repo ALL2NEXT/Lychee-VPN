@@ -5,6 +5,11 @@ import java.util.Locale
 /** Resolves country names and ISO 3166-1 alpha-2 codes found in node names. */
 object CountryCodeResolver {
     private val whitespacePattern = Regex("\\s+")
+    private val relayArrows = listOf("→", "->", "=>")
+    private val measurementPattern = Regex(
+        """(?<![0-9])[0-9]+(?:\.[0-9]+)?(?:ms|s|[kmg]?bps|[kmgt]b|g?hz)(?![a-z])""",
+        RegexOption.IGNORE_CASE
+    )
     private const val FIRST_REGION_INDICATOR = 0x1F1E6
     private const val LAST_REGION_INDICATOR = 0x1F1FF
 
@@ -143,9 +148,15 @@ object CountryCodeResolver {
         return aliases[normalized]
     }
 
-    /** 从文本中的第一面旗帜提取两位地区代码。 */
+    /** 只识别最后一跳，出口为空时也不回退到入口。 */
+    private fun exitSegment(value: String): String {
+        val (index, arrow) = value.findLastAnyOf(relayArrows) ?: return value
+        return value.substring(index + arrow.length)
+    }
+
+    /** 从出口片段中的第一面旗帜提取两位地区代码。 */
     fun fromFlagEmoji(value: String?): String? {
-        val text = value ?: return null
+        val text = exitSegment(value ?: return null)
         var index = 0
         while (index < text.length) {
             val first = text.codePointAt(index)
@@ -178,7 +189,8 @@ object CountryCodeResolver {
     }
 
     fun fromNodeName(name: String?): String? {
-        val normalizedName = normalizeText(name ?: return null)
+        val exit = exitSegment(name ?: return null)
+        val normalizedName = normalizeText(exit.replace(measurementPattern, " "))
         if (normalizedName.isBlank()) return null
 
         var bestStart = Int.MAX_VALUE
