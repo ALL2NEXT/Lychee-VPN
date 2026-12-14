@@ -17,7 +17,6 @@ internal class NodeSelectionPreferences(
     private val store: DataStore<Preferences> = context.settingsDataStore
 ) {
     companion object {
-        private val AUTO_SELECT = booleanPreferencesKey("auto_select_line")
         private val SELECTED_NODE_ID = stringPreferencesKey("selected_node_id")
         private val SELECTED_SUBSCRIPTION_SOURCE_ID = stringPreferencesKey("selected_subscription_source_id")
         private val SELECTED_COUNTRY_CODE = stringPreferencesKey("selected_country_code")
@@ -28,12 +27,6 @@ internal class NodeSelectionPreferences(
         private val NODE_GROUPING_MODE = stringPreferencesKey("node_grouping_mode")
         private val SELECTED_NODE_GROUP_ID = stringPreferencesKey("selected_node_group_id")
         private val REGION_LOOKUP_METHODS = stringPreferencesKey("region_lookup_methods")
-    }
-
-    val autoSelect: Flow<Boolean> = store.data.map { it[AUTO_SELECT] ?: false }
-
-    suspend fun setAutoSelect(enabled: Boolean) {
-        store.edit { it[AUTO_SELECT] = enabled }
     }
 
     val selectedNodeId: Flow<String?> = store.data.map { preferences ->
@@ -128,7 +121,6 @@ internal class NodeSelectionPreferences(
             preferences[SELECTED_NODE_GROUP_ID] = group.value
             if (nodeId != null) {
                 preferences[SELECTED_NODE_ID] = nodeId
-                preferences[AUTO_SELECT] = false
             }
             when (group) {
                 is NodeGroupKey.Subscription -> {

@@ -37,7 +37,7 @@ internal interface ConnectionActions {
     val connectionRevision: Long
 
     fun clearCellularWarning()
-    fun connect()
+    fun connectDirect(node: Node)
     fun disconnect()
     fun cancelConnection()
     fun retryConnection(feedback: ConnectionFeedback)

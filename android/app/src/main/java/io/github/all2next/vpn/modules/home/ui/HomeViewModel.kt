@@ -111,29 +111,27 @@ internal class HomeViewModel(
 
     fun clearCellularWarning() = connection.clearCellularWarning()
 
-    val autoSelect = nodes.autoSelect
     val isAutoSelecting = tests.isAutoSelecting
     private val _selectionMessage = MutableStateFlow<String?>(null)
     val selectionMessage = _selectionMessage.asStateFlow()
 
     fun clearSelectionMessage() { _selectionMessage.value = null }
 
-    fun setAutoSelect(enabled: Boolean) = nodes.setAutoSelect(enabled)
-
-    fun connect() {
-        if (tests.isTesting.value) return
-        when (autoSelect.value) {
-            true -> startHomeSpeedTest()
-            false -> connection.connect()
-            null -> return
-        }
+    fun connectDirect() {
+        if (isNetworkTesting.value || isAutoSelecting.value) return
+        val node = currentNode.value ?: return
+        connection.connectDirect(node)
     }
 
     fun cancelAutoSelection() {
         if (isAutoSelecting.value) tests.cancelTests {}
     }
 
-    fun disconnect() = connection.disconnect()
+    fun disconnect() {
+        cancelAutoSelection()
+        connection.disconnect()
+    }
+
     fun cancelConnection() = connection.cancelConnection()
 
     fun startCurrentNodeDataTest(stages: List<SpeedTestStage>, includeExit: Boolean = false, includeEntry: Boolean = false) {
@@ -154,13 +152,17 @@ internal class HomeViewModel(
         tests.startCurrentNodeDataTest(runnable)
     }
 
-    private fun startHomeSpeedTest() {
+    fun connectPreferred() {
+        if (isNetworkTesting.value || isAutoSelecting.value) return
+        // 从通知栏断开时连接版本可能不变，不能让迟到的优选结果重新拨号。
+        val initialState = vpnState.value
         val revision = connection.connectionRevision
-        val group = selectedNodeGroupId.value
+        val group = selectedNodeGroupId.value ?: return
         tests.startHomeSpeedTest(
             onUnavailable = { _selectionMessage.value = it },
             onConnectBest = { winner ->
-                if (group == selectedNodeGroupId.value && autoSelect.value == true) {
+                if (vpnState.value != initialState) return@startHomeSpeedTest
+                if (group == selectedNodeGroupId.value) {
                     connection.connectTestWinner(winner, revision)
                 } else {
                     _selectionMessage.value = "线路选择已更改，请重新连接"

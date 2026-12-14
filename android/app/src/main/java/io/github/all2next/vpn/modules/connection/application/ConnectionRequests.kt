@@ -40,10 +40,10 @@ internal class ConnectionRequests(
     val permissionRequest = _permissionRequest.asStateFlow()
     private var permissionResult: CompletableDeferred<ConnectionProblem?>? = null
 
-    fun connect() = begin(Target())
+    fun connect(node: Node? = null) = begin(Target(node), allowConnected = node != null)
 
     fun connectTestWinner(node: Node, expectedRevision: Long) {
-        if (lifecycle.revision == expectedRevision) begin(Target(node))
+        if (lifecycle.revision == expectedRevision) connect(node)
     }
 
     fun selectNode(node: Node, group: NodeGroupKey) {

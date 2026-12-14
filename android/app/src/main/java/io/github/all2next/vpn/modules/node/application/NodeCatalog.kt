@@ -27,12 +27,6 @@ internal class NodeCatalog(
     private val repository: NodeRepository,
     private val activeConnectionNode: StateFlow<Node?>,
 ) : NodeGroups, NodeSourceSelection {
-    override val autoSelect = preferences.autoSelect.stateIn(scope, SharingStarted.Eagerly, null)
-
-    override fun setAutoSelect(enabled: Boolean) {
-        scope.launch { preferences.setAutoSelect(enabled) }
-    }
-
     override val subscriptionGroups = repository.officialGroups
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 

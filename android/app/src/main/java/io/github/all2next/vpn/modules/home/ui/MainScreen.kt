@@ -28,7 +28,6 @@ import io.github.all2next.vpn.R
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.NodeGroupKey
-import io.github.all2next.vpn.shared.model.VpnState
 
 import io.github.all2next.vpn.shared.ui.theme.MonetThemeOverlay
 import kotlin.math.abs
@@ -128,13 +127,11 @@ internal fun MainScreen(
     val subscriptionGroups by viewModel.subscriptionGroups.collectAsStateWithLifecycle()
     val countryOptions by viewModel.countryOptions.collectAsStateWithLifecycle()
     val userSubscriptionGroups by viewModel.userSubscriptionGroups.collectAsStateWithLifecycle()
-    val isTesting by viewModel.isTesting.collectAsStateWithLifecycle()
     val skin by viewModel.skinSettings.collectAsStateWithLifecycle()
     val stages = skin.homeTestDisplayStages
     val running by viewModel.isNetworkTesting.collectAsStateWithLifecycle()
     val showIp = homeModuleSettings.showIpAddressTest &&
         (ipAddressTestSettings.ipv4Enabled || ipAddressTestSettings.ipv6Enabled)
-    val autoSelect by viewModel.autoSelect.collectAsStateWithLifecycle()
     val isAutoSelecting by viewModel.isAutoSelecting.collectAsStateWithLifecycle()
     val selectionMessage by viewModel.selectionMessage.collectAsStateWithLifecycle()
     LaunchedEffect(selectionMessage) {
@@ -161,7 +158,7 @@ internal fun MainScreen(
         is NodeGroupKey.Subscription -> "官方源"
         is NodeGroupKey.Imported -> "私人源"
         is NodeGroupKey.Country -> "地区组"
-        null -> "选择分组"
+        null -> null
     }
     // 移动网络提醒
     val cellularWarning by viewModel.cellularWarning.collectAsStateWithLifecycle()
@@ -238,105 +235,61 @@ internal fun MainScreen(
             },
             containerColor = MonetThemeOverlay.screenBackground
         ) { paddingValues ->
-            BoxWithConstraints(
+            Column(
                 modifier = Modifier.fillMaxSize().padding(paddingValues)
+                    .verticalScroll(homeScrollState)
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .padding(bottom = LocalHomeNavigationContentBottomPadding.current + 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                val buttonSize = minOf(maxWidth * 0.44f, maxHeight * 0.18f).coerceIn(144.dp, 184.dp)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(homeScrollState)
-                        .heightIn(min = maxHeight)
-                        .padding(horizontal = 20.dp, vertical = 4.dp)
-                        .padding(bottom = LocalHomeNavigationContentBottomPadding.current),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        HomeProxyModeControls(
-                            proxyMode, lanInbound, stackLanControls,
-                            viewModel::setProxyMode, viewModel::setLanInboundProxyMode
+                HomeProxyModeControls(
+                    proxyMode, lanInbound, stackLanControls,
+                    viewModel::setProxyMode, viewModel::setLanInboundProxyMode
+                )
+                HomeSelectionCard(
+                    name = selectedGroupName,
+                    groupType = selectedGroupType,
+                    node = currentNode,
+                    vpnState = vpnState,
+                    autoSelecting = isAutoSelecting,
+                    running = running,
+                    onPreferred = viewModel::connectPreferred,
+                    onDirect = {
+                        viewModel.connectDirect()
+                        vpnState = viewModel.vpnState.value
+                    },
+                    onCancelSelection = viewModel::cancelAutoSelection,
+                    onCancelConnection = {
+                        viewModel.cancelConnection()
+                        vpnState = viewModel.vpnState.value
+                    },
+                    onDisconnect = {
+                        viewModel.disconnect()
+                        vpnState = viewModel.vpnState.value
+                    },
+                    onGroupSwitchClick = {
+                        onBottomNavigationDestinationSelected(
+                            if (selectedGroup is NodeGroupKey.Country) {
+                                HomeDestination.NODE_GROUPING
+                            } else {
+                                HomeDestination.SUBSCRIPTION_GROUPING
+                            }
                         )
-                        HomeTestsCard(
-                            viewModel = viewModel,
-                            displayStages = stages,
-                            showExit = showIp,
-                            showEntry = homeModuleSettings.showEntryTest,
-                            vpnState = vpnState,
-                            running = running,
-                            autoSelecting = isAutoSelecting
-                        )
-                    }
-
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        ConnectButton(
-                            vpnState = vpnState,
-                            maxButtonSize = buttonSize,
-                            enabled = !isTesting && autoSelect != null,
-                            isAutoSelecting = isAutoSelecting,
-                            isTesting = isTesting,
-                            onClick = {
-                                when (vpnState) {
-                                    VpnState.DISCONNECTED -> viewModel.connect()
-                                    VpnState.CONNECTED -> viewModel.disconnect()
-                                    else -> Unit
-                                }
-                                vpnState = viewModel.vpnState.value
-                            },
-                            showStatusLabel = false,
-                            clickActionLabel = if (autoSelect == true) "优选并连接" else "连接当前线路"
-                        )
-                        if (isAutoSelecting) {
-                            TextButton(onClick = viewModel::cancelAutoSelection) { Text("取消优选") }
-                        } else if (vpnState == VpnState.PREPARING || vpnState == VpnState.CONNECTING) {
-                            TextButton(onClick = {
-                                viewModel.cancelConnection()
-                                vpnState = viewModel.vpnState.value
-                            }) { Text("取消连接") }
-                        } else if (!isTesting && vpnState == VpnState.DISCONNECTED) {
-                            Text(
-                                if (autoSelect == true) "点击优选并连接" else "点击连接",
-                                modifier = Modifier.padding(top = 4.dp),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp)) {
-                        HomeSelectionCard(
-                            name = selectedGroupName,
-                            groupType = selectedGroupType,
-                            node = currentNode,
-                            autoSelect = autoSelect == true,
-                            canChangeMode = autoSelect != null && !isTesting && vpnState == VpnState.DISCONNECTED,
-                            onAutoSelectChange = viewModel::setAutoSelect,
-                            vpnState = vpnState,
-                            showSelectedGroup = homeModuleSettings.showSelectedGroup,
-                            showSelectedNode = homeModuleSettings.showSelectedNode,
-                            onGroupSwitchClick = {
-                                onBottomNavigationDestinationSelected(
-                                    if (selectedGroup is NodeGroupKey.Country) {
-                                        HomeDestination.NODE_GROUPING
-                                    } else {
-                                        HomeDestination.SUBSCRIPTION_GROUPING
-                                    }
-                                )
-                            },
-                            onNodeClick = {
-                                onOpenCurrentGroupDetails(selectedGroup, selectedGroupName)
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
+                    },
+                    onNodeClick = {
+                        onOpenCurrentGroupDetails(selectedGroup, selectedGroupName)
+                    },
+                )
+                HomeTestsCard(
+                    viewModel = viewModel,
+                    displayStages = stages,
+                    showExit = showIp,
+                    showEntry = homeModuleSettings.showEntryTest,
+                    vpnState = vpnState,
+                    running = running,
+                    autoSelecting = isAutoSelecting
+                )
             }
         }
     }

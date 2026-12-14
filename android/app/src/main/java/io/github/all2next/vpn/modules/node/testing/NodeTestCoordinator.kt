@@ -230,7 +230,7 @@ internal class NodeTestCoordinator(
                 settings.unlockTestsEnabled && settings.unlockTestIds.isNotEmpty()
             val hasSelectionTests = settings.enabledQualityStages.isNotEmpty()
             if (!hasSelectionTests && !shouldRunUnlockTests) {
-                onUnavailable("请先启用优选检测项，或关闭自动优选线路")
+                onUnavailable("请先启用优选检测项，或使用直接连接")
                 return@launch
             }
             if (!GlobalTestExecution.tryStart("自动优选线路")) {

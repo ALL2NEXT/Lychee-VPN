@@ -226,7 +226,7 @@ internal class ConnectionController(
 
     override fun clearCellularWarning() = ServiceManager.clearCellularWarning()
 
-    override fun connect() = requests.connect()
+    override fun connectDirect(node: Node) = requests.connect(node)
     override fun disconnect() = requests.disconnect()
     override fun cancelConnection() = requests.cancel()
     override fun retryConnection(feedback: ConnectionFeedback) = requests.retry(feedback)

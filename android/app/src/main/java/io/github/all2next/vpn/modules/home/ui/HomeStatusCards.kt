@@ -4,7 +4,6 @@ import io.github.all2next.vpn.modules.node.api.ui.unlockTestIconResource
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -24,12 +23,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.SpeedTestCategory
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 import io.github.all2next.vpn.shared.model.VpnState
@@ -37,82 +34,6 @@ import io.github.all2next.vpn.R
 import io.github.all2next.vpn.modules.node.api.UnlockTestResult
 import io.github.all2next.vpn.modules.node.api.UnlockTestState
 import java.util.Locale
-
-@Composable
-internal fun HomeSelectionCard(
-    name: String,
-    groupType: String,
-    node: Node?,
-    vpnState: VpnState,
-    autoSelect: Boolean,
-    canChangeMode: Boolean,
-    onAutoSelectChange: (Boolean) -> Unit,
-    showSelectedGroup: Boolean = true,
-    showSelectedNode: Boolean = true,
-    onGroupSwitchClick: () -> Unit,
-    onNodeClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surface)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth()
-                .toggleable(autoSelect, enabled = canChangeMode, role = Role.Switch, onValueChange = onAutoSelectChange)
-                .heightIn(min = 54.dp).padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("自动优选线路", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-            Switch(checked = autoSelect, enabled = canChangeMode, onCheckedChange = null)
-        }
-        if (showSelectedGroup || showSelectedNode) {
-            HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-        }
-        if (showSelectedGroup) {
-            Row(
-                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onGroupSwitchClick)
-                    .heightIn(min = 54.dp).padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text("分组", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(groupType, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Icon(Icons.Outlined.ChevronRight, contentDescription = null, modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        if (showSelectedGroup && showSelectedNode) {
-            HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-        }
-        if (showSelectedNode) {
-            Row(
-                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onNodeClick)
-                    .heightIn(min = 54.dp).padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(if (vpnState == VpnState.CONNECTED) "当前线路" else "线路", style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    text = when {
-                        autoSelect && vpnState == VpnState.DISCONNECTED -> "连接时自动优选"
-                        autoSelect && vpnState == VpnState.PREPARING -> "正在准备连接"
-                        node != null -> "${node.getRegionMarker()} ${node.getDisplayName()}"
-                        else -> "未选择线路"
-                    },
-                    modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
-                Icon(Icons.Outlined.ChevronRight, contentDescription = null, modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-}
 
 @Composable
 internal fun HomeTestsCard(

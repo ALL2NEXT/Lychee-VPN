@@ -435,7 +435,7 @@ internal fun AutoSelectionRules(settings: SpeedTestSettings, onSave: (SpeedTestS
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            "仅在首页开启自动优选线路时生效。按以下顺序筛选当前分组，关闭的项目仍可手动测试。",
+            "仅在点击优选连接或重新优选时生效。按以下顺序筛选当前分组，关闭的项目仍可手动测试。",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

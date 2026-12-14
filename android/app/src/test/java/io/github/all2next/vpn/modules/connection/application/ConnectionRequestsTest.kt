@@ -220,6 +220,30 @@ class ConnectionRequestsTest {
         assertEquals(listOf(OTHER_NODE.id to GROUP), fixture.selection.saved)
     }
 
+    @Test fun directConnectionAndReconnectUseDisplayedNodeWithoutFallback() = runTest {
+        val fixture = Fixture(this)
+        fixture.requests.connect(OTHER_NODE)
+        fixture.approvePermission()
+        fixture.completeConnection()
+        fixture.requests.connect(OTHER_NODE)
+        fixture.approvePermission()
+        fixture.completeConnection()
+        assertEquals(listOf(OTHER_NODE, OTHER_NODE), fixture.dispatched.map { it.second })
+        assertTrue(fixture.selection.saved.isEmpty())
+    }
+
+    @Test fun newWinnerReplacesActiveConnectionWithoutChangingManualSelection() = runTest {
+        val fixture = Fixture(this)
+        fixture.requests.connect(NODE)
+        fixture.approvePermission()
+        fixture.completeConnection()
+        fixture.requests.connectTestWinner(OTHER_NODE, fixture.lifecycle.revision)
+        fixture.approvePermission()
+        fixture.completeConnection()
+        assertEquals(OTHER_NODE, fixture.lifecycle.currentNode.value)
+        assertTrue(fixture.selection.saved.isEmpty())
+    }
+
     @Test fun testWinnerIsUsedOnlyForThisConnection() = runTest {
         val fixture = Fixture(this)
         fixture.requests.connectTestWinner(OTHER_NODE, fixture.lifecycle.revision)

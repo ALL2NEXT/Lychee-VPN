@@ -23,7 +23,6 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lens
 import androidx.compose.material.icons.outlined.Memory
@@ -144,29 +143,6 @@ fun SkinSettingsScreen(
                     )
                 }
             )
-            SettingsListSwitchRow(
-                icon = Icons.Outlined.FolderOpen,
-                title = "显示选中组",
-                subtitle = "",
-                checked = homeModuleSettings.showSelectedGroup,
-                onCheckedChange = { enabled ->
-                    onHomeModuleSettingsChanged(
-                        homeModuleSettings.copy(showSelectedGroup = enabled)
-                    )
-                }
-            )
-            SettingsListSwitchRow(
-                icon = Icons.Outlined.Dns,
-                title = "显示选中节点",
-                subtitle = "",
-                checked = homeModuleSettings.showSelectedNode,
-                onCheckedChange = { enabled ->
-                    onHomeModuleSettingsChanged(
-                        homeModuleSettings.copy(showSelectedNode = enabled)
-                    )
-                }
-            )
-
             SettingsListSectionHeader("首页测试面板展示项")
             SettingsListSwitchRow(
                 icon = Icons.Outlined.Dns,

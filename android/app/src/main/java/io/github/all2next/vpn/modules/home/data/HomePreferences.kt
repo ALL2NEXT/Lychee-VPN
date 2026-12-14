@@ -101,8 +101,6 @@ internal class HomePreferences(
         return HomeModuleSettings(
             showEntryTest = json.optBoolean("showEntryTest", defaults.showEntryTest),
             showIpAddressTest = json.optBoolean("showIpAddressTest", defaults.showIpAddressTest),
-            showSelectedGroup = json.optBoolean("showSelectedGroup", defaults.showSelectedGroup),
-            showSelectedNode = json.optBoolean("showSelectedNode", defaults.showSelectedNode)
         )
     }
 
@@ -110,7 +108,5 @@ internal class HomePreferences(
         JSONObject().apply {
             put("showEntryTest", settings.showEntryTest)
             put("showIpAddressTest", settings.showIpAddressTest)
-            put("showSelectedGroup", settings.showSelectedGroup)
-            put("showSelectedNode", settings.showSelectedNode)
         }.toString()
 }

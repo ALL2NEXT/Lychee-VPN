@@ -13,7 +13,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import io.github.all2next.vpn.shared.model.Node
+import io.github.all2next.vpn.shared.model.NodeType
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.all2next.vpn.modules.connection.session.ConnectionLifecycle
@@ -38,9 +40,13 @@ class ConnectButtonFeedbackTest {
             var state by rememberConnectionButtonState(connection.vpnState)
             val renderedState = state
             MaterialTheme {
-                ConnectButton(
-                    vpnState = renderedState,
-                    onClick = {
+                HomeSelectionCard(
+                    name = "测试组", groupType = "地区组",
+                    node = Node("test", "测试线路", NodeType.UNKNOWN, "192.0.2.1", 443, ""),
+                    vpnState = renderedState, autoSelecting = false, running = false,
+                    onPreferred = {}, onCancelSelection = {}, onCancelConnection = {},
+                    onDisconnect = {}, onGroupSwitchClick = {}, onNodeClick = {},
+                    onDirect = {
                         clicked.set(SystemClock.elapsedRealtimeNanos())
                         connection.beginPreparation()
                         state = connection.vpnState.value
@@ -56,8 +62,10 @@ class ConnectButtonFeedbackTest {
         }
 
         val samples = List(11) {
-            compose.onNodeWithContentDescription("点击连接").performTouchInput { click() }
-            compose.onNodeWithContentDescription("准备连接").assertIsDisplayed().assertIsNotEnabled()
+            compose.onNodeWithText("直接连接").performTouchInput { click() }
+            compose.onNodeWithText("准备连接").assertIsDisplayed()
+            compose.onNodeWithText("直接连接").assertIsNotEnabled()
+            compose.onNodeWithText("优选连接").assertIsNotEnabled()
             compose.waitUntil(timeoutMillis = 2_000) { drawn.get() > 0 }
             val elapsedMs = (drawn.get() - clicked.get()) / 1_000_000.0
             compose.runOnIdle {
