@@ -145,7 +145,6 @@ internal fun HomeTestsCard(
                 HomeAddressRows(
                     state.takeIf { showExit }, entry.takeIf { showEntry },
                     settings, metadata, vpnState == VpnState.CONNECTED,
-                    stacked = stacked,
                     exitAction = unlockAction
                 )
             }

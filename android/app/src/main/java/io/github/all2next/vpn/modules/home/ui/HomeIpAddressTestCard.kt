@@ -2,9 +2,6 @@ package io.github.all2next.vpn.modules.home.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.Column
@@ -47,32 +44,23 @@ internal fun HomeAddressRows(
     settings: IpAddressTestSettings,
     metadata: Map<String, IpMetadata>,
     connected: Boolean,
-    stacked: Boolean,
     exitAction: @Composable () -> Unit
 ) {
-    val tiles: @Composable (Modifier) -> Unit = { tile ->
-        if (state != null) AddressTile(tile, "原始", state.before, settings, metadata)
-        if (entry != null) AddressTile(tile, "入口", entry, settings, metadata, isEntry = true)
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (state != null) AddressRow("原始", state.before, settings, metadata)
+        if (entry != null) AddressRow("入口", entry, settings, metadata, isEntry = true)
         if (state != null) {
-            AddressTile(tile, "出口", state.after, settings, metadata, disconnected = !connected,
+            AddressRow("出口", state.after, settings, metadata, disconnected = !connected,
                 isExit = true, trailingAction = exitAction)
-        }
-    }
-    val modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp)
-    if (stacked) {
-        Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            tiles(Modifier.fillMaxWidth())
-        }
-    } else {
-        Row(modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            tiles(Modifier.weight(1f).fillMaxHeight())
         }
     }
 }
 
 @Composable
-private fun AddressTile(
-    modifier: Modifier,
+private fun AddressRow(
     label: String,
     snapshot: IpAddressSnapshot,
     settings: IpAddressTestSettings,
@@ -101,30 +89,47 @@ private fun AddressTile(
     }
     val colors = MaterialTheme.colorScheme
     Surface(
-        modifier = modifier,
+        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         color = if (isExit) colors.primaryContainer.copy(alpha = 0.55f) else colors.surfaceVariant.copy(alpha = 0.48f)
     ) {
-        Column(
+        Row(
             Modifier.clickable(role = Role.Button, onClickLabel = "查看${label}地址详情") { showDetails = true }
-                .padding(horizontal = 4.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+                .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(label, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
-            if (result == null) {
-                Text(status, style = MaterialTheme.typography.titleSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            } else {
-                val info = result.normalizedAddress?.let(metadata::get)
-                val country = info?.countryCode
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(CountryCodeResolver.flagEmoji(country) ?: "🌐", fontSize = 17.sp)
-                    if (country != null) Text(country, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                    NetworkProviderIcon(info, result.cdnProvider)
+            Column(Modifier.weight(1f)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    if (result == null) {
+                        Text(status, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    } else {
+                        val info = result.normalizedAddress?.let(metadata::get)
+                        val country = info?.countryCode
+                        Text(CountryCodeResolver.flagEmoji(country) ?: "🌐", fontSize = 17.sp)
+                        if (country != null) Text(country, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                        if (info?.brand?.logo != null || (info == null && result.cdnProvider != null)) {
+                            NetworkProviderIcon(info, result.cdnProvider)
+                        }
+                        Text(
+                            info?.brand?.name ?: info?.organization ?: result.cdnProvider.orEmpty(),
+                            Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    trailingAction()
                 }
-                Text(result.address.orEmpty(), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (result != null) {
+                    Text(result.address.orEmpty(), style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant)
+                }
             }
-            trailingAction()
         }
     }
     if (showDetails) {
