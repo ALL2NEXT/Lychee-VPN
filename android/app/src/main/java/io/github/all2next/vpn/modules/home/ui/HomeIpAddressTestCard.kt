@@ -63,7 +63,7 @@ private fun AddressRow(
             if (!disconnected && settings.ipv6Enabled) addAll(snapshot.ipv6Results)
         }.filter { it.address != null }.distinctBy { it.normalizedAddress }
     }
-    // 多地址入口优先展示命中 CDN 的地址，旗帜与网段始终对应同一个 IP。
+    // 多地址时优先展示命中 CDN 的地址，旗帜与网段始终对应同一个 IP。
     val result = results.firstOrNull { it.cdnProvider != null } ?: results.firstOrNull()
     val status = when {
         disconnected -> "未连接"
@@ -91,25 +91,13 @@ private fun AddressRow(
                 style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
-            Text(
-                if (isEntry) result.entryCdnLabel() else when (result.cloudflare) {
-                    true -> "CF 命中"
-                    false -> "CF 未命中"
-                    null -> "CF 未知"
-                },
-                style = MaterialTheme.typography.labelMedium, maxLines = 1,
-                color = if (result.cloudflare == true || result.cdnProvider != null) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            CdnProviderIcon(result)
         }
     }
     if (showDetails) {
-        IpAddressDetailsDialog(label, results, status, countryCodes, isEntry) { showDetails = false }
+        IpAddressDetailsDialog(label, results, status, countryCodes) { showDetails = false }
     }
 }
-
-private fun IpAddressProbeResult.entryCdnLabel() =
-    cdnProvider ?: if (cloudflare == null) "网段库不可用" else "CDN 未命中"
 
 @Composable
 private fun IpAddressDetailsDialog(
@@ -117,7 +105,6 @@ private fun IpAddressDetailsDialog(
     results: List<IpAddressProbeResult>,
     status: String,
     countryCodes: Map<String, String>,
-    isEntry: Boolean,
     onDismiss: () -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
@@ -143,12 +130,13 @@ private fun IpAddressDetailsDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text("IP：${result.address.orEmpty()}", style = MaterialTheme.typography.bodyMedium)
-                        val cdn = if (isEntry) result.entryCdnLabel() else when (result.cloudflare) {
-                            true -> "命中 Cloudflare 网段"
-                            false -> "未命中 Cloudflare 网段"
-                            null -> "网段库不可用"
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (result.cdnProvider != null) CdnProviderIcon(result)
+                            Text("CDN：${result.cdnLabel()}", style = MaterialTheme.typography.bodyMedium)
                         }
-                        Text("CDN：$cdn", style = MaterialTheme.typography.bodyMedium)
                         TextButton(onClick = { clipboard.setText(AnnotatedString(result.address.orEmpty())) }) {
                             Text("复制地址")
                         }

@@ -136,10 +136,8 @@ internal object PublicIpAddressDetector {
                 client.newCall(request).readAddress()
             }
             val parsed = value?.trim()?.let { parseAddress(it, probe.isIpv6) }
-            IpAddressProbeResult(
-                probe.source.displayName, parsed?.display, parsed?.normalized,
-                parsed?.let { CdnRanges.isCloudflare(it.bytes) }
-            )
+                ?: return IpAddressProbeResult(probe.source.displayName, null)
+            CdnRanges.result(probe.source.displayName, parsed.display, parsed.bytes, parsed.normalized)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

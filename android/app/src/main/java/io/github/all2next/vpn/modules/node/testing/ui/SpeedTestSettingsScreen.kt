@@ -493,7 +493,7 @@ private fun IpAddressTestSettingsSummaryCard(
         (if (settings.ipv4Enabled) 1 else 0) +
         settings.enabledProbeSources.size * (if (settings.ipv6Enabled) 1 else 0)
     val summary = buildList {
-        add(if (test == AddressTest.ENTRY) "服务器 IP · 地区 · CDN" else "IP · 地区 · CDN（CF）")
+        add(if (test == AddressTest.ENTRY) "服务器 IP · 地区 · CDN" else "IP · 地区 · CDN")
         add(enabledFamilies)
         if (test == AddressTest.EXIT) add("$enabledProbeCount 个探针")
         add("${settings.timeoutSeconds} 秒超时")

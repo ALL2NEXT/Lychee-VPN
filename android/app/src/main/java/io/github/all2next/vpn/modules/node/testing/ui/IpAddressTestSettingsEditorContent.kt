@@ -42,7 +42,7 @@ internal fun IpAddressTestSettingsEditorContent(
         SettingsListSectionHeader(if (entry) "入口检测" else "出口检测")
         Text(
             if (entry) "读取当前线路的服务器地址，域名通过物理网络解析。按 IP 查询地区并匹配本地 CDN 网段，未命中不代表未使用 CDN。"
-            else "每次检测同时显示出口 IP、所属地区和 CDN 检测结果。CDN 检测仅匹配本地 Cloudflare（CF）网段，未命中不排除其他 CDN。",
+            else "查询原始和出口 IP 及所属地区，使用与入口相同的本地网段库识别 CDN 厂商。未命中不代表未使用 CDN。",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

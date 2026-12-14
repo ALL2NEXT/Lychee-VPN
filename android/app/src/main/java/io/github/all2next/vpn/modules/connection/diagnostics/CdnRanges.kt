@@ -1,9 +1,10 @@
 package io.github.all2next.vpn.modules.connection.diagnostics
 
 import com.google.gson.JsonParser
+import io.github.all2next.vpn.modules.connection.api.IpAddressProbeResult
 import java.net.InetAddress
 
-/** 按最长前缀匹配本地 CDN 网段。出口检测仅查询 Cloudflare。 */
+/** 原始、入口和出口共用本地 CDN 网段，优先匹配最长前缀。 */
 internal object CdnRanges {
     private data class Range(val provider: String, val network: ByteArray, val prefix: Int) {
         fun matches(ip: ByteArray): Boolean {
@@ -37,11 +38,12 @@ internal object CdnRanges {
         }.getOrNull()
     }
 
-    private val cloudflare by lazy { ranges?.filter { it.provider == "Cloudflare" }?.ifEmpty { null } }
-
-    fun isCloudflare(address: ByteArray): Boolean? = cloudflare?.any { it.matches(address) }
-
-    fun provider(address: ByteArray): String? = ranges?.firstOrNull { it.matches(address) }?.provider
-
-    val available: Boolean get() = ranges != null
+    fun result(source: String, address: String, bytes: ByteArray, normalized: String = address) =
+        IpAddressProbeResult(
+            source = source,
+            address = address,
+            normalizedAddress = normalized,
+            cdnProvider = ranges?.firstOrNull { it.matches(bytes) }?.provider,
+            cdnRangesAvailable = ranges != null
+        )
 }

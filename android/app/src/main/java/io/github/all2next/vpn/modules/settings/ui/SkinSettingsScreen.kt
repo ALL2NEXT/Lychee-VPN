@@ -135,7 +135,7 @@ fun SkinSettingsScreen(
             SettingsListSwitchRow(
                 icon = Icons.Outlined.Public,
                 title = "显示出口检测",
-                subtitle = "IP、地区和 Cloudflare 网段匹配结果",
+                subtitle = "原始和出口 IP、地区和 CDN 厂商",
                 checked = homeModuleSettings.showIpAddressTest,
                 onCheckedChange = { enabled ->
                     onHomeModuleSettingsChanged(

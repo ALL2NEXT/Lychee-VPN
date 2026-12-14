@@ -28,7 +28,7 @@ class EntryDetectorTest {
         val all = EntryDetector.detect("edge.example", settings, resolve)
         assertEquals("Fastly", all.ipv4Results.single().cdnProvider)
         assertNull(all.ipv6Results.single().cdnProvider)
-        assertEquals(false, all.ipv6Results.single().cloudflare)
+        assertEquals(true, all.ipv6Results.single().cdnRangesAvailable)
         val v6 = EntryDetector.detect("edge.example", settings.copy(ipv4Enabled = false), resolve)
         assertEquals(emptyList<Any>(), v6.ipv4Results)
         assertEquals(all.ipv6Results, v6.ipv6Results)

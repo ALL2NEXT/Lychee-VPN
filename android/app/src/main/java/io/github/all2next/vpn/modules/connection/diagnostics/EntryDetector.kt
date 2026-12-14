@@ -44,13 +44,7 @@ internal object EntryDetector {
                             else -> continue
                         }
                         val address = ip.hostAddress ?: continue
-                        val provider = CdnRanges.provider(ip.address)
-                        target += IpAddressProbeResult(
-                            source = host,
-                            address = address,
-                            cloudflare = if (CdnRanges.available) provider == "Cloudflare" else null,
-                            cdnProvider = provider
-                        )
+                        target += CdnRanges.result(host, address, ip.address)
                     }
                     val status = if (v4.isEmpty() && v6.isEmpty()) IpAddressDetectionStatus.FAILED
                         else IpAddressDetectionStatus.COMPLETE
