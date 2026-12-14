@@ -43,7 +43,7 @@ final class BoundaryRules {
             "connection/ui/HysteriaBandwidthSettingsContent.kt", "connection/ui/LanSharingScreen.kt",
             "connection/ui/VpnInboundSettingsContent.kt",
             "home/ui/HomeViewModel.kt", "home/ui/HomeNavigation.kt", "home/ui/MainScreen.kt",
-            "node/location/ui/RegionLookupSettingsScreen.kt", "node/testing/ui/SpeedTestSettingsScreen.kt",
+            "node/testing/ui/SpeedTestSettingsScreen.kt",
             "routing/assets/ui/RoutingAssetsScreen.kt", "routing/assets/ui/RoutingAssetsViewModel.kt",
             "routing/inbound/ui/PerAppInboundScreen.kt", "routing/inbound/ui/PerAppInboundViewModel.kt",
             "routing/ui/CoreRoutingScreen.kt", "routing/ui/RoutingConnectionSettings.kt", "routing/ui/SplitRoutingSettingsScreen.kt",

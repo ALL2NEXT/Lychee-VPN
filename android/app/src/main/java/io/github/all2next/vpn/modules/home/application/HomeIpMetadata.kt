@@ -4,7 +4,6 @@ import io.github.all2next.vpn.modules.connection.api.IpAddressDetectionState
 import io.github.all2next.vpn.modules.connection.api.IpAddressSnapshot
 import io.github.all2next.vpn.modules.node.api.IpLocationLookup
 import io.github.all2next.vpn.modules.node.api.IpMetadata
-import io.github.all2next.vpn.modules.node.api.RegionLookupMethod
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -38,23 +37,19 @@ internal suspend fun collectHomeMetadata(
     val concurrency = Semaphore(4)
     val jobs = mutableMapOf<String, Job>()
     var previous = emptyMap<String, Request>()
-    var lastRules = emptyList<RegionLookupMethod>()
-    combine(state, entry, lookup.lookupRules) { current, input, rules ->
-        requests(current, input) to rules
-    }.distinctUntilChanged().collect { (addresses, rules) ->
+    combine(state, entry, ::requests).distinctUntilChanged().collect { addresses ->
         // 新增地址时保留其他地址的查询。移除地址或权限变化时先取消并等待旧任务退出。
-        val stale = jobs.keys.filter { rules != lastRules || previous[it] != addresses[it] }
+        val stale = jobs.keys.filter { previous[it] != addresses[it] }
         val cancelled = stale.mapNotNull { jobs.remove(it) }
         cancelled.forEach { it.cancel() }
         cancelled.joinAll()
         output.update { it.filterKeys(jobs::containsKey) }
         previous = addresses
-        lastRules = rules
         for ((key, request) in addresses) {
             if (key in jobs) continue
             jobs[key] = launch {
                 concurrency.withPermit {
-                    lookup.metadata(key, request.cdn, rules, request.allowRemote).collect { result ->
+                    lookup.metadata(key, request.cdn, request.allowRemote).collect { result ->
                         if (result.address == key) output.update { it + (key to result) }
                     }
                 }

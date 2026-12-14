@@ -1,7 +1,8 @@
 package io.github.all2next.vpn.modules.node.location
 
 import io.github.all2next.vpn.modules.node.api.NetworkService
-import io.github.all2next.vpn.modules.node.api.RegionLookupMethod
+import io.github.all2next.vpn.shared.model.Node
+import io.github.all2next.vpn.shared.model.NodeType
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -17,7 +18,19 @@ import java.util.concurrent.TimeUnit
 import kotlin.io.path.createTempDirectory
 
 class NetworkMetadataTest {
-    private val rules = RegionLookupMethod.defaultRules
+    @Test fun nodeNameTakesPriorityOverLocalGeoIp() = runBlocking {
+        val geo = File.createTempFile("test-geoip", ".dat")
+        try {
+            // 测试用 GeoIP 条目，将保留网段 192.0.2.0/24 标记为 US。
+            geo.writeBytes(byteArrayOf(10, 14, 10, 2, 85, 83, 18, 8, 10, 4, -64, 0, 2, 0, 16, 24))
+            val node = Node("1", "中国香港", NodeType.VLESS, "192.0.2.1", 443, "")
+            val nodes = listOf(node, node.copy(id = "2", name = "节点 62ms"))
+            assertEquals(listOf("HK", "US"), NodeLocationResolver.enrichNodes(nodes, geo).map { it.country })
+        } finally {
+            geo.delete()
+        }
+    }
+
     private fun ip(value: String) = checkNotNull(parseNumericAddress(value))
 
     @Test fun shippedIndexAndFailedUpdate() {
@@ -48,7 +61,7 @@ class NetworkMetadataTest {
         val resolver = IpMetadataResolver({ "US" }, {
             LocalNetwork(AsRecord(64512, "Example Network"), null, 202612)
         }, IpWhoLookup { throw AssertionError("Complete local results must not trigger a request") })
-        val result = resolver.lookup("8.8.8.8", null, rules, true).last()
+        val result = resolver.lookup("8.8.8.8", null, true).last()
         assertEquals("Example Network", result.organization)
         assertNull(result.brand)
         assertTrue(result.services.isEmpty())
@@ -75,15 +88,15 @@ class NetworkMetadataTest {
             calls++
             RemoteNetwork("US", 13335, "Cloudflare, Inc.")
         })
-        assertNull(resolver.lookup("1.1.1.1", null, rules, false).last().asn)
-        assertNull(resolver.lookup("1.1.1.1", null, listOf(RegionLookupMethod.LOCAL_GEOIP), true).last().asn)
+        assertNull(resolver.lookup("1.1.1.1", null, false).last().asn)
         assertEquals(0, calls)
-        val result = resolver.lookup("1.1.1.1", null, rules, true).last()
+        val result = resolver.lookup("1.1.1.1", null, true).last()
         assertEquals("HK", result.countryCode)
         assertEquals(13335L, result.asn)
         assertEquals("cloudflare", result.brand?.id)
         assertTrue(result.services.isEmpty())
-        assertEquals("US", resolver.lookup("1.1.1.1", null, rules.reversed(), true).last().countryCode)
+        val fallback = IpMetadataResolver({ null }, { null }, IpWhoLookup { RemoteNetwork("US", null, null) })
+        assertEquals("US", fallback.lookup("1.1.1.1", null, true).last().countryCode)
         assertEquals(1, calls)
     }
 
@@ -91,7 +104,7 @@ class NetworkMetadataTest {
         val resolver = IpMetadataResolver({ null }, {
             LocalNetwork(AsRecord(8075, null), CloudRange.AZURE, 202612)
         }, IpWhoLookup { RemoteNetwork("US", 54113, "Fastly, Inc.") })
-        val result = resolver.lookup("4.144.0.1", "Fastly", rules, true).last()
+        val result = resolver.lookup("4.144.0.1", "Fastly", true).last()
         assertNull(result.organization)
         assertEquals("azure", result.brand?.id)
         assertEquals("Fastly", result.cdnProvider)

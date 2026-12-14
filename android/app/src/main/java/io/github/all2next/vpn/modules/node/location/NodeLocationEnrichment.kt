@@ -5,7 +5,6 @@ import io.github.all2next.vpn.modules.node.data.NodeRepository
 import io.github.all2next.vpn.core.engine.assets.RoutingAssetsRepository
 import io.github.all2next.vpn.modules.node.location.NodeLocationResolver
 import io.github.all2next.vpn.shared.model.Node
-import io.github.all2next.vpn.modules.node.api.RegionLookupMethod
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,40 +13,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
-@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal class NodeLocationEnrichment(
     private val context: Context,
     private val scope: CoroutineScope,
     private val repository: NodeRepository,
-    private val currentMethods: () -> List<RegionLookupMethod>
 ) {
     private var nodeLocationEnrichmentJob: Job? = null
 
-    fun observe(regionLookupSettings: Flow<List<RegionLookupMethod>>) {
-        // 地区查询只使用用户配置的三种方式，不依赖应用后台端点。
+    fun observe() {
         scope.launch {
             repository.all
                 .map { nodes -> nodes.filter { it.country == null } }
                 .distinctUntilChangedBy { nodes -> nodes.associate { it.id to it.server } }
                 .collect { nodes -> schedule(nodes) }
-        }
-        scope.launch {
-            // DataStore 也会因其他设置变化而发射；仅查询规则实际变化时才清空并重查地区。
-            regionLookupSettings
-                .distinctUntilChanged()
-                .drop(1)
-                .collect {
-                    val nodes = repository.all.first()
-                    if (nodes.isNotEmpty()) {
-                        // 旧查询结果不能挡住新的卡片顺序，因此先清空再完整重查。
-                        nodeLocationEnrichmentJob?.cancel()
-                        nodeLocationEnrichmentJob = null
-                        repository.clearLocations()
-                        schedule(
-                            nodes.map { it.copy(country = null, countryName = null) }
-                        )
-                    }
-                }
         }
     }
 
@@ -72,7 +50,6 @@ internal class NodeLocationEnrichment(
         )
         val updates = NodeLocationResolver.enrichNodes(
             nodes = nodes,
-            methods = currentMethods(),
             geoIpDatabase = geoIpDatabase
         ).filter { enrichedNode ->
             val sourceNode = sourceById[enrichedNode.id] ?: return@filter false

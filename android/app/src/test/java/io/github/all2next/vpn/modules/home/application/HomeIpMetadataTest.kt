@@ -5,7 +5,6 @@ import io.github.all2next.vpn.modules.connection.api.IpAddressProbeResult
 import io.github.all2next.vpn.modules.connection.api.IpAddressSnapshot
 import io.github.all2next.vpn.modules.node.api.IpLocationLookup
 import io.github.all2next.vpn.modules.node.api.IpMetadata
-import io.github.all2next.vpn.modules.node.api.RegionLookupMethod
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.*
@@ -25,8 +24,7 @@ class HomeIpMetadataTest {
         val calls = mutableListOf<Pair<String, Boolean>>()
         val stopped = mutableSetOf<String>()
         val lookup = object : IpLocationLookup {
-            override val lookupRules = flowOf(RegionLookupMethod.defaultRules)
-            override fun metadata(address: String, cdnProvider: String?, methods: List<RegionLookupMethod>,
+            override fun metadata(address: String, cdnProvider: String?,
                                   allowRemote: Boolean) = flow {
                 calls.add(address to allowRemote)
                 emit(IpMetadata("9.9.9.9"))

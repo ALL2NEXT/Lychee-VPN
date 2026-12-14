@@ -49,7 +49,7 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
     private val selection = NodeSelectionPreferences(application)
     private val catalog = NodeCatalog(viewModelScope, selection, nodeRepository, session.activeConnectionNode)
     val nodes: NodeGroups = catalog
-    val locations = NodeLocationSettings(application, viewModelScope, selection, nodeRepository)
+    val locations = NodeLocationSettings(application, viewModelScope, nodeRepository)
 
     private val testPreferences = NodeTestPreferences(application)
     private val bandwidthDuration = testPreferences.speedTestDurationMs.stateIn(

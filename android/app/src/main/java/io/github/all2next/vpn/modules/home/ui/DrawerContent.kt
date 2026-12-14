@@ -27,7 +27,6 @@ fun DrawerContent(
     onOpenDnsSettings: () -> Unit = {},
     onOpenCoreSettings: () -> Unit = {},
     onOpenRoutingAssets: () -> Unit = {},
-    onOpenRegionLookupSettings: () -> Unit = {},
     onOpenSplitRoutingSettings: () -> Unit = {},
     onOpenLanSharing: () -> Unit = {},
     onOpenFailoverSettings: () -> Unit = {},
@@ -110,11 +109,6 @@ fun DrawerContent(
                 icon = Icons.Outlined.FolderOpen,
                 title = "资源文件",
                 onClick = onOpenRoutingAssets
-            )
-            DrawerMenuItem(
-                icon = Icons.Outlined.Search,
-                title = "地区查询",
-                onClick = onOpenRegionLookupSettings
             )
 
             Spacer(modifier = Modifier.height(12.dp))

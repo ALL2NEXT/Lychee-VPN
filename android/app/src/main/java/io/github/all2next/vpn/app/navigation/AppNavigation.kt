@@ -47,7 +47,6 @@ import io.github.all2next.vpn.modules.subscription.api.SubscriptionGroupCreateRe
 import io.github.all2next.vpn.modules.subscription.api.SubscriptionGroupEditResult
 import io.github.all2next.vpn.modules.subscription.ui.grouping.NodeGroupingDestination
 import io.github.all2next.vpn.modules.subscription.ui.grouping.NodeGroupingDetailRequest
-import io.github.all2next.vpn.modules.node.location.ui.RegionLookupSettingsScreen
 import io.github.all2next.vpn.modules.node.testing.ui.SpeedTestSettingsScreen
 import io.github.all2next.vpn.modules.routing.assets.ui.RoutingAssetsScreen
 import io.github.all2next.vpn.modules.routing.assets.ui.RoutingAssetsViewModel
@@ -312,9 +311,6 @@ internal fun AppNavigation(
                                         onOpenRoutingAssets = {
                                             navigateTo(AppRoute.ROUTING_ASSETS)
                                         },
-                                        onOpenRegionLookupSettings = {
-                                            navigateTo(AppRoute.REGION_LOOKUP_SETTINGS)
-                                        },
                                         onOpenSplitRoutingSettings = {
                                             navigateTo(AppRoute.SPLIT_ROUTING_SETTINGS)
                                         },
@@ -512,14 +508,6 @@ internal fun AppNavigation(
                                     onModeSelected = client.connection::setVpnInboundMode
                                 )
                             },
-                            onBack = { navController.popBackStack() }
-                        )
-                    }
-
-                    composable(AppRoute.REGION_LOOKUP_SETTINGS) {
-                        RegionLookupSettingsScreen(
-                            lookupMethodsFlow = client.locations.regionLookupMethods,
-                            onLookupMethodsChanged = client.locations::setRegionLookupMethods,
                             onBack = { navController.popBackStack() }
                         )
                     }

@@ -2,7 +2,6 @@ package io.github.all2next.vpn.modules.node.location
 
 import io.github.all2next.vpn.modules.node.api.IpMetadata
 import io.github.all2next.vpn.modules.node.api.NetworkService
-import io.github.all2next.vpn.modules.node.api.RegionLookupMethod
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -18,14 +17,11 @@ internal class IpMetadataResolver(
     fun lookup(
         address: String,
         cdnProvider: String?,
-        methods: List<RegionLookupMethod>,
         allowRemote: Boolean
     ): Flow<IpMetadata> = flow {
         val ip = parseNumericAddress(address) ?: return@flow
         val canonical = ip.hostAddress ?: return@flow
-        val localIndex = methods.indexOf(RegionLookupMethod.LOCAL_GEOIP)
-        val remoteIndex = methods.indexOf(RegionLookupMethod.REMOTE_API)
-        val country = if (localIndex >= 0) safeLookup { geoIp(ip) } else null
+        val country = safeLookup { geoIp(ip) }
         val initial = IpMetadata(
             address = canonical,
             countryCode = country,
@@ -53,8 +49,8 @@ internal class IpMetadataResolver(
         )
         if (record != null || cloud != null) emit(base.withBrand(cloud))
 
-        if (!allowRemote || remoteIndex < 0) return@flow
-        val queryRegion = country == null || remoteIndex < localIndex
+        if (!allowRemote) return@flow
+        val queryRegion = country == null
         if (!queryRegion && record?.organization != null) return@flow
         val extra = remote.get(ip) ?: return@flow
         val useCountry = queryRegion && extra.country != null

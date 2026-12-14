@@ -34,12 +34,9 @@ internal data class IpMetadata(
 )
 
 internal interface IpLocationLookup {
-    val lookupRules: Flow<List<RegionLookupMethod>>
-
     fun metadata(
         address: String,
         cdnProvider: String?,
-        methods: List<RegionLookupMethod>,
         allowRemote: Boolean
     ): Flow<IpMetadata>
 }

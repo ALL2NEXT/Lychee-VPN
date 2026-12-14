@@ -5,7 +5,6 @@ object AppRoute {
     const val NETWORK_SETTINGS = "network_settings"
     const val DNS_SETTINGS = "dns_settings"
     const val CORE_SETTINGS = "core_settings"
-    const val REGION_LOOKUP_SETTINGS = "region_lookup_settings"
     const val SPLIT_ROUTING_SETTINGS = "split_routing_settings"
     const val PER_APP_INBOUND = "per_app_inbound/{mode}"
     const val LAN_SHARING = "lan_sharing"

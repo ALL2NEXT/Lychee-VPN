@@ -6,7 +6,6 @@ import androidx.datastore.preferences.core.*
 import io.github.all2next.vpn.core.datastore.settingsDataStore
 import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.NodeGroupingMode
-import io.github.all2next.vpn.modules.node.api.RegionLookupMethod
 import io.github.all2next.vpn.shared.util.CountryCodeResolver
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -26,7 +25,6 @@ internal class NodeSelectionPreferences(
             stringSetPreferencesKey("warehouse_grouping_country_codes")
         private val NODE_GROUPING_MODE = stringPreferencesKey("node_grouping_mode")
         private val SELECTED_NODE_GROUP_ID = stringPreferencesKey("selected_node_group_id")
-        private val REGION_LOOKUP_METHODS = stringPreferencesKey("region_lookup_methods")
     }
 
     val selectedNodeId: Flow<String?> = store.data.map { preferences ->
@@ -140,31 +138,6 @@ internal class NodeSelectionPreferences(
             }
         }
     }
-
-    /** 地区组查询规则按卡片顺序保存在本机。 */
-    val regionLookupMethods: Flow<List<RegionLookupMethod>> = store.data.map { preferences ->
-        if (preferences.contains(REGION_LOOKUP_METHODS)) {
-            decodeRegionLookupMethods(preferences[REGION_LOOKUP_METHODS].orEmpty())
-        } else {
-            RegionLookupMethod.defaultRules
-        }
-    }
-
-    suspend fun setRegionLookupMethods(methods: List<RegionLookupMethod>) {
-        val normalizedMethods = methods.distinct()
-        store.edit { preferences ->
-            preferences[REGION_LOOKUP_METHODS] = normalizedMethods.joinToString(",") {
-                it.name
-            }
-        }
-    }
-
-    private fun decodeRegionLookupMethods(serialized: String): List<RegionLookupMethod> =
-        serialized.split(',')
-            .mapNotNull { value ->
-                RegionLookupMethod.entries.firstOrNull { it.name == value }
-            }
-            .distinct()
 
     suspend fun setSelectedSubscriptionSourceId(sourceId: String?) {
         store.edit { preferences ->

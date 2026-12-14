@@ -50,7 +50,6 @@ internal fun MainScreen(
     onOpenDnsSettings: () -> Unit = {},
     onOpenCoreSettings: () -> Unit = {},
     onOpenRoutingAssets: () -> Unit = {},
-    onOpenRegionLookupSettings: () -> Unit = {},
     onOpenSplitRoutingSettings: () -> Unit = {},
     onOpenLanSharing: () -> Unit = {},
     onOpenFailoverSettings: () -> Unit = {},
@@ -186,9 +185,6 @@ internal fun MainScreen(
                     onOpenDnsSettings = { closeDrawerThen(onOpenDnsSettings) },
                     onOpenCoreSettings = { closeDrawerThen(onOpenCoreSettings) },
                     onOpenRoutingAssets = { closeDrawerThen(onOpenRoutingAssets) },
-                    onOpenRegionLookupSettings = {
-                        closeDrawerThen(onOpenRegionLookupSettings)
-                    },
                     onOpenSplitRoutingSettings = { closeDrawerThen(onOpenSplitRoutingSettings) },
                     onOpenLanSharing = { closeDrawerThen(onOpenLanSharing) },
                     onOpenFailoverSettings = { closeDrawerThen(onOpenFailoverSettings) },

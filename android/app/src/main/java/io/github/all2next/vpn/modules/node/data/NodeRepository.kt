@@ -50,8 +50,6 @@ internal class NodeRepository(private val openDao: suspend () -> NodeDao) : Offi
 
     suspend fun reorder(nodeIds: List<String>, groupId: String?) = openDao().reorderNodesByTestResults(nodeIds, groupId)
 
-    suspend fun clearLocations() = openDao().clearNodeLocations()
-
     suspend fun updateLocations(nodes: List<Node>) {
         openDao().updateNodeLocations(nodes.map { NodeLocationUpdate(it.id, it.country, it.countryName) })
     }
