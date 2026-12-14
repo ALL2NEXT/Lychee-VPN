@@ -91,7 +91,6 @@ internal fun HomeTestsCard(
     if (linkStages.isNotEmpty()) {
         QualityPanel(
             title = "链路质量",
-            grouped = false,
             enabled = canStart,
             onStart = { viewModel.startCurrentNodeDataTest(linkStages) },
             onStop = if (canStop && !stopInIpPanel) viewModel::stopCurrentTest else null
@@ -99,9 +98,9 @@ internal fun HomeTestsCard(
             val loss = if (SpeedTestStage.PACKET_LOSS in linkStages) {
                 viewModel.homePacketLoss.collectAsStateWithLifecycle().value
             } else null
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 linkStages.chunked(if (stacked) 1 else 2).forEach { pair ->
-                    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         pair.forEach { stage ->
                             val value = when (stage) {
                                 SpeedTestStage.TCPING -> tcping.homeLatencyValue() + tcping.homeLatencyUnit()
@@ -180,15 +179,13 @@ private fun QualityPanel(
     enabled: Boolean,
     onStart: () -> Unit,
     onStop: (() -> Unit)?,
-    grouped: Boolean = true,
     headerAction: @Composable () -> Unit = {},
     content: @Composable () -> Unit
 ) {
-    Surface(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth(),
-        color = if (grouped) MaterialTheme.colorScheme.surface else Color.Transparent) {
-        Column(Modifier.padding(bottom = if (grouped) 10.dp else 0.dp)) {
+    Surface(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(bottom = 10.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(start = if (grouped) 14.dp else 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -227,9 +224,9 @@ private fun RowScope.LinkMetric(stage: SpeedTestStage, testing: Boolean, value: 
         }
         else -> colors.primary
     }
-    Surface(Modifier.weight(1f).fillMaxHeight(), shape = RoundedCornerShape(20.dp),
-        color = if (testing) colors.primaryContainer else colors.surface) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+    Surface(Modifier.weight(1f).fillMaxHeight(), shape = RoundedCornerShape(14.dp),
+        color = if (testing) colors.primaryContainer else colors.surfaceVariant.copy(alpha = 0.48f)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (stage == SpeedTestStage.URL_TEST) "204" else stage.shortTitle,
                     Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
