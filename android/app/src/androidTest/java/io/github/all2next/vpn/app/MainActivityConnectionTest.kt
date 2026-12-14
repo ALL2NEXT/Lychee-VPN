@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -126,7 +127,7 @@ class MainActivityConnectionTest {
         compose.activityRule.scenario.recreate()
         waitForButton("断开连接")
 
-        compose.onNodeWithText("断开连接").performTouchInput { click() }
+        compose.onAllNodesWithText("断开连接")[0].performTouchInput { click() }
         waitForButton("直接连接")
         waitForAppWindow()
         assertFalse(isVpnRunning())
@@ -134,7 +135,7 @@ class MainActivityConnectionTest {
         waitForButton("断开连接")
         waitForAppWindow()
         assertTrue(isVpnRunning())
-        compose.onNodeWithText("断开连接").performTouchInput { click() }
+        compose.onAllNodesWithText("断开连接")[1].performTouchInput { click() }
         waitForButton("直接连接")
         assertFalse(isVpnRunning())
     }
@@ -145,7 +146,10 @@ class MainActivityConnectionTest {
         compose.waitUntil(timeoutMillis = 18_000) {
             compose.onAllNodesWithText(description).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText(description).assertIsDisplayed()
+        val buttons = compose.onAllNodesWithText(description)
+        val count = if (description == "断开连接") 2 else 1
+        buttons.assertCountEquals(count)
+        repeat(count) { buttons[it].assertIsDisplayed() }
     }
 
     private fun waitForText(text: String) {

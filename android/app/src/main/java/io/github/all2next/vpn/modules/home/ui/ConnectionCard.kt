@@ -71,6 +71,35 @@ internal fun HomeSelectionCard(
         connected -> "已连接"
         else -> "未连接"
     }
+    val sharedAction = when {
+        vpnState == VpnState.DISCONNECTING -> "断开中" to onDisconnect
+        connected -> "断开连接" to onDisconnect
+        autoSelecting -> "取消优选" to onCancelSelection
+        connecting -> "取消连接" to onCancelConnection
+        else -> null
+    }
+    val actionButton: @Composable (Boolean) -> Unit = { group ->
+        val action = sharedAction ?: if (group) "优选连接" to onPreferred else "直接连接" to onDirect
+        val enabled = if (sharedAction != null) vpnState != VpnState.DISCONNECTING
+            else idle && (if (group) groupType != null else node != null)
+        val colors = MaterialTheme.colorScheme
+        Button(
+            onClick = action.second,
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth(),
+            colors = if (group) {
+                ButtonDefaults.buttonColors(
+                    containerColor = colors.surface,
+                    contentColor = colors.primary,
+                    disabledContainerColor = LocalContentColor.current.copy(alpha = 0.16f),
+                    disabledContentColor = LocalContentColor.current.copy(alpha = 0.7f)
+                )
+            } else {
+                ButtonDefaults.buttonColors(containerColor = colors.onSurface, contentColor = colors.surface)
+            },
+            contentPadding = actionPadding
+        ) { Text(action.first) }
+    }
     val cards: @Composable (Modifier) -> Unit = { card ->
         SelectionTile(card, Icons.Outlined.Layers, "分组", name, groupType ?: "选择分组后优选", idle, onGroupSwitchClick, true) {
             Row(Modifier.heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -83,57 +112,14 @@ internal fun HomeSelectionCard(
                 }
                 Text(status, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelMedium)
             }
-            Button(
-                onClick = when {
-                    autoSelecting -> onCancelSelection
-                    connected -> onDisconnect
-                    else -> onPreferred
-                },
-                enabled = autoSelecting || connected || (idle && groupType != null),
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    contentColor = MaterialTheme.colorScheme.primary,
-                    disabledContainerColor = LocalContentColor.current.copy(alpha = 0.16f),
-                    disabledContentColor = LocalContentColor.current.copy(alpha = 0.7f)
-                ),
-                contentPadding = actionPadding
-            ) {
-                Text(when {
-                    autoSelecting -> "取消优选"
-                    connected -> "断开连接"
-                    else -> "优选连接"
-                })
-            }
-            if (connected) {
-                Text(
-                    if (autoSelecting) "断开连接" else "重新优选",
-                    Modifier.fillMaxWidth().clickable(
-                        enabled = autoSelecting || (idle && groupType != null),
-                        role = Role.Button,
-                        onClick = if (autoSelecting) onDisconnect else onPreferred
-                    ).padding(vertical = 6.dp),
-                    style = MaterialTheme.typography.labelLarge,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                )
-            }
+            actionButton(true)
         }
         SelectionTile(
             card, Icons.Outlined.Link, if (connected) "当前线路" else "线路",
             node?.let { "${it.getRegionMarker()} ${it.getDisplayName()}".trim() } ?: "未选择线路",
             node?.type?.name ?: "选择线路后直连", idle, onNodeClick, false
         ) {
-            if (connecting) {
-                TextButton(onClick = onCancelConnection, modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(0.dp)) { Text("取消连接") }
-            }
-            Button(
-                onClick = onDirect, enabled = idle && node != null, modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.onSurface,
-                    contentColor = MaterialTheme.colorScheme.surface),
-                contentPadding = actionPadding
-            ) { Text(if (connected) "重新连接" else "直接连接") }
-            if (connected) Spacer(Modifier.height(32.dp))
+            actionButton(false)
         }
     }
     if (stacked) {

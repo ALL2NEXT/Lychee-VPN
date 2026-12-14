@@ -10,7 +10,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -64,8 +66,9 @@ class ConnectButtonFeedbackTest {
         val samples = List(11) {
             compose.onNodeWithText("直接连接").performTouchInput { click() }
             compose.onNodeWithText("准备连接").assertIsDisplayed()
-            compose.onNodeWithText("直接连接").assertIsNotEnabled()
-            compose.onNodeWithText("优选连接").assertIsNotEnabled()
+            val cancel = compose.onAllNodesWithText("取消连接")
+            cancel.assertCountEquals(2)
+            repeat(2) { cancel[it].assertIsEnabled() }
             compose.waitUntil(timeoutMillis = 2_000) { drawn.get() > 0 }
             val elapsedMs = (drawn.get() - clicked.get()) / 1_000_000.0
             compose.runOnIdle {
