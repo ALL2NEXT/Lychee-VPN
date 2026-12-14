@@ -1,0 +1,7 @@
+<!-- Simplified from Natural Earth 1:110m land, public domain. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="34dp" android:height="34dp"
+    android:viewportWidth="100" android:viewportHeight="100">
+    <path android:fillColor="#FF000000"
+        android:pathData="M71,16L71,12L69,12L66,12L56,10L53,13L49,12L42,9L43,4L30,5L26,7L21,6L7,24L8,29L6,33L7,36L17,45L26,46L34,44L36,46L39,46L41,47L40,53L44,58L46,65L44,75L52,95L54,96L65,93L70,88L70,84L74,82L73,77L81,70L79,58L90,46L94,38L94,36L86,38L83,37L76,28L76,24L74,22L70,14ZM89,83L93,71L91,67L85,74L84,83L87,84Z" />
+</vector>
