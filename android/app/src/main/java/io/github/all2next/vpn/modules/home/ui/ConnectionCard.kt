@@ -7,6 +7,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +45,7 @@ internal fun rememberConnectionButtonState(source: StateFlow<VpnState>): Mutable
 
 @Composable
 internal fun HomeSelectionCard(
+    stacked: Boolean = false,
     name: String,
     groupType: String?,
     node: Node?,
@@ -60,82 +64,120 @@ internal fun HomeSelectionCard(
     val connected = vpnState == VpnState.CONNECTED
     val connecting = vpnState == VpnState.PREPARING || vpnState == VpnState.CONNECTING
     val idle = (connected || vpnState == VpnState.DISCONNECTED) && !autoSelecting && !running
-    val colors = MaterialTheme.colorScheme
-    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = colors.surface) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+    val status = when {
+        connecting -> if (vpnState == VpnState.PREPARING) "准备连接" else "连接中"
+        vpnState == VpnState.DISCONNECTING -> "断开中"
+        autoSelecting -> if (connected) "已连接 · 优选中" else "正在优选"
+        connected -> "已连接"
+        else -> "未连接"
+    }
+    val cards: @Composable (Modifier) -> Unit = { card ->
+        SelectionTile(card, Icons.Outlined.Layers, "分组", name, groupType ?: "选择分组后优选", idle, onGroupSwitchClick, true) {
+            Row(Modifier.heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (connecting || autoSelecting || vpnState == VpnState.DISCONNECTING) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(Modifier.size(12.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
                 } else {
-                    Box(Modifier.size(10.dp).background(if (connected) Color(0xFF279960) else colors.outline, CircleShape))
+                    Box(Modifier.size(7.dp).background(
+                        if (connected) Color(0xFF7BE4B0) else LocalContentColor.current.copy(alpha = 0.6f), CircleShape
+                    ))
                 }
-                val status = when {
-                    connecting -> if (vpnState == VpnState.PREPARING) "准备连接" else "连接中"
-                    vpnState == VpnState.DISCONNECTING -> "断开中"
-                    autoSelecting -> if (connected) "已连接 · 优选中" else "正在优选线路"
-                    connected -> "已连接"
-                    else -> "未连接"
-                }
-                Text(status, Modifier.weight(1f).padding(horizontal = 10.dp),
-                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                if (connected) {
-                    FilledTonalButton(onClick = onDisconnect, colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = colors.errorContainer, contentColor = colors.onErrorContainer
-                    ), contentPadding = actionPadding) { Text("断开连接") }
-                } else if (connecting) {
-                    TextButton(onClick = onCancelConnection, contentPadding = actionPadding) { Text("取消连接") }
-                }
+                Text(status, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelMedium)
             }
-            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-            SelectionRow(groupType?.let { "分组 · $it" } ?: "分组", name, idle, onGroupSwitchClick) {
-                Button(
-                    onClick = if (autoSelecting) onCancelSelection else onPreferred,
-                    enabled = autoSelecting || (idle && groupType != null),
-                    contentPadding = actionPadding
-                ) {
-                    Text(when {
-                        autoSelecting -> "取消优选"
-                        connected -> "重新优选"
-                        else -> "优选连接"
-                    })
-                }
-            }
-            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-            SelectionRow(
-                if (connected) "当前线路" else "线路",
-                node?.let { "${it.getRegionMarker()} ${it.getDisplayName()}".trim() } ?: "未选择线路",
-                idle, onNodeClick
+            Button(
+                onClick = when {
+                    autoSelecting -> onCancelSelection
+                    connected -> onDisconnect
+                    else -> onPreferred
+                },
+                enabled = autoSelecting || connected || (idle && groupType != null),
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.primary,
+                    disabledContainerColor = LocalContentColor.current.copy(alpha = 0.16f),
+                    disabledContentColor = LocalContentColor.current.copy(alpha = 0.7f)
+                ),
+                contentPadding = actionPadding
             ) {
-                FilledTonalButton(onClick = onDirect, enabled = idle && node != null, contentPadding = actionPadding) {
-                    Text(if (connected) "重新连接" else "直接连接")
-                }
+                Text(when {
+                    autoSelecting -> "取消优选"
+                    connected -> "断开连接"
+                    else -> "优选连接"
+                })
             }
+            if (connected) {
+                Text(
+                    if (autoSelecting) "断开连接" else "重新优选",
+                    Modifier.fillMaxWidth().clickable(
+                        enabled = autoSelecting || (idle && groupType != null),
+                        role = Role.Button,
+                        onClick = if (autoSelecting) onDisconnect else onPreferred
+                    ).padding(vertical = 6.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            }
+        }
+        SelectionTile(
+            card, Icons.Outlined.Link, if (connected) "当前线路" else "线路",
+            node?.let { "${it.getRegionMarker()} ${it.getDisplayName()}".trim() } ?: "未选择线路",
+            node?.type?.name ?: "选择线路后直连", idle, onNodeClick, false
+        ) {
+            if (connecting) {
+                TextButton(onClick = onCancelConnection, modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(0.dp)) { Text("取消连接") }
+            }
+            Button(
+                onClick = onDirect, enabled = idle && node != null, modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.onSurface,
+                    contentColor = MaterialTheme.colorScheme.surface),
+                contentPadding = actionPadding
+            ) { Text(if (connected) "重新连接" else "直接连接") }
+            if (connected) Spacer(Modifier.height(32.dp))
+        }
+    }
+    if (stacked) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) { cards(Modifier.fillMaxWidth()) }
+    } else {
+        Row(modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            cards(Modifier.weight(1f).fillMaxHeight())
         }
     }
 }
 
-private val actionPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+private val actionPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
 
 @Composable
-private fun SelectionRow(
+private fun SelectionTile(
+    modifier: Modifier,
+    icon: ImageVector,
     label: String,
     value: String,
+    detail: String,
     enabled: Boolean,
     onSelect: () -> Unit,
-    action: @Composable () -> Unit
+    emphasized: Boolean,
+    actions: @Composable () -> Unit
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.weight(1f).clickable(enabled = enabled, role = Role.Button, onClick = onSelect)
-            .heightIn(min = 62.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(value, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val colors = MaterialTheme.colorScheme
+    Surface(modifier, shape = RoundedCornerShape(22.dp),
+        color = if (emphasized) colors.primary else colors.surface,
+        contentColor = if (emphasized) colors.onPrimary else colors.onSurface) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Column(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onSelect)
+                .padding(vertical = 6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(icon, null, Modifier.size(18.dp), tint = if (emphasized) colors.onPrimary else colors.primary)
+                    Text(label, Modifier.weight(1f).padding(start = 6.dp), style = MaterialTheme.typography.labelLarge)
+                    Icon(Icons.Outlined.ChevronRight, null, Modifier.size(18.dp))
+                }
+                Text(value, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(detail, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                    color = LocalContentColor.current.copy(alpha = 0.8f), overflow = TextOverflow.Ellipsis)
             }
-            Icon(Icons.Outlined.ChevronRight, contentDescription = null, modifier = Modifier.size(20.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.weight(1f))
+            actions()
         }
-        action()
     }
 }

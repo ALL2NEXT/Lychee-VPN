@@ -2,6 +2,11 @@ package io.github.all2next.vpn.modules.home.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,23 +46,39 @@ internal fun HomeAddressRows(
     settings: IpAddressTestSettings,
     countryCodes: Map<String, String>,
     connected: Boolean,
+    stacked: Boolean,
     exitAction: @Composable () -> Unit
 ) {
-    if (state != null) AddressRow("原始", state.before, settings, countryCodes)
-    if (entry != null) AddressRow("入口", entry, settings, countryCodes, isEntry = true)
-    if (state != null) {
-        AddressRow("出口", state.after, settings, countryCodes, disconnected = !connected, trailingAction = exitAction)
+    val tiles: @Composable (Modifier) -> Unit = { tile ->
+        if (state != null) AddressTile(tile, "原始", state.before, settings, countryCodes)
+        if (entry != null) AddressTile(tile, "入口", entry, settings, countryCodes, isEntry = true)
+        if (state != null) {
+            AddressTile(tile, "出口", state.after, settings, countryCodes, disconnected = !connected,
+                isExit = true, trailingAction = exitAction)
+        }
+    }
+    val modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp)
+    if (stacked) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            tiles(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            tiles(Modifier.weight(1f).fillMaxHeight())
+        }
     }
 }
 
 @Composable
-private fun AddressRow(
+private fun AddressTile(
+    modifier: Modifier,
     label: String,
     snapshot: IpAddressSnapshot,
     settings: IpAddressTestSettings,
     countryCodes: Map<String, String>,
     disconnected: Boolean = false,
     isEntry: Boolean = false,
+    isExit: Boolean = false,
     trailingAction: @Composable () -> Unit = {}
 ) {
     var showDetails by remember { mutableStateOf(false) }
@@ -77,27 +98,32 @@ private fun AddressRow(
         result == null -> "检测失败"
         else -> "检测完成"
     }
-    Row(
-        modifier = Modifier.fillMaxWidth()
-            .clickable(role = Role.Button, onClickLabel = "查看${label}地址详情") { showDetails = true }
-            .heightIn(min = 42.dp).padding(horizontal = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = if (isExit) colors.primaryContainer.copy(alpha = 0.55f) else colors.surfaceVariant.copy(alpha = 0.48f)
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-        if (result == null) {
-            Text(status, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
-            val country = result.normalizedAddress?.let(countryCodes::get)
-            Text(CountryCodeResolver.flagEmoji(country) ?: "🌐", fontSize = 17.sp)
-            Text(
-                result.address.orEmpty(), modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
-            CdnProviderIcon(result)
+        Column(
+            Modifier.clickable(role = Role.Button, onClickLabel = "查看${label}地址详情") { showDetails = true }
+                .padding(horizontal = 4.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(label, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+            if (result == null) {
+                Text(status, style = MaterialTheme.typography.titleSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            } else {
+                val country = result.normalizedAddress?.let(countryCodes::get)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(CountryCodeResolver.flagEmoji(country) ?: "🌐", fontSize = 17.sp)
+                    if (country != null) Text(country, style = MaterialTheme.typography.titleSmall)
+                    if (result.cdnProvider != null) CdnProviderIcon(result)
+                }
+                Text(result.address.orEmpty(), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            trailingAction()
         }
-        trailingAction()
     }
     if (showDetails) {
         IpAddressDetailsDialog(label, results, status, countryCodes) { showDetails = false }

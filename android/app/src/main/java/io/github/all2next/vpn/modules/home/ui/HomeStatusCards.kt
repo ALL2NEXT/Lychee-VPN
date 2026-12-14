@@ -8,7 +8,15 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.ShowChart
+import androidx.compose.material.icons.outlined.SignalCellularAlt
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -40,6 +48,7 @@ import java.util.Locale
 internal fun HomeTestsCard(
     viewModel: HomeViewModel,
     displayStages: List<SpeedTestStage>,
+    stacked: Boolean,
     showExit: Boolean,
     showEntry: Boolean,
     vpnState: VpnState,
@@ -82,32 +91,31 @@ internal fun HomeTestsCard(
     if (linkStages.isNotEmpty()) {
         QualityPanel(
             title = "链路质量",
+            grouped = false,
             enabled = canStart,
             onStart = { viewModel.startCurrentNodeDataTest(linkStages) },
             onStop = if (canStop && !stopInIpPanel) viewModel::stopCurrentTest else null
         ) {
-            Row(Modifier.fillMaxWidth()) {
-                if (SpeedTestStage.TCPING in linkStages) {
-                    LinkMetric("TCPing", activeLink == SpeedTestStage.TCPING, tcping.homeLatencyValue() + tcping.homeLatencyUnit(), tcping.latencyColor())
-                }
-                if (SpeedTestStage.URL_TEST in linkStages) {
-                    LinkMetric("204", activeLink == SpeedTestStage.URL_TEST, urlTest.homeLatencyValue() + urlTest.homeLatencyUnit(), urlTest.latencyColor())
-                }
-                if (SpeedTestStage.PACKET_LOSS in linkStages) {
-                    val percent by viewModel.homePacketLoss.collectAsStateWithLifecycle()
-                    val loss = percent
-                    val color = when {
-                        loss == null || loss < 0f -> MaterialTheme.colorScheme.onSurfaceVariant
-                        loss == 0f -> Color(0xFF229960)
-                        loss <= 5f -> Color(0xFFC19600)
-                        loss <= 15f -> Color(0xFFE67819)
-                        else -> MaterialTheme.colorScheme.error
+            val loss = if (SpeedTestStage.PACKET_LOSS in linkStages) {
+                viewModel.homePacketLoss.collectAsStateWithLifecycle().value
+            } else null
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                linkStages.chunked(if (stacked) 1 else 2).forEach { pair ->
+                    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pair.forEach { stage ->
+                            val value = when (stage) {
+                                SpeedTestStage.TCPING -> tcping.homeLatencyValue() + tcping.homeLatencyUnit()
+                                SpeedTestStage.URL_TEST -> urlTest.homeLatencyValue() + urlTest.homeLatencyUnit()
+                                SpeedTestStage.PACKET_LOSS -> PacketLoss.label(loss)
+                                SpeedTestStage.BANDWIDTH -> {
+                                    val speed = node?.downloadMbps ?: 0f
+                                    if (speed > 0f) "${speed.homeSpeedValue()} Mbps" else "未测"
+                                }
+                                SpeedTestStage.IP_QUALITY -> error("IP 质量不属于链路指标")
+                            }
+                            LinkMetric(stage, activeLink == stage, value, loss)
+                        }
                     }
-                    LinkMetric("丢包率", activeLink == SpeedTestStage.PACKET_LOSS, PacketLoss.label(loss), color)
-                }
-                if (SpeedTestStage.BANDWIDTH in linkStages) {
-                    val speed = node?.downloadMbps ?: 0f
-                    LinkMetric("带宽", activeLink == SpeedTestStage.BANDWIDTH, if (speed > 0f) "${speed.homeSpeedValue()} Mbps" else "未测")
                 }
             }
         }
@@ -115,9 +123,11 @@ internal fun HomeTestsCard(
     if (hasIpPanel) {
         val unlockAction: @Composable () -> Unit = {
             if (SpeedTestStage.IP_QUALITY in ipStages) {
-                TextButton(onClick = { showUnlockDetails = true }) {
-                    Text("解锁 " + if (isUnlockTesting) "检测中" else unlockSummary)
-                    Icon(Icons.Outlined.ChevronRight, contentDescription = null, modifier = Modifier.size(16.dp))
+                Row(Modifier.clickable { showUnlockDetails = true }.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("解锁 " + if (isUnlockTesting) "检测中" else unlockSummary,
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Icon(Icons.Outlined.ChevronRight, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -136,6 +146,7 @@ internal fun HomeTestsCard(
                 HomeAddressRows(
                     state.takeIf { showExit }, entry.takeIf { showEntry },
                     settings, countries, vpnState == VpnState.CONNECTED,
+                    stacked = stacked,
                     exitAction = unlockAction
                 )
             }
@@ -169,21 +180,23 @@ private fun QualityPanel(
     enabled: Boolean,
     onStart: () -> Unit,
     onStop: (() -> Unit)?,
+    grouped: Boolean = true,
     headerAction: @Composable () -> Unit = {},
     content: @Composable () -> Unit
 ) {
-    Surface(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(bottom = 6.dp)) {
+    Surface(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth(),
+        color = if (grouped) MaterialTheme.colorScheme.surface else Color.Transparent) {
+        Column(Modifier.padding(bottom = if (grouped) 10.dp else 0.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = if (grouped) 14.dp else 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 headerAction()
                 if (onStop != null) {
                     TextButton(onClick = onStop) { Text("停止检测") }
                 } else IconButton(onClick = onStart, enabled = enabled) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = "检测$title",
+                    Icon(Icons.Outlined.PlayCircle, contentDescription = "检测$title",
                         tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
                 }
             }
@@ -193,14 +206,45 @@ private fun QualityPanel(
 }
 
 @Composable
-private fun RowScope.LinkMetric(label: String, testing: Boolean, value: String, color: Color = MaterialTheme.colorScheme.onSurface) {
-    Column(Modifier.weight(1f).padding(bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(
-            if (testing) "测试中" else value,
-            style = MaterialTheme.typography.titleSmall,
-            color = if (testing) MaterialTheme.colorScheme.primary else color
-        )
+private fun RowScope.LinkMetric(stage: SpeedTestStage, testing: Boolean, value: String, loss: Float?) {
+    val colors = MaterialTheme.colorScheme
+    val icon = when (stage) {
+        SpeedTestStage.TCPING -> Icons.Outlined.ShowChart
+        SpeedTestStage.URL_TEST -> Icons.Outlined.Timer
+        SpeedTestStage.PACKET_LOSS -> Icons.Outlined.SignalCellularAlt
+        else -> Icons.Outlined.Speed
+    }
+    val number = value.takeWhile { it.isDigit() || it == '.' }
+    val accent = when {
+        testing -> colors.primary
+        value in listOf("无响应", "检测失败", "超时") -> colors.error
+        number.isEmpty() -> colors.onSurfaceVariant
+        stage == SpeedTestStage.PACKET_LOSS && loss != null -> when {
+            loss == 0f -> Color(0xFF239865)
+            loss <= 5f -> Color(0xFFC19600)
+            loss <= 15f -> Color(0xFFE67819)
+            else -> colors.error
+        }
+        else -> colors.primary
+    }
+    Surface(Modifier.weight(1f).fillMaxHeight(), shape = RoundedCornerShape(20.dp),
+        color = if (testing) colors.primaryContainer else colors.surface) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (stage == SpeedTestStage.URL_TEST) "204" else stage.shortTitle,
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                Icon(icon, null, Modifier.size(18.dp), tint = accent)
+            }
+            Text(buildAnnotatedString {
+                if (testing || number.isEmpty()) {
+                    withStyle(SpanStyle(fontSize = 19.sp)) { append(if (testing) "测试中" else value) }
+                } else {
+                    append(number)
+                    withStyle(SpanStyle(fontSize = 13.sp, fontWeight = FontWeight.Normal)) { append(value.drop(number.length)) }
+                }
+            }, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold, color = accent)
+        }
     }
 }
 
@@ -289,13 +333,6 @@ private fun Int.homeLatencyValue(): String = when {
 }
 
 private fun Int.homeLatencyUnit(): String = if (this >= 0) " ms" else ""
-
-@Composable
-private fun Int.latencyColor(): Color = when {
-    this == -2 -> MaterialTheme.colorScheme.error
-    this < 0 -> MaterialTheme.colorScheme.onSurfaceVariant
-    else -> MaterialTheme.colorScheme.onSurface
-}
 
 private fun Float.homeSpeedValue(): String =
     if (isFinite() && this > 0f) "%.1f".format(Locale.ROOT, this) else "未测"

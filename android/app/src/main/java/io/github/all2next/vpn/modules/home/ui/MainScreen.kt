@@ -6,6 +6,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.outlined.Router
+import androidx.compose.material.icons.outlined.Smartphone
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -118,7 +122,7 @@ internal fun MainScreen(
     val lanInbound by viewModel.lanInboundSettings.collectAsStateWithLifecycle()
     val density = LocalDensity.current
     val windowWidth = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
-    val stackLanControls = lanInbound.enabled && (windowWidth < 420.dp || density.fontScale > 1.2f)
+    val stackCards = windowWidth < 340.dp || density.fontScale > 1.3f
     var vpnState by rememberConnectionButtonState(viewModel.vpnState)
     val ipAddressTestSettings by viewModel.ipAddressTestSettings.collectAsStateWithLifecycle()
     val homeModuleSettings by viewModel.homeModuleSettings.collectAsStateWithLifecycle()
@@ -218,6 +222,11 @@ internal fun MainScreen(
                             )
                         }
                     },
+                    actions = {
+                        IconButton(onClick = onOpenNodeTests) {
+                            Icon(Icons.Outlined.Settings, contentDescription = "测试设置")
+                        }
+                    },
                     title = {
                         Text(
                             text = stringResource(R.string.app_name),
@@ -235,61 +244,66 @@ internal fun MainScreen(
             },
             containerColor = MonetThemeOverlay.screenBackground
         ) { paddingValues ->
-            Column(
-                modifier = Modifier.fillMaxSize().padding(paddingValues)
-                    .verticalScroll(homeScrollState)
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                    .padding(bottom = LocalHomeNavigationContentBottomPadding.current + 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                HomeProxyModeControls(
-                    proxyMode, lanInbound, stackLanControls,
-                    viewModel::setProxyMode, viewModel::setLanInboundProxyMode
-                )
-                HomeSelectionCard(
-                    name = selectedGroupName,
-                    groupType = selectedGroupType,
-                    node = currentNode,
-                    vpnState = vpnState,
-                    autoSelecting = isAutoSelecting,
-                    running = running,
-                    onPreferred = viewModel::connectPreferred,
-                    onDirect = {
-                        viewModel.connectDirect()
-                        vpnState = viewModel.vpnState.value
-                    },
-                    onCancelSelection = viewModel::cancelAutoSelection,
-                    onCancelConnection = {
-                        viewModel.cancelConnection()
-                        vpnState = viewModel.vpnState.value
-                    },
-                    onDisconnect = {
-                        viewModel.disconnect()
-                        vpnState = viewModel.vpnState.value
-                    },
-                    onGroupSwitchClick = {
-                        onBottomNavigationDestinationSelected(
-                            if (selectedGroup is NodeGroupKey.Country) {
-                                HomeDestination.NODE_GROUPING
-                            } else {
-                                HomeDestination.SUBSCRIPTION_GROUPING
-                            }
-                        )
-                    },
-                    onNodeClick = {
-                        onOpenCurrentGroupDetails(selectedGroup, selectedGroupName)
-                    },
-                )
-                HomeTestsCard(
-                    viewModel = viewModel,
-                    displayStages = stages,
-                    showExit = showIp,
-                    showEntry = homeModuleSettings.showEntryTest,
-                    vpnState = vpnState,
-                    running = running,
-                    autoSelecting = isAutoSelecting
-                )
+            BoxWithConstraints(Modifier.fillMaxSize().padding(paddingValues)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(homeScrollState)
+                        .heightIn(min = maxHeight)
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = LocalHomeNavigationContentBottomPadding.current + 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HomeTestsCard(
+                        viewModel = viewModel,
+                        displayStages = stages,
+                        stacked = stackCards,
+                        showExit = showIp,
+                        showEntry = homeModuleSettings.showEntryTest,
+                        vpnState = vpnState,
+                        running = running,
+                        autoSelecting = isAutoSelecting
+                    )
+                    Spacer(Modifier.weight(1f))
+                    HomeProxyModeControls(
+                        proxyMode, lanInbound, stackCards,
+                        viewModel::setProxyMode, viewModel::setLanInboundProxyMode
+                    )
+                    HomeSelectionCard(
+                        stacked = stackCards,
+                        name = selectedGroupName,
+                        groupType = selectedGroupType,
+                        node = currentNode,
+                        vpnState = vpnState,
+                        autoSelecting = isAutoSelecting,
+                        running = running,
+                        onPreferred = viewModel::connectPreferred,
+                        onDirect = {
+                            viewModel.connectDirect()
+                            vpnState = viewModel.vpnState.value
+                        },
+                        onCancelSelection = viewModel::cancelAutoSelection,
+                        onCancelConnection = {
+                            viewModel.cancelConnection()
+                            vpnState = viewModel.vpnState.value
+                        },
+                        onDisconnect = {
+                            viewModel.disconnect()
+                            vpnState = viewModel.vpnState.value
+                        },
+                        onGroupSwitchClick = {
+                            onBottomNavigationDestinationSelected(
+                                if (selectedGroup is NodeGroupKey.Country) {
+                                    HomeDestination.NODE_GROUPING
+                                } else {
+                                    HomeDestination.SUBSCRIPTION_GROUPING
+                                }
+                            )
+                        },
+                        onNodeClick = {
+                            onOpenCurrentGroupDetails(selectedGroup, selectedGroupName)
+                        },
+                    )
+                }
             }
         }
     }
@@ -303,34 +317,33 @@ private fun HomeProxyModeControls(
     onModeChange: (ProxyMode) -> Unit,
     onLanModeChange: (ProxyMode) -> Unit
 ) {
-    if (!lan.enabled) {
-        HomeProxyModeToggle(mode, onModeChange)
-    } else if (stacked) {
-        Column(horizontalAlignment = Alignment.End) {
-            HomeProxyModeToggle(mode, onModeChange, "本机")
-            HomeProxyModeToggle(lan.proxyMode, onLanModeChange, "局域网")
-        }
+    if (stacked || !lan.enabled) {
+        HomeProxyModeToggle(mode, onModeChange, false, Modifier.fillMaxWidth())
+        if (lan.enabled) HomeProxyModeToggle(lan.proxyMode, onLanModeChange, true, Modifier.fillMaxWidth())
     } else {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            HomeProxyModeToggle(mode, onModeChange, "本机")
-            HomeProxyModeToggle(lan.proxyMode, onLanModeChange, "局域网")
+            HomeProxyModeToggle(mode, onModeChange, false, Modifier.weight(1f))
+            HomeProxyModeToggle(lan.proxyMode, onLanModeChange, true, Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun HomeProxyModeToggle(mode: ProxyMode, onModeChange: (ProxyMode) -> Unit, label: String? = null) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        if (label != null) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        ProxyModeToggle(
-            isGlobalMode = mode == ProxyMode.GLOBAL,
-            compact = label != null,
-            onModeChange = { isGlobal ->
-                val next = if (isGlobal) ProxyMode.GLOBAL else ProxyMode.SMART
-                if (next != mode) onModeChange(next)
+private fun HomeProxyModeToggle(mode: ProxyMode, onModeChange: (ProxyMode) -> Unit, lan: Boolean, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Surface(modifier, shape = RoundedCornerShape(20.dp), color = colors.primaryContainer.copy(alpha = 0.65f)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(if (lan) Icons.Outlined.Router else Icons.Outlined.Smartphone, null, Modifier.size(17.dp), tint = colors.primary)
+                Text(if (lan) "局域网代理" else "本机代理", style = MaterialTheme.typography.labelLarge)
             }
-        )
+            ProxyModeToggle(
+                isGlobalMode = mode == ProxyMode.GLOBAL,
+                onModeChange = { isGlobal ->
+                    val next = if (isGlobal) ProxyMode.GLOBAL else ProxyMode.SMART
+                    if (next != mode) onModeChange(next)
+                }
+            )
+        }
     }
 }
