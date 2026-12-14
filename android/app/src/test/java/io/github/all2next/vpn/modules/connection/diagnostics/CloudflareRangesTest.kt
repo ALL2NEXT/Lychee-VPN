@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class CloudflareRangesTest {
-    private fun match(ip: String) = CloudflareRanges.contains(InetAddress.getByName(ip).address)
+    private fun match(ip: String) = CdnRanges.isCloudflare(InetAddress.getByName(ip).address)
 
     @Test fun ipv4Boundaries() {
         assertEquals(false, match("173.245.47.255"))

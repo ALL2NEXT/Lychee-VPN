@@ -264,6 +264,7 @@ internal fun MainScreen(
                             viewModel = viewModel,
                             displayStages = stages,
                             showExit = showIp,
+                            showEntry = homeModuleSettings.showEntryTest,
                             vpnState = vpnState,
                             running = running,
                             autoSelecting = isAutoSelecting

@@ -6,7 +6,8 @@ data class IpAddressProbeResult(
     val address: String?,
     val normalizedAddress: String? = address,
     /** null 表示没有有效地址或本地网段库不可用。 */
-    val cloudflare: Boolean? = null
+    val cloudflare: Boolean? = null,
+    val cdnProvider: String? = null
 )
 
 enum class IpAddressDetectionStatus {

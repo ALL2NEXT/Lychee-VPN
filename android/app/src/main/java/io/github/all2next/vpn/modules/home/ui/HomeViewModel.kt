@@ -11,6 +11,11 @@ import io.github.all2next.vpn.modules.subscription.api.SubscriptionSources
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.SkinSettings
 import io.github.all2next.vpn.shared.model.SpeedTestStage
+import io.github.all2next.vpn.modules.connection.api.IpAddressSnapshot
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.Dispatchers
@@ -59,13 +64,20 @@ internal class HomeViewModel(
     val ipAddressTestSettings = homeSettings.ipAddressTestSettings
     val homeModuleSettings = homeSettings.homeModuleSettings
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val entrySnapshot = homeModuleSettings.map { it.showEntryTest }.distinctUntilChanged()
+        .flatMapLatest { if (it) connection.entryDetection else flowOf(IpAddressSnapshot()) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, IpAddressSnapshot())
+
     init {
         viewModelScope.launch {
             val lookupConcurrency = Semaphore(4)
-            ipAddressDetectionState.collectLatest { state ->
+            combine(ipAddressDetectionState, entrySnapshot) { state, entry ->
+                listOf(state.before, entry, state.after)
+            }.collectLatest { snapshots ->
                 val addresses = mutableListOf<Pair<String, String>>()
                 run {
-                    listOf(state.before, state.after).forEach { snapshot ->
+                    snapshots.forEach { snapshot ->
                         (snapshot.ipv4Results + snapshot.ipv6Results).forEach { result ->
                             val key = result.normalizedAddress ?: return@forEach
                             val address = result.address ?: return@forEach
@@ -124,18 +136,19 @@ internal class HomeViewModel(
     fun disconnect() = connection.disconnect()
     fun cancelConnection() = connection.cancelConnection()
 
-    fun startCurrentNodeDataTest(stages: List<SpeedTestStage>, includeExit: Boolean = false) {
+    fun startCurrentNodeDataTest(stages: List<SpeedTestStage>, includeExit: Boolean = false, includeEntry: Boolean = false) {
+        if (includeEntry) connection.refreshEntry()
         if (includeExit) connection.refreshExit()
         if (stages.isEmpty()) return
         if (homeTestNode.value == null) {
-            if (!includeExit) _selectionMessage.value = "请先选择或连接一条线路"
+            if (!includeExit && !includeEntry) _selectionMessage.value = "请先选择或连接一条线路"
             return
         }
         val runnable = stages.filterNot {
             it == SpeedTestStage.IP_QUALITY && tests.speedTestSettings.value.unlockTestIds.isEmpty()
         }
         if (runnable.isEmpty()) {
-            if (!includeExit) _selectionMessage.value = "请先在节点测试中选择解锁服务"
+            if (!includeExit && !includeEntry) _selectionMessage.value = "请先在节点测试中选择解锁服务"
             return
         }
         tests.startCurrentNodeDataTest(runnable)

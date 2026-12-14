@@ -119,6 +119,7 @@ internal fun HomeTestsCard(
     viewModel: HomeViewModel,
     displayStages: List<SpeedTestStage>,
     showExit: Boolean,
+    showEntry: Boolean,
     vpnState: VpnState,
     running: Boolean,
     autoSelecting: Boolean
@@ -159,11 +160,11 @@ internal fun HomeTestsCard(
             }
         }
     }
-    if (ipStages.isNotEmpty() || showExit) {
+    if (ipStages.isNotEmpty() || showExit || showEntry) {
         QualityPanel(
             title = "IP 质量",
             enabled = canStart,
-            onStart = { viewModel.startCurrentNodeDataTest(ipStages, includeExit = showExit) },
+            onStart = { viewModel.startCurrentNodeDataTest(ipStages, includeExit = showExit, includeEntry = showEntry) },
             headerAction = {
                 if (SpeedTestStage.IP_QUALITY in ipStages) {
                     TextButton(onClick = { showUnlockDetails = true }) {
@@ -173,11 +174,15 @@ internal fun HomeTestsCard(
                 }
             }
         ) {
-            if (showExit) {
+            if (showExit || showEntry) {
+                val entry by viewModel.entrySnapshot.collectAsStateWithLifecycle()
                 val state by viewModel.ipAddressDetectionState.collectAsStateWithLifecycle()
                 val countries by viewModel.ipCountryCodes.collectAsStateWithLifecycle()
                 val settings by viewModel.ipAddressTestSettings.collectAsStateWithLifecycle()
-                HomeExitRows(state, settings, countries, vpnState == VpnState.CONNECTED)
+                HomeAddressRows(
+                    state.takeIf { showExit }, entry.takeIf { showEntry },
+                    settings, countries, vpnState == VpnState.CONNECTED
+                )
             }
         }
     }

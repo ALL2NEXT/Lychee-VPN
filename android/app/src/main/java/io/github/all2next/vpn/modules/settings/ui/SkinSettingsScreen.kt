@@ -124,6 +124,17 @@ fun SkinSettingsScreen(
             SettingsListSectionHeader("首页模块")
             SettingsListSwitchRow(
                 icon = Icons.Outlined.Public,
+                title = "显示入口检测",
+                subtitle = "线路服务器的 IP、地区和 CDN",
+                checked = homeModuleSettings.showEntryTest,
+                onCheckedChange = { enabled ->
+                    onHomeModuleSettingsChanged(
+                        homeModuleSettings.copy(showEntryTest = enabled)
+                    )
+                }
+            )
+            SettingsListSwitchRow(
+                icon = Icons.Outlined.Public,
                 title = "显示出口检测",
                 subtitle = "IP、地区和 Cloudflare 网段匹配结果",
                 checked = homeModuleSettings.showIpAddressTest,

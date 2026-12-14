@@ -15,6 +15,7 @@ import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.VpnInboundMode
 import io.github.all2next.vpn.shared.model.VpnInboundSettings
 import io.github.all2next.vpn.shared.model.VpnState
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
 internal interface ConnectionActions {
@@ -43,6 +44,8 @@ internal interface ConnectionActions {
     fun dismissFeedback(feedback: ConnectionFeedback)
     fun resolveVpnPermission(id: Long, problem: ConnectionProblem?)
     fun refreshOriginalIp()
+    val entryDetection: Flow<IpAddressSnapshot>
+    fun refreshEntry()
     fun refreshExit()
     fun selectAndConnectNode(node: Node, group: NodeGroupKey)
     fun connectTestWinner(node: Node, expectedRevision: Long)

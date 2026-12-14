@@ -35,23 +35,26 @@ import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import io.github.all2next.vpn.shared.util.CountryCodeResolver
 
 @Composable
-internal fun HomeExitRows(
-    state: IpAddressDetectionState,
+internal fun HomeAddressRows(
+    state: IpAddressDetectionState?,
+    entry: IpAddressSnapshot?,
     settings: IpAddressTestSettings,
     countryCodes: Map<String, String>,
     connected: Boolean
 ) {
-    ExitRow("原始", state.before, settings, countryCodes)
-    ExitRow("出口", state.after, settings, countryCodes, disconnected = !connected)
+    if (state != null) AddressRow("原始", state.before, settings, countryCodes)
+    if (entry != null) AddressRow("入口", entry, settings, countryCodes, isEntry = true)
+    if (state != null) AddressRow("出口", state.after, settings, countryCodes, disconnected = !connected)
 }
 
 @Composable
-private fun ExitRow(
+private fun AddressRow(
     label: String,
     snapshot: IpAddressSnapshot,
     settings: IpAddressTestSettings,
     countryCodes: Map<String, String>,
-    disconnected: Boolean = false
+    disconnected: Boolean = false,
+    isEntry: Boolean = false
 ) {
     var showDetails by remember { mutableStateOf(false) }
     val results = remember(snapshot, settings, disconnected) {
@@ -60,11 +63,12 @@ private fun ExitRow(
             if (!disconnected && settings.ipv6Enabled) addAll(snapshot.ipv6Results)
         }.filter { it.address != null }.distinctBy { it.normalizedAddress }
     }
-    val result = results.firstOrNull()
+    // 多地址入口优先展示命中 CDN 的地址，旗帜与网段始终对应同一个 IP。
+    val result = results.firstOrNull { it.cdnProvider != null } ?: results.firstOrNull()
     val status = when {
         disconnected -> "未连接"
         snapshot.status == IpAddressDetectionStatus.CHECKING -> "检测中"
-        snapshot.status == IpAddressDetectionStatus.NOT_CHECKED -> "未检测"
+        snapshot.status == IpAddressDetectionStatus.NOT_CHECKED -> if (isEntry) "未选择线路" else "未检测"
         snapshot.status == IpAddressDetectionStatus.TIMED_OUT -> "检测超时"
         result == null -> "检测失败"
         else -> "检测完成"
@@ -88,21 +92,24 @@ private fun ExitRow(
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             Text(
-                when (result.cloudflare) {
+                if (isEntry) result.entryCdnLabel() else when (result.cloudflare) {
                     true -> "CF 命中"
                     false -> "CF 未命中"
                     null -> "CF 未知"
                 },
                 style = MaterialTheme.typography.labelMedium, maxLines = 1,
-                color = if (result.cloudflare == true) MaterialTheme.colorScheme.primary
+                color = if (result.cloudflare == true || result.cdnProvider != null) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
     if (showDetails) {
-        IpAddressDetailsDialog(label, results, status, countryCodes) { showDetails = false }
+        IpAddressDetailsDialog(label, results, status, countryCodes, isEntry) { showDetails = false }
     }
 }
+
+private fun IpAddressProbeResult.entryCdnLabel() =
+    cdnProvider ?: if (cloudflare == null) "网段库不可用" else "CDN 未命中"
 
 @Composable
 private fun IpAddressDetailsDialog(
@@ -110,6 +117,7 @@ private fun IpAddressDetailsDialog(
     results: List<IpAddressProbeResult>,
     status: String,
     countryCodes: Map<String, String>,
+    isEntry: Boolean,
     onDismiss: () -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
@@ -135,12 +143,12 @@ private fun IpAddressDetailsDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text("IP：${result.address.orEmpty()}", style = MaterialTheme.typography.bodyMedium)
-                        val cf = when (result.cloudflare) {
+                        val cdn = if (isEntry) result.entryCdnLabel() else when (result.cloudflare) {
                             true -> "命中 Cloudflare 网段"
                             false -> "未命中 Cloudflare 网段"
                             null -> "网段库不可用"
                         }
-                        Text("CDN：$cf", style = MaterialTheme.typography.bodyMedium)
+                        Text("CDN：$cdn", style = MaterialTheme.typography.bodyMedium)
                         TextButton(onClick = { clipboard.setText(AnnotatedString(result.address.orEmpty())) }) {
                             Text("复制地址")
                         }

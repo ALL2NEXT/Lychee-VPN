@@ -99,6 +99,7 @@ internal class HomePreferences(
             JSONObject(preferences[HOME_MODULE_SETTINGS_JSON].orEmpty())
         }.getOrNull() ?: return defaults
         return HomeModuleSettings(
+            showEntryTest = json.optBoolean("showEntryTest", defaults.showEntryTest),
             showIpAddressTest = json.optBoolean("showIpAddressTest", defaults.showIpAddressTest),
             showSelectedGroup = json.optBoolean("showSelectedGroup", defaults.showSelectedGroup),
             showSelectedNode = json.optBoolean("showSelectedNode", defaults.showSelectedNode)
@@ -107,6 +108,7 @@ internal class HomePreferences(
 
     private fun encodeHomeModuleSettings(settings: HomeModuleSettings): String =
         JSONObject().apply {
+            put("showEntryTest", settings.showEntryTest)
             put("showIpAddressTest", settings.showIpAddressTest)
             put("showSelectedGroup", settings.showSelectedGroup)
             put("showSelectedNode", settings.showSelectedNode)

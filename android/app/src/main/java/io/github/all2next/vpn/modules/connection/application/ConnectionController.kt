@@ -1,6 +1,9 @@
 package io.github.all2next.vpn.modules.connection.application
 
 import android.content.Context
+import io.github.all2next.vpn.modules.connection.api.IpAddressSnapshot
+import io.github.all2next.vpn.modules.connection.api.IpAddressDetectionStatus
+import io.github.all2next.vpn.modules.connection.diagnostics.EntryDetector
 import android.util.Log
 import io.github.all2next.vpn.core.engine.EnginePreferences
 import io.github.all2next.vpn.core.platform.network.NetworkUtils
@@ -84,6 +87,21 @@ internal class ConnectionController(
         FailoverSettings()
     )
     override val failoverRuntimeStatus = ServiceManager.failoverStatus
+
+    private val entryRefresh = MutableStateFlow(0L)
+    override fun refreshEntry() { entryRefresh.value++ }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    override val entryDetection = combine(
+        nodes.currentNode.map { it?.server.orEmpty() }.distinctUntilChanged(),
+        ipAddressTestSettings, ServiceManager.networkRevision, entryRefresh
+    ) { server, settings, _, _ -> server to settings }.transformLatest { (server, settings) ->
+        if (server.isNotBlank()) emit(IpAddressSnapshot(IpAddressDetectionStatus.CHECKING))
+        emit(EntryDetector.detect(server, settings) { host ->
+            val network = BoxVpnService.activePhysicalNetwork() ?: NetworkUtils.physicalNetwork(context)
+            checkNotNull(network).getAllByName(host)
+        })
+    }
 
     private val ipDetection = ConnectionIpDetection(context, scope, ipAddressTestSettings)
     override val ipAddressDetectionState = ipDetection.state

@@ -6,7 +6,7 @@ enum class IpAddressProbeSource(val displayName: String) {
     ICANHAZIP("icanhazip")
 }
 
-/** 首页手动 出口检测的协议、探针来源和超时设置。 */
+/** 入口和出口共用地址类型和超时，探针来源仅用于出口检测。 */
 data class IpAddressTestSettings(
     val ipv4Enabled: Boolean = true,
     val ipv6Enabled: Boolean = true,

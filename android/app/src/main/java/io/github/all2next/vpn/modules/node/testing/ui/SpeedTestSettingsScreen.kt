@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -104,7 +105,8 @@ private fun SpeedTestSettingsPage(
     onSave: (SpeedTestSettings) -> Unit
 ) {
     var editingStage by remember { mutableStateOf<SpeedTestStage?>(null) }
-    var editingIpAddressSettings by remember { mutableStateOf(false) }
+    var addressEditor by remember { mutableStateOf<AddressTest?>(null) }
+    val editingIpAddressSettings = addressEditor != null
     var currentSettings by remember(settings) { mutableStateOf(settings) }
     var displayedStages by remember {
         mutableStateOf(normalizeSpeedTestStageOrder(settings.stageOrder))
@@ -301,7 +303,7 @@ private fun SpeedTestSettingsPage(
     }
 
     BackHandler(enabled = editingStage != null || editingIpAddressSettings) {
-        if (editingIpAddressSettings) editingIpAddressSettings = false else editingStage = null
+        if (editingIpAddressSettings) addressEditor = null else editingStage = null
     }
 
     val selectedStage = editingStage
@@ -413,10 +415,11 @@ private fun SpeedTestSettingsPage(
                         }
                     }
                 }
-                item(key = "ip-address-test-settings") {
+                items(AddressTest.entries, key = { it.name }) { test ->
                     IpAddressTestSettingsSummaryCard(
                         settings = ipAddressTestSettings,
-                        onClick = { editingIpAddressSettings = true }
+                        test = test,
+                        onClick = { addressEditor = test }
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 12.dp),
@@ -428,11 +431,12 @@ private fun SpeedTestSettingsPage(
             Column(
                 modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp)
             ) {
-                TextButton(onClick = { editingIpAddressSettings = false }) {
+                TextButton(onClick = { addressEditor = null }) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null)
                     Text("返回测试项")
                 }
                 IpAddressTestSettingsEditorContent(
+                    entry = addressEditor == AddressTest.ENTRY,
                     settings = ipAddressTestSettings,
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     onSettingsChange = onIpAddressTestSettingsChange
@@ -471,8 +475,13 @@ internal fun TestCategoryHeading(category: SpeedTestCategory) {
     )
 }
 
+private enum class AddressTest(val title: String) {
+    ENTRY("入口检测"), EXIT("出口检测")
+}
+
 @Composable
 private fun IpAddressTestSettingsSummaryCard(
+    test: AddressTest,
     settings: IpAddressTestSettings,
     onClick: () -> Unit
 ) {
@@ -484,9 +493,9 @@ private fun IpAddressTestSettingsSummaryCard(
         (if (settings.ipv4Enabled) 1 else 0) +
         settings.enabledProbeSources.size * (if (settings.ipv6Enabled) 1 else 0)
     val summary = buildList {
-        add("IP · 地区 · CDN（CF）")
+        add(if (test == AddressTest.ENTRY) "服务器 IP · 地区 · CDN" else "IP · 地区 · CDN（CF）")
         add(enabledFamilies)
-        add("$enabledProbeCount 个探针")
+        if (test == AddressTest.EXIT) add("$enabledProbeCount 个探针")
         add("${settings.timeoutSeconds} 秒超时")
     }.filter(String::isNotBlank).joinToString(" · ")
 
@@ -499,14 +508,14 @@ private fun IpAddressTestSettingsSummaryCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("出口检测", style = MaterialTheme.typography.bodyLarge,
+                Text(test.title, style = MaterialTheme.typography.bodyLarge,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(summary, style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             }
             IconButton(onClick = onClick) {
-                Icon(Icons.Outlined.Edit, contentDescription = "编辑出口检测设置")
+                Icon(Icons.Outlined.Edit, contentDescription = "编辑${test.title}设置")
             }
         }
     }
