@@ -43,7 +43,6 @@ internal object PublicIpAddressDetector {
 
     private data class ParsedAddress(
         val display: String,
-        val normalized: String,
         val bytes: ByteArray
     )
 
@@ -137,7 +136,7 @@ internal object PublicIpAddressDetector {
             }
             val parsed = value?.trim()?.let { parseAddress(it, probe.isIpv6) }
                 ?: return IpAddressProbeResult(probe.source.displayName, null)
-            CdnRanges.result(probe.source.displayName, parsed.display, parsed.bytes, parsed.normalized)
+            CdnRanges.result(probe.source.displayName, parsed.display, parsed.bytes)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -165,10 +164,7 @@ internal object PublicIpAddressDetector {
             if (':' !in value || !value.matches(Regex("[0-9a-fA-F:.]+"))) return null
             val address = runCatching { InetAddress.getByName(value) as? Inet6Address }.getOrNull()
                 ?: return null
-            val normalized = address.address.joinToString(separator = "") { byte ->
-                "%02x".format(byte.toInt() and 0xff)
-            }
-            return ParsedAddress(value, normalized, address.address)
+            return ParsedAddress(value, address.address)
         }
 
         val octets = value.split('.')
@@ -176,7 +172,6 @@ internal object PublicIpAddressDetector {
                 octet.isEmpty() || octet.length > 3 || octet.toIntOrNull()?.let { it in 0..255 } != true
             }
         ) return null
-        val normalized = octets.joinToString(".") { it.toInt().toString() }
-        return ParsedAddress(value, normalized, ByteArray(4) { octets[it].toInt().toByte() })
+        return ParsedAddress(value, ByteArray(4) { octets[it].toInt().toByte() })
     }
 }

@@ -15,7 +15,7 @@ enum class RegionLookupMethod(
     ),
     REMOTE_API(
         "远程 API",
-        "解析节点服务器地址后，通过远程 IP 归属地 API 查询。"
+        "通过 ipwho.is 查询节点地区。首页也可用它补充入口、出口公网 IP 的地区和网络归属，原始 IP 仅在本地查询。"
     );
 
     companion object {

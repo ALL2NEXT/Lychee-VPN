@@ -38,11 +38,11 @@ internal object CdnRanges {
         }.getOrNull()
     }
 
-    fun result(source: String, address: String, bytes: ByteArray, normalized: String = address) =
+    fun result(source: String, address: String, bytes: ByteArray) =
         IpAddressProbeResult(
             source = source,
             address = address,
-            normalizedAddress = normalized,
+            normalizedAddress = InetAddress.getByAddress(bytes).hostAddress,
             cdnProvider = ranges?.firstOrNull { it.matches(bytes) }?.provider,
             cdnRangesAvailable = ranges != null
         )

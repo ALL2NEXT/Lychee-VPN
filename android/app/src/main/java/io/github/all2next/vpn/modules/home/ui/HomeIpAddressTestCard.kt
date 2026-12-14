@@ -36,6 +36,7 @@ import io.github.all2next.vpn.modules.connection.api.IpAddressDetectionStatus
 import io.github.all2next.vpn.modules.connection.api.IpAddressDetectionState
 import io.github.all2next.vpn.modules.connection.api.IpAddressProbeResult
 import io.github.all2next.vpn.modules.connection.api.IpAddressSnapshot
+import io.github.all2next.vpn.modules.node.api.IpMetadata
 import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import io.github.all2next.vpn.shared.util.CountryCodeResolver
 
@@ -44,16 +45,16 @@ internal fun HomeAddressRows(
     state: IpAddressDetectionState?,
     entry: IpAddressSnapshot?,
     settings: IpAddressTestSettings,
-    countryCodes: Map<String, String>,
+    metadata: Map<String, IpMetadata>,
     connected: Boolean,
     stacked: Boolean,
     exitAction: @Composable () -> Unit
 ) {
     val tiles: @Composable (Modifier) -> Unit = { tile ->
-        if (state != null) AddressTile(tile, "原始", state.before, settings, countryCodes)
-        if (entry != null) AddressTile(tile, "入口", entry, settings, countryCodes, isEntry = true)
+        if (state != null) AddressTile(tile, "原始", state.before, settings, metadata)
+        if (entry != null) AddressTile(tile, "入口", entry, settings, metadata, isEntry = true)
         if (state != null) {
-            AddressTile(tile, "出口", state.after, settings, countryCodes, disconnected = !connected,
+            AddressTile(tile, "出口", state.after, settings, metadata, disconnected = !connected,
                 isExit = true, trailingAction = exitAction)
         }
     }
@@ -75,7 +76,7 @@ private fun AddressTile(
     label: String,
     snapshot: IpAddressSnapshot,
     settings: IpAddressTestSettings,
-    countryCodes: Map<String, String>,
+    metadata: Map<String, IpMetadata>,
     disconnected: Boolean = false,
     isEntry: Boolean = false,
     isExit: Boolean = false,
@@ -114,11 +115,12 @@ private fun AddressTile(
             if (result == null) {
                 Text(status, style = MaterialTheme.typography.titleSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             } else {
-                val country = result.normalizedAddress?.let(countryCodes::get)
+                val info = result.normalizedAddress?.let(metadata::get)
+                val country = info?.countryCode
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(CountryCodeResolver.flagEmoji(country) ?: "🌐", fontSize = 17.sp)
-                    if (country != null) Text(country, style = MaterialTheme.typography.titleSmall)
-                    if (result.cdnProvider != null) CdnProviderIcon(result)
+                    if (country != null) Text(country, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                    NetworkProviderIcon(info, result.cdnProvider)
                 }
                 Text(result.address.orEmpty(), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -126,7 +128,7 @@ private fun AddressTile(
         }
     }
     if (showDetails) {
-        IpAddressDetailsDialog(label, results, status, countryCodes) { showDetails = false }
+        IpAddressDetailsDialog(label, results, status, metadata) { showDetails = false }
     }
 }
 
@@ -135,7 +137,7 @@ private fun IpAddressDetailsDialog(
     label: String,
     results: List<IpAddressProbeResult>,
     status: String,
-    countryCodes: Map<String, String>,
+    metadata: Map<String, IpMetadata>,
     onDismiss: () -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
@@ -151,7 +153,8 @@ private fun IpAddressDetailsDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (results.isEmpty()) Text("没有可显示的 IP 地址。", style = MaterialTheme.typography.bodyMedium)
                 results.forEach { result ->
-                    val country = result.normalizedAddress?.let(countryCodes::get)
+                    val info = result.normalizedAddress?.let(metadata::get)
+                    val country = info?.countryCode
                     val region = CountryCodeResolver.displayName(country) ?: "地区未知"
                     val flag = CountryCodeResolver.flagEmoji(country)
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -161,13 +164,26 @@ private fun IpAddressDetailsDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text("IP：${result.address.orEmpty()}", style = MaterialTheme.typography.bodyMedium)
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            if (result.cdnProvider != null) CdnProviderIcon(result)
-                            Text("CDN：${result.cdnLabel()}", style = MaterialTheme.typography.bodyMedium)
+                        val detailStyle = MaterialTheme.typography.bodyMedium
+                        Text("ASN：${info?.asn?.let { "AS$it" } ?: "未知"}", style = detailStyle)
+                        Text("所属组织：${info?.organization ?: "未知"}", style = detailStyle)
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            NetworkProviderIcon(info, result.cdnProvider)
+                            Text("网络品牌：${info?.brand?.name ?: "未收录"}", style = detailStyle)
                         }
+                        Text("组织类型：${info?.brand?.kind?.label ?: "未知"}", style = detailStyle)
+                        info?.cloudSource?.let { Text("云服务网段：$it", style = detailStyle) }
+                        Text("CDN：${result.cdnLabel()}", style = detailStyle)
+                        val sources = listOfNotNull(
+                            info?.countrySource?.let { "地区 $it" },
+                            info?.asnSource?.let { "ASN $it" },
+                            info?.organizationSource?.takeIf { it != info.asnSource }?.let { "组织 $it" },
+                            info?.brandSource?.let { "品牌 $it" },
+                            "本地 CDN 网段库".takeIf { result.cdnRangesAvailable }
+                        )
+                        if (sources.isNotEmpty()) Text("数据来源：${sources.joinToString(" · ")}",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(onClick = { clipboard.setText(AnnotatedString(result.address.orEmpty())) }) {
                             Text("复制地址")
                         }

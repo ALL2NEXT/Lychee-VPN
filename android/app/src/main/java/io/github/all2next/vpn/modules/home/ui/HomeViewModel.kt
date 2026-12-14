@@ -3,32 +3,28 @@ package io.github.all2next.vpn.modules.home.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.all2next.vpn.modules.connection.api.ConnectionActions
+import io.github.all2next.vpn.modules.connection.api.IpAddressSnapshot
 import io.github.all2next.vpn.modules.home.application.HomeDisplaySettings
-import io.github.all2next.vpn.modules.node.api.NodeGroups
+import io.github.all2next.vpn.modules.home.application.collectHomeMetadata
 import io.github.all2next.vpn.modules.node.api.IpLocationLookup
+import io.github.all2next.vpn.modules.node.api.IpMetadata
+import io.github.all2next.vpn.modules.node.api.NodeGroups
 import io.github.all2next.vpn.modules.node.api.NodeTests
 import io.github.all2next.vpn.modules.subscription.api.SubscriptionSources
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.SkinSettings
 import io.github.all2next.vpn.shared.model.SpeedTestStage
-import io.github.all2next.vpn.modules.connection.api.IpAddressSnapshot
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 
 internal class HomeViewModel(
     private val connection: ConnectionActions,
@@ -44,9 +40,8 @@ internal class HomeViewModel(
     val cellularWarning = connection.cellularWarning
     val vpnState = connection.vpnState
     val ipAddressDetectionState = connection.ipAddressDetectionState
-    private val _ipCountryCodes = MutableStateFlow<Map<String, String>>(emptyMap())
-    val ipCountryCodes = _ipCountryCodes.asStateFlow()
-    private val countryCache = mutableMapOf<String, String?>()
+    private val _ipMetadata = MutableStateFlow<Map<String, IpMetadata>>(emptyMap())
+    val ipMetadata = _ipMetadata.asStateFlow()
     val isHysteriaBandwidthAdapting = connection.isHysteriaBandwidthAdapting
     val currentNode = nodes.currentNode
     val selectedNodeGroupId = nodes.selectedNodeGroupId
@@ -74,37 +69,7 @@ internal class HomeViewModel(
 
     init {
         viewModelScope.launch {
-            val lookupConcurrency = Semaphore(4)
-            combine(ipAddressDetectionState, entrySnapshot) { state, entry ->
-                listOf(state.before, entry, state.after)
-            }.collectLatest { snapshots ->
-                val addresses = mutableListOf<Pair<String, String>>()
-                run {
-                    snapshots.forEach { snapshot ->
-                        (snapshot.ipv4Results + snapshot.ipv6Results).forEach { result ->
-                            val key = result.normalizedAddress ?: return@forEach
-                            val address = result.address ?: return@forEach
-                            if (addresses.none { cached -> cached.first == key }) addresses.add(key to address)
-                        }
-                    }
-                }
-                val lookups = addresses.map { (key, address) ->
-                    async(Dispatchers.IO) {
-                        val cached = synchronized(countryCache) {
-                            if (countryCache.containsKey(key)) Pair(true, countryCache[key])
-                            else Pair(false, null)
-                        }
-                        val country = if (cached.first) cached.second else lookupConcurrency.withPermit {
-                            ipLocationLookup.countryCodeForIp(address)
-                        }
-                        if (country != null) synchronized(countryCache) { countryCache[key] = country }
-                        key to country
-                    }
-                }.awaitAll()
-                _ipCountryCodes.value = _ipCountryCodes.value + lookups.mapNotNull { (key, country) ->
-                    country?.let { key to it }
-                }.toMap()
-            }
+            collectHomeMetadata(ipAddressDetectionState, entrySnapshot, ipLocationLookup, _ipMetadata)
         }
     }
 
