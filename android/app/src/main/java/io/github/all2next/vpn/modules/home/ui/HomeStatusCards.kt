@@ -113,19 +113,20 @@ internal fun HomeTestsCard(
         }
     }
     if (hasIpPanel) {
+        val unlockAction: @Composable () -> Unit = {
+            if (SpeedTestStage.IP_QUALITY in ipStages) {
+                TextButton(onClick = { showUnlockDetails = true }) {
+                    Text("解锁 " + if (isUnlockTesting) "检测中" else unlockSummary)
+                    Icon(Icons.Outlined.ChevronRight, contentDescription = null, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
         QualityPanel(
             title = "IP 质量",
             enabled = canStart,
             onStart = { viewModel.startCurrentNodeDataTest(ipStages, includeExit = showExit, includeEntry = showEntry) },
             onStop = if (canStop && stopInIpPanel) viewModel::stopCurrentTest else null,
-            headerAction = {
-                if (SpeedTestStage.IP_QUALITY in ipStages) {
-                    TextButton(onClick = { showUnlockDetails = true }) {
-                        Text("解锁 " + if (isUnlockTesting) "检测中" else unlockSummary)
-                        Icon(Icons.Outlined.ChevronRight, contentDescription = null, modifier = Modifier.size(16.dp))
-                    }
-                }
-            }
+            headerAction = { if (!showExit) unlockAction() }
         ) {
             if (showExit || showEntry) {
                 val entry by viewModel.entrySnapshot.collectAsStateWithLifecycle()
@@ -134,7 +135,8 @@ internal fun HomeTestsCard(
                 val settings by viewModel.ipAddressTestSettings.collectAsStateWithLifecycle()
                 HomeAddressRows(
                     state.takeIf { showExit }, entry.takeIf { showEntry },
-                    settings, countries, vpnState == VpnState.CONNECTED
+                    settings, countries, vpnState == VpnState.CONNECTED,
+                    exitAction = unlockAction
                 )
             }
         }

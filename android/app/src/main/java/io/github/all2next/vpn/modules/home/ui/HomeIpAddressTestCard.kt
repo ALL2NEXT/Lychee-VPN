@@ -40,11 +40,14 @@ internal fun HomeAddressRows(
     entry: IpAddressSnapshot?,
     settings: IpAddressTestSettings,
     countryCodes: Map<String, String>,
-    connected: Boolean
+    connected: Boolean,
+    exitAction: @Composable () -> Unit
 ) {
     if (state != null) AddressRow("原始", state.before, settings, countryCodes)
     if (entry != null) AddressRow("入口", entry, settings, countryCodes, isEntry = true)
-    if (state != null) AddressRow("出口", state.after, settings, countryCodes, disconnected = !connected)
+    if (state != null) {
+        AddressRow("出口", state.after, settings, countryCodes, disconnected = !connected, trailingAction = exitAction)
+    }
 }
 
 @Composable
@@ -54,7 +57,8 @@ private fun AddressRow(
     settings: IpAddressTestSettings,
     countryCodes: Map<String, String>,
     disconnected: Boolean = false,
-    isEntry: Boolean = false
+    isEntry: Boolean = false,
+    trailingAction: @Composable () -> Unit = {}
 ) {
     var showDetails by remember { mutableStateOf(false) }
     val results = remember(snapshot, settings, disconnected) {
@@ -82,7 +86,7 @@ private fun AddressRow(
     ) {
         Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
         if (result == null) {
-            Text(status, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(status, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             val country = result.normalizedAddress?.let(countryCodes::get)
             Text(CountryCodeResolver.flagEmoji(country) ?: "🌐", fontSize = 17.sp)
@@ -93,6 +97,7 @@ private fun AddressRow(
             )
             CdnProviderIcon(result)
         }
+        trailingAction()
     }
     if (showDetails) {
         IpAddressDetailsDialog(label, results, status, countryCodes) { showDetails = false }
