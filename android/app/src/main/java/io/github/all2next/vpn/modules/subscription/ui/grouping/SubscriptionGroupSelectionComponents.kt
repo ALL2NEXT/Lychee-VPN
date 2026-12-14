@@ -6,7 +6,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,18 +19,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -49,7 +47,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -58,10 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
@@ -224,6 +218,7 @@ internal fun UserSubscriptionGroupCard(
     GroupCard(
         modifier = modifier,
         name = group.name,
+        personal = true,
         subscriptionUrl = group.subscriptionUrl,
         iconMode = group.iconMode,
         customIconUrl = group.customIconUrl,
@@ -310,40 +305,6 @@ private fun SubscriptionGroupActionRow(
 }
 
 @Composable
-internal fun GroupTypeHeader(
-    title: String,
-    expanded: Boolean,
-    enabled: Boolean = true,
-    onToggle: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled, role = Role.Button, onClick = onToggle)
-            .padding(horizontal = 20.dp)
-            .padding(top = 8.dp, bottom = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = title,
-            modifier = Modifier.weight(1f),
-            color = MaterialTheme.colorScheme.primary,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold
-        )
-        Icon(
-            imageVector = if (expanded) {
-                Icons.Default.KeyboardArrowUp
-            } else {
-                Icons.Default.KeyboardArrowDown
-            },
-            contentDescription = if (expanded) "收起$title" else "展开$title",
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
-@Composable
 internal fun SubscriptionImportOption(
     modifier: Modifier,
     icon: ImageVector,
@@ -375,6 +336,7 @@ internal fun SubscriptionImportOption(
 
 @Composable
 private fun GroupCard(
+    personal: Boolean = false,
     modifier: Modifier = Modifier,
     name: String,
     subscriptionUrl: String? = null,
@@ -386,42 +348,6 @@ private fun GroupCard(
     traffic: SubscriptionTrafficInfo? = null,
     updatedAt: Long? = null,
     status: String? = null,
-    selected: Boolean,
-    onLongClick: () -> Unit,
-    onClick: () -> Unit
-) {
-    ModernGroupCard(
-        modifier = modifier,
-        name = name,
-        subscriptionUrl = subscriptionUrl,
-        iconMode = iconMode,
-        customIconUrl = customIconUrl,
-        localIconFile = localIconFile,
-        nodeCount = nodeCount,
-        isRefreshing = isRefreshing,
-        traffic = traffic,
-        updatedAt = updatedAt,
-        status = status,
-        selected = selected,
-        onLongClick = onLongClick,
-        onClick = onClick
-    )
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ModernGroupCard(
-    modifier: Modifier = Modifier,
-    name: String,
-    subscriptionUrl: String?,
-    iconMode: String,
-    customIconUrl: String?,
-    localIconFile: String?,
-    nodeCount: Int,
-    isRefreshing: Boolean,
-    traffic: SubscriptionTrafficInfo?,
-    updatedAt: Long?,
-    status: String?,
     selected: Boolean,
     onLongClick: () -> Unit,
     onClick: () -> Unit
@@ -461,22 +387,8 @@ private fun ModernGroupCard(
             }
         }
     }
-    val contentColor = if (selected) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
-    val mutedColor = if (selected) {
-        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    val statusColor = if (status?.startsWith("已过期") == true) {
-        MaterialTheme.colorScheme.error
-    } else {
-        mutedColor
-    }
-    val progress = traffic?.progress?.coerceIn(0f, 1f)
+    val colors = MaterialTheme.colorScheme
+    val muted = colors.onSurfaceVariant
     val progressColor = when (traffic?.status) {
         SubscriptionTrafficStatus.SAFE -> Color(0xFF2E7D32)
         SubscriptionTrafficStatus.WARNING -> Color(0xFFF9A825)
@@ -484,29 +396,8 @@ private fun ModernGroupCard(
         SubscriptionTrafficStatus.EXHAUSTED -> MaterialTheme.colorScheme.outline
         else -> MaterialTheme.colorScheme.primary
     }
-    val progressTrackColor = if (selected) {
-        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.18f)
-    } else {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-    }
-    val progressModifier = Modifier
-        .fillMaxWidth()
-        .heightIn(min = 6.dp, max = 6.dp)
-        .clip(RoundedCornerShape(50))
-        .background(progressTrackColor)
-        .then(
-            if (progress != null) {
-                Modifier.semantics {
-                    progressBarRangeInfo = ProgressBarRangeInfo(progress, 0f..1f, 0)
-                }
-            } else {
-                Modifier
-            }
-        )
-
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
+    Row(
+        modifier.fillMaxWidth()
             .combinedClickable(
                 role = Role.Button,
                 onLongClickLabel = "打开仓库源操作",
@@ -516,132 +407,50 @@ private fun ModernGroupCard(
             .pointerInput(Unit) {
                 // 横向拖动取消点按和长按，避免滑动误触。
                 detectHorizontalDragGestures { _, _ -> }
-            },
-        color = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.surface
-        }
+            }
+            .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 34.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .offset(x = (-8).dp)
-                    .width(48.dp),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                val loadedIcon = groupIcon
-                if (isRefreshing) {
-                    RefreshingSubscriptionGroupIcon(
-                        tint = if (selected) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        }
-                    )
-                } else if (loadedIcon != null) {
-                    Image(
-                        bitmap = loadedIcon,
-                        contentDescription = null,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Subscriptions,
-                        contentDescription = null,
-                        tint = if (selected) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                        modifier = Modifier.size(36.dp)
-                    )
-                }
+        val loadedIcon = groupIcon
+        val iconColor = if (personal) Color(0xFF5856D6) else Color(0xFF007AFF)
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(11.dp))
+            .background(if (loadedIcon == null || isRefreshing) iconColor else Color.Transparent),
+            contentAlignment = Alignment.Center) {
+            when {
+                isRefreshing -> RefreshingSubscriptionGroupIcon(Color.White)
+                loadedIcon != null -> Image(loadedIcon, null, Modifier.size(40.dp), contentScale = ContentScale.Fit)
+                else -> Icon(if (personal) Icons.Rounded.Folder else Icons.Rounded.Subscriptions,
+                    null, Modifier.size(23.dp), tint = Color.White)
             }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = name,
-                        modifier = Modifier.weight(1f),
-                        color = contentColor,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    status?.let { label ->
-                        Text(
-                            text = if (label == "长期有效") {
-                                label
-                            } else {
-                                "到期时间: $label"
-                            },
-                            modifier = Modifier.padding(start = 8.dp),
-                            color = statusColor,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Box(modifier = progressModifier) {
-                    progress?.let { value ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(value)
-                                .fillMaxHeight()
-                                .background(progressColor)
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = traffic?.text ?: "流量数据不可用",
-                        modifier = Modifier.weight(1f),
-                        color = mutedColor,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    formatRelativeUpdate(updatedAt)?.let { updatedText ->
-                        Text(
-                            text = "· $updatedText",
-                            modifier = Modifier.padding(start = 6.dp),
-                            color = mutedColor,
-                            fontSize = 12.sp,
-                            maxLines = 1
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "$nodeCount 个节点",
-                        color = mutedColor,
-                        fontSize = 12.sp,
-                        maxLines = 1
-                    )
-                }
+        }
+        Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(name, Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (selected) Icon(Icons.Rounded.Check, "已选中", Modifier.size(22.dp), tint = groupAccent)
             }
+            val updated = if (isRefreshing) "刷新中" else formatRelativeUpdate(updatedAt)?.let { "${it}更新" }
+            Text(listOfNotNull("$nodeCount 个节点", updated, status?.takeIf { it == "长期有效" }).joinToString(" · "),
+                color = muted, style = MaterialTheme.typography.bodySmall)
+            if (status != null && status != "长期有效") {
+                val expired = status.startsWith("已过期")
+                Text(if (expired || status == "有效期未知") status else "$status 到期",
+                    color = if (expired) colors.error else muted, style = MaterialTheme.typography.bodySmall)
+            }
+            if (traffic != null) {
+                traffic.progress?.let { progress ->
+                    LinearProgressIndicator(
+                        progress = { progress.coerceIn(0f, 1f) },
+                        modifier = Modifier.padding(vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(50)),
+                        color = progressColor,
+                        trackColor = colors.onSurface.copy(alpha = 0.1f)
+                    )
+                }
+                Text(traffic.text, color = muted, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        IconButton(onClick = onLongClick) {
+            Icon(Icons.Rounded.MoreHoriz, "管理$name", Modifier.size(24.dp), tint = groupAccent)
         }
     }
 }
@@ -663,7 +472,7 @@ private fun RefreshingSubscriptionGroupIcon(tint: Color) {
         contentDescription = "正在刷新节点",
         tint = tint,
         modifier = Modifier
-            .size(36.dp)
+            .size(23.dp)
             .rotate(rotation)
     )
 }

@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -23,34 +22,28 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.InsertDriveFile
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Divider
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -73,7 +66,6 @@ import io.github.all2next.vpn.modules.node.api.CountryGroupingStrategy
 import io.github.all2next.vpn.modules.node.api.CountryOption
 import io.github.all2next.vpn.modules.subscription.data.icon.SubscriptionFaviconLoader
 import io.github.all2next.vpn.modules.subscription.data.icon.PersonalSourceIconStore
-import io.github.all2next.vpn.shared.ui.AppScreenScaffold
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
@@ -225,7 +217,6 @@ private fun SubscriptionGroupSelectionScreen(
     var countryDialogVisible by rememberSaveable { mutableStateOf(false) }
     var officialGroupsExpanded by rememberSaveable { mutableStateOf(true) }
     var personalGroupsExpanded by rememberSaveable { mutableStateOf(true) }
-    var isSearchActive by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val normalizedSearchQuery = searchQuery.trim()
     val visibleSubscriptionGroups = remember(subscriptionGroups, normalizedSearchQuery) {
@@ -451,53 +442,25 @@ private fun SubscriptionGroupSelectionScreen(
         deleteDialogVisible = true
     }
 
-    AppScreenScaffold(
+    GroupListLayout(
         title = "仓库源",
+        query = searchQuery,
+        placeholder = "搜索仓库源名称",
+        onQueryChange = { searchQuery = it },
         onBack = onBack,
-        showBackNavigation = false,
-        isSearchActive = isSearchActive,
-        searchQuery = searchQuery,
-        searchPlaceholder = "搜索仓库源名称",
-        onSearchQueryChange = { searchQuery = it },
-        onSearchClose = {
-            isSearchActive = false
-            searchQuery = ""
+        filterLabel = "选择仓库源显示的地区",
+        filtered = !isAllCountriesSelected,
+        onFilter = {
+            draftCountryCodes = selectedCountryCodes
+                ?.intersect(availableCountryCodes)
+                ?: availableCountryCodes
+            countryDialogVisible = true
         },
-        actions = {
-            if (!isSearchActive) {
-                IconButton(onClick = { isSearchActive = true }) {
-                    Icon(
-                        imageVector = Icons.Outlined.Search,
-                        contentDescription = "搜索仓库源"
-                    )
-                }
-            }
-            IconButton(
-                onClick = {
-                    draftCountryCodes = selectedCountryCodes
-                        ?.intersect(availableCountryCodes)
-                        ?: availableCountryCodes
-                    countryDialogVisible = true
-                }
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.FilterList,
-                    contentDescription = "选择仓库源显示的地区",
-                    tint = if (isAllCountriesSelected) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    }
-                )
-            }
-        },
-        contentPadding = PaddingValues(
-            start = 0.dp,
-            top = 16.dp,
-            end = 0.dp,
-            bottom = 0.dp
-        ),
-        contentWindowInsets = WindowInsets(0, 0, 0, 0)
+        onImport = {
+            subscriptionInput = ""
+            importStatus = null
+            addDialogVisible = true
+        }
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             when {
@@ -505,13 +468,14 @@ private fun SubscriptionGroupSelectionScreen(
                     LazyColumn(
                         state = groupListState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = bottomContentPadding + 72.dp),
+                        contentPadding = PaddingValues(bottom = bottomContentPadding),
                         verticalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
                         if (visibleSubscriptionGroups.isNotEmpty()) {
                             item(key = "official-groups-header") {
                                 GroupTypeHeader(
                                     title = "官方源",
+                                    count = visibleSubscriptionGroups.size,
                                     expanded = normalizedSearchQuery.isNotEmpty() || officialGroupsExpanded,
                                     enabled = normalizedSearchQuery.isEmpty(),
                                     onToggle = {
@@ -520,23 +484,22 @@ private fun SubscriptionGroupSelectionScreen(
                                 )
                             }
                             if (normalizedSearchQuery.isNotEmpty() || officialGroupsExpanded) {
-                                items(
+                                itemsIndexed(
                                     items = visibleSubscriptionGroups,
-                                    key = { NodeGroupKey.Subscription(it.sourceId).value }
-                                ) { group ->
+                                    key = { _, group -> NodeGroupKey.Subscription(group.sourceId).value }
+                                ) { index, group ->
                                     val groupId = NodeGroupKey.Subscription(group.sourceId).value
-                                    SubscriptionGroupCard(
-                                        group = group,
-                                        nodeCount = nodeCounts[group.sourceId] ?: 0,
-                                        isRefreshing = group.sourceId in refreshingSourceIds,
-                                        selected = selectedNodeGroupId == groupId,
-                                        onLongClick = { actionGroupId = groupId },
-                                        onClick = { onSubscriptionSelected(group) }
-                                    )
-                                    Divider(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        color = MaterialTheme.colorScheme.outlineVariant
-                                    )
+                                    val selected = selectedNodeGroupId == groupId
+                                    GroupListItem(index, visibleSubscriptionGroups.size, selected) {
+                                        SubscriptionGroupCard(
+                                            group = group,
+                                            nodeCount = nodeCounts[group.sourceId] ?: 0,
+                                            isRefreshing = group.sourceId in refreshingSourceIds,
+                                            selected = selected,
+                                            onLongClick = { actionGroupId = groupId },
+                                            onClick = { onSubscriptionSelected(group) }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -544,6 +507,7 @@ private fun SubscriptionGroupSelectionScreen(
                             item(key = "personal-groups-header") {
                                 GroupTypeHeader(
                                     title = "私人源",
+                                    count = visibleUserGroups.size,
                                     expanded = normalizedSearchQuery.isNotEmpty() || personalGroupsExpanded,
                                     enabled = normalizedSearchQuery.isEmpty(),
                                     onToggle = {
@@ -552,24 +516,23 @@ private fun SubscriptionGroupSelectionScreen(
                                 )
                             }
                             if (normalizedSearchQuery.isNotEmpty() || personalGroupsExpanded) {
-                                items(
+                                itemsIndexed(
                                     items = visibleUserGroups,
-                                    key = NodeGroupSummary::id
-                                ) { group ->
-                                    UserSubscriptionGroupCard(
-                                        group = group,
-                                        nodeCount = personalNodeCounts[
-                                            group.id.removePrefix("imported:")
-                                        ] ?: 0,
-                                        isRefreshing = group.id in refreshingSourceIds,
-                                        selected = selectedNodeGroupId == group.id,
-                                        onLongClick = { actionGroupId = group.id },
-                                        onClick = { onUserGroupSelected(group) }
-                                    )
-                                    Divider(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        color = MaterialTheme.colorScheme.outlineVariant
-                                    )
+                                    key = { _, group -> group.id }
+                                ) { index, group ->
+                                    val selected = selectedNodeGroupId == group.id
+                                    GroupListItem(index, visibleUserGroups.size, selected) {
+                                        UserSubscriptionGroupCard(
+                                            group = group,
+                                            nodeCount = personalNodeCounts[
+                                                group.id.removePrefix("imported:")
+                                            ] ?: 0,
+                                            isRefreshing = group.id in refreshingSourceIds,
+                                            selected = selected,
+                                            onLongClick = { actionGroupId = group.id },
+                                            onClick = { onUserGroupSelected(group) }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -600,24 +563,6 @@ private fun SubscriptionGroupSelectionScreen(
                     )
                 }
             }
-
-            ExtendedFloatingActionButton(
-                onClick = {
-                    subscriptionInput = ""
-                    importStatus = null
-                    addDialogVisible = true
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 4.dp, bottom = bottomContentPadding),
-                icon = {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = null
-                    )
-                },
-                text = { Text("智能导入") }
-            )
         }
     }
 

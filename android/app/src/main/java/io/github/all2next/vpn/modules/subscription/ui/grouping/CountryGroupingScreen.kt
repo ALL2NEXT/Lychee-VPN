@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -14,30 +13,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Divider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -54,7 +49,6 @@ import io.github.all2next.vpn.shared.model.NodeSource
 import io.github.all2next.vpn.modules.node.api.CountryContinent
 import io.github.all2next.vpn.modules.node.api.CountryOption
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
-import io.github.all2next.vpn.shared.ui.AppScreenScaffold
 
 @Composable
 internal fun CountryGroupingDestination(
@@ -135,7 +129,6 @@ private fun CountryGroupingScreen(
     var sourceDialogVisible by rememberSaveable { mutableStateOf(false) }
     var collapsedContinentMask by rememberSaveable { mutableIntStateOf(0) }
     var draftSourceIds by remember { mutableStateOf(emptySet<String>()) }
-    var isSearchActive by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val normalizedSearchQuery = searchQuery.trim()
     val availableSourceIds = remember(sourceOptions) {
@@ -162,53 +155,20 @@ private fun CountryGroupingScreen(
         reselectEvents.collect { listState.animateScrollToItem(0) }
     }
 
-    AppScreenScaffold(
+    GroupListLayout(
         title = "地区组",
+        query = searchQuery,
+        placeholder = "搜索地区名称或代码",
+        onQueryChange = { searchQuery = it },
         onBack = onBack,
-        showBackNavigation = false,
-        isSearchActive = isSearchActive,
-        searchQuery = searchQuery,
-        searchPlaceholder = "搜索地区名称或代码",
-        onSearchQueryChange = { searchQuery = it },
-        onSearchClose = {
-            isSearchActive = false
-            searchQuery = ""
-        },
-        actions = {
-            if (!isSearchActive) {
-                IconButton(onClick = { isSearchActive = true }) {
-                    Icon(
-                        imageVector = Icons.Outlined.Search,
-                        contentDescription = "搜索地区组"
-                    )
-                }
-            }
-            IconButton(
-                onClick = {
-                    draftSourceIds = selectedSourceIds
-                        ?.intersect(availableSourceIds)
-                        ?: availableSourceIds
-                    sourceDialogVisible = true
-                }
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.FilterList,
-                    contentDescription = "选择参与地区组的仓库源",
-                    tint = if (isAllSourcesSelected) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    }
-                )
-            }
-        },
-        contentPadding = PaddingValues(
-            start = 0.dp,
-            top = 16.dp,
-            end = 0.dp,
-            bottom = 0.dp
-        ),
-        contentWindowInsets = WindowInsets(0, 0, 0, 0)
+        filterLabel = "选择参与地区组的仓库源",
+        filtered = !isAllSourcesSelected,
+        onFilter = {
+            draftSourceIds = selectedSourceIds
+                ?.intersect(availableSourceIds)
+                ?: availableSourceIds
+            sourceDialogVisible = true
+        }
     ) {
         when {
             visibleCountries.isNotEmpty() -> LazyColumn(
@@ -224,56 +184,29 @@ private fun CountryGroupingScreen(
                         val expanded = normalizedSearchQuery.isNotEmpty() ||
                             (collapsedContinentMask and continentCollapseBit) == 0
                         item(key = "continent:${continent.name}") {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable(
-                                        enabled = normalizedSearchQuery.isEmpty(),
-                                        role = Role.Button
-                                    ) {
-                                        collapsedContinentMask =
-                                            collapsedContinentMask xor continentCollapseBit
-                                    }
-                                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            GroupTypeHeader(
+                                title = continent.title,
+                                count = sectionCountries.size,
+                                expanded = expanded,
+                                enabled = normalizedSearchQuery.isEmpty()
                             ) {
-                                Text(
-                                    text = continent.title,
-                                    modifier = Modifier.weight(1f),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Icon(
-                                    imageVector = if (expanded) {
-                                        Icons.Default.KeyboardArrowUp
-                                    } else {
-                                        Icons.Default.KeyboardArrowDown
-                                    },
-                                    contentDescription = if (expanded) {
-                                        "收起${continent.title}"
-                                    } else {
-                                        "展开${continent.title}"
-                                    },
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                collapsedContinentMask = collapsedContinentMask xor continentCollapseBit
                             }
                         }
                         if (expanded) {
-                            items(
+                            itemsIndexed(
                                 items = sectionCountries,
-                                key = CountryOption::code
-                            ) { country ->
-                                CountryCard(
-                                    country = country,
-                                    selected = selectedNodeGroupId ==
-                                        NodeGroupKey.Country(country.code).value,
-                                    onClick = { onCountrySelected(country.code) },
-                                    onViewDetails = { onViewCountryDetails(country) }
-                                )
-                                Divider(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    color = MaterialTheme.colorScheme.outlineVariant
-                                )
+                                key = { _, country -> country.code }
+                            ) { index, country ->
+                                val selected = selectedNodeGroupId == NodeGroupKey.Country(country.code).value
+                                GroupListItem(index, sectionCountries.size, selected) {
+                                    CountryCard(
+                                        country = country,
+                                        selected = selected,
+                                        onClick = { onCountrySelected(country.code) },
+                                        onViewDetails = { onViewCountryDetails(country) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -402,52 +335,24 @@ private fun CountryCard(
     onClick: () -> Unit,
     onViewDetails: () -> Unit
 ) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        color = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.surface
-        }
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 56.dp).padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 64.dp)
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = country.marker,
-                fontSize = if (country.code == "TW") 18.sp else 34.sp,
-                lineHeight = if (country.code == "TW") 22.sp else 38.sp,
-                fontWeight = if (country.code == "TW") FontWeight.Bold else FontWeight.Normal
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = country.name,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.bodyLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${country.nodeCount} 台服务器",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
-            }
-            IconButton(onClick = onViewDetails) {
-                Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = "查看当前地区的线路详细信息",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            Text(country.marker, fontSize = if (country.code == "TW") 16.sp else 27.sp,
+                fontWeight = FontWeight.SemiBold)
+        }
+        Text(country.name, Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 10.dp),
+            style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text("${country.nodeCount} 个节点", style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (selected) {
+            Icon(Icons.Rounded.Check, "已选中", Modifier.padding(start = 6.dp).size(20.dp), tint = groupAccent)
+        }
+        IconButton(onClick = onViewDetails) {
+            Icon(Icons.Outlined.Info, "查看${country.name}的线路详情", Modifier.size(22.dp), tint = groupAccent)
         }
     }
 }
