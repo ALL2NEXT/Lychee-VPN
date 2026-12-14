@@ -57,9 +57,22 @@ internal fun HomeTestsCard(
     val tcping = node?.tcpingLatency ?: -1
     val urlTest = node?.urlTestLatency ?: -1
     val progressStage = progress?.stage
+    val activeLink = if (running) {
+        when (progressStage) {
+            "TCPing" -> SpeedTestStage.TCPING
+            "URL Test" -> SpeedTestStage.URL_TEST
+            SpeedTestStage.PACKET_LOSS.shortTitle -> SpeedTestStage.PACKET_LOSS
+            SpeedTestStage.BANDWIDTH.title -> SpeedTestStage.BANDWIDTH
+            else -> null
+        }
+    } else null
     val isUnlockTesting = ipTestState.isRunning ||
         ipTestState.items.any { it.state == UnlockTestState.TESTING } ||
         (isTesting && progressStage == SpeedTestStage.IP_QUALITY.title)
+    val canStop = running && !autoSelecting
+    val hasIpPanel = ipStages.isNotEmpty() || showExit || showEntry
+    val stopInIpPanel = hasIpPanel && (linkStages.isEmpty() || isUnlockTesting ||
+        (activeLink == null && progressStage != "准备测试"))
     val unlockSummary = if (ipTestState.items.isEmpty()) {
         "未测"
     } else {
@@ -67,13 +80,18 @@ internal fun HomeTestsCard(
             "/" + ipTestState.items.size
     }
     if (linkStages.isNotEmpty()) {
-        QualityPanel("链路质量", canStart, { viewModel.startCurrentNodeDataTest(linkStages) }) {
+        QualityPanel(
+            title = "链路质量",
+            enabled = canStart,
+            onStart = { viewModel.startCurrentNodeDataTest(linkStages) },
+            onStop = if (canStop && !stopInIpPanel) viewModel::stopCurrentTest else null
+        ) {
             Row(Modifier.fillMaxWidth()) {
                 if (SpeedTestStage.TCPING in linkStages) {
-                    LinkMetric("TCPing", tcping.homeLatencyValue() + tcping.homeLatencyUnit(), tcping.latencyColor())
+                    LinkMetric("TCPing", activeLink == SpeedTestStage.TCPING, tcping.homeLatencyValue() + tcping.homeLatencyUnit(), tcping.latencyColor())
                 }
                 if (SpeedTestStage.URL_TEST in linkStages) {
-                    LinkMetric("204", urlTest.homeLatencyValue() + urlTest.homeLatencyUnit(), urlTest.latencyColor())
+                    LinkMetric("204", activeLink == SpeedTestStage.URL_TEST, urlTest.homeLatencyValue() + urlTest.homeLatencyUnit(), urlTest.latencyColor())
                 }
                 if (SpeedTestStage.PACKET_LOSS in linkStages) {
                     val percent by viewModel.homePacketLoss.collectAsStateWithLifecycle()
@@ -85,20 +103,21 @@ internal fun HomeTestsCard(
                         loss <= 15f -> Color(0xFFE67819)
                         else -> MaterialTheme.colorScheme.error
                     }
-                    LinkMetric("丢包率", PacketLoss.label(loss), color)
+                    LinkMetric("丢包率", activeLink == SpeedTestStage.PACKET_LOSS, PacketLoss.label(loss), color)
                 }
                 if (SpeedTestStage.BANDWIDTH in linkStages) {
                     val speed = node?.downloadMbps ?: 0f
-                    LinkMetric("带宽", if (speed > 0f) "${speed.homeSpeedValue()} Mbps" else "未测")
+                    LinkMetric("带宽", activeLink == SpeedTestStage.BANDWIDTH, if (speed > 0f) "${speed.homeSpeedValue()} Mbps" else "未测")
                 }
             }
         }
     }
-    if (ipStages.isNotEmpty() || showExit || showEntry) {
+    if (hasIpPanel) {
         QualityPanel(
             title = "IP 质量",
             enabled = canStart,
             onStart = { viewModel.startCurrentNodeDataTest(ipStages, includeExit = showExit, includeEntry = showEntry) },
+            onStop = if (canStop && stopInIpPanel) viewModel::stopCurrentTest else null,
             headerAction = {
                 if (SpeedTestStage.IP_QUALITY in ipStages) {
                     TextButton(onClick = { showUnlockDetails = true }) {
@@ -120,25 +139,6 @@ internal fun HomeTestsCard(
             }
         }
     }
-    if (running) {
-        val current = progress
-        val count = if (current != null && current.total > 0) " · ${current.completed}/${current.total}" else ""
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text((current?.stage ?: "检测中") + count, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-            if (!autoSelecting) {
-                TextButton(onClick = viewModel::stopCurrentTest) { Text("停止检测") }
-            }
-        }
-        if (current != null && current.total > 0) {
-            LinearProgressIndicator(
-                progress = { (current.completed.toFloat() / current.total).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth()
-            )
-        } else {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        }
-    }
-
     if (showUnlockDetails) {
         AlertDialog(
             onDismissRequest = { showUnlockDetails = false },
@@ -166,6 +166,7 @@ private fun QualityPanel(
     title: String,
     enabled: Boolean,
     onStart: () -> Unit,
+    onStop: (() -> Unit)?,
     headerAction: @Composable () -> Unit = {},
     content: @Composable () -> Unit
 ) {
@@ -177,7 +178,9 @@ private fun QualityPanel(
             ) {
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                 headerAction()
-                IconButton(onClick = onStart, enabled = enabled) {
+                if (onStop != null) {
+                    TextButton(onClick = onStop) { Text("停止检测") }
+                } else IconButton(onClick = onStart, enabled = enabled) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = "检测$title",
                         tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
                 }
@@ -188,10 +191,14 @@ private fun QualityPanel(
 }
 
 @Composable
-private fun RowScope.LinkMetric(label: String, value: String, color: Color = MaterialTheme.colorScheme.onSurface) {
+private fun RowScope.LinkMetric(label: String, testing: Boolean, value: String, color: Color = MaterialTheme.colorScheme.onSurface) {
     Column(Modifier.weight(1f).padding(bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.titleSmall, color = color)
+        Text(
+            if (testing) "测试中" else value,
+            style = MaterialTheme.typography.titleSmall,
+            color = if (testing) MaterialTheme.colorScheme.primary else color
+        )
     }
 }
 
