@@ -4,7 +4,6 @@ import android.widget.Toast
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.*
@@ -124,8 +123,6 @@ internal fun MainScreen(
     var vpnState by rememberConnectionButtonState(viewModel.vpnState)
     val ipAddressTestSettings by viewModel.ipAddressTestSettings.collectAsStateWithLifecycle()
     val homeModuleSettings by viewModel.homeModuleSettings.collectAsStateWithLifecycle()
-    val ipAddressDetectionState by viewModel.ipAddressDetectionState.collectAsStateWithLifecycle()
-    val ipCountryCodes by viewModel.ipCountryCodes.collectAsStateWithLifecycle()
     val currentNode by viewModel.currentNode.collectAsStateWithLifecycle()
     val selectedNodeGroupId by viewModel.selectedNodeGroupId.collectAsStateWithLifecycle()
     val subscriptionGroups by viewModel.subscriptionGroups.collectAsStateWithLifecycle()
@@ -259,46 +256,17 @@ internal fun MainScreen(
                         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            HomeProxyModeControls(
-                                proxyMode, lanInbound, stackLanControls,
-                                viewModel::setProxyMode, viewModel::setLanInboundProxyMode
-                            )
-                            if (!isAutoSelecting && (running || stages.isNotEmpty() || showIp)) {
-                                TextButton(
-                                    enabled = running || vpnState == VpnState.DISCONNECTED || vpnState == VpnState.CONNECTED,
-                                    onClick = {
-                                        if (running) viewModel.forceCancelAllTests()
-                                        else viewModel.startCurrentNodeDataTest(stages, includeExit = showIp)
-                                    }
-                                ) {
-                                    Text(if (running) "停止检测" else "全部检测")
-                                }
-                            }
-                        }
-                        if (showIp) {
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.surface
-                            ) {
-                                HomeIpAddressTestCard(
-                                    state = ipAddressDetectionState,
-                                    settings = ipAddressTestSettings,
-                                    countryCodes = ipCountryCodes,
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
-                                )
-                            }
-                        }
+                        HomeProxyModeControls(
+                            proxyMode, lanInbound, stackLanControls,
+                            viewModel::setProxyMode, viewModel::setLanInboundProxyMode
+                        )
                         HomeTestsCard(
                             viewModel = viewModel,
                             displayStages = stages,
                             showExit = showIp,
                             vpnState = vpnState,
-                            running = running
+                            running = running,
+                            autoSelecting = isAutoSelecting
                         )
                     }
 

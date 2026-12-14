@@ -156,6 +156,6 @@ internal class HomeViewModel(
         )
     }
 
-    fun forceCancelAllTests() = tests.cancelTests(connection::cancelHysteriaBandwidthAdaptation)
+    fun stopCurrentTest() = tests.cancelTests(connection::cancelHysteriaBandwidthAdaptation)
 
 }

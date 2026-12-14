@@ -30,8 +30,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.all2next.vpn.shared.model.Node
-import io.github.all2next.vpn.modules.connection.api.IpAddressDetectionStatus
-import io.github.all2next.vpn.shared.util.CountryCodeResolver
 import io.github.all2next.vpn.shared.model.SpeedTestCategory
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 import io.github.all2next.vpn.shared.model.VpnState
@@ -122,7 +120,8 @@ internal fun HomeTestsCard(
     displayStages: List<SpeedTestStage>,
     showExit: Boolean,
     vpnState: VpnState,
-    running: Boolean
+    running: Boolean,
+    autoSelecting: Boolean
 ) {
     val node by viewModel.homeTestNode.collectAsStateWithLifecycle()
     val isTesting by viewModel.isTesting.collectAsStateWithLifecycle()
@@ -144,68 +143,53 @@ internal fun HomeTestsCard(
         ipTestState.items.count { it.state == UnlockTestState.UNLOCKED }.toString() +
             "/" + ipTestState.items.size
     }
-    if (displayStages.isNotEmpty() || showExit) {
-        Row(
-            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (linkStages.isNotEmpty()) {
-                QualityPanel("链路质量", Modifier.weight(1f), canStart, {
-                    viewModel.startCurrentNodeDataTest(linkStages)
-                }) {
-                    if (SpeedTestStage.TCPING in linkStages) {
-                        QualityMetric("TCPing", tcping.homeLatencyValue() + tcping.homeLatencyUnit(), tcping.latencyColor())
-                    }
-                    if (SpeedTestStage.URL_TEST in linkStages) {
-                        QualityMetric("204", urlTest.homeLatencyValue() + urlTest.homeLatencyUnit(), urlTest.latencyColor())
-                    }
-                    if (SpeedTestStage.BANDWIDTH in linkStages) {
-                        val speed = node?.downloadMbps ?: 0f
-                        QualityMetric("带宽", if (speed > 0f) "${speed.homeSpeedValue()} Mbps" else "未测")
+    if (linkStages.isNotEmpty()) {
+        QualityPanel("链路质量", canStart, { viewModel.startCurrentNodeDataTest(linkStages) }) {
+            Row(Modifier.fillMaxWidth()) {
+                if (SpeedTestStage.TCPING in linkStages) {
+                    LinkMetric("TCPing", tcping.homeLatencyValue() + tcping.homeLatencyUnit(), tcping.latencyColor())
+                }
+                if (SpeedTestStage.URL_TEST in linkStages) {
+                    LinkMetric("204", urlTest.homeLatencyValue() + urlTest.homeLatencyUnit(), urlTest.latencyColor())
+                }
+                if (SpeedTestStage.BANDWIDTH in linkStages) {
+                    val speed = node?.downloadMbps ?: 0f
+                    LinkMetric("带宽", if (speed > 0f) "${speed.homeSpeedValue()} Mbps" else "未测")
+                }
+            }
+        }
+    }
+    if (ipStages.isNotEmpty() || showExit) {
+        QualityPanel(
+            title = "IP 质量",
+            enabled = canStart,
+            onStart = { viewModel.startCurrentNodeDataTest(ipStages, includeExit = showExit) },
+            headerAction = {
+                if (SpeedTestStage.IP_QUALITY in ipStages) {
+                    TextButton(onClick = { showUnlockDetails = true }) {
+                        Text("解锁 " + if (isUnlockTesting) "检测中" else unlockSummary)
+                        Icon(Icons.Outlined.ChevronRight, contentDescription = null, modifier = Modifier.size(16.dp))
                     }
                 }
             }
-            if (ipStages.isNotEmpty() || showExit) {
-                QualityPanel("IP 质量", Modifier.weight(1f), canStart,
-                    { viewModel.startCurrentNodeDataTest(ipStages, includeExit = showExit) }
-                ) {
-                    if (SpeedTestStage.IP_QUALITY in ipStages) {
-                        QualityMetric("解锁", if (isUnlockTesting) "检测中" else unlockSummary, MaterialTheme.colorScheme.primary) {
-                            showUnlockDetails = true
-                        }
-                    }
-                    if (showExit) {
-                        val state by viewModel.ipAddressDetectionState.collectAsStateWithLifecycle()
-                        val countries by viewModel.ipCountryCodes.collectAsStateWithLifecycle()
-                        val snapshot = if (vpnState == VpnState.CONNECTED) state.after else state.before
-                        val addresses = (snapshot.ipv4Results + snapshot.ipv6Results).filter { it.address != null }
-                        val regions = addresses.mapNotNull { it.normalizedAddress?.let(countries::get) }.distinct()
-                        val placeholder = when (snapshot.status) {
-                            IpAddressDetectionStatus.CHECKING -> "检测中"
-                            IpAddressDetectionStatus.COMPLETE -> null
-                            IpAddressDetectionStatus.NOT_CHECKED -> "未测"
-                            else -> "检测失败"
-                        }
-                        val region = if (regions.size > 1) "多个地区"
-                            else CountryCodeResolver.displayName(regions.firstOrNull()) ?: "地区未知"
-                        val cf = when {
-                            addresses.isEmpty() -> "未知"
-                            addresses.all { it.cloudflare == true } -> "命中"
-                            addresses.any { it.cloudflare == true } -> "部分命中"
-                            addresses.all { it.cloudflare == false } -> "未命中"
-                            else -> "未知"
-                        }
-                        QualityMetric("地区", placeholder ?: region)
-                        QualityMetric("CDN（CF）", placeholder ?: cf)
-                    }
-                }
+        ) {
+            if (showExit) {
+                val state by viewModel.ipAddressDetectionState.collectAsStateWithLifecycle()
+                val countries by viewModel.ipCountryCodes.collectAsStateWithLifecycle()
+                val settings by viewModel.ipAddressTestSettings.collectAsStateWithLifecycle()
+                HomeExitRows(state, settings, countries, vpnState == VpnState.CONNECTED)
             }
         }
     }
     if (running) {
         val current = progress
         val count = if (current != null && current.total > 0) " · ${current.completed}/${current.total}" else ""
-        Text((current?.stage ?: "检测中") + count, style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text((current?.stage ?: "检测中") + count, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            if (!autoSelecting) {
+                TextButton(onClick = viewModel::stopCurrentTest) { Text("停止检测") }
+            }
+        }
         if (current != null && current.total > 0) {
             LinearProgressIndicator(
                 progress = { (current.completed.toFloat() / current.total).coerceIn(0f, 1f) },
@@ -241,54 +225,34 @@ internal fun HomeTestsCard(
 @Composable
 private fun QualityPanel(
     title: String,
-    modifier: Modifier,
     enabled: Boolean,
-    onStart: (() -> Unit)?,
-    content: @Composable ColumnScope.() -> Unit
+    onStart: () -> Unit,
+    headerAction: @Composable () -> Unit = {},
+    content: @Composable () -> Unit
 ) {
-    Column(
-        modifier.fillMaxHeight().clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surface).padding(bottom = 10.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth()
-                .then(if (onStart == null) Modifier else Modifier.clickable(
-                    enabled = enabled, role = Role.Button, onClickLabel = "检测$title", onClick = onStart
-                ))
-                .heightIn(min = 44.dp).padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            if (onStart != null) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp),
-                    tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+    Surface(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(bottom = 6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                headerAction()
+                IconButton(onClick = onStart, enabled = enabled) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = "检测$title",
+                        tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+                }
             }
+            content()
         }
-        content()
     }
 }
 
 @Composable
-private fun QualityMetric(
-    label: String,
-    value: String,
-    color: Color = MaterialTheme.colorScheme.onSurface,
-    onDetails: (() -> Unit)? = null
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth()
-            .then(if (onDetails == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onDetails))
-            .heightIn(min = 26.dp).padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
+private fun RowScope.LinkMetric(label: String, value: String, color: Color = MaterialTheme.colorScheme.onSurface) {
+    Column(Modifier.weight(1f).padding(bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
-            textAlign = androidx.compose.ui.text.style.TextAlign.End, color = color)
-        if (onDetails != null) {
-            Icon(Icons.Outlined.ChevronRight, contentDescription = null, modifier = Modifier.size(14.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        Text(value, style = MaterialTheme.typography.titleSmall, color = color)
     }
 }
 
