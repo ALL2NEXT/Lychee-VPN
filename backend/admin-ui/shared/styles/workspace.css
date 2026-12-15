@@ -73,8 +73,9 @@
       padding-right: clamp(20px, 2.2vw, 48px);
       padding-left: clamp(20px, 2.2vw, 48px);
     }
-    /* 网络日志和环境异常页占满桌面视口，让筛选栏和列表获得完整宽度。 */
+    /* 列表页占满桌面视口，数据在表格内滚动。 */
     @media (min-width: 701px) {
+      #dashboard:has(.tab-panel[data-panel="users"].active),
       #dashboard:has(.tab-panel[data-panel="system-logs"].active),
       #dashboard:has(.tab-panel[data-panel="environment-anomalies"].active) {
         height: 100vh;
@@ -82,6 +83,7 @@
         min-height: 0;
         overflow: hidden;
       }
+      #dashboard:has(.tab-panel[data-panel="users"].active) .dashboard-workspace,
       #dashboard:has(.tab-panel[data-panel="system-logs"].active) .dashboard-workspace,
       #dashboard:has(.tab-panel[data-panel="environment-anomalies"].active) .dashboard-workspace {
         height: 100vh;
@@ -89,6 +91,7 @@
         min-height: 0;
         overflow: hidden;
       }
+      .tab-panel[data-panel="users"].active,
       .tab-panel[data-panel="system-logs"].active,
       .tab-panel[data-panel="environment-anomalies"].active {
         display: flex;
