@@ -154,10 +154,10 @@ internal class ConnectionController(
 
     suspend fun isNodeCoreConfigCompatible(node: Node): Boolean {
         return try {
-            val backend = io.github.all2next.vpn.core.engine.CoreBackends.registry.resolve(
-                protocolCoreSettings.value.selectionModeFor(node.type), node
+            io.github.all2next.vpn.core.engine.CoreBackends.registry.prepare(
+                context, protocolCoreSettings.value.selectionModeFor(node.type),
+                io.github.all2next.vpn.core.engine.CoreRequest(node, 10808)
             )
-            backend.prepare(context, io.github.all2next.vpn.core.engine.CoreRequest(node, 10808))
             true
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled

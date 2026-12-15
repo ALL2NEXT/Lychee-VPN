@@ -54,7 +54,7 @@ internal class SubscriptionImportService(
 
     internal suspend fun parseFullSubscriptionContent(content: LocalSubscriptionContent): ParsedSubscription =
         withContext(Dispatchers.Default) {
-            ParsedSubscription(subscriptionParser.parseSubscription(content))
+            SubscriptionConverter.read(content).let { ParsedSubscription(it.nodes, issues = it.issues) }
         }
 
     internal suspend fun parseSubscriptionInput(

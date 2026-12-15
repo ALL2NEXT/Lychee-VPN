@@ -7,6 +7,7 @@ enum class NodeType(val protocol: String) {
     VLESS("vless"),
     VMESS("vmess"),
     TROJAN("trojan"),
+    HYSTERIA("hysteria"),
     HYSTERIA2("hysteria2"),
     ANYTLS("anytls"),
     TUIC("tuic"),

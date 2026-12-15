@@ -25,11 +25,13 @@ internal class XrayBackend : CoreBackend {
     override val id = ProxyCore.XRAY
     override val capabilities = CoreCapabilities(ProtocolCoreSettings.XRAY_CAPABLE_PROTOCOLS.toSet())
 
-    override fun supports(node: Node): Boolean =
-        node.type in capabilities.protocols && CoreCompatibility.xraySupports(node)
-
     override suspend fun prepare(context: Context, request: CoreRequest): PreparedCore = withContext(Dispatchers.IO) {
-        val config = XrayVpnConfig.generate(request)
+        val config = generateChecked(id) { XrayVpnConfig.generate(request) }
+        validate(context, config)
+        PreparedCore(id, request, config)
+    }
+
+    override fun validate(context: Context, config: String) {
         val assetRepository = RoutingAssetsRepository(context)
         assetRepository.initializeBundledAssets()
         val assetDirectory = assetRepository.directory
@@ -52,7 +54,7 @@ internal class XrayBackend : CoreBackend {
         try {
             temporary.writeText(config, Charsets.UTF_8)
             val executable = File(context.applicationInfo.nativeLibraryDir, "libxray.so")
-            check(executable.isFile) { "未找到 Xray 原生运行器" }
+            if (!executable.isFile) throw ConfigFailure(id, "CORE_UNAVAILABLE", "not found")
             val processBuilder = ProcessBuilder(
                 executable.absolutePath,
                 "--check",
@@ -68,7 +70,6 @@ internal class XrayBackend : CoreBackend {
             if (finished) checking.awaitOutput()
             val exitCode = if (finished) process.exitValue() else null
             if (!finished || exitCode != 0) {
-                // 保留 Xray 核心原始校验信息，直接指出不兼容的字段或缺失的 Geo 数据库。
                 val output = outputFile.takeIf(File::isFile)
                     ?.readText(Charsets.UTF_8)
                     ?.trim()
@@ -81,7 +82,7 @@ internal class XrayBackend : CoreBackend {
                             ?.takeIf(String::isNotBlank)
                     }.getOrNull()
                 }.firstOrNull() ?: output.ifBlank { "Xray 未提供错误详情" }
-                error("Xray 配置校验失败：${detail.takeLast(1200)}")
+                throw ConfigFailure(id, "CONFIG_VALIDATION_FAILED", if (finished) detail else "timeout")
             }
         } finally {
             try {
@@ -98,7 +99,6 @@ internal class XrayBackend : CoreBackend {
                 outputFile.delete()
             }
         }
-        PreparedCore(id, request, config)
     }
 
     override suspend fun start(context: Context, scope: CoroutineScope, prepared: PreparedCore,

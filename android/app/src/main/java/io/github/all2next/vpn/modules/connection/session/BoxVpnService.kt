@@ -322,16 +322,17 @@ class BoxVpnService : VpnService() {
                 } catch (error: Exception) {
                     logFailure("VPN startup (${problem.name})", error)
                     withContext(Dispatchers.Main) {
-                        failConnection(id, ticket, if (error is VpnInterfaceException) ConnectionProblem.VPN_INIT_FAILED else problem)
+                        val detail = (error as? io.github.all2next.vpn.core.engine.CoreSelectionFailure)?.message
+                        failConnection(id, ticket, if (error is VpnInterfaceException) ConnectionProblem.VPN_INIT_FAILED else problem, detail)
                     }
                 }
             }
         }
     }
 
-    private fun failConnection(id: Long, ticket: Long, problem: ConnectionProblem) {
+    private fun failConnection(id: Long, ticket: Long, problem: ConnectionProblem, detail: String? = null) {
         if (!destroyed && controller.isCurrent(ticket) && serviceRequestId == id) {
-            connection.stopService(id, problem)
+            connection.stopService(id, problem, detail)
         }
     }
 

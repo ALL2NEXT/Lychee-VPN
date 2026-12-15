@@ -1,5 +1,7 @@
 package io.github.all2next.vpn.modules.node.testing.latency
 
+import io.github.all2next.vpn.core.engine.CoreBackends
+import io.github.all2next.vpn.shared.model.ProxyCore
 import android.content.Context
 import android.util.Log
 import java.net.InetSocketAddress
@@ -40,6 +42,7 @@ internal class SingBoxUrlTestBatch(
                 hysteriaUpMbps = hysteriaUpMbps,
                 hysteriaDownMbps = hysteriaDownMbps
             )
+            CoreBackends.registry.backend(ProxyCore.SING_BOX).validate(context, config)
             reservations.forEach(PortReservation::close)
             reservations.clear()
             session = SingBoxNativeSession(context, orderedEndpoints.first()) { message ->

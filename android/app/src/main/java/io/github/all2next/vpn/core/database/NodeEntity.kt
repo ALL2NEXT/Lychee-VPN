@@ -31,7 +31,8 @@ internal data class NodeEntity(
     val uploadMbps: Float = 0f,           // 上传带宽(Mbps)
     val autoTestStatus: String = "",      // 自动化测试状态
     val autoTestedAt: Long = 0,           // 自动化测试时间戳
-    val source: NodeSource = NodeSource.SUBSCRIPTION
+    val source: NodeSource = NodeSource.SUBSCRIPTION,
+    val nodeSpecJson: String? = null
 )
 
 internal fun Node.toEntity() = NodeEntity(
@@ -56,6 +57,7 @@ internal fun Node.toEntity() = NodeEntity(
     uploadMbps = uploadMbps,
     autoTestStatus = autoTestStatus,
     autoTestedAt = autoTestedAt,
+    nodeSpecJson = nodeSpecJson ?: runCatching { io.github.all2next.vpn.shared.model.protocol.NodeSpecCodec.encode(spec) }.getOrNull(),
     source = source
 )
 

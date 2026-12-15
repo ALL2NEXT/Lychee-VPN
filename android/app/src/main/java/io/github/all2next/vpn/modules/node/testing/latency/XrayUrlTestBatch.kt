@@ -1,5 +1,7 @@
 package io.github.all2next.vpn.modules.node.testing.latency
 
+import io.github.all2next.vpn.core.engine.CoreBackends
+import io.github.all2next.vpn.shared.model.ProxyCore
 import android.content.Context
 import android.util.Log
 import java.util.concurrent.atomic.AtomicBoolean
@@ -39,6 +41,7 @@ internal class XrayUrlTestBatch(
                 )
             }
             val config = XrayVpnConfig.generateUrlTestBatch(requests)
+            CoreBackends.registry.backend(ProxyCore.XRAY).validate(context, config)
             reservations.forEach(PortReservation::close)
             reservations.clear()
             session = XrayNativeSession(context, orderedEndpoints.first()) { message ->

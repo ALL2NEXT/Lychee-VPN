@@ -1,9 +1,6 @@
 package io.github.all2next.vpn.modules.node.api.ui
 
-import io.github.all2next.vpn.core.engine.singbox.parseJsonString
-import com.google.gson.JsonParser
-import java.net.URLDecoder
-import java.util.Base64
+import io.github.all2next.vpn.shared.model.protocol.ProtocolOptions.*
 import io.github.all2next.vpn.shared.model.NodeDisplaySettings
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
@@ -15,10 +12,9 @@ internal fun Node.protocolDisplayLabel(
     settings: NodeDisplaySettings = NodeDisplaySettings(),
     coreSettings: ProtocolCoreSettings = ProtocolCoreSettings()
 ): String {
-    val rawLink = getRawLinkPlain()
-    val protocol = protocolDisplayName(type, rawLink)
+    val protocol = protocolDisplayName(type)
 
-    val layers = displayLayers(type, rawLink)
+    val layers = displayLayers()
 
     return listOfNotNull(
         protocol.takeIf { settings.showProtocol },
@@ -33,9 +29,9 @@ internal fun Node.nodeListProtocolLabel(
     settings: NodeDisplaySettings = NodeDisplaySettings(),
     coreSettings: ProtocolCoreSettings = ProtocolCoreSettings()
 ): String {
-    val layers = displayLayers(type, getRawLinkPlain())
+    val layers = displayLayers()
     val protocol = if (type == NodeType.SOCKS) {
-        socksProtocolLabel(getRawLinkPlain())
+        socksProtocolLabel()
     } else {
         type.name
     }
@@ -47,10 +43,11 @@ internal fun Node.nodeListProtocolLabel(
     }.joinToString(" / ")
 }
 
-private fun protocolDisplayName(type: NodeType, rawLink: String): String = when (type) {
+private fun Node.protocolDisplayName(type: NodeType): String = when (type) {
     NodeType.VLESS -> "vless"
     NodeType.VMESS -> "vmess"
     NodeType.TROJAN -> "trojan"
+    NodeType.HYSTERIA -> "hy"
     NodeType.HYSTERIA2 -> "hy2"
     NodeType.ANYTLS -> "anytls"
     NodeType.TUIC -> "tuic"
@@ -58,38 +55,21 @@ private fun protocolDisplayName(type: NodeType, rawLink: String): String = when 
     NodeType.WIREGUARD -> "wg"
     NodeType.MASQUE -> "masque"
     NodeType.SHADOWSOCKS -> "ss"
-    NodeType.SOCKS -> socksProtocolLabel(rawLink)
+    NodeType.SOCKS -> socksProtocolLabel()
     NodeType.HTTP -> "http"
     NodeType.UNKNOWN -> "unknown"
 }
 
-// 安全层和传输层分别解析，避免 Reality/TLS 覆盖 TCP/QUIC 信息。
-private fun displayLayers(type: NodeType, rawLink: String): DisplayLayers = when (type) {
-    NodeType.VLESS -> DisplayLayers(
-        security = uriSecurity(rawLink) ?: "none",
-        transport = uriTransport(rawLink) ?: "tcp"
-    )
-    NodeType.TROJAN -> DisplayLayers(
-        security = uriSecurity(rawLink) ?: "tls",
-        transport = uriTransport(rawLink) ?: "tcp"
-    )
-    NodeType.VMESS -> vmessLayers(rawLink)
-    NodeType.HYSTERIA2 -> DisplayLayers(security = "tls", transport = "quic")
-    NodeType.ANYTLS -> DisplayLayers(security = "tls", transport = "tcp")
-    NodeType.TUIC -> DisplayLayers(security = "tls", transport = "quic")
-    NodeType.NAIVE -> DisplayLayers(
-        security = "tls",
-        transport = if (queryFlag(rawLink, "quic")) "quic" else "h2"
-    )
-    NodeType.WIREGUARD -> DisplayLayers(transport = "udp")
-    NodeType.MASQUE -> DisplayLayers(security = "tls", transport = "quic")
-    NodeType.SHADOWSOCKS -> shadowsocksLayers(rawLink)
-    NodeType.SOCKS -> DisplayLayers(security = "none", transport = "tcp")
-    NodeType.HTTP -> DisplayLayers(
-        security = if (rawLink.startsWith("https://", true)) "tls" else "none",
-        transport = "tcp"
-    )
-    NodeType.UNKNOWN -> DisplayLayers()
+private fun Node.displayLayers(): DisplayLayers {
+    val config = runCatching { spec }.getOrNull() ?: return DisplayLayers()
+    val security = config.security.kind.name.lowercase()
+    return when (val p = config.protocol) {
+        is WireGuard -> DisplayLayers(transport = "udp")
+        is Shadowsocks -> shadowsocksLayers(p)
+        is Hysteria, is Hysteria2, is Tuic, is Masque -> DisplayLayers(security, "quic")
+        is Naive -> DisplayLayers(security, if (p.quic == true) "quic" else "h2")
+        else -> DisplayLayers(security, normalizeTransport(config.transport?.network?.name) ?: "tcp")
+    }
 }
 
 private fun CoreSelectionMode.displayLabel(): String = when (this) {
@@ -103,33 +83,8 @@ private data class DisplayLayers(
     val transport: String? = null
 )
 
-private fun uriSecurity(rawLink: String): String? = normalizeSecurity(
-    queryParameter(rawLink, "security")
-)
-
-private fun uriTransport(rawLink: String): String? = normalizeTransport(
-    queryParameter(rawLink, "type", "network")
-)
-
-private fun vmessLayers(rawLink: String): DisplayLayers = runCatching {
-    val payload = rawLink.substringAfter("vmess://").substringBefore('#').substringBefore('?')
-    val json = JsonParser.parseString(decodeDisplayBase64(payload)).asJsonObject
-    DisplayLayers(
-        security = normalizeSecurity(parseJsonString(json.get("tls"))) ?: "none",
-        transport = normalizeTransport(
-            parseJsonString(json.get("net")) ?: parseJsonString(json.get("network"))
-        ) ?: "tcp"
-    )
-}.getOrDefault(DisplayLayers(security = "none", transport = "tcp"))
-
-private fun decodeDisplayBase64(rawValue: String): String {
-    val normalized = rawValue.trim().replace('-', '+').replace('_', '/')
-    val padded = normalized + "=".repeat((4 - normalized.length % 4) % 4)
-    return String(Base64.getDecoder().decode(padded), Charsets.UTF_8)
-}
-
-private fun shadowsocksLayers(rawLink: String): DisplayLayers {
-    val plugin = queryParameter(rawLink, "plugin")?.lowercase()
+private fun shadowsocksLayers(p: Shadowsocks): DisplayLayers {
+    val plugin = p.plugin?.let { (it + ";" + p.pluginOptions.orEmpty()).lowercase() }
         ?: return DisplayLayers(transport = "tcp")
     return when {
         plugin.startsWith("v2ray-plugin") -> {
@@ -150,11 +105,8 @@ private fun shadowsocksLayers(rawLink: String): DisplayLayers {
     }
 }
 
-private fun socksProtocolLabel(rawLink: String): String = when {
-    rawLink.startsWith("socks4a://", true) -> "socks4a"
-    rawLink.startsWith("socks4://", true) -> "socks4"
-    else -> "socks5"
-}
+private fun Node.socksProtocolLabel() =
+    "socks" + (runCatching { (spec.protocol as Socks).version }.getOrNull() ?: "5")
 
 private fun normalizeTransport(rawValue: String?): String? = when (rawValue?.trim()?.lowercase()) {
     null, "" -> null
@@ -167,31 +119,3 @@ private fun normalizeTransport(rawValue: String?): String? = when (rawValue?.tri
     "mkcp" -> "kcp"
     else -> rawValue.trim().lowercase()
 }
-
-private fun normalizeSecurity(rawValue: String?): String? = when (rawValue?.trim()?.lowercase()) {
-    "reality" -> "reality"
-    "tls", "xtls" -> "tls"
-    else -> null
-}
-
-private fun queryParameter(rawLink: String, vararg keys: String): String? {
-    val query = rawLink.substringAfter('?', "").substringBefore('#')
-    if (query.isBlank()) return null
-    return query.split('&')
-        .asSequence()
-        .map { part ->
-            decodeQueryPart(part.substringBefore('=')) to
-                decodeQueryPart(part.substringAfter('=', ""))
-        }
-        .firstOrNull { (key, value) ->
-            keys.any { it.equals(key, true) } && value.isNotBlank()
-        }
-        ?.second
-}
-
-private fun decodeQueryPart(value: String): String = runCatching {
-    URLDecoder.decode(value, Charsets.UTF_8.name())
-}.getOrDefault(value)
-
-private fun queryFlag(rawLink: String, vararg keys: String): Boolean =
-    queryParameter(rawLink, *keys)?.trim()?.lowercase() in setOf("1", "true", "yes", "on")

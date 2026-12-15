@@ -25,7 +25,7 @@ class SubscriptionConverterTest {
         val encoded = Base64.getEncoder().encodeToString(content.toByteArray())
 
         assertEquals(
-            listOf("vless://one@example.com:443", "vmess://ignored"),
+            listOf("vless://one@example.com:443"),
             SubscriptionConverter.toStandardUris(encoded)
         )
     }

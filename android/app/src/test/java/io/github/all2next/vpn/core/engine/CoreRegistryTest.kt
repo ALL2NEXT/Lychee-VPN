@@ -18,6 +18,7 @@ class CoreRegistryTest {
         protocols: Set<NodeType>,
         private val nodeSupport: (Node) -> Boolean = { true }
     ) : CoreBackend {
+        override fun validate(context: Context, config: String) = error("No native runner in registry tests")
         override val capabilities = CoreCapabilities(protocols)
         override fun supports(node: Node): Boolean =
             node.type in capabilities.protocols && nodeSupport(node)

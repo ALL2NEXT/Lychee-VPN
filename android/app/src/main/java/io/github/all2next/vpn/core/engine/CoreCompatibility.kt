@@ -1,83 +1,89 @@
 package io.github.all2next.vpn.core.engine
 
-import android.net.Uri
-import com.google.gson.JsonObject
-import com.google.gson.JsonParser
-import io.github.all2next.vpn.shared.model.Node
-import io.github.all2next.vpn.shared.model.NodeType
-import io.github.all2next.vpn.core.engine.singbox.decodeBase64Compat
-import io.github.all2next.vpn.core.engine.singbox.queryParamFirst
+import io.github.all2next.vpn.BuildConfig
+import io.github.all2next.vpn.shared.model.*
+import io.github.all2next.vpn.shared.model.protocol.*
+import io.github.all2next.vpn.shared.model.protocol.ProtocolOptions.*
 
-/** Selects a core for extended URI parameters and rejects features neither core implements. */
+internal val ProxyCore.version: String get() = when (this) {
+    ProxyCore.SING_BOX -> BuildConfig.SING_BOX_CORE_VERSION
+    ProxyCore.XRAY -> BuildConfig.XRAY_CORE_VERSION
+}
+
+internal data class CompatibilityResult(val core: ProxyCore, val errors: List<ConfigIssue>, val warnings: List<ConfigIssue>) {
+    val supported get() = errors.isEmpty()
+    fun reason() = core.displayName + " " + core.version + " " + errors.joinToString { it.code + "(" + it.field + ")" }
+}
+
+/** Static rejection only. Every remaining candidate still needs the installed runner's --check. */
 internal object CoreCompatibility {
-    private val tlsExtensionParameters = listOf(
-        "key_share", "key-share", "keyShare",
-        "fragment", "fragment_fallback_delay", "fragment-fallback-delay",
-        "fragmentFallbackDelay", "record_fragment", "record-fragment", "recordFragment"
-    )
-    private val tlsCapableTypes = setOf(
-        NodeType.VLESS, NodeType.VMESS, NodeType.TROJAN, NodeType.HYSTERIA2,
-        NodeType.ANYTLS, NodeType.TUIC, NodeType.NAIVE, NodeType.HTTP, NodeType.MASQUE
-    )
-    private val amneziaWireGuardParameters = listOf(
-        "jc", "jmin", "jmax", "s1", "s2", "s3", "s4",
-        "h1", "h2", "h3", "h4", "i1", "i2", "i3", "i4", "i5",
-        "id", "header_protection_key", "content_padding_addition",
-        "rekey_after_time", "rekey_timeout", "reject_after_time",
-        "keepalive_timeout", "max_handshake_attempts", "random_trailers", "disable_cookies",
-        "persistent_keepalive_interval"
-    )
+    private val singBoxFeatures = BuildConfig.SING_BOX_BUILD_TAGS.split(',').toSet()
 
-    fun requiresXray(node: Node): Boolean {
-        val rawLink = node.getRawLinkPlain()
-        val uri = Uri.parse(rawLink)
-        return when (node.type) {
-            NodeType.VLESS, NodeType.VMESS, NodeType.TROJAN -> {
-                val vmess = if (node.type == NodeType.VMESS) vmessConfig(rawLink) else null
-                val network = if (node.type == NodeType.VMESS) {
-                    vmess?.get("net")?.asString
-                } else queryParamFirst(uri, "type", "network")
-                val encryption = if (node.type == NodeType.VMESS) {
-                    vmess?.get("encryption")?.asString
-                } else queryParamFirst(uri, "encryption")
-                network?.lowercase()?.let { it == "xhttp" || it == "splithttp" || it == "split-http" } == true ||
-                    encryption?.let { it.isNotBlank() && !it.equals("none", ignoreCase = true) } == true
+    fun evaluate(spec: NodeSpec, core: ProxyCore, version: String = core.version,
+        features: Set<String> = singBoxFeatures): CompatibilityResult {
+        val errors = NodeValidator.errors(spec).map { ConfigIssue("INVALID_PARAMETER", it, "validation") }.toMutableList()
+        val warnings = mutableListOf<ConfigIssue>()
+        fun reject(field: String, code: String = "UNSUPPORTED_EXTENSION") { errors += ConfigIssue(code, field) }
+        spec.unsupported.forEach { reject(it) }
+        if (spec.source.unknown.isNotEmpty()) warnings += ConfigIssue("UNKNOWN_FIELDS", "source")
+        val s = spec.security
+        val t = spec.transport
+        val p = spec.protocol
+        if (version != core.version) reject("version", "UNVERIFIED_CORE_VERSION")
+        if (p is Vless && p.packetEncoding !in listOf(null, "xudp", "packetaddr")) reject("packetEncoding")
+        if (p is Vmess && p.packetEncoding !in listOf(null, "xudp", "packetaddr")) reject("packetEncoding")
+        if (t?.network == Network.KCP && (t.seed != null || t.header !in listOf(null, "none"))) reject("kcp.header/seed")
+        if (t?.network == Network.QUIC && (t.key != null || t.quicSecurity !in listOf(null, "none") || t.header !in listOf(null, "none"))) reject("quic")
+        if (t?.network == Network.TCP && t.header !in listOf(null, "none", "http")) reject("header")
+        if (s.fingerprint != null && (p is Hysteria || p is Hysteria2 || p is Tuic || p is Naive)) warnings += ConfigIssue("UTLS_NOT_APPLICABLE", "fingerprint")
+        if (p is Shadowsocks && p.method.startsWith("2022-") && p.method !in setOf(
+                "2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305"
+            )) reject("method")
+        when (core) {
+            ProxyCore.SING_BOX -> {
+                if ((p is Hysteria || p is Hysteria2 || p is Tuic || t?.network == Network.QUIC) &&
+                    "with_quic" !in features) reject("with_quic")
+                if (p is WireGuard && "with_wireguard" !in features) reject("with_wireguard")
+                if (p is Naive && "with_naive_outbound" !in features) reject("with_naive_outbound")
+                if ((s.reality != null || s.fingerprint != null) && "with_utls" !in features) reject("with_utls")
+                if (spec.extensions.xrayMux != null) reject("xrayMux")
+                if (spec.extensions.singBoxMux != null && p !is Vless && p !is Vmess && p !is Trojan && p !is Shadowsocks) reject("singBoxMux")
+                if (p is Masque) reject("masque", "UNSUPPORTED_PROTOCOL")
+                if (t?.network in listOf(Network.XHTTP, Network.KCP)) reject("network", "UNSUPPORTED_TRANSPORT")
+                if (t?.authority != null || t?.mode == "multi") reject("grpc")
+                if (p is Vless && p.encryption != null && !p.encryption.equals("none", true)) reject("encryption")
+                if (p is Trojan && p.flow != null) reject("flow")
+                if (p is Hysteria2 && p.udpIdle != null) reject("udpIdleTimeout")
+                if (p is Shadowsocks && p.plugin != null && p.plugin !in setOf("obfs-local", "v2ray-plugin")) reject("plugin")
+                if (s.certificatePin != null || s.verifyName != null) reject("certificatePin/verifyName")
+                if (s.reality?.spiderX != null) reject("spiderX")
+                if (s.ech?.force != null) reject("echForceQuery")
             }
-            else -> false
+            ProxyCore.XRAY -> {
+                if (spec.extensions.xrayMux != null && (p is Hysteria2 || p is Masque || p is WireGuard)) reject("xrayMux")
+                if (spec.extensions.singBoxMux != null) reject("singBoxMux")
+                if (spec.type !in ProtocolCoreSettings.XRAY_CAPABLE_PROTOCOLS) reject("protocol", "UNSUPPORTED_PROTOCOL")
+                if (t?.network in listOf(Network.HTTP, Network.QUIC)) reject("network", "UNSUPPORTED_TRANSPORT")
+                if (s.kind == Security.REALITY && t?.network !in listOf(Network.TCP, Network.XHTTP, Network.GRPC))
+                    reject("reality.network", "UNSUPPORTED_SECURITY")
+                if (t?.earlyHeader != null && !t.earlyHeader.equals("Sec-WebSocket-Protocol", true)) reject("earlyDataHeaderName")
+                if (t?.network == Network.GRPC && listOfNotNull(t.idle, t.ping).any { it.nanos % 1000000000L != 0L }) reject("grpc.timeout")
+                if (s.insecure == true) reject("allowInsecure")
+                if (s.ca != null || s.publicKeyPins.isNotEmpty()) reject("ca/publicKeyPins")
+                if (p is Socks && (p.version != "5" || p.udpOverTcp == true)) reject("socks.version/udpOverTcp")
+                if (p is Http && (p.host != null || p.path != null)) reject("http.host/path")
+                if (p is Shadowsocks && (p.plugin != null || p.udpOverTcp == true || p.network != null)) reject("shadowsocks.plugin/network")
+                if ((p is Vmess && p.packetEncoding == "packetaddr") || (p is Vless && p.packetEncoding == "packetaddr")) reject("packetEncoding")
+                if (p is Vmess && (p.authenticatedLength == true || p.padding == true)) reject("vmess.padding")
+                if (p is Hysteria2 && (p.network != null || listOfNotNull(p.hop, p.udpIdle).any { it.nanos % 1000000000L != 0L })) reject("hysteria2.network/time")
+                if (p is Masque && p.profile != null && !p.profile.equals("cloudflare", true)) reject("profile")
+            }
         }
+        return CompatibilityResult(core, errors, warnings)
     }
 
-    fun xraySupports(node: Node): Boolean = !hasUnsupportedSpecialFeatures(node)
-
-    fun hasUnsupportedSpecialFeatures(node: Node): Boolean {
-        val rawLink = node.getRawLinkPlain()
-        val uri = Uri.parse(rawLink)
-        if (node.type == NodeType.MASQUE) {
-            val profile = queryParamFirst(uri, "profile")?.lowercase() ?: "cloudflare"
-            return profile != "cloudflare"
-        }
-        if (node.type in tlsCapableTypes && tlsExtensionParameters.any { queryParamFirst(uri, it) != null }) return true
-        if (node.type == NodeType.VMESS && hasVmessTlsExtension(vmessConfig(rawLink))) return true
-        if (node.type == NodeType.WIREGUARD) {
-            return amneziaWireGuardParameters.any { queryParamFirst(uri, it) != null } ||
-                queryParamFirst(uri, "ip")?.lowercase()
-                    ?.let { it in setOf("quic", "dns", "stun", "sip") } == true
-        }
-        return false
-    }
-
-    private fun vmessConfig(rawLink: String): JsonObject? = runCatching {
-        JsonParser.parseString(
-            decodeBase64Compat(rawLink.substringAfter("vmess://").substringBefore('#'))
-        ).asJsonObject
-    }.getOrNull()
-
-    private fun hasVmessTlsExtension(config: JsonObject?): Boolean {
-        if (config == null) return false
-        if (tlsExtensionParameters.any(config::has)) return true
-        val tls = config.get("tls")?.takeIf { it.isJsonObject }?.asJsonObject ?: return false
-        if (tlsExtensionParameters.any(tls::has)) return true
-        val reality = tls.get("reality")?.takeIf { it.isJsonObject }?.asJsonObject ?: return false
-        return tlsExtensionParameters.any(reality::has)
+    fun requireSupported(spec: NodeSpec, core: ProxyCore) {
+        val result = evaluate(spec, core)
+        require(result.supported) { result.reason() }
     }
 }

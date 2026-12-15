@@ -30,15 +30,8 @@ internal class VpnSessionFactory(
         settings: VpnRuntimeSettings,
         failoverNodes: List<Node> = emptyList()
     ): PreparedVpnSession = withContext(Dispatchers.IO) {
-        val backend = registry.resolve(settings.protocolCoreSettings.selectionModeFor(node.type), node)
-        val outboundNodes = (listOf(node) + failoverNodes)
-            .distinctBy(Node::id)
-            .filter { candidate ->
-                runCatching {
-                    registry.resolve(settings.protocolCoreSettings.selectionModeFor(candidate.type), candidate)
-                        .id == backend.id
-                }.getOrDefault(false)
-            }
+        val mode = settings.protocolCoreSettings.selectionModeFor(node.type)
+        val outboundNodes = (listOf(node) + failoverNodes).distinctBy(Node::id)
         val reservations = mutableListOf(PortReservation())
         try {
             val endpoint = LocalSocksEndpoint(
@@ -61,7 +54,8 @@ internal class VpnSessionFactory(
                 outboundNodes = outboundNodes,
                 failoverProbeEndpoints = failoverProbeEndpoints
             )
-            PreparedVpnSession(backend, backend.prepare(context, request), reservations, outboundNodes)
+            val prepared = registry.prepare(context, mode, request)
+            PreparedVpnSession(registry.backend(prepared.core), prepared, reservations, prepared.request.outboundNodes)
         } catch (error: Throwable) {
             reservations.forEach(PortReservation::close)
             throw error

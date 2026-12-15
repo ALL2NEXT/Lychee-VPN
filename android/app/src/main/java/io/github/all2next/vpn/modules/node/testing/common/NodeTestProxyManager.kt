@@ -33,9 +33,9 @@ object NodeTestProxyManager {
         suspend fun start(): Boolean {
             if (stopped.get() || !starting.compareAndSet(false, true)) return false
             return try {
-                val backend = CoreBackends.registry.resolve(selectionMode, node)
                 val request = CoreRequest(node, endpoint, hysteriaUpMbps = hysteriaUpMbps, hysteriaDownMbps = hysteriaDownMbps)
-                val prepared = backend.prepare(context, request)
+                val prepared = CoreBackends.registry.prepare(context, selectionMode, request)
+                val backend = CoreBackends.registry.backend(prepared.core)
                 currentCoroutineContext().ensureActive()
                 if (stopped.get()) return false
                 reservation.close()

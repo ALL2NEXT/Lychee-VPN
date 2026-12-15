@@ -1,36 +1,16 @@
 package io.github.all2next.vpn.core.engine.singbox
 
-import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
-import com.google.gson.JsonParser
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
-import io.github.all2next.vpn.core.engine.singbox.checkedSingBoxTransport
-import io.github.all2next.vpn.core.engine.createSingBoxTls
-import io.github.all2next.vpn.core.engine.singbox.createTransport
-import io.github.all2next.vpn.core.engine.singbox.createVmessTransport
-import io.github.all2next.vpn.core.engine.singbox.decodeBase64Compat
-import io.github.all2next.vpn.core.engine.singbox.isSupportedTransport
-import io.github.all2next.vpn.core.engine.singbox.parseCsvParams
-import io.github.all2next.vpn.core.engine.singbox.parseHysteria2ServerPorts
-import io.github.all2next.vpn.core.engine.singbox.parseJsonBoolean
-import io.github.all2next.vpn.core.engine.singbox.parseJsonInt
-import io.github.all2next.vpn.core.engine.singbox.parseJsonString
-import io.github.all2next.vpn.core.engine.parseSubscriptionEch
-import io.github.all2next.vpn.core.engine.singbox.parseShadowsocksMethodPassword
-import io.github.all2next.vpn.core.engine.singbox.parseWireGuardReserved
-import io.github.all2next.vpn.core.engine.singbox.queryParamEnabled
-import io.github.all2next.vpn.core.engine.singbox.queryParamFirst
-import io.github.all2next.vpn.core.engine.singbox.resolveUriTransportType
-import io.github.all2next.vpn.core.engine.singbox.resolveVmessTransportType
-import io.github.all2next.vpn.core.engine.uriTlsParameters
-import android.net.Uri
+import io.github.all2next.vpn.shared.model.protocol.*
+import io.github.all2next.vpn.shared.model.protocol.ProtocolOptions.*
+import io.github.all2next.vpn.core.engine.CoreCompatibility
+import io.github.all2next.vpn.shared.model.ProxyCore
 
 internal class SingBoxOutboundBuilder {
-    private val gson: Gson = Gson()
-
     internal fun createOutbounds(
         nodes: List<Node>,
         selectedNodeId: String?,
@@ -78,24 +58,9 @@ internal class SingBoxOutboundBuilder {
         hysteriaUpMbps: Int = AppConfig.HYSTERIA_UP_MBPS,
         hysteriaDownMbps: Int = AppConfig.HYSTERIA_DOWN_MBPS
     ): JsonObject {
-        val outbound = when (node.type) {
-            NodeType.VLESS -> createVlessOutbound(node)
-            NodeType.VMESS -> createVmessOutbound(node)
-            NodeType.TROJAN -> createTrojanOutbound(node)
-            NodeType.HYSTERIA2 -> createHysteria2Outbound(node, hysteriaUpMbps, hysteriaDownMbps)
-            NodeType.ANYTLS -> createAnyTlsOutbound(node)
-            NodeType.TUIC -> createTuicOutbound(node)
-            NodeType.NAIVE -> createNaiveOutbound(node)
-            NodeType.WIREGUARD -> createWireGuardOutbound(node)
-            NodeType.MASQUE -> error("MASQUE 需要选择 Xray")
-            NodeType.SHADOWSOCKS -> createShadowsocksOutbound(node)
-            NodeType.SOCKS -> createSocksOutbound(node)
-            NodeType.HTTP -> createHttpOutbound(node)
-            else -> createVlessOutbound(node)
-        }
-        // 覆盖 tag
-        outbound.addProperty("tag", tag)
-        return outbound
+        val spec = node.spec
+        CoreCompatibility.requireSupported(spec, ProxyCore.SING_BOX)
+        return outbound(spec, hysteriaUpMbps, hysteriaDownMbps).apply { addProperty("tag", tag) }
     }
 
     internal fun completeConfig(config: JsonObject, nodes: List<Node>): JsonObject {
@@ -120,10 +85,7 @@ internal class SingBoxOutboundBuilder {
             if (ech.has("config")) return@forEachIndexed
             val node = nodes.firstOrNull { it.id == outbound.get("tag")?.asString }
                 ?: nodes.singleOrNull() ?: return@forEachIndexed
-            val parameters = if (node.type == NodeType.VMESS) {
-                JsonParser.parseString(decodeBase64Compat(node.getRawLinkPlain().removePrefix("vmess://"))).asJsonObject
-            } else uriTlsParameters(Uri.parse(node.getRawLinkPlain()))
-            val options = parseSubscriptionEch(parameters) ?: return@forEachIndexed
+            val options = node.spec.security.ech ?: return@forEachIndexed
             val domain = options.queryServerName ?: tls.get("server_name").asString
             val serverTag = options.dnsServer?.let { address ->
                 val tag = "dns-ech-$index"
@@ -144,338 +106,207 @@ internal class SingBoxOutboundBuilder {
         return config
     }
 
-    private fun createVlessOutbound(node: Node): JsonObject {
-        val rawLink = node.getRawLinkPlain()
-        val uri = Uri.parse(rawLink)
-
-        return JsonObject().apply {
-            addProperty("type", "vless")
-            addProperty("server", node.server)
-            addProperty("server_port", node.port)
-            addProperty("uuid", uri.userInfo ?: "")
-            addProperty("flow", uri.getQueryParameter("flow") ?: "")
-            queryParamFirst(uri, "packetEncoding", "packet_encoding")?.let { addProperty("packet_encoding", it) }
-
-            val security = queryParamFirst(uri, "security")?.lowercase()
-            if (security == "tls" || security == "reality") {
-                add("tls", createSingBoxTls(
-                    uriTlsParameters(uri), node.server,
-                    reality = security == "reality"
-                ))
+    private fun outbound(spec: NodeSpec, up: Int, down: Int) = JsonObject().apply {
+        val p = spec.protocol
+        val endpoint = spec.endpoint
+        addProperty("type", if (p is Shadowsocks) "shadowsocks" else spec.type.protocol)
+        if (p !is WireGuard) {
+            addProperty("server", endpoint.host)
+            val ports = when (p) {
+                is Hysteria -> p.ports
+                is Hysteria2 -> p.ports
+                else -> emptyList()
             }
-
-            val transport = checkedSingBoxTransport(
-                resolveUriTransportType(uri)
-            )
-            if (isSupportedTransport(transport)) {
-                add("transport", createTransport(transport, uri))
-            }
+            if (ports.size > 1 || ports.singleOrNull()?.contains('-') == true) {
+                add("server_ports", array(ports.map { port ->
+                    // sing-box 要求跳端口列表中的每一项都包含起止端口。
+                    if ('-' in port) port.replace('-', ':') else "$port:$port"
+                }))
+            } else addProperty("server_port", ports.singleOrNull()?.toInt() ?: endpoint.port)
         }
-    }
-
-    private fun createVmessOutbound(node: Node): JsonObject {
-        val rawLink = node.getRawLinkPlain()
-        val base64Content = rawLink.removePrefix("vmess://")
-        val jsonStr = decodeBase64Compat(base64Content)
-        val vmessConfig = gson.fromJson(jsonStr, JsonObject::class.java)
-
-        return JsonObject().apply {
-            addProperty("type", "vmess")
-            addProperty("server", vmessConfig.get("add")?.asString ?: node.server)
-            addProperty("server_port", vmessConfig.get("port")?.asInt ?: node.port)
-            addProperty("uuid", vmessConfig.get("id")?.asString ?: "")
-            addProperty("alter_id", parseJsonInt(vmessConfig.get("aid")) ?: 0)
-            addProperty("security", parseJsonString(vmessConfig.get("scy")) ?: parseJsonString(vmessConfig.get("security")) ?: "auto")
-            parseJsonBoolean(vmessConfig.get("global_padding"))?.let { addProperty("global_padding", it) }
-            parseJsonBoolean(vmessConfig.get("authenticated_length"))?.let { addProperty("authenticated_length", it) }
-            (parseJsonString(vmessConfig.get("packetEncoding")) ?: parseJsonString(vmessConfig.get("packet_encoding")))
-                ?.let { addProperty("packet_encoding", it) }
-
-            val tls = parseJsonString(vmessConfig.get("tls"))?.lowercase()
-            if (tls == "tls") {
-                add("tls", createSingBoxTls(vmessConfig, node.server))
+        when (p) {
+            is Vless -> {
+                addProperty("uuid", p.uuid)
+                p.flow?.let { addProperty("flow", it) }
+                p.packetEncoding?.let { addProperty("packet_encoding", it) }
             }
-
-            val network = checkedSingBoxTransport(
-                resolveVmessTransportType(vmessConfig)
-            )
-            if (isSupportedTransport(network)) {
-                add("transport", createVmessTransport(network, vmessConfig))
+            is Vmess -> {
+                addProperty("uuid", p.uuid)
+                addProperty("alter_id", p.alterId ?: 0)
+                addProperty("security", p.cipher ?: "auto")
+                p.padding?.let { addProperty("global_padding", it) }
+                p.authenticatedLength?.let { addProperty("authenticated_length", it) }
+                p.packetEncoding?.let { addProperty("packet_encoding", it) }
             }
-        }
-    }
-
-
-    private fun createTrojanOutbound(node: Node): JsonObject {
-        val rawLink = node.getRawLinkPlain()
-        val uri = Uri.parse(rawLink)
-
-        return JsonObject().apply {
-            addProperty("type", "trojan")
-            addProperty("server", node.server)
-            addProperty("server_port", node.port)
-            addProperty("password", uri.userInfo ?: "")
-
-            add("tls", createSingBoxTls(uriTlsParameters(uri), node.server))
-
-            val transport = checkedSingBoxTransport(
-                resolveUriTransportType(uri)
-            )
-            if (isSupportedTransport(transport)) {
-                add("transport", createTransport(transport, uri))
+            is Trojan -> addProperty("password", p.password)
+            is Hysteria -> {
+                p.auth?.let { addProperty("auth_str", it) }
+                p.authBase64?.let { addProperty("auth", it) }
+                p.hop?.let { addProperty("hop_interval", it.config()) }
+                (p.upMbps ?: up).takeIf { it > 0 }?.let { addProperty("up_mbps", it) }
+                (p.downMbps ?: down).takeIf { it > 0 }?.let { addProperty("down_mbps", it) }
+                p.network?.let { addProperty("network", it) }
+                p.obfs?.let { addProperty("obfs", it) }
             }
-        }
-    }
-
-    private fun createHysteria2Outbound(
-        node: Node,
-        hysteriaUpMbps: Int,
-        hysteriaDownMbps: Int
-    ): JsonObject {
-        val rawLink = node.getRawLinkPlain()
-        val normalizedLink = rawLink.replace("hy2://", "hysteria2://")
-        val uri = Uri.parse(normalizedLink)
-        val serverPorts = parseHysteria2ServerPorts(normalizedLink)
-
-        return JsonObject().apply {
-            addProperty("type", "hysteria2")
-            addProperty("server", node.server)
-            if (serverPorts.size > 1 || serverPorts.any { it.contains(":") }) {
-                add("server_ports", JsonArray().apply { serverPorts.forEach { add(it) } })
-            } else {
-                addProperty("server_port", serverPorts.firstOrNull()?.toIntOrNull() ?: node.port)
+            is Hysteria2 -> {
+                addProperty("password", p.password)
+                p.hop?.let { addProperty("hop_interval", it.config()) }
+                (p.upMbps ?: up).takeIf { it > 0 }?.let { addProperty("up_mbps", it) }
+                (p.downMbps ?: down).takeIf { it > 0 }?.let { addProperty("down_mbps", it) }
+                p.network?.let { addProperty("network", it) }
+                p.obfs?.let {
+                    add("obfs", JsonObject().apply {
+                        addProperty("type", it)
+                        addProperty("password", p.obfsPassword)
+                    })
+                }
             }
-            addProperty("password", uri.userInfo ?: "")
-            queryParamFirst(uri, "hopInterval", "hop_interval", "interval")?.let {
-                addProperty("hop_interval", if (it.toLongOrNull() != null) "${it}s" else it)
+            is AnyTls -> {
+                addProperty("password", p.password)
+                p.checkInterval?.let { addProperty("idle_session_check_interval", it.config()) }
+                p.timeout?.let { addProperty("idle_session_timeout", it.config()) }
+                p.minIdle?.let { addProperty("min_idle_session", it) }
             }
-            if (hysteriaUpMbps > 0) {
-                addProperty("up_mbps", hysteriaUpMbps)
+            is Tuic -> {
+                addProperty("uuid", p.uuid)
+                p.password?.let { addProperty("password", it) }
+                p.congestion?.let { addProperty("congestion_control", it) }
+                p.relay?.let { addProperty("udp_relay_mode", it) }
+                p.network?.let { addProperty("network", it) }
+                p.heartbeat?.let { addProperty("heartbeat", it.config()) }
+                p.zeroRtt?.let { addProperty("zero_rtt_handshake", it) }
+                p.udpStream?.let { addProperty("udp_over_stream", it) }
             }
-            if (hysteriaDownMbps > 0) {
-                addProperty("down_mbps", hysteriaDownMbps)
+            is Naive -> {
+                credentials(p.username, p.password)
+                p.concurrency?.let { addProperty("insecure_concurrency", it) }
+                p.congestion?.let { addProperty("quic_congestion_control", it) }
+                p.quic?.let { addProperty("quic", it) }
+                p.udpOverTcp?.let { addProperty("udp_over_tcp", it) }
             }
-            queryParamFirst(uri, "network")?.let { addProperty("network", it) }
-
-            add("tls", createSingBoxTls(uriTlsParameters(uri), node.server, allowUtls = false))
-
-            val obfsType = queryParamFirst(uri, "obfs")
-            val obfsPassword = queryParamFirst(uri, "obfs-password", "obfs_password", "obfsPassword")
-
-            if (!obfsType.isNullOrEmpty()) {
-                add("obfs", JsonObject().apply {
-                    addProperty("type", obfsType)
-                    addProperty("password", obfsPassword ?: "")
+            is WireGuard -> {
+                addProperty("private_key", p.privateKey)
+                add("address", array(p.addresses.ifEmpty { listOf("10.0.0.2/32") }))
+                p.mtu?.let { addProperty("mtu", it) }
+                p.workers?.let { addProperty("workers", it) }
+                add("peers", JsonArray().apply {
+                    add(JsonObject().apply {
+                        addProperty("address", endpoint.host)
+                        addProperty("port", endpoint.port)
+                        addProperty("public_key", p.publicKey)
+                        p.preShared?.let { addProperty("pre_shared_key", it) }
+                        add("allowed_ips", array(p.allowed.ifEmpty { listOf("0.0.0.0/0", "::/0") }))
+                        p.reserved?.let { bytes -> add("reserved", JsonArray().apply { bytes.forEach(::add) }) }
+                        p.keepalive?.let { addProperty("persistent_keepalive_interval", it) }
+                    })
                 })
             }
+            is Shadowsocks -> {
+                addProperty("method", p.method)
+                addProperty("password", p.password)
+                p.network?.let { addProperty("network", it) }
+                p.udpOverTcp?.let { addProperty("udp_over_tcp", it) }
+                p.plugin?.let { addProperty("plugin", it) }
+                p.pluginOptions?.let { addProperty("plugin_opts", it) }
+            }
+            is Socks -> {
+                credentials(p.username, p.password)
+                addProperty("version", p.version)
+                p.udpOverTcp?.let { addProperty("udp_over_tcp", it) }
+            }
+            is Http -> {
+                credentials(p.username, p.password)
+                p.path?.let { addProperty("path", it) }
+                p.host?.let { add("headers", JsonObject().apply { addProperty("Host", it) }) }
+            }
+            is Masque -> error("MASQUE 需要 Xray")
         }
+        spec.extensions.singBoxMux?.let { mux ->
+            add("multiplex", JsonObject().apply {
+                addProperty("enabled", true)
+                mux.protocol?.let { addProperty("protocol", it) }
+                mux.maxConnections?.let { addProperty("max_connections", it) }
+                mux.minStreams?.let { addProperty("min_streams", it) }
+                mux.maxStreams?.let { addProperty("max_streams", it) }
+                mux.padding?.let { addProperty("padding", it) }
+            })
+        }
+        if (spec.security.kind != Security.NONE) add("tls", tls(spec))
+        spec.transport?.let { transport(it) }?.let { add("transport", it) }
     }
 
-    private fun createAnyTlsOutbound(node: Node): JsonObject {
-        val rawLink = node.getRawLinkPlain()
-        val uri = Uri.parse(rawLink)
-        val password = uri.userInfo ?: queryParamFirst(uri, "password", "pass", "token") ?: ""
-        val idleSessionCheckInterval = queryParamFirst(uri, "idle_session_check_interval")
-        val idleSessionTimeout = queryParamFirst(uri, "idle_session_timeout")
-        val minIdleSession = queryParamFirst(uri, "min_idle_session")?.toIntOrNull()
-        require(queryParamFirst(uri, "max_idle_session") == null) {
-            "当前 sing-box 不支持 AnyTLS max_idle_session，请移除此参数"
-        }
+    private fun array(values: List<String>) = JsonArray().apply { values.forEach(::add) }
 
-        return JsonObject().apply {
-            addProperty("type", "anytls")
-            addProperty("server", node.server)
-            addProperty("server_port", node.port)
-            addProperty("password", password)
-            idleSessionCheckInterval?.let { addProperty("idle_session_check_interval", it) }
-            idleSessionTimeout?.let { addProperty("idle_session_timeout", it) }
-            minIdleSession?.let { addProperty("min_idle_session", it) }
-            add("tls", createSingBoxTls(uriTlsParameters(uri), node.server))
-        }
+    private fun JsonObject.credentials(user: String?, pass: String?) {
+        user?.let { addProperty("username", it) }
+        pass?.let { addProperty("password", it) }
     }
 
-    private fun createTuicOutbound(node: Node): JsonObject {
-        val rawLink = node.getRawLinkPlain()
-        val uri = Uri.parse(rawLink)
-        val userInfo = uri.userInfo ?: ""
-        val userInfoParts = userInfo.split(":", limit = 2)
-        val uuid = uri.getQueryParameter("uuid") ?: uri.getQueryParameter("id") ?: userInfoParts.getOrNull(0) ?: ""
-        val password = uri.getQueryParameter("password")
-            ?: uri.getQueryParameter("token")
-            ?: userInfoParts.getOrNull(1)
-            ?: ""
-
-        return JsonObject().apply {
-            addProperty("type", "tuic")
-            addProperty("server", node.server)
-            addProperty("server_port", node.port)
-            addProperty("uuid", uuid)
-            if (password.isNotEmpty()) {
-                addProperty("password", password)
-            }
-            add("tls", createSingBoxTls(uriTlsParameters(uri), node.server, allowUtls = false))
-
-            queryParamFirst(uri, "congestion_control", "cc")?.let { addProperty("congestion_control", it) }
-            uri.getQueryParameter("udp_relay_mode")?.let { addProperty("udp_relay_mode", it) }
-            uri.getQueryParameter("network")?.let { addProperty("network", it) }
-            uri.getQueryParameter("heartbeat")?.let { addProperty("heartbeat", it) }
-
-            if (queryParamEnabled(uri, "zero_rtt_handshake", "0rtt", "reduce_rtt", "reduce-rtt")) {
-                addProperty("zero_rtt_handshake", true)
-            }
-            if (queryParamEnabled(uri, "udp_over_stream")) {
-                addProperty("udp_over_stream", true)
-            }
+    private fun tls(spec: NodeSpec) = JsonObject().apply {
+        val s = spec.security
+        addProperty("enabled", true)
+        addProperty("server_name", s.sni ?: spec.transport?.hosts?.firstOrNull() ?: spec.endpoint.host)
+        addProperty("insecure", s.insecure ?: false)
+        if (s.alpn.isNotEmpty()) add("alpn", array(s.alpn))
+        if (spec.protocol !is Hysteria && spec.protocol !is Hysteria2 && spec.protocol !is Tuic && spec.protocol !is Naive &&
+            (s.fingerprint != null || s.reality != null)) {
+            add("utls", JsonObject().apply {
+                addProperty("enabled", true)
+                addProperty("fingerprint", s.fingerprint ?: "chrome")
+            })
         }
-    }
-
-    private fun createNaiveOutbound(node: Node): JsonObject {
-        val rawLink = node.getRawLinkPlain()
-        val uri = Uri.parse(rawLink)
-        val userInfo = uri.userInfo ?: ""
-        val userInfoParts = userInfo.split(":", limit = 2)
-        val username = uri.getQueryParameter("username") ?: userInfoParts.getOrNull(0) ?: ""
-        val password = uri.getQueryParameter("password") ?: userInfoParts.getOrNull(1) ?: ""
-
-        return JsonObject().apply {
-            addProperty("type", "naive")
-            addProperty("server", node.server)
-            addProperty("server_port", node.port)
-            addProperty("username", username)
-            addProperty("password", password)
-            queryParamFirst(uri, "insecure_concurrency", "insecure-concurrency")?.toIntOrNull()?.let {
-                addProperty("insecure_concurrency", it)
-            }
-            queryParamFirst(uri, "quic_congestion_control", "quic-congestion-control", "qcc")?.let {
-                addProperty("quic_congestion_control", it)
-            }
-            if (queryParamEnabled(uri, "quic")) {
-                addProperty("quic", true)
-            }
-            if (queryParamEnabled(uri, "udp_over_tcp", "udp-over-tcp", "uot")) {
-                addProperty("udp_over_tcp", true)
-            }
-            add("tls", createSingBoxTls(uriTlsParameters(uri), node.server, allowUtls = false))
+        s.ca?.let { addProperty("certificate", it) }
+        if (s.publicKeyPins.isNotEmpty()) add("certificate_public_key_sha256", array(s.publicKeyPins))
+        s.minVersion?.let { addProperty("min_version", it) }
+        s.maxVersion?.let { addProperty("max_version", it) }
+        s.reality?.let {
+            add("reality", JsonObject().apply {
+                addProperty("enabled", true)
+                addProperty("public_key", it.publicKey)
+                addProperty("short_id", it.shortId.orEmpty())
+            })
         }
-    }
-
-    private fun createWireGuardOutbound(node: Node): JsonObject {
-        val uri = Uri.parse(node.getRawLinkPlain())
-        val privateKey = uri.userInfo ?: queryParamFirst(uri, "private_key", "privateKey") ?: ""
-        val publicKey = queryParamFirst(uri, "publickey", "peer_public_key", "peerPublicKey") ?: ""
-        val addresses = parseCsvParams(queryParamFirst(uri, "address", "local_address", "localAddress"))
-            .ifEmpty { listOf("10.0.0.2/32") }
-        return JsonObject().apply {
-            addProperty("type", "wireguard")
-            addProperty("private_key", privateKey)
-            add("address", JsonArray().apply { addresses.forEach(::add) })
-            queryParamFirst(uri, "mtu")?.toIntOrNull()?.let { addProperty("mtu", it) }
-            queryParamFirst(uri, "workers")?.toIntOrNull()?.let { addProperty("workers", it) }
-            add("peers", JsonArray().apply {
-                add(JsonObject().apply {
-                    addProperty("address", node.server)
-                    addProperty("port", node.port)
-                    addProperty("public_key", publicKey)
-                    queryParamFirst(uri, "presharedkey", "pre_shared_key", "preSharedKey")
-                        ?.let { addProperty("pre_shared_key", it) }
-                    add("allowed_ips", JsonArray().apply { add("0.0.0.0/0"); add("::/0") })
-                    parseWireGuardReserved(queryParamFirst(uri, "reserved"))?.let { reserved ->
-                        require(reserved.all { it in 0..255 }) { "WireGuard reserved ???????" }
-                        add("reserved", JsonArray().apply { reserved.forEach(::add) })
-                    }
-                })
+        s.ech?.let { ech ->
+            add("ech", JsonObject().apply {
+                addProperty("enabled", true)
+                ech.config?.let { add("config", array(listOf("-----BEGIN ECH CONFIGS-----") +
+                    it.chunked(64) + "-----END ECH CONFIGS-----")) }
+                ech.queryServerName?.let { addProperty("query_server_name", it) }
             })
         }
     }
 
-    private fun createShadowsocksOutbound(node: Node): JsonObject {
-        val rawLink = node.getRawLinkPlain()
-        val uri = Uri.parse(rawLink)
-        val linkContent = rawLink.removePrefix("ss://").substringBefore("#")
-        val methodPassword = parseShadowsocksMethodPassword(linkContent)
-
-        val parts = methodPassword.split(":", limit = 2)
-        val method = parts.getOrNull(0) ?: "aes-256-gcm"
-        val password = parts.getOrNull(1) ?: ""
-        val pluginSpec = uri.getQueryParameter("plugin").orEmpty().trim()
-
+    private fun transport(t: TransportOptions): JsonObject? {
+        val network = if (t.network == Network.TCP && t.header == "http") Network.HTTP else t.network
+        if (network == Network.TCP) return null
         return JsonObject().apply {
-            addProperty("type", "shadowsocks")
-            addProperty("server", node.server)
-            addProperty("server_port", node.port)
-            addProperty("method", method)
-            addProperty("password", password)
-            queryParamFirst(uri, "network")?.let { addProperty("network", it) }
-            if (queryParamEnabled(uri, "udp_over_tcp", "udp-over-tcp", "uot")) {
-                addProperty("udp_over_tcp", true)
-            }
-            if (pluginSpec.isNotEmpty()) {
-                val pluginName = pluginSpec.substringBefore(";").trim()
-                val pluginOptions = pluginSpec.substringAfter(";", "").replace("\\=", "=").trim()
-                if (pluginName.isNotEmpty()) {
-                    addProperty("plugin", pluginName)
+            addProperty("type", network.name.lowercase())
+            val path = t.path ?: "/"
+            when (network) {
+                Network.WS -> {
+                    addProperty("path", path)
+                    t.hosts.firstOrNull()?.let { add("headers", JsonObject().apply { addProperty("Host", it) }) }
+                    t.earlyData?.let { addProperty("max_early_data", it) }
+                    t.earlyHeader?.let { addProperty("early_data_header_name", it) }
                 }
-                if (pluginOptions.isNotEmpty()) {
-                    addProperty("plugin_opts", pluginOptions)
+                Network.GRPC -> {
+                    addProperty("service_name", t.service ?: t.path.orEmpty().removePrefix("/"))
+                    t.permit?.let { addProperty("permit_without_stream", it) }
                 }
+                Network.HTTP -> {
+                    addProperty("path", path)
+                    if (t.hosts.isNotEmpty()) add("host", array(t.hosts))
+                    t.method?.let { addProperty("method", it) }
+                }
+                Network.HTTPUPGRADE -> {
+                    addProperty("path", path)
+                    t.hosts.firstOrNull()?.let { addProperty("host", it) }
+                }
+                Network.QUIC -> Unit
+                else -> error("UNSUPPORTED_TRANSPORT")
             }
-        }
-    }
-
-    private fun createSocksOutbound(node: Node): JsonObject {
-        val rawLink = node.getRawLinkPlain()
-        val uri = Uri.parse(rawLink)
-        val userInfo = uri.userInfo ?: ""
-        val parts = userInfo.split(":", limit = 2)
-        val username = parts.getOrNull(0) ?: ""
-        val password = parts.getOrNull(1) ?: ""
-
-        // 检测 SOCKS 版本 (socks4:// -> 4, socks5:// 或 socks:// -> 5)
-        val version = when {
-            rawLink.startsWith("socks4a://") -> "4a"
-            rawLink.startsWith("socks4://") -> "4"
-            else -> "5"
-        }
-
-        return JsonObject().apply {
-            addProperty("type", "socks")
-            addProperty("server", node.server)
-            addProperty("server_port", node.port)
-            addProperty("version", version)
-            if (username.isNotEmpty()) {
-                addProperty("username", username)
-                addProperty("password", password)
-            }
-            if (queryParamEnabled(uri, "udp_over_tcp", "udp-over-tcp", "uot")) {
-                addProperty("udp_over_tcp", true)
-            }
-        }
-    }
-
-    private fun createHttpOutbound(node: Node): JsonObject {
-        val rawLink = node.getRawLinkPlain()
-        val uri = Uri.parse(rawLink)
-        val userInfo = uri.userInfo ?: ""
-        val parts = userInfo.split(":", limit = 2)
-        val username = parts.getOrNull(0) ?: ""
-        val password = parts.getOrNull(1) ?: ""
-        val useTls = rawLink.startsWith("https://")
-
-        return JsonObject().apply {
-            addProperty("type", "http")
-            addProperty("server", node.server)
-            addProperty("server_port", node.port)
-            if (username.isNotEmpty()) {
-                addProperty("username", username)
-                addProperty("password", password)
-            }
-            queryParamFirst(uri, "path")?.let { addProperty("path", it) }
-            queryParamFirst(uri, "host")?.let { host ->
-                add("headers", JsonObject().apply { addProperty("Host", host) })
-            }
-            if (useTls) {
-            add("tls", createSingBoxTls(uriTlsParameters(uri), node.server))
-            }
+            t.idle?.let { addProperty("idle_timeout", it.config()) }
+            t.ping?.let { addProperty("ping_timeout", it.config()) }
         }
     }
 }

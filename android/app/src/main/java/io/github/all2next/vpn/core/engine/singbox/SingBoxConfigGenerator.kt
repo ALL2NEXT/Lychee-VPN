@@ -8,7 +8,6 @@ import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.core.engine.CORE_TUN_INBOUND_TAG
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 import io.github.all2next.vpn.shared.model.Node
-import io.github.all2next.vpn.shared.model.NodeType
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.IpFamilyRoutingSettings
 import io.github.all2next.vpn.shared.model.IPv6RoutingMode
@@ -25,26 +24,6 @@ import io.github.all2next.vpn.shared.model.decodeRoutingRuleValues
 import io.github.all2next.vpn.shared.model.UrlTestTargets
 import io.github.all2next.vpn.shared.model.ExitIpTestTargets
 import io.github.all2next.vpn.core.platform.vpn.TunnelSpec
-import io.github.all2next.vpn.core.engine.singbox.checkedSingBoxTransport
-import io.github.all2next.vpn.core.engine.createSingBoxTls
-import io.github.all2next.vpn.core.engine.singbox.createTransport
-import io.github.all2next.vpn.core.engine.singbox.createVmessTransport
-import io.github.all2next.vpn.core.engine.singbox.decodeBase64Compat
-import io.github.all2next.vpn.core.engine.singbox.isSupportedTransport
-import io.github.all2next.vpn.core.engine.singbox.parseCsvParams
-import io.github.all2next.vpn.core.engine.singbox.parseHysteria2ServerPorts
-import io.github.all2next.vpn.core.engine.singbox.parseJsonBoolean
-import io.github.all2next.vpn.core.engine.singbox.parseJsonInt
-import io.github.all2next.vpn.core.engine.singbox.parseJsonString
-import io.github.all2next.vpn.core.engine.parseSubscriptionEch
-import io.github.all2next.vpn.core.engine.singbox.parseShadowsocksMethodPassword
-import io.github.all2next.vpn.core.engine.singbox.parseWireGuardReserved
-import io.github.all2next.vpn.core.engine.singbox.queryParamEnabled
-import io.github.all2next.vpn.core.engine.singbox.queryParamFirst
-import io.github.all2next.vpn.core.engine.singbox.resolveUriTransportType
-import io.github.all2next.vpn.core.engine.singbox.resolveVmessTransportType
-import io.github.all2next.vpn.core.engine.uriTlsParameters
-import android.net.Uri
 import java.io.File
 
 /**
@@ -108,7 +87,7 @@ class SingBoxConfigGenerator {
         val config = JsonObject().apply {
             // 从节点中提取唯一域名（忽略 IP 地址），以防止路由环路/DNS 死锁
             // 提取唯一域名和 IP 地址
-            val uniqueServers = nodes.map { it.server }.distinct()
+            val uniqueServers = nodes.map { it.spec.endpoint.host }.distinct()
             val (nodeIPs, nodeDomains) = uniqueServers.partition {
                 IPV4_ADDRESS.matches(it) || it.contains(":")
             }
@@ -184,7 +163,7 @@ class SingBoxConfigGenerator {
         hysteriaUpMbps: Int = AppConfig.HYSTERIA_UP_MBPS,
         hysteriaDownMbps: Int = AppConfig.HYSTERIA_DOWN_MBPS
     ): String {
-        val isDomainServer = !IPV4_ADDRESS.matches(node.server) && !node.server.contains(":")
+        val isDomainServer = !IPV4_ADDRESS.matches(node.spec.endpoint.host) && !node.spec.endpoint.host.contains(":")
         val config = JsonObject().apply {
             add("log", JsonObject().apply {
                 addProperty("level", "error")
@@ -205,7 +184,7 @@ class SingBoxConfigGenerator {
                 add("rules", JsonArray().apply {
                     if (isDomainServer) {
                         add(JsonObject().apply {
-                            add("domain", JsonArray().apply { add(node.server) })
+                            add("domain", JsonArray().apply { add(node.spec.endpoint.host) })
                             addProperty("server", "dns-local")
                         })
                     }
@@ -240,7 +219,7 @@ class SingBoxConfigGenerator {
                     })
                     if (isDomainServer) {
                         add(JsonObject().apply {
-                            add("domain", JsonArray().apply { add(node.server) })
+                            add("domain", JsonArray().apply { add(node.spec.endpoint.host) })
                             addProperty("outbound", "direct")
                         })
                     }

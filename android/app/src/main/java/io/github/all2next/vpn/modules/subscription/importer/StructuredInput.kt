@@ -1,5 +1,6 @@
 package io.github.all2next.vpn.modules.subscription.importer
 
+import io.github.all2next.vpn.shared.model.protocol.*
 import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
@@ -7,62 +8,80 @@ import com.google.gson.JsonParser
 import java.net.IDN
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
-import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.encodeUtf8
 
-/** 统一将节点连接参数编码为 URI，不依赖 YAML/JSON 解析器。 */
-internal object NodeUriEncoder {
-    fun encode(
+/** 提取结构化协议字段，分享时才编码 URI。 */
+internal object StructuredInput {
+    fun read(
         proxy: Map<String, Any?>,
-        globalFingerprint: String? = null,
-        allowNativeTransport: Boolean = false
-    ): String? {
+        globalFingerprint: String? = null
+    ): ProtocolInput? {
         val type = proxy.text("type")?.lowercase() ?: return null
         val server = proxy.text("server") ?: return null
         val port = proxy.int("port")?.takeIf { it in 1..65535 } ?: return null
+        if (proxy.value("skip-cert-verify") != null && proxy.bool("skip-cert-verify") == null) return null
+        if (proxy.value("tls") != null && proxy.bool("tls") == null) return null
         val name = proxy.text("name") ?: "$type $server:$port"
 
-        return when (type) {
-            "socks", "socks5" -> buildUri(
+        if (proxy.value("dialer-proxy", "detour") != null) return null
+        val input = when (type) {
+            "socks", "socks5" -> buildInput(
                 scheme = "socks5",
                 userInfo = credentials(proxy.text("username"), proxy.text("password")),
                 server = server,
                 port = port.toString(),
                 name = name
             )
-            "socks4", "socks4a" -> buildUri(
+            "socks4", "socks4a" -> buildInput(
                 scheme = type,
                 userInfo = credentials(proxy.text("username"), proxy.text("password")),
                 server = server,
                 port = port.toString(),
                 name = name
             )
-            "http" -> httpUri(proxy, server, port, name)
-            "ss" -> shadowsocksUri(proxy, server, port, name)
-            "vmess" -> vmessUri(proxy, server, port, name, allowNativeTransport)
-            "vless" -> vlessLikeUri("vless", proxy, server, port, name, globalFingerprint, allowNativeTransport)
-            "trojan" -> vlessLikeUri("trojan", proxy, server, port, name, globalFingerprint, allowNativeTransport)
-            "hysteria2", "hy2" -> hysteria2Uri(proxy, server, port, name)
-            "anytls" -> anyTlsUri(proxy, server, port, name)
-            "tuic" -> tuicUri(proxy, server, port, name)
-            "naive" -> naiveUri(proxy, server, port, name)
-            "wireguard", "wg" -> wireGuardUri(proxy, server, port, name)
-            "masque" -> masqueUri(proxy, server, port, name)
+            "http" -> httpInput(proxy, server, port, name)
+            "https" -> httpInput(proxy + ("tls" to true), server, port, name)
+            "ss", "shadowsocks" -> shadowsocksInput(proxy, server, port, name)
+            "vmess" -> vmessInput(proxy, server, port, name)
+            "vless" -> vlessLikeInput("vless", proxy, server, port, name, globalFingerprint)
+            "trojan" -> vlessLikeInput("trojan", proxy, server, port, name, globalFingerprint)
+            "hysteria", "hy", "hysteria2", "hy2" -> hysteriaInput(type, proxy, server, port, name)
+            "anytls" -> anyTlsInput(proxy, server, port, name)
+            "tuic" -> tuicInput(proxy, server, port, name)
+            "naive" -> naiveInput(proxy, server, port, name)
+            "wireguard", "wg" -> wireGuardInput(proxy, server, port, name)
+            "masque" -> masqueInput(proxy, server, port, name)
             else -> null
+        } ?: return null
+        val extra = mutableMapOf<String, String>()
+        if (type == "tuic") {
+            proxy.text("heartbeat-interval", "heartbeat")?.let { extra["heartbeat"] = it }
+            proxy.bool("udp-over-stream", "udp_over_stream")?.let { extra["udpOverStream"] = it.toString() }
         }
+        if (type == "naive") {
+            proxy.bool("quic")?.let { extra["quic"] = it.toString() }
+            proxy.text("insecure-concurrency", "insecure_concurrency")?.let { extra["insecure_concurrency"] = it }
+            proxy.text("quic-congestion-control", "quic_congestion_control")?.let { extra["quic_congestion_control"] = it }
+        }
+        if (type in setOf("http", "https")) {
+            proxy.text("path")?.let { extra["path"] = it }
+            proxy.text("host")?.let { extra["host"] = it }
+        }
+        return input.copy(original = Gson().toJson(proxy), query = input.query + extra,
+            username = proxy.text("username"), password = proxy.text("password"))
     }
 
-    private fun httpUri(
+    private fun httpInput(
         proxy: Map<String, Any?>,
         server: String,
         port: Int,
         name: String
-    ): String {
+    ): ProtocolInput {
         val query = linkedMapOf<String, String>()
         applyTlsQuery(query, proxy)
         proxy.text("sni", "servername")?.let { query["sni"] = it }
-        if (proxy.bool("skip-cert-verify") == true) query["allowInsecure"] = "1"
-        return buildUri(
+        proxy.bool("skip-cert-verify")?.let { query["allowInsecure"] = if (it) "1" else "0" }
+        return buildInput(
             scheme = if (proxy.bool("tls") == true) "https" else "http",
             userInfo = credentials(proxy.text("username"), proxy.text("password")),
             server = server,
@@ -72,18 +91,18 @@ internal object NodeUriEncoder {
         )
     }
 
-    private fun shadowsocksUri(
+    private fun shadowsocksInput(
         proxy: Map<String, Any?>,
         server: String,
         port: Int,
         name: String
-    ): String? {
+    ): ProtocolInput? {
         val method = when (val cipher = proxy.text("cipher") ?: return null) {
             "dummy" -> "none"
             else -> cipher
         }
         val password = proxy.text("password") ?: return null
-        val encodedCredentials = "$method:$password".encodeUtf8().base64Url().trimEnd('=')
+        val credentials = "$method:$password"
         val query = linkedMapOf<String, String>()
 
         proxy.text("plugin")?.let { plugin ->
@@ -107,9 +126,9 @@ internal object NodeUriEncoder {
         }
         if (proxy.bool("udp-over-tcp", "udp_over_tcp") == true) query["udp_over_tcp"] = "1"
 
-        return buildUri(
+        return buildInput(
             scheme = "ss",
-            encodedUserInfo = encodedCredentials,
+            userInfo = credentials,
             server = server,
             port = port.toString(),
             query = query,
@@ -117,16 +136,14 @@ internal object NodeUriEncoder {
         )
     }
 
-    private fun vmessUri(
+    private fun vmessInput(
         proxy: Map<String, Any?>,
         server: String,
         port: Int,
-        name: String,
-        allowNativeTransport: Boolean
-    ): String? {
+        name: String
+    ): ProtocolInput? {
         val uuid = proxy.text("uuid") ?: return null
         val transport = transport(proxy)
-        if (!allowNativeTransport && transport.type !in SUPPORTED_TRANSPORTS) return null
         val json = JsonObject().apply {
             addProperty("v", "2")
             addProperty("ps", name)
@@ -157,22 +174,20 @@ internal object NodeUriEncoder {
             linkedMapOf<String, String>().also { applyTlsQuery(it, proxy) }
                 .forEach { (key, value) -> addProperty(key, value) }
         }
-        return "vmess://${json.toString().encodeUtf8().base64()}"
+        return ProtocolInput.vmess(json, json.toString(), SourceFormat.CLASH)
     }
 
-    private fun vlessLikeUri(
+    private fun vlessLikeInput(
         scheme: String,
         proxy: Map<String, Any?>,
         server: String,
         port: Int,
         name: String,
-        globalFingerprint: String?,
-        allowNativeTransport: Boolean
-    ): String? {
+        globalFingerprint: String?
+    ): ProtocolInput? {
         val credential = if (scheme == "vless") proxy.text("uuid") else proxy.text("password")
         if (credential.isNullOrBlank()) return null
         val transport = transport(proxy)
-        if (!allowNativeTransport && transport.type !in SUPPORTED_TRANSPORTS) return null
         val query = linkedMapOf<String, String>()
         applyTlsQuery(query, proxy)
         val reality = proxy.map("reality-opts", "reality_opts")
@@ -189,16 +204,17 @@ internal object NodeUriEncoder {
         (proxy.text("client-fingerprint")
             ?: globalFingerprint?.takeIf { reality != null })
             ?.let { query["fp"] = it }
-        if (proxy.bool("skip-cert-verify") == true) query["allowInsecure"] = "1"
+        proxy.bool("skip-cert-verify")?.let { query["allowInsecure"] = if (it) "1" else "0" }
         (proxy.text("packet-encoding", "packet_encoding")
             ?: "xudp".takeIf { scheme == "vless" })
             ?.let { query["packetEncoding"] = it }
         reality?.text("public-key", "public_key")?.let { query["pbk"] = it }
         reality?.text("short-id", "short_id")?.let { query["sid"] = it }
+        reality?.text("spider-x", "spiderX", "spx")?.let { query["spx"] = it }
         reality?.text("key_share", "key-share", "keyShare")?.let { query["key_share"] = it }
         applyTransportQuery(query, transport)
 
-        return buildUri(
+        return buildInput(
             scheme = scheme,
             userInfo = credential,
             server = server,
@@ -208,27 +224,34 @@ internal object NodeUriEncoder {
         )
     }
 
-    private fun hysteria2Uri(
+    private fun hysteriaInput(
+        type: String,
         proxy: Map<String, Any?>,
         server: String,
         port: Int,
         name: String
-    ): String? {
-        val password = proxy.text("password", "auth", "auth-str") ?: return null
+    ): ProtocolInput? {
+        val legacy = type == "hysteria" || type == "hy"
+        val password = proxy.text("password", "auth-str", "auth_str", "auth")
+        if (!legacy && password == null) return null
         val query = linkedMapOf<String, String>()
         applyTlsQuery(query, proxy)
         proxy.text("sni", "servername")?.let { query["sni"] = it }
         proxy.stringList("alpn").takeIf { it.isNotEmpty() }?.let { query["alpn"] = it.joinToString(",") }
         proxy.text("client-fingerprint")?.let { query["fp"] = it }
-        if (proxy.bool("skip-cert-verify") == true) query["allowInsecure"] = "1"
+        proxy.bool("skip-cert-verify")?.let { query["allowInsecure"] = if (it) "1" else "0" }
+        proxy.text("auth_base64")?.let { query["authBase64"] = it }
+        proxy.text("protocol")?.let { query["protocol"] = it }
         proxy.text("obfs")?.let { query["obfs"] = it }
         proxy.text("obfs-password", "obfs_password")
             ?.let { query["obfs-password"] = it }
+        proxy.text("up", "up_mbps", "up-mbps")?.let { query["up"] = it }
+        proxy.text("down", "down_mbps", "down-mbps")?.let { query["down"] = it }
         proxy.text("hop-interval", "hop_interval")?.let { query["hopInterval"] = it }
         val ports = proxy.text("ports")?.takeIf(String::isNotBlank) ?: port.toString()
 
-        return buildUri(
-            scheme = "hysteria2",
+        return buildInput(
+            scheme = if (legacy) "hysteria" else "hysteria2",
             userInfo = password,
             server = server,
             port = ports,
@@ -237,19 +260,19 @@ internal object NodeUriEncoder {
         )
     }
 
-    private fun anyTlsUri(
+    private fun anyTlsInput(
         proxy: Map<String, Any?>,
         server: String,
         port: Int,
         name: String
-    ): String? {
+    ): ProtocolInput? {
         val password = proxy.text("password") ?: return null
         val query = linkedMapOf<String, String>()
         applyTlsQuery(query, proxy)
         proxy.text("sni", "servername")?.let { query["sni"] = it }
         proxy.stringList("alpn").takeIf { it.isNotEmpty() }?.let { query["alpn"] = it.joinToString(",") }
         proxy.text("client-fingerprint")?.let { query["fp"] = it }
-        if (proxy.bool("skip-cert-verify") == true) query["allowInsecure"] = "1"
+        proxy.bool("skip-cert-verify")?.let { query["allowInsecure"] = if (it) "1" else "0" }
         listOf(
             "idle-session-check-interval" to "idle_session_check_interval",
             "idle-session-timeout" to "idle_session_timeout",
@@ -258,15 +281,15 @@ internal object NodeUriEncoder {
         ).forEach { (clashKey, uriKey) ->
             proxy.text(clashKey, uriKey)?.let { query[uriKey] = it }
         }
-        return buildUri("anytls", password, server, port.toString(), query, name)
+        return buildInput("anytls", password, server, port.toString(), query, name)
     }
 
-    private fun tuicUri(
+    private fun tuicInput(
         proxy: Map<String, Any?>,
         server: String,
         port: Int,
         name: String
-    ): String? {
+    ): ProtocolInput? {
         val uuid = proxy.text("uuid") ?: return null
         val password = proxy.text("password", "token")
         val query = linkedMapOf<String, String>()
@@ -274,12 +297,12 @@ internal object NodeUriEncoder {
         proxy.text("sni", "servername")?.let { query["sni"] = it }
         proxy.stringList("alpn").takeIf { it.isNotEmpty() }?.let { query["alpn"] = it.joinToString(",") }
         proxy.text("client-fingerprint")?.let { query["fp"] = it }
-        if (proxy.bool("skip-cert-verify") == true) query["allowInsecure"] = "1"
+        proxy.bool("skip-cert-verify")?.let { query["allowInsecure"] = if (it) "1" else "0" }
         proxy.text("congestion-controller", "congestion_control")?.let { query["congestion_control"] = it }
         proxy.text("udp-relay-mode", "udp_relay_mode")?.let { query["udp_relay_mode"] = it }
         if (proxy.bool("reduce-rtt", "reduce_rtt") == true) query["reduce_rtt"] = "1"
 
-        return buildUri(
+        return buildInput(
             scheme = "tuic",
             userInfo = if (password.isNullOrEmpty()) uuid else "$uuid:$password",
             server = server,
@@ -289,27 +312,27 @@ internal object NodeUriEncoder {
         )
     }
 
-    private fun naiveUri(
+    private fun naiveInput(
         proxy: Map<String, Any?>,
         server: String,
         port: Int,
         name: String
-    ): String? {
+    ): ProtocolInput? {
         val username = proxy.text("username") ?: return null
         val password = proxy.text("password") ?: return null
         val query = linkedMapOf<String, String>()
         applyTlsQuery(query, proxy)
         proxy.text("sni", "servername")?.let { query["sni"] = it }
-        if (proxy.bool("skip-cert-verify") == true) query["allowInsecure"] = "1"
-        return buildUri("naive+https", "$username:$password", server, port.toString(), query, name)
+        proxy.bool("skip-cert-verify")?.let { query["allowInsecure"] = if (it) "1" else "0" }
+        return buildInput("naive+https", "$username:$password", server, port.toString(), query, name)
     }
 
-    private fun wireGuardUri(
+    private fun wireGuardInput(
         proxy: Map<String, Any?>,
         server: String,
         port: Int,
         name: String
-    ): String? {
+    ): ProtocolInput? {
         val privateKey = proxy.text("private-key", "private_key") ?: return null
         val publicKey = proxy.text("public-key", "public_key") ?: return null
         val query = linkedMapOf("publickey" to publicKey)
@@ -334,15 +357,15 @@ internal object NodeUriEncoder {
             .forEach { key -> proxy.text(key)?.let { query[key] = it } }
         proxy.text("ip")?.takeIf { it.lowercase() in setOf("quic", "dns", "stun", "sip") }
             ?.let { query["ip"] = it }
-        return buildUri("wireguard", privateKey, server, port.toString(), query, name)
+        return buildInput("wireguard", privateKey, server, port.toString(), query, name)
     }
 
-    private fun masqueUri(
+    private fun masqueInput(
         proxy: Map<String, Any?>,
         server: String,
         port: Int,
         name: String
-    ): String? {
+    ): ProtocolInput? {
         val profile = proxy.text("profile") ?: "cloudflare"
         val privateKey = proxy.text("private_key", "private-key")
         val publicKey = proxy.text("public_key", "public-key")
@@ -364,7 +387,7 @@ internal object NodeUriEncoder {
             ?.let { query["network_list"] = it.joinToString(",") }
         applyTlsQuery(query, proxy)
         proxy.text("server_name", "sni")?.let { query["sni"] = it }
-        return buildUri("masque", privateKey, server, port.toString(), query, name)
+        return buildInput("masque", privateKey, server, port.toString(), query, name)
     }
 
     private data class Transport(
@@ -456,7 +479,7 @@ internal object NodeUriEncoder {
         proxy.text("fragment_fallback_delay", "fragment-fallback-delay")
             ?.let { query["fragment_fallback_delay"] = it }
         proxy.bool("record_fragment", "record-fragment")?.let { query["record_fragment"] = it.toString() }
-        proxy.text("fingerprint")?.let { query["pinSHA256"] = it }
+        proxy.text("fingerprint", "pinSHA256", "pcs")?.let { query["pinSHA256"] = it }
         proxy.stringList("certificate-public-key-sha256", "certificate_public_key_sha256")
             .takeIf { it.isNotEmpty() }?.let { query["certificate_public_key_sha256"] = it.joinToString(",") }
         proxy.text("tls-min-version", "min-version", "min_version")?.let { query["minVersion"] = it }
@@ -473,30 +496,40 @@ internal object NodeUriEncoder {
         return if (password.isNullOrEmpty()) username else "$username:$password"
     }
 
-    private fun buildUri(
+    private fun buildInput(
         scheme: String,
         userInfo: String? = null,
         server: String,
         port: String,
         query: Map<String, String> = emptyMap(),
-        name: String,
-        encodedUserInfo: String? = null
-    ): String {
-        val host = normalizeHost(server)
-        return buildString {
-            append(scheme).append("://")
-            when {
-                encodedUserInfo != null -> append(encodedUserInfo).append('@')
-                userInfo != null -> append(encode(userInfo)).append('@')
+        name: String
+    ) = ProtocolInput(scheme, userInfo, server, port, query, name, SourceFormat.CLASH, "")
+
+    fun export(input: ProtocolInput): String = with(input) {
+        if (format == SourceFormat.URI) return original
+        if (scheme == "vmess") {
+            val payload = JsonParser.parseString(vmessPayload ?: original).asJsonObject
+            query.forEach { (key, value) ->
+                if (!payload.has(key) || payload.get(key).isJsonPrimitive && payload.get(key).asString != value) {
+                    payload.addProperty(key, value)
+                }
             }
-            append(host).append(':').append(port)
+            return "vmess://" + payload.toString().encodeUtf8().base64()
+        }
+        buildString {
+            append(scheme).append("://")
+            if (userInfo != null) {
+                append(if (scheme == "ss") userInfo.encodeUtf8().base64Url().trimEnd('=') else if (
+                    username != null && ':' in username && (scheme.startsWith("http") || scheme.startsWith("socks") || scheme.startsWith("naive"))
+                ) encode(username) + ":" + encode(password.orEmpty()) else encode(userInfo))
+                append('@')
+            }
+            append(normalizeHost(server)).append(':').append(port)
             if (query.isNotEmpty()) {
                 append('?')
-                append(query.entries.joinToString("&") { (key, value) ->
-                    "${encode(key)}=${encode(value)}"
-                })
+                append(query.entries.joinToString("&") { (key, value) -> encode(key) + "=" + encode(value) })
             }
-            append('#').append(encode(name))
+            name?.let { append('#').append(encode(it)) }
         }
     }
 
@@ -547,7 +580,7 @@ internal object NodeUriEncoder {
     private fun Map<String, Any?>.int(vararg keys: String): Int? =
         value(*keys)?.let { value ->
             when (value) {
-                is Number -> value.toInt()
+                is Number -> value.toString().toIntOrNull()
                 else -> value.scalarText()?.toIntOrNull()
             }
         }
@@ -560,27 +593,7 @@ internal object NodeUriEncoder {
     private fun Map<String, Any?>.stringList(vararg keys: String): List<String> =
         value(*keys).asStringList()
 
-    private val SUPPORTED_TRANSPORTS = setOf("tcp", "ws", "grpc", "http", "httpupgrade", "quic")
 
-    fun addParameters(uri: String, parameters: Map<String, String>): String {
-        if (parameters.isEmpty()) return uri
-        if (uri.startsWith("vmess://")) {
-            val payload = JsonParser.parseString(uri.removePrefix("vmess://").decodeBase64()!!.utf8()).asJsonObject
-            parameters.forEach { (key, value) ->
-                val vmessKey = when (key) {
-                    "headerType" -> "type"
-                    "quicSecurity" -> "host"
-                    "key" -> "path"
-                    else -> key
-                }
-                payload.addProperty(vmessKey, value)
-            }
-            return "vmess://" + payload.toString().encodeUtf8().base64()
-        }
-        val base = uri.substringBefore('#')
-        val query = parameters.entries.joinToString("&") { (key, value) ->
-            URLEncoder.encode(key, "UTF-8") + "=" + URLEncoder.encode(value, "UTF-8")
-        }
-        return base + (if ('?' in base) '&' else '?') + query + "#" + uri.substringAfter('#', "")
-    }
+    fun addParameters(input: ProtocolInput, parameters: Map<String, String>): ProtocolInput =
+        input.copy(query = input.query + parameters)
 }

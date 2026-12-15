@@ -119,11 +119,11 @@ internal class ConnectionLifecycle(private val scope: CoroutineScope) {
         }
     }
 
-    fun stopService(id: Long, problem: ConnectionProblem? = null) {
-        if (id == serviceRequest && vpnState.value != VpnState.DISCONNECTING) stopServiceOrRestore(problem)
+    fun stopService(id: Long, problem: ConnectionProblem? = null, detail: String? = null) {
+        if (id == serviceRequest && vpnState.value != VpnState.DISCONNECTING) stopServiceOrRestore(problem, detail)
     }
 
-    private fun stopServiceOrRestore(problem: ConnectionProblem?) {
+    private fun stopServiceOrRestore(problem: ConnectionProblem?, detail: String? = null) {
         val running = serviceRequest
         if (running == null) {
             restoreState(problem)
@@ -131,7 +131,7 @@ internal class ConnectionLifecycle(private val scope: CoroutineScope) {
         }
         clearDeadline()
         pendingNode = null
-        if (problem != null) report(problem)
+        if (problem != null) report(problem, detail)
         _vpnState.value = VpnState.DISCONNECTING
         _serviceStop.value = running
     }
@@ -150,8 +150,8 @@ internal class ConnectionLifecycle(private val scope: CoroutineScope) {
         return true
     }
 
-    fun report(problem: ConnectionProblem) {
-        _feedback.value = ConnectionFeedback(revision, problem)
+    fun report(problem: ConnectionProblem, detail: String? = null) {
+        _feedback.value = ConnectionFeedback(revision, problem, detail)
     }
 
     fun dismiss(feedback: ConnectionFeedback) {

@@ -1,3 +1,9 @@
+## 4.14.0 - Android 结构化协议配置与双核心适配
+
+- URI、Clash YAML、sing-box 与 Xray JSON 直接导入结构化节点，使用加密数据库保存版本化配置，并迁移历史节点。
+- VPN、测速和预检共用协议校验与出站适配。自动模式可在配置校验失败时改试兼容核心，手动选择保持固定，异常备用节点独立隔离。
+- 完善 AnyTLS 时长、Hysteria2 跳端口与带宽、Shadowsocks 2022、Reality 和 XHTTP 参数处理，新增 sing-box Hysteria 1 支持。
+
 ## 4.13.2 - Android 移除 Frida 检测
 
 - 移除 Frida 检测及其构建开关。客户端不再执行该模块中的进程与线程跟踪检查、原生代码完整性检查，也不再上报这些检查的结果。

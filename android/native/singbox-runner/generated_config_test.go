@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -31,6 +32,10 @@ func TestKotlinConfigurationFixtures(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range files {
+		// Naive 依赖 Android 构建中提供的运行库。
+		if runtime.GOOS != "android" && filepath.Base(path) == "extra-naive-android.json" {
+			continue
+		}
 		path, err := filepath.Abs(path)
 		if err != nil {
 			t.Fatal(err)

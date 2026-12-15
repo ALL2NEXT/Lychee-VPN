@@ -222,13 +222,13 @@ internal object XrayVpnConfig {
                 add("domain", strings(*ExitIpTestTargets.hosts.map { "full:$it" }.toTypedArray()))
             })
             rules.add(rule("direct").apply {
-                add("domain", strings(*outboundNodes.map { "full:${it.server}" }.distinct().toTypedArray()))
+                add("domain", strings(*outboundNodes.map { "full:${it.spec.endpoint.host}" }.distinct().toTypedArray()))
             })
             rules.add(rule("direct").apply {
                 add("ip", strings("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8",
                     "169.254.0.0/16", "::1/128", "fc00::/7", "fe80::/10"))
             })
-            val localDomains = strings(*outboundNodes.map { "full:${it.server}" }.distinct().toTypedArray())
+            val localDomains = strings(*outboundNodes.map { "full:${it.spec.endpoint.host}" }.distinct().toTypedArray())
             if (routingInboundTags.isNotEmpty()) {
                 fun scopedRoutingRule(outbound: String) = rule(outbound).apply {
                     add("inboundTag", strings(*routingInboundTags.toTypedArray()))

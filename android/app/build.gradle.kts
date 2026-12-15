@@ -112,6 +112,14 @@ val singBoxSourceDir = rootProject.file("../core/sing-box")
 val singBoxRunnerDir = rootProject.file("native/singbox-runner")
 val coreTunFdDir = rootProject.file("native/tunfd")
 val generatedSingBoxJniDir = layout.buildDirectory.dir("generated/singbox/jniLibs")
+val singBoxBuildTags = listOf(
+    "with_gvisor", "with_quic", "with_wireguard", "with_utls",
+    "with_naive_outbound", "with_clash_api", "with_conntrack",
+    "badlinkname", "tfogo_checklinkname0", "with_tailscale",
+    "ts_omit_logtail", "ts_omit_ssh", "ts_omit_drive", "ts_omit_taildrop",
+    "ts_omit_webclient", "ts_omit_doctor", "ts_omit_capture", "ts_omit_kube",
+    "ts_omit_aws", "ts_omit_synology", "ts_omit_bird"
+).joinToString(",")
 val singBoxCoreVersion = "1.14.8"
 val xraySourceDir = rootProject.file("../core/xray-core")
 val xrayRunnerDir = rootProject.file("native/xray-runner")
@@ -183,6 +191,7 @@ val buildSingBoxCore = tasks.register<NativeBinaryBuildTask>("buildSingBoxCore")
     })
     inputs.files(fileTree(singBoxRunnerDir) { exclude("*.exe") })
     inputs.files(fileTree(coreTunFdDir))
+    inputs.property("tags", singBoxBuildTags)
     inputs.property("version", singBoxCoreVersion)
     inputs.property("ndkVersion", singBoxNdkVersion)
     inputs.property("androidApi", 24)
@@ -224,14 +233,6 @@ val buildSingBoxCore = tasks.register<NativeBinaryBuildTask>("buildSingBoxCore")
             SingBoxAbi("armeabi-v7a", "arm", "armv7a-linux-androideabi", "7"),
             SingBoxAbi("arm64-v8a", "arm64", "aarch64-linux-android")
         ).filter { it.androidAbi in targetAbis }
-        val tags = listOf(
-            "with_gvisor", "with_quic", "with_wireguard", "with_utls",
-            "with_naive_outbound", "with_clash_api", "with_conntrack",
-            "badlinkname", "tfogo_checklinkname0", "with_tailscale",
-            "ts_omit_logtail", "ts_omit_ssh", "ts_omit_drive", "ts_omit_taildrop",
-            "ts_omit_webclient", "ts_omit_doctor", "ts_omit_capture", "ts_omit_kube",
-            "ts_omit_aws", "ts_omit_synology", "ts_omit_bird"
-        ).joinToString(",")
         abis.forEach { abi ->
             val output = generatedSingBoxJniDir.get().file("${abi.androidAbi}/libsingbox.so").asFile
             output.parentFile.mkdirs()
@@ -249,7 +250,7 @@ val buildSingBoxCore = tasks.register<NativeBinaryBuildTask>("buildSingBoxCore")
                     "build",
                     "-trimpath",
                     "-buildvcs=false",
-                    "-tags", tags,
+                    "-tags", singBoxBuildTags,
                     "-buildmode=pie",
                     "-ldflags=-X github.com/sagernet/sing-box/constant.Version=$singBoxCoreVersion -X internal/godebug.defaultGODEBUG=multipathtcp=0 -s -w -buildid= -checklinkname=0",
                     "-o", output.absolutePath,
@@ -452,6 +453,7 @@ extensions.configure<ApplicationExtension> {
         versionName = clientVersionName
         resValue("string", "app_name", quotedBrandingValue(appDisplayName))
         buildConfigField("String", "BRAND_NAME", quotedBrandingValue(brandName))
+        buildConfigField("String", "SING_BOX_BUILD_TAGS", "\"$singBoxBuildTags\"")
         buildConfigField("String", "SING_BOX_CORE_VERSION", "\"$singBoxCoreVersion\"")
         buildConfigField("String", "XRAY_CORE_VERSION", "\"$xrayCoreVersion\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

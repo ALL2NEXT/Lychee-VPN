@@ -13,4 +13,6 @@ internal enum class ConnectionProblem(val message: String) {
     UNKNOWN("连接操作失败，请重试")
 }
 
-internal data class ConnectionFeedback(val requestId: Long, val problem: ConnectionProblem)
+internal data class ConnectionFeedback(val requestId: Long, val problem: ConnectionProblem, val detail: String? = null) {
+    val message: String get() = detail?.let { problem.message + "\n" + it } ?: problem.message
+}

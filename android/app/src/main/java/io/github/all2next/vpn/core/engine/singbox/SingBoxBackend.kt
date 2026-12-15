@@ -1,14 +1,14 @@
 package io.github.all2next.vpn.core.engine.singbox
 
 import android.content.Context
-import android.util.Log
+import io.github.all2next.vpn.core.engine.ConfigFailure
 import org.json.JSONObject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import io.github.all2next.vpn.core.engine.CoreBackend
 import io.github.all2next.vpn.core.engine.CoreCapabilities
-import io.github.all2next.vpn.core.engine.CoreCompatibility
+import io.github.all2next.vpn.core.engine.generateChecked
 import io.github.all2next.vpn.core.engine.CoreRequest
 import io.github.all2next.vpn.core.engine.CoreSession
 import io.github.all2next.vpn.core.engine.PreparedCore
@@ -31,13 +31,9 @@ internal class SingBoxBackend : CoreBackend {
         NodeType.entries.filterNot { it == NodeType.UNKNOWN || it == NodeType.MASQUE }.toSet()
     )
 
-    override fun supports(node: io.github.all2next.vpn.shared.model.Node): Boolean =
-        node.type in capabilities.protocols &&
-            !CoreCompatibility.requiresXray(node) &&
-            !CoreCompatibility.hasUnsupportedSpecialFeatures(node)
-
     override suspend fun prepare(context: Context, request: CoreRequest): PreparedCore = withContext(Dispatchers.IO) {
-        val config = SingBoxConfigGenerator().let { generator ->
+        val config = generateChecked(id) {
+            val generator = SingBoxConfigGenerator()
             if (request.isVpn) {
                 RuleManager.ensureRuleSets(context)
                 val settings = request.settings!!
@@ -81,14 +77,14 @@ internal class SingBoxBackend : CoreBackend {
             .start(prepared.config, tunProvider, prepared.coreTun)
     }
 
-    private fun validate(context: Context, config: String) {
+    override fun validate(context: Context, config: String) {
         val file = File(context.cacheDir, "sing-box-check-${UUID.randomUUID()}.json")
         val outputFile = File(context.cacheDir, "sing-box-check-${UUID.randomUUID()}.log")
         var captured: CapturedProcess? = null
         try {
             file.writeText(config, Charsets.UTF_8)
             val executable = File(context.applicationInfo.nativeLibraryDir, "libsingbox.so")
-            check(executable.isFile) { "未找到 sing-box 原生运行器" }
+            if (!executable.isFile) throw ConfigFailure(id, "CORE_UNAVAILABLE", "not found")
             val checking = ProcessBuilder(
                 executable.absolutePath,
                 "--check",
@@ -112,8 +108,7 @@ internal class SingBoxBackend : CoreBackend {
                         JSONObject(line).optString("message").takeIf(String::isNotBlank)
                     }.getOrNull()
                 }.firstOrNull() ?: output.takeLast(2000).ifBlank { "<no runner output>" }
-                Log.e(TAG, "sing-box config validation failed: finished=$finished exit=$exitCode output=$detail")
-                error("sing-box 配置校验失败：${detail.take(240)}")
+                throw ConfigFailure(id, "CONFIG_VALIDATION_FAILED", if (finished) detail else "timeout")
             }
         } finally {
             try {
@@ -130,9 +125,5 @@ internal class SingBoxBackend : CoreBackend {
                 outputFile.delete()
             }
         }
-    }
-
-    private companion object {
-        const val TAG = "SingBoxBackend"
     }
 }

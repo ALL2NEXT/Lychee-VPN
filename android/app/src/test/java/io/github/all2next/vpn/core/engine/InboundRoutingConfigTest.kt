@@ -28,7 +28,7 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], manifest = Config.NONE, application = Application::class)
 class InboundRoutingConfigTest {
-    private val node = Node("sample", "sample", NodeType.SOCKS, "127.0.0.1", 34567, "")
+    private val node = Node("sample", "sample", NodeType.SOCKS, "127.0.0.1", 34567, "socks://127.0.0.1:34567")
     private val routing = SmartRoutingSettings(listOf(
         SmartRoutingSettings.custom("Legacy domain", SmartRoutingRuleType.DOMESTIC_DOMAIN,
             SmartRoutingRuleAction.DIRECT, listOf("unused.example")),

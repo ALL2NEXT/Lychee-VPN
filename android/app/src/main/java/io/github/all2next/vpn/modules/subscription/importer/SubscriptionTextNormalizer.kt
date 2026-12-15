@@ -16,7 +16,7 @@ internal object SubscriptionTextNormalizer {
     private val yamlList = Regex("""-\s+(?:[A-Za-z_][A-Za-z0-9_-]*\s*:.*|\{.*)""")
     private val yamlMarker = Regex("""(?m)^(?:-\s+)?[A-Za-z_][A-Za-z0-9_-]*\s*:(?:\s|$)|^-\s+\{""")
     private val uri = Regex(
-        """(?i)(?:vless|vmess|trojan|hysteria2|hy2|anytls|tuic|naive(?:\+https)?|wireguard|masque|ss|socks(?:4a|4|5)?|https?)\\?://[^\s<>"\x60]+"""
+        """(?i)(?:vless|vmess|trojan|hysteria2?|hy2?|wg|anytls|tuic|naive(?:\+https)?|wireguard|masque|ss|socks(?:4a|4|5)?|https?)\\?://[^\s<>"\x60]+"""
     )
     private const val CODE_FENCE = "\u0060\u0060\u0060"
     private val markdownLink = Regex("""\[[^]]*]\(([^)\s]+)\)""")
@@ -191,7 +191,10 @@ internal object SubscriptionTextNormalizer {
     private fun decode(value: String): String? {
         val compact = value.removePrefix("base64:").filterNot(Char::isWhitespace)
         if (!isEncodedCandidate(compact)) return null
-        val bytes = compact.decodeBase64()?.toByteArray() ?: return null
+        val decoded = compact.decodeBase64()?.toByteArray() ?: return null
+        val bytes = if (decoded.size >= 2 && decoded[0] == 0x1f.toByte() && decoded[1] == 0x8b.toByte()) {
+            runCatching { inflate(decoded.inputStream()) }.getOrNull() ?: return null
+        } else decoded
         val text = runCatching {
             Charsets.UTF_8.newDecoder()
                 .onMalformedInput(CodingErrorAction.REPORT)
@@ -203,6 +206,18 @@ internal object SubscriptionTextNormalizer {
             }
         ) return null
         return text
+    }
+
+    fun inflate(input: java.io.InputStream): ByteArray = java.util.zip.GZIPInputStream(input).use { gzip ->
+        val result = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+            val count = gzip.read(buffer)
+            if (count < 0) break
+            require(result.size() + count <= 8 * 1024 * 1024) { "IMPORT_ERROR: gzip" }
+            result.write(buffer, 0, count)
+        }
+        result.toByteArray()
     }
 
     private class JsonBalance {

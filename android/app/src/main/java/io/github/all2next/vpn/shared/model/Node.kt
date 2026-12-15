@@ -1,8 +1,9 @@
 package io.github.all2next.vpn.shared.model
 
+import io.github.all2next.vpn.shared.model.protocol.*
 import io.github.all2next.vpn.shared.util.CountryCodeResolver
 
-/** Shared node configuration and observed statistics used by the client and proxy engines. */
+/** Business identity and measurements. Protocol configuration is read through spec. */
 data class Node(
     val id: String,                       // 唯一标识 (MD5 of rawLink)
     val name: String,                     // 节点名称
@@ -25,8 +26,19 @@ data class Node(
     val uploadMbps: Float = 0f,           // 上传带宽(Mbps)
     val autoTestStatus: String = "",      // 自动化测试状态
     val autoTestedAt: Long = 0,           // 自动化测试时间戳
-    val source: NodeSource = NodeSource.SUBSCRIPTION
+    val source: NodeSource = NodeSource.SUBSCRIPTION,
+    val nodeSpecJson: String? = null
 ) {
+    // Room stores the schema inside the encrypted JSON column. Only legacy rows lack it.
+    @delegate:Transient
+    internal val spec: NodeSpec by lazy {
+        val decoded = nodeSpecJson?.let(NodeSpecCodec::decode) ?: ProtocolInput.uri(rawLink).normalize()
+        require(decoded.type == type) { "INVALID_PARAMETER: protocol" }
+        decoded
+    }
+
+    override fun toString() = "Node(type=$type)"
+
     /**
      * 读取原始节点链接。
      */

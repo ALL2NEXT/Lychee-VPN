@@ -45,5 +45,6 @@ internal data class SubscriptionUserInfo(
 internal data class ParsedSubscription(
     val nodes: List<Node>,
     val userInfo: SubscriptionUserInfo? = null,
-    val name: String? = null
+    val name: String? = null,
+    val issues: List<io.github.all2next.vpn.shared.model.protocol.ConfigIssue> = emptyList()
 )

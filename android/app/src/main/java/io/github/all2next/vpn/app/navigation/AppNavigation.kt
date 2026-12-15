@@ -266,7 +266,7 @@ internal fun AppNavigation(
                                 else -> "重试"
                             }
                             val result = connectionSnackbar.showSnackbar(
-                                message = feedback.problem.message,
+                                message = feedback.message,
                                 actionLabel = action,
                                 duration = if (action == null) SnackbarDuration.Short else SnackbarDuration.Long
                             )

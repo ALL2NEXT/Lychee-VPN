@@ -117,6 +117,7 @@ private fun NodeType.settingsIcon(): ImageVector = when (this) {
     NodeType.TROJAN,
     NodeType.ANYTLS -> Icons.Outlined.VpnKey
 
+    NodeType.HYSTERIA,
     NodeType.HYSTERIA2,
     NodeType.TUIC -> Icons.Outlined.FlashOn
 
@@ -135,6 +136,7 @@ private fun NodeType.displayName(): String = when (this) {
     NodeType.VLESS -> "VLESS"
     NodeType.VMESS -> "VMess"
     NodeType.TROJAN -> "Trojan"
+    NodeType.HYSTERIA -> "Hysteria"
     NodeType.HYSTERIA2 -> "Hysteria2"
     NodeType.ANYTLS -> "AnyTLS"
     NodeType.TUIC -> "TUIC"

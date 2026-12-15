@@ -1,13 +1,12 @@
 package io.github.all2next.vpn.core.engine.singbox
 
+import io.github.all2next.vpn.shared.model.protocol.*
 import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
-import io.github.all2next.vpn.core.engine.singbox.normalizeTransportType
-import io.github.all2next.vpn.core.engine.singbox.parseHysteria2ServerPorts
 import io.github.all2next.vpn.shared.model.DnsSettings
 import io.github.all2next.vpn.shared.model.IPv6RoutingMode
 import io.github.all2next.vpn.shared.model.Node
@@ -17,29 +16,25 @@ import io.github.all2next.vpn.shared.model.ProxyMode
 class SingBoxConfigParsingTest {
     @Test
     fun normalizesKnownTransportAliases() {
-        assertEquals("ws", normalizeTransportType("websocket"))
-        assertEquals("grpc", normalizeTransportType("gun"))
-        assertEquals("httpupgrade", normalizeTransportType("http-upgrade"))
-        assertEquals("unsupported", normalizeTransportType("xhttp"))
+        fun network(name: String) = Parameters(mapOf("type" to name)).transport(false).network
+        assertEquals(Network.WS, network("websocket"))
+        assertEquals(Network.GRPC, network("gun"))
+        assertEquals(Network.HTTPUPGRADE, network("http-upgrade"))
+        assertEquals(Network.XHTTP, network("xhttp"))
     }
 
     @Test
     fun parsesHysteriaPortRangesWithoutChangingSinglePorts() {
-        assertEquals(
-            listOf("443", "1000:2000"),
-            parseHysteria2ServerPorts("hysteria2://secret@example.com:443,1000-2000?sni=x")
-        )
+        val spec = ProtocolInput.uri("hysteria2://secret@example.com:443,1000-2000?sni=x").normalize()
+        assertEquals(listOf("443", "1000-2000"), (spec.protocol as ProtocolOptions.Hysteria2).ports)
     }
 
     @Test
     fun parsesTypedJsonValuesSafely() {
-        val json = JsonParser.parseString(
-            """{"enabled":"yes","count":"7","invalid":{}}"""
-        ).asJsonObject
-
-        assertEquals(true, parseJsonBoolean(json.get("enabled")))
-        assertEquals(7, parseJsonInt(json.get("count")))
-        assertNull(parseJsonString(json.get("invalid")))
+        val params = Parameters(JsonParser.parseString("""{"enabled":"yes","count":"7"}""").asJsonObject.fields())
+        assertEquals(true, params.bool("enabled"))
+        assertEquals(7, params.int("count"))
+        assertNull(params.int("missing"))
     }
 
     @Test

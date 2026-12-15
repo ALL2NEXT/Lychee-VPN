@@ -1,5 +1,7 @@
 package io.github.all2next.vpn.core.engine
 
+import io.github.all2next.vpn.shared.model.protocol.*
+import io.github.all2next.vpn.modules.subscription.importer.toStandardUris
 import android.app.Application
 import android.net.Uri
 import com.google.gson.JsonParser
@@ -13,10 +15,6 @@ import io.github.all2next.vpn.shared.model.SmartRoutingRuleAction
 import io.github.all2next.vpn.shared.model.SmartRoutingRuleType
 import io.github.all2next.vpn.shared.model.SmartRoutingSettings
 import io.github.all2next.vpn.modules.subscription.SubscriptionParser
-import io.github.all2next.vpn.core.engine.normalizeEchConfig
-import io.github.all2next.vpn.core.engine.singbox.parseShadowsocksMethodPassword
-import io.github.all2next.vpn.core.engine.parseSubscriptionEch
-import io.github.all2next.vpn.core.engine.uriTlsParameters
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -141,8 +139,8 @@ class SingBoxGeneratedConfigTest {
 
     @Test
     fun literalBase64PlusIsPreservedAndPemIsAccepted() {
-        val parameters = uriTlsParameters(Uri.parse("vless://$uuid@edge.example.com:443?ech=$echConfig"))
-        assertEquals(echConfig, parseSubscriptionEch(parameters)!!.config)
+        val parameters = ProtocolInput.uri("vless://$uuid@edge.example.com:443?ech=$echConfig").query
+        assertEquals(echConfig, Parameters(parameters).ech()!!.config)
         val pem = "-----BEGIN ECH CONFIGS-----\n$echConfig\n-----END ECH CONFIGS-----"
         assertEquals(echConfig, normalizeEchConfig(pem))
     }
@@ -170,9 +168,9 @@ class SingBoxGeneratedConfigTest {
     @Test
     fun shadowsocksPlainAndLegacyCredentialsPreservePasswordDelimiters() {
         val credentials = "aes-256-gcm:secret@with:delimiter"
-        assertEquals(credentials, parseShadowsocksMethodPassword("${Uri.encode(credentials)}@ss.example.com:8388"))
+        assertEquals(credentials, ProtocolInput.uri("ss://${Uri.encode(credentials)}@ss.example.com:8388").userInfo)
         val legacy = java.util.Base64.getEncoder().encodeToString("$credentials@ss.example.com:8388".toByteArray())
-        assertEquals(credentials, parseShadowsocksMethodPassword(legacy))
+        assertEquals(credentials, ProtocolInput.uri("ss://" + legacy).userInfo)
     }
 
     @Test
@@ -264,6 +262,7 @@ class SingBoxGeneratedConfigTest {
         listOf(
             "trojan" to "trojan://secret@edge.example.com:443?type=grpc&serviceName=tunnel",
             "vless" to "vless://$uuid@edge.example.com:443?security=tls&type=httpupgrade&path=%2Ftunnel",
+            "hysteria" to "hysteria://edge.example:443?auth=test&upmbps=10&downmbps=50",
             "anytls" to "anytls://secret@edge.example.com:443?idle_session_timeout=30s&echEnabled=true",
             "socks" to "socks5://user:pass%3Aword@edge.example.com:1080",
             "https" to "https://user:pass%3Aword@edge.example.com:443?echEnabled=true"

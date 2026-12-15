@@ -1,6 +1,10 @@
 package io.github.all2next.vpn.core.engine.xray
 
-import android.net.Uri
+import io.github.all2next.vpn.shared.model.protocol.*
+import io.github.all2next.vpn.shared.model.protocol.ProtocolOptions.*
+import io.github.all2next.vpn.core.engine.CoreCompatibility
+import io.github.all2next.vpn.shared.model.ProxyCore
+import io.github.all2next.vpn.shared.model.DnsSettings
 import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
@@ -12,19 +16,6 @@ import io.github.all2next.vpn.shared.model.NodeType
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
 import io.github.all2next.vpn.core.platform.vpn.TunnelSpec
-import io.github.all2next.vpn.core.engine.applyXrayEch
-import io.github.all2next.vpn.core.engine.singbox.decodeBase64Compat
-import io.github.all2next.vpn.core.engine.singbox.parseCsvParams
-import io.github.all2next.vpn.core.engine.singbox.parseJsonBoolean
-import io.github.all2next.vpn.core.engine.singbox.parseJsonInt
-import io.github.all2next.vpn.core.engine.singbox.parseJsonString
-import io.github.all2next.vpn.core.engine.singbox.parseJsonStringList
-import io.github.all2next.vpn.core.engine.singbox.parseShadowsocksMethodPassword
-import io.github.all2next.vpn.core.engine.parseSubscriptionEch
-import io.github.all2next.vpn.core.engine.singbox.parseWireGuardReserved
-import io.github.all2next.vpn.core.engine.singbox.queryParamEnabled
-import io.github.all2next.vpn.core.engine.singbox.queryParamFirst
-import io.github.all2next.vpn.core.engine.uriTlsParameters
 
 /** Builds a single-node native Xray configuration with a local probe/API entry. */
 class XrayConfigGenerator {
@@ -50,7 +41,7 @@ class XrayConfigGenerator {
         lanInbound: LanInboundSettings = LanInboundSettings(),
         coreTun: TunnelSpec? = null
     ): String {
-        require(node.type in XRAY_SUPPORTED_TYPES) { "Unsupported Xray protocol" }
+        CoreCompatibility.requireSupported(node.spec, ProxyCore.XRAY)
         return gson.toJson(JsonObject().apply {
             add("log", JsonObject().apply { addProperty("loglevel", "warning") })
             add("inbounds", JsonArray().apply {
@@ -68,7 +59,7 @@ class XrayConfigGenerator {
                 })
             }
             add("outbounds", JsonArray().apply {
-                add(createNodeOutbound(node, "proxy", hysteriaUpMbps, hysteriaDownMbps))
+                add(createNodeOutbound(node.spec, "proxy", hysteriaUpMbps, hysteriaDownMbps))
                 add(JsonObject().apply {
                     addProperty("protocol", "freedom")
                     addProperty("tag", DIRECT_TAG)
@@ -146,179 +137,89 @@ class XrayConfigGenerator {
         })
     }
 
-    private fun createNodeOutbound(
-        node: Node,
-        tag: String,
-        hysteriaUpMbps: Int,
-        hysteriaDownMbps: Int
-    ): JsonObject = when (node.type) {
-        NodeType.VLESS -> createVlessOutbound(node, tag)
-        NodeType.VMESS -> createVmessOutbound(node, tag)
-        NodeType.TROJAN -> createTrojanOutbound(node, tag)
-        NodeType.HYSTERIA2 -> createHysteria2Outbound(
-            node,
-            tag,
-            hysteriaUpMbps,
-            hysteriaDownMbps
-        )
-        NodeType.WIREGUARD -> createWireGuardOutbound(node, tag)
-        NodeType.MASQUE -> createMasqueOutbound(node, tag)
-        NodeType.SHADOWSOCKS -> createShadowsocksOutbound(node, tag)
-        NodeType.SOCKS -> createSocksOutbound(node, tag)
-        NodeType.HTTP -> createHttpOutbound(node, tag)
-        else -> error("Xray 不支持 ${node.type.protocol} 协议")
-    }
+    private fun createNodeOutbound(spec: NodeSpec, tag: String, up: Int, down: Int): JsonObject {
+        val p = spec.protocol
+        if (p is Hysteria2) return hysteria(spec, p, tag, p.upMbps ?: up, p.downMbps ?: down)
+        if (p is WireGuard) return wireGuard(spec, p, tag)
+        if (p is Masque) return masque(spec, p, tag)
 
-    private fun createVlessOutbound(node: Node, tag: String): JsonObject {
-        val uri = Uri.parse(node.getRawLinkPlain())
-        return JsonObject().apply {
-            addProperty("protocol", "vless")
-            addProperty("tag", tag)
-            add("settings", JsonObject().apply {
-                add("vnext", JsonArray().apply {
-                    add(JsonObject().apply {
-                        addProperty("address", node.server)
-                        addProperty("port", node.port)
-                        add("users", JsonArray().apply {
-                            add(JsonObject().apply {
-                                addProperty("id", uri.userInfo.orEmpty())
-                                addProperty("encryption", queryParamFirst(uri, "encryption") ?: "none")
-                                queryParamFirst(uri, "flow")?.let { addProperty("flow", it) }
-                            })
-                        })
-                    })
-                })
-            })
-            add("streamSettings", createUriStreamSettings(uri, node.server))
-            add("mux", JsonObject().apply { addProperty("enabled", false) })
+        val server = JsonObject().apply {
+            addProperty("address", spec.endpoint.host)
+            addProperty("port", spec.endpoint.port)
         }
-    }
-
-    private fun createVmessOutbound(node: Node, tag: String): JsonObject {
-        val payload = node.getRawLinkPlain().removePrefix("vmess://")
-        val vmess = gson.fromJson(decodeBase64Compat(payload), JsonObject::class.java)
-        val address = parseJsonString(vmess.get("add")) ?: node.server
-        val port = parseJsonInt(vmess.get("port")) ?: node.port
-        val security = parseJsonString(vmess.get("scy"))
-            ?: parseJsonString(vmess.get("security"))
-            ?: "auto"
-        return JsonObject().apply {
-            addProperty("protocol", "vmess")
-            addProperty("tag", tag)
-            add("settings", JsonObject().apply {
-                add("vnext", JsonArray().apply {
-                    add(JsonObject().apply {
-                        addProperty("address", address)
-                        addProperty("port", port)
-                        add("users", JsonArray().apply {
-                            add(JsonObject().apply {
-                                addProperty("id", parseJsonString(vmess.get("id")).orEmpty())
-                                addProperty("alterId", parseJsonInt(vmess.get("aid")) ?: 0)
-                                addProperty("security", security)
-                            })
-                        })
-                    })
-                })
-            })
-            add("streamSettings", createVmessStreamSettings(vmess, address))
-            add("mux", JsonObject().apply { addProperty("enabled", false) })
+        val settings = JsonObject()
+        when (p) {
+            is Vless, is Vmess -> {
+                val user = JsonObject().apply {
+                    if (p is Vless) {
+                        addProperty("id", p.uuid)
+                        addProperty("encryption", p.encryption ?: "none")
+                        p.flow?.let { addProperty("flow", it) }
+                    } else if (p is Vmess) {
+                        addProperty("id", p.uuid)
+                        addProperty("alterId", p.alterId ?: 0)
+                        addProperty("security", p.cipher ?: "auto")
+                    }
+                }
+                server.add("users", JsonArray().apply { add(user) })
+                settings.add("vnext", JsonArray().apply { add(server) })
+            }
+            is Trojan, is Shadowsocks -> {
+                if (p is Trojan) {
+                    server.addProperty("password", p.password)
+                    p.flow?.let { server.addProperty("flow", it) }
+                } else if (p is Shadowsocks) {
+                    server.addProperty("method", p.method)
+                    server.addProperty("password", p.password)
+                }
+                settings.add("servers", JsonArray().apply { add(server) })
+            }
+            is Socks -> server.credentials(p.username, p.password)
+            is Http -> server.credentials(p.username, p.password)
+            else -> error("UNSUPPORTED_PROTOCOL")
         }
-    }
-
-    private fun createTrojanOutbound(node: Node, tag: String): JsonObject {
-        val uri = Uri.parse(node.getRawLinkPlain())
         return JsonObject().apply {
-            addProperty("protocol", "trojan")
+            addProperty("protocol", if (p is Shadowsocks) "shadowsocks" else spec.type.protocol)
             addProperty("tag", tag)
-            add("settings", JsonObject().apply {
-                add("servers", JsonArray().apply {
-                    add(JsonObject().apply {
-                        addProperty("address", node.server)
-                        addProperty("port", node.port)
-                        addProperty("password", uri.userInfo.orEmpty())
-                        queryParamFirst(uri, "flow")?.let { addProperty("flow", it) }
-                    })
-                })
-            })
-            add("streamSettings", createUriStreamSettings(uri, node.server, tlsByDefault = true))
-            add("mux", JsonObject().apply { addProperty("enabled", false) })
-        }
-    }
-
-    private fun createShadowsocksOutbound(node: Node, tag: String): JsonObject {
-        val rawLink = node.getRawLinkPlain()
-        val uri = Uri.parse(rawLink)
-        require(uri.getQueryParameter("plugin").isNullOrBlank()) {
-            "Xray 不支持 Shadowsocks SIP003 插件节点"
-        }
-        val methodPassword = parseShadowsocksMethodPassword(
-            rawLink.removePrefix("ss://").substringBefore("?").substringBefore("#")
-        ).split(":", limit = 2)
-        val method = methodPassword.getOrNull(0).orEmpty()
-        val password = methodPassword.getOrNull(1).orEmpty()
-        require(method.isNotBlank() && password.isNotBlank()) { "Shadowsocks 认证信息无效" }
-
-        return JsonObject().apply {
-            addProperty("protocol", "shadowsocks")
-            addProperty("tag", tag)
-            add("settings", JsonObject().apply {
-                add("servers", JsonArray().apply {
-                    add(JsonObject().apply {
-                        addProperty("address", node.server)
-                        addProperty("port", node.port)
-                        addProperty("method", method)
-                        addProperty("password", password)
-                    })
-                })
+            add("settings", if (p is Socks || p is Http) server else settings)
+            if (spec.transport != null || spec.security.kind != Security.NONE) add("streamSettings", stream(spec))
+            val mux = spec.extensions.xrayMux
+            if (spec.transport != null || mux != null) add("mux", JsonObject().apply {
+                addProperty("enabled", mux != null)
+                mux?.concurrency?.let { addProperty("concurrency", it) }
+                mux?.xudpConcurrency?.let { addProperty("xudpConcurrency", it) }
+                mux?.xudpProxyUDP443?.let { addProperty("xudpProxyUDP443", it) }
             })
         }
     }
 
-    /** 按 Xray 的 hysteria 出站 + hysteria 传输格式生成 Hysteria2 配置。 */
-    private fun createHysteria2Outbound(
-        node: Node,
-        tag: String,
-        hysteriaUpMbps: Int,
-        hysteriaDownMbps: Int
-    ): JsonObject {
-        val rawLink = node.getRawLinkPlain()
-        val normalizedLink = rawLink.replaceFirst(Regex("(?i)^hy2://"), "hysteria2://")
-        val uri = Uri.parse(normalizedLink)
-        val password = uri.userInfo.orEmpty()
-        require(password.isNotBlank()) { "Hysteria2 认证信息为空" }
+    private fun JsonObject.credentials(user: String?, pass: String?) {
+        user?.let { addProperty("user", it) }
+        pass?.let { addProperty("pass", it) }
+    }
 
-        val portSpec = queryParamFirst(uri, "mport", "ports")
-            ?: extractHysteria2PortSpec(normalizedLink)
+    private fun hysteria(spec: NodeSpec, p: Hysteria2, tag: String, hysteriaUpMbps: Int, hysteriaDownMbps: Int): JsonObject {
+        val password = p.password
+        val portSpec = p.ports.joinToString(",")
         val hasPortHopping = portSpec.contains(',') || portSpec.contains('-')
-        val obfsType = queryParamFirst(uri, "obfs")
-        val obfsPassword = queryParamFirst(uri, "obfs-password", "obfs_password", "obfsPassword")
-        require(obfsType.isNullOrBlank() || obfsType.equals("salamander", true)) {
-            "Xray Hysteria2 仅支持 salamander 混淆"
-        }
-        if (!obfsType.isNullOrBlank()) {
-            require(!obfsPassword.isNullOrBlank()) { "Hysteria2 salamander 混淆密码为空" }
-        }
-
+        val obfsType = p.obfs
+        val obfsPassword = p.obfsPassword
         return JsonObject().apply {
             addProperty("protocol", "hysteria")
             addProperty("tag", tag)
             add("settings", JsonObject().apply {
                 addProperty("version", 2)
-                addProperty("address", node.server)
-                addProperty("port", node.port)
+                addProperty("address", spec.endpoint.host)
+                addProperty("port", spec.endpoint.port)
             })
             add("streamSettings", JsonObject().apply {
                 addProperty("network", "hysteria")
                 addProperty("security", "tls")
-                add("tlsSettings", createUriTlsSettings(uri, node.server, defaultAlpn = listOf("h3")))
+                add("tlsSettings", tls(spec, spec.endpoint.host, listOf("h3")))
                 add("hysteriaSettings", JsonObject().apply {
                     addProperty("version", 2)
                     addProperty("auth", password)
-                    queryParamFirst(uri, "udpIdleTimeout", "udp_idle_timeout")
-                        ?.removeSuffix("s")
-                        ?.toIntOrNull()
-                        ?.takeIf { it in 2..600 }
-                        ?.let { addProperty("udpIdleTimeout", it) }
+                    p.udpIdle?.let { addProperty("udpIdleTimeout", it.seconds()) }
                 })
 
                 val needsQuicParams = hysteriaUpMbps > 0 || hysteriaDownMbps > 0 || hasPortHopping
@@ -348,7 +249,7 @@ class XrayConfigGenerator {
                                 if (hasPortHopping) {
                                     add("udpHop", JsonObject().apply {
                                         addProperty("ports", portSpec)
-                                        addProperty("interval", parseHysteria2HopInterval(uri))
+                                        addProperty("interval", p.hop?.seconds() ?: 30L)
                                     })
                                 }
                             })
@@ -360,16 +261,10 @@ class XrayConfigGenerator {
         }
     }
 
-    private fun createWireGuardOutbound(node: Node, tag: String): JsonObject {
-        val uri = Uri.parse(node.getRawLinkPlain())
-        val secretKey = uri.userInfo ?: queryParamFirst(uri, "private_key", "privateKey")
-        val publicKey = queryParamFirst(uri, "publickey", "peer_public_key", "peerPublicKey")
-        require(!secretKey.isNullOrBlank()) { "WireGuard 私钥为空" }
-        require(!publicKey.isNullOrBlank()) { "WireGuard 对端公钥为空" }
-        val addresses = parseCsvParams(
-            queryParamFirst(uri, "address", "local_address", "localAddress")
-        ).ifEmpty { listOf("10.0.0.2/32") }
-
+    private fun wireGuard(spec: NodeSpec, p: WireGuard, tag: String): JsonObject {
+        val secretKey = p.privateKey
+        val publicKey = p.publicKey
+        val addresses = p.addresses.ifEmpty { listOf("10.0.0.2/32") }
         return JsonObject().apply {
             addProperty("protocol", "wireguard")
             addProperty("tag", tag)
@@ -377,22 +272,21 @@ class XrayConfigGenerator {
                 addProperty("secretKey", secretKey)
                 add("address", JsonArray().apply { addresses.forEach(::add) })
                 addProperty("noKernelTun", true)
-                queryParamFirst(uri, "mtu")?.toIntOrNull()?.let { addProperty("mtu", it) }
-                queryParamFirst(uri, "workers")?.toIntOrNull()?.let { addProperty("workers", it) }
-                queryParamFirst(uri, "reserved")?.let(::parseWireGuardReserved)?.let { reserved ->
+                p.mtu?.let { addProperty("mtu", it) }
+                p.workers?.let { addProperty("workers", it) }
+                p.reserved?.let { reserved ->
                     add("reserved", JsonArray().apply { reserved.forEach(::add) })
                 }
                 add("peers", JsonArray().apply {
                     add(JsonObject().apply {
                         addProperty("publicKey", publicKey)
-                        queryParamFirst(uri, "presharedkey", "pre_shared_key", "preSharedKey")
+                        p.preShared
                             ?.let { addProperty("preSharedKey", it) }
-                        addProperty("endpoint", formatEndpoint(node.server, node.port))
-                        queryParamFirst(uri, "keepalive", "keepAlive", "persistent_keepalive")
-                            ?.toIntOrNull()
+                        addProperty("endpoint", formatEndpoint(spec.endpoint.host, spec.endpoint.port))
+                        p.keepalive
                             ?.takeIf { it >= 0 }
                             ?.let { addProperty("keepAlive", it) }
-                        parseCsvParams(queryParamFirst(uri, "allowed_ips", "allowedIPs"))
+                        p.allowed
                             .takeIf(List<String>::isNotEmpty)
                             ?.let { allowed ->
                                 add("allowedIPs", JsonArray().apply { allowed.forEach(::add) })
@@ -403,35 +297,18 @@ class XrayConfigGenerator {
         }
     }
 
-    private fun createMasqueOutbound(node: Node, tag: String): JsonObject {
-        val uri = Uri.parse(node.getRawLinkPlain())
-        val profile = queryParamFirst(uri, "profile")?.lowercase() ?: "cloudflare"
-        require(profile == "cloudflare") { "Xray 目前只支持 Cloudflare WARP MASQUE 配置" }
-
-        val privateKey = uri.userInfo?.trim()?.takeIf(String::isNotEmpty)
-            ?: queryParamFirst(uri, "private_key", "privateKey")
-        val publicKey = queryParamFirst(uri, "public_key", "publicKey")
-        val addresses = buildList {
-            parseCsvParams(queryParamFirst(uri, "ip")).forEach(::add)
-            parseCsvParams(queryParamFirst(uri, "ipv6", "ip6")).forEach(::add)
-        }
-        require(!privateKey.isNullOrBlank()) { "MASQUE WARP 私钥为空" }
-        require(!publicKey.isNullOrBlank()) { "MASQUE WARP 服务端公钥为空" }
-        require(addresses.isNotEmpty()) { "MASQUE WARP 至少需要一个客户端 IP" }
-
-        val serverName = queryParamFirst(uri, "sni", "serverName") ?: DEFAULT_MASQUE_SNI
-        val tlsSettings = createUriTlsSettings(uri, serverName).apply {
-            // `host` configures the MASQUE HTTP host and must not override TLS SNI.
-            addProperty("serverName", serverName)
-        }
-        val remoteDns = parseCsvParams(queryParamFirst(uri, "remoteDNS", "remote_dns"))
-
+    private fun masque(spec: NodeSpec, p: Masque, tag: String): JsonObject {
+        val privateKey = p.privateKey
+        val publicKey = p.publicKey
+        val addresses = p.addresses
+        val tlsSettings = tls(spec, DEFAULT_MASQUE_SNI)
+        val remoteDns = p.dns
         return JsonObject().apply {
             addProperty("protocol", "masque")
             addProperty("tag", tag)
             add("settings", JsonObject().apply {
-                addProperty("address", node.server)
-                addProperty("port", node.port)
+                addProperty("address", spec.endpoint.host)
+                addProperty("port", spec.endpoint.port)
                 if (remoteDns.isNotEmpty()) {
                     add("remoteDNS", JsonArray().apply { remoteDns.forEach(::add) })
                 }
@@ -441,8 +318,8 @@ class XrayConfigGenerator {
                 addProperty("security", "tls")
                 add("tlsSettings", tlsSettings)
                 add("masqueSettings", JsonObject().apply {
-                    queryParamFirst(uri, "host")?.let { addProperty("host", it) }
-                    queryParamFirst(uri, "path")?.let { addProperty("path", it) }
+                    p.host?.let { addProperty("host", it) }
+                    p.path?.let { addProperty("path", it) }
                     add("warp", JsonObject().apply {
                         addProperty("privateKey", privateKey)
                         addProperty("publicKey", publicKey)
@@ -453,301 +330,77 @@ class XrayConfigGenerator {
         }
     }
 
-    private fun createSocksOutbound(node: Node, tag: String): JsonObject {
-        val rawLink = node.getRawLinkPlain()
-        require(!rawLink.startsWith("socks4://", true) && !rawLink.startsWith("socks4a://", true)) {
-            "Xray SOCKS 出站仅支持 SOCKS5，SOCKS4/4a 请使用 sing-box"
+    private fun formatEndpoint(server: String, port: Int) = if (':' in server) "[$server]:$port" else "$server:$port"
+
+    private fun tls(spec: NodeSpec, server: String, defaults: List<String> = emptyList()) = JsonObject().apply {
+        val s = spec.security
+        val name = s.sni ?: spec.transport?.hosts?.firstOrNull() ?: server
+        addProperty("serverName", name)
+        val alpn = s.alpn.ifEmpty { defaults }
+        if (alpn.isNotEmpty()) add("alpn", JsonArray().apply { alpn.forEach(::add) })
+        s.fingerprint?.let { addProperty("fingerprint", it) }
+        s.certificatePin?.let { addProperty("pinnedPeerCertSha256", it) }
+        s.verifyName?.let { addProperty("verifyPeerCertByName", it) }
+        s.minVersion?.let { addProperty("minVersion", it) }
+        s.maxVersion?.let { addProperty("maxVersion", it) }
+        s.ech?.let { ech ->
+            val query = ech.queryServerName ?: name
+            val dns = ech.dnsServer ?: DnsSettings.DEFAULT_DIRECT_DNS
+            addProperty("echConfigList", ech.config ?: "$query+$dns")
+            ech.force?.let { addProperty("echForceQuery", it) }
         }
-        val uri = Uri.parse(rawLink)
-        val credentials = uri.userInfo.orEmpty().split(':', limit = 2)
-        return createSimpleProxyOutbound(
-            protocol = "socks",
-            tag = tag,
-            node = node,
-            username = credentials.firstOrNull(),
-            password = credentials.getOrNull(1)
-        )
     }
 
-    private fun createHttpOutbound(node: Node, tag: String): JsonObject {
-        val rawLink = node.getRawLinkPlain()
-        val uri = Uri.parse(rawLink)
-        val credentials = uri.userInfo.orEmpty().split(':', limit = 2)
-        return createSimpleProxyOutbound(
-            protocol = "http",
-            tag = tag,
-            node = node,
-            username = credentials.firstOrNull(),
-            password = credentials.getOrNull(1)
-        ).apply {
-            if (rawLink.startsWith("https://", true)) {
-                add("streamSettings", JsonObject().apply {
-                    addProperty("network", "tcp")
-                    addProperty("security", "tls")
-                    add("tlsSettings", createUriTlsSettings(uri, node.server))
+    private fun stream(spec: NodeSpec) = JsonObject().apply {
+        val t = spec.transport
+        val network = t?.network ?: Network.TCP
+        addProperty("network", network.name.lowercase())
+        val host = t?.hosts?.firstOrNull()
+        val path = t?.path ?: "/"
+        when (network) {
+            Network.TCP -> add("tcpSettings", createTcpSettings(t?.header ?: "none", t?.hosts.orEmpty().joinToString(","), path))
+            Network.WS, Network.HTTPUPGRADE, Network.XHTTP -> add(network.name.lowercase() + "Settings", JsonObject().apply {
+                val early = t?.earlyData?.takeIf { it > 0 }
+                val separator = if ('?' in path) "&" else "?"
+                addProperty("path", if (early != null) path + separator + "ed=" + early else path)
+                host?.let { addProperty("host", it) }
+                if (network == Network.XHTTP) {
+                    t?.mode?.let { addProperty("mode", it) }
+                    t?.xrayExtra?.let { add("extra", JsonParser.parseString(it)) }
+                }
+            })
+            Network.GRPC -> add("grpcSettings", JsonObject().apply {
+                addProperty("serviceName", t?.service ?: path.removePrefix("/"))
+                t?.authority?.let { addProperty("authority", it) }
+                addProperty("multiMode", t?.mode == "multi")
+                t?.idle?.let { addProperty("idle_timeout", it.seconds()) }
+                t?.ping?.let { addProperty("health_check_timeout", it.seconds()) }
+                t?.permit?.let { addProperty("permit_without_stream", it) }
+            })
+            Network.KCP -> add("kcpSettings", JsonObject().apply {
+                t?.header?.let { add("header", JsonObject().apply { addProperty("type", it) }) }
+                t?.seed?.let { addProperty("seed", it) }
+            })
+            else -> error("UNSUPPORTED_TRANSPORT")
+        }
+        val s = spec.security
+        when (s.kind) {
+            Security.TLS -> {
+                addProperty("security", "tls")
+                add("tlsSettings", tls(spec, spec.endpoint.host))
+            }
+            Security.REALITY -> {
+                val r = requireNotNull(s.reality)
+                addProperty("security", "reality")
+                add("realitySettings", JsonObject().apply {
+                    addProperty("serverName", s.sni ?: spec.endpoint.host)
+                    addProperty("fingerprint", s.fingerprint ?: "chrome")
+                    addProperty("publicKey", r.publicKey)
+                    r.shortId?.let { addProperty("shortId", it) }
+                    r.spiderX?.let { addProperty("spiderX", it) }
                 })
             }
-        }
-    }
-
-    private fun createSimpleProxyOutbound(
-        protocol: String,
-        tag: String,
-        node: Node,
-        username: String?,
-        password: String?
-    ) = JsonObject().apply {
-        addProperty("protocol", protocol)
-        addProperty("tag", tag)
-        add("settings", JsonObject().apply {
-            addProperty("address", node.server)
-            addProperty("port", node.port)
-            username?.takeIf(String::isNotBlank)?.let {
-                addProperty("user", it)
-                addProperty("pass", password.orEmpty())
-            }
-        })
-    }
-
-    private fun createUriTlsSettings(
-        uri: Uri,
-        server: String,
-        defaultAlpn: List<String> = emptyList()
-    ): JsonObject {
-        val pinnedCertificate = queryParamFirst(
-            uri,
-            "pinSHA256",
-            "pinnedPeerCertSha256",
-            "pcs"
-        )
-        val verifyByName = queryParamFirst(uri, "verifyPeerCertByName", "vcn")
-        val insecure = queryParamEnabled(
-            uri,
-            "allowInsecure",
-            "allow_insecure",
-            "insecure",
-            "skip-cert-verify"
-        )
-        require(!insecure || !pinnedCertificate.isNullOrBlank() || !verifyByName.isNullOrBlank()) {
-            "当前 Xray 已移除 allowInsecure，请让服务端提供 pcs/pinSHA256 证书指纹"
-        }
-        val alpn = parseCsvParams(queryParamFirst(uri, "alpn")).ifEmpty { defaultAlpn }
-        return JsonObject().apply {
-            addProperty("serverName", queryParamFirst(uri, "sni", "serverName", "host") ?: server)
-            if (alpn.isNotEmpty()) add("alpn", JsonArray().apply { alpn.forEach { add(it) } })
-            queryParamFirst(uri, "fp", "fingerprint", "client-fingerprint")
-                ?.let { addProperty("fingerprint", it) }
-            pinnedCertificate?.let { addProperty("pinnedPeerCertSha256", it) }
-            verifyByName?.let { addProperty("verifyPeerCertByName", it) }
-            applyXrayEch(this, uriTlsParameters(uri))
-        }
-    }
-
-    private fun extractHysteria2PortSpec(link: String): String {
-        val authority = link.substringAfter("//").substringBefore('?').substringBefore('#')
-            .substringAfterLast('@')
-        return if (authority.startsWith("[")) {
-            authority.substringAfter(']', "").removePrefix(":")
-        } else {
-            authority.substringAfterLast(':', nodePortFallback = "")
-        }
-    }
-
-    private fun String.substringAfterLast(
-        delimiter: Char,
-        nodePortFallback: String
-    ): String = if (lastIndexOf(delimiter) >= 0) substring(lastIndexOf(delimiter) + 1) else nodePortFallback
-
-    private fun parseHysteria2HopInterval(uri: Uri): Int {
-        val raw = queryParamFirst(uri, "hopInterval", "hop_interval", "interval")
-            ?.trim()
-            ?.lowercase()
-            ?: return 30
-        val seconds = when {
-            raw.endsWith("ms") -> raw.removeSuffix("ms").toDoubleOrNull()?.div(1_000)?.toInt()
-            raw.endsWith("s") -> raw.removeSuffix("s").toDoubleOrNull()?.toInt()
-            raw.endsWith("m") -> raw.removeSuffix("m").toDoubleOrNull()?.times(60)?.toInt()
-            else -> raw.toIntOrNull()
-        }
-        return (seconds ?: 30).coerceAtLeast(5)
-    }
-
-    private fun formatEndpoint(server: String, port: Int): String =
-        if (':' in server && !server.startsWith("[")) "[$server]:$port" else "$server:$port"
-
-    private fun createUriStreamSettings(
-        uri: Uri,
-        server: String,
-        tlsByDefault: Boolean = false
-    ): JsonObject {
-        val network = normalizeXrayTransport(queryParamFirst(uri, "type", "network"))
-        val settings = JsonObject().apply { addProperty("network", network) }
-        applyUriTransport(settings, network, uri)
-        val security = queryParamFirst(uri, "security")
-            ?.lowercase()
-            ?.let { if (it == "xtls") "tls" else it }
-            ?.takeUnless { it == "none" }
-            ?: if (tlsByDefault) "tls" else null
-        applySecurity(
-            streamSettings = settings,
-            security = security,
-            server = server,
-            sni = queryParamFirst(uri, "sni", "serverName", "host"),
-            alpn = parseCsvParams(queryParamFirst(uri, "alpn")),
-            fingerprint = queryParamFirst(uri, "fp", "fingerprint", "client-fingerprint"),
-            allowInsecure = queryParamEnabled(
-                uri,
-                "allowInsecure",
-                "allow_insecure",
-                "insecure",
-                "skip-cert-verify"
-            ),
-            publicKey = queryParamFirst(uri, "pbk", "publicKey"),
-            shortId = queryParamFirst(uri, "sid", "shortId"),
-            spiderX = queryParamFirst(uri, "spx", "spiderX"),
-            pinnedCertificate = queryParamFirst(
-                uri,
-                "pinSHA256",
-                "pinnedPeerCertSha256",
-                "pcs"
-            ),
-            verifyByName = queryParamFirst(uri, "verifyPeerCertByName", "vcn")
-        )
-        settings.getAsJsonObject("tlsSettings")?.let { applyXrayEch(it, uriTlsParameters(uri)) }
-        if (security == "reality") {
-            require(parseSubscriptionEch(uriTlsParameters(uri)) == null) { "Reality 与 ECH 不能同时启用" }
-        }
-        return settings
-    }
-
-    private fun createVmessStreamSettings(vmess: JsonObject, server: String): JsonObject {
-        val network = normalizeXrayTransport(
-            parseJsonString(vmess.get("net")) ?: parseJsonString(vmess.get("network"))
-        )
-        val settings = JsonObject().apply { addProperty("network", network) }
-        applyVmessTransport(settings, network, vmess)
-        applySecurity(
-            streamSettings = settings,
-            security = parseJsonString(vmess.get("tls"))?.lowercase()?.takeUnless { it == "none" },
-            server = server,
-            sni = parseJsonString(vmess.get("sni"))
-                ?: parseJsonStringList(vmess.get("host")).firstOrNull(),
-            alpn = parseJsonStringList(vmess.get("alpn")),
-            fingerprint = parseJsonString(vmess.get("fp"))
-                ?: parseJsonString(vmess.get("fingerprint")),
-            allowInsecure = parseJsonBoolean(vmess.get("allowInsecure"))
-                ?: parseJsonBoolean(vmess.get("allow_insecure"))
-                ?: false,
-            publicKey = parseJsonString(vmess.get("pbk")),
-            shortId = parseJsonString(vmess.get("sid")),
-            spiderX = parseJsonString(vmess.get("spx")),
-            pinnedCertificate = parseJsonString(vmess.get("pinSHA256"))
-                ?: parseJsonString(vmess.get("pinnedPeerCertSha256"))
-                ?: parseJsonString(vmess.get("pcs")),
-            verifyByName = parseJsonString(vmess.get("verifyPeerCertByName"))
-                ?: parseJsonString(vmess.get("vcn"))
-        )
-        settings.getAsJsonObject("tlsSettings")?.let { applyXrayEch(it, vmess) }
-        return settings
-    }
-
-    private fun applyUriTransport(settings: JsonObject, network: String, uri: Uri) {
-        val host = queryParamFirst(uri, "host").orEmpty()
-        val path = uri.getQueryParameter("path") ?: "/"
-        val headerType = queryParamFirst(uri, "headerType", "header_type") ?: "none"
-        when (network) {
-            "tcp" -> settings.add("tcpSettings", createTcpSettings(headerType, host, path))
-            "ws" -> settings.add("wsSettings", JsonObject().apply {
-                addProperty("path", path)
-                if (host.isNotBlank()) addProperty("host", host)
-                queryParamFirst(uri, "ed", "maxEarlyData", "max_early_data")
-                    ?.toIntOrNull()?.takeIf { it > 0 }?.let { addProperty("maxEarlyData", it) }
-                queryParamFirst(uri, "eh", "earlyDataHeaderName", "early_data_header_name")
-                    ?.let { addProperty("earlyDataHeaderName", it) }
-            })
-            "httpupgrade" -> settings.add("httpupgradeSettings", JsonObject().apply {
-                addProperty("path", path)
-                if (host.isNotBlank()) addProperty("host", host)
-            })
-            "xhttp" -> settings.add("xhttpSettings", JsonObject().apply {
-                addProperty("path", path)
-                if (host.isNotBlank()) addProperty("host", host)
-                queryParamFirst(uri, "mode")?.let { addProperty("mode", it) }
-                queryParamFirst(uri, "extra")?.let { raw ->
-                    runCatching { JsonParser.parseString(raw) }.getOrNull()?.let { add("extra", it) }
-                }
-            })
-            "h2" -> settings.add("httpSettings", JsonObject().apply {
-                addProperty("path", path)
-                add("host", JsonArray().apply { parseCsvParams(host).forEach { add(it) } })
-            })
-            "grpc" -> settings.add("grpcSettings", JsonObject().apply {
-                addProperty("serviceName", queryParamFirst(uri, "serviceName", "service_name") ?: path.removePrefix("/"))
-                queryParamFirst(uri, "authority")?.let { addProperty("authority", it) }
-                addProperty("multiMode", queryParamFirst(uri, "mode").equals("multi", true))
-            })
-            "kcp" -> settings.add("kcpSettings", JsonObject().apply {
-                add("header", JsonObject().apply { addProperty("type", normalizeKcpHeader(headerType)) })
-                queryParamFirst(uri, "seed")?.let { addProperty("seed", it) }
-            })
-            "quic" -> settings.add("quicSettings", JsonObject().apply {
-                addProperty("security", queryParamFirst(uri, "quicSecurity") ?: "none")
-                addProperty("key", queryParamFirst(uri, "key") ?: "")
-                add("header", JsonObject().apply { addProperty("type", headerType) })
-            })
-        }
-    }
-
-    private fun applyVmessTransport(settings: JsonObject, network: String, vmess: JsonObject) {
-        val hostValues = parseJsonStringList(vmess.get("host"))
-        val host = hostValues.joinToString(",")
-        val path = parseJsonString(vmess.get("path")) ?: "/"
-        val headerType = parseJsonString(vmess.get("type"))
-            ?: parseJsonString(vmess.get("headerType"))
-            ?: "none"
-        when (network) {
-            "tcp" -> settings.add("tcpSettings", createTcpSettings(headerType, host, path))
-            "ws" -> settings.add("wsSettings", JsonObject().apply {
-                addProperty("path", path)
-                hostValues.firstOrNull()?.let { addProperty("host", it) }
-                (parseJsonInt(vmess.get("ed")) ?: parseJsonInt(vmess.get("maxEarlyData")))
-                    ?.takeIf { it > 0 }?.let { addProperty("maxEarlyData", it) }
-                (parseJsonString(vmess.get("eh")) ?: parseJsonString(vmess.get("earlyDataHeaderName")))
-                    ?.let { addProperty("earlyDataHeaderName", it) }
-            })
-            "httpupgrade" -> settings.add("httpupgradeSettings", JsonObject().apply {
-                addProperty("path", path)
-                hostValues.firstOrNull()?.let { addProperty("host", it) }
-            })
-            "xhttp" -> settings.add("xhttpSettings", JsonObject().apply {
-                addProperty("path", path)
-                hostValues.firstOrNull()?.let { addProperty("host", it) }
-                parseJsonString(vmess.get("mode"))?.let { addProperty("mode", it) }
-                parseJsonString(vmess.get("extra"))?.let { raw ->
-                    runCatching { JsonParser.parseString(raw) }.getOrNull()?.let { add("extra", it) }
-                }
-            })
-            "h2" -> settings.add("httpSettings", JsonObject().apply {
-                addProperty("path", path)
-                add("host", JsonArray().apply { hostValues.forEach { add(it) } })
-            })
-            "grpc" -> settings.add("grpcSettings", JsonObject().apply {
-                addProperty(
-                    "serviceName",
-                    parseJsonString(vmess.get("serviceName")) ?: path.removePrefix("/")
-                )
-                parseJsonString(vmess.get("authority"))?.let { addProperty("authority", it) }
-                addProperty("multiMode", parseJsonString(vmess.get("mode")).equals("multi", true))
-            })
-            "kcp" -> settings.add("kcpSettings", JsonObject().apply {
-                add("header", JsonObject().apply { addProperty("type", normalizeKcpHeader(headerType)) })
-                parseJsonString(vmess.get("seed"))?.let { addProperty("seed", it) }
-            })
-            "quic" -> settings.add("quicSettings", JsonObject().apply {
-                addProperty("security", parseJsonString(vmess.get("host")) ?: "none")
-                addProperty("key", parseJsonString(vmess.get("path")) ?: "")
-                add("header", JsonObject().apply { addProperty("type", headerType) })
-            })
+            Security.NONE -> Unit
         }
     }
 
@@ -758,10 +411,10 @@ class XrayConfigGenerator {
                     addProperty("type", "http")
                     add("request", JsonObject().apply {
                         add("path", JsonArray().apply {
-                            parseCsvParams(path).ifEmpty { listOf("/") }.forEach { add(it) }
+                            path.split(',').ifEmpty { listOf("/") }.forEach { add(it) }
                         })
                         add("headers", JsonObject().apply {
-                            val hosts = parseCsvParams(host)
+                            val hosts = host.split(',').filter(String::isNotEmpty)
                             if (hosts.isNotEmpty()) {
                                 add("Host", JsonArray().apply { hosts.forEach { add(it) } })
                             }
@@ -772,68 +425,6 @@ class XrayConfigGenerator {
                 }
             })
         }
-
-    private fun applySecurity(
-        streamSettings: JsonObject,
-        security: String?,
-        server: String,
-        sni: String?,
-        alpn: List<String>,
-        fingerprint: String?,
-        allowInsecure: Boolean,
-        publicKey: String?,
-        shortId: String?,
-        spiderX: String?,
-        pinnedCertificate: String?,
-        verifyByName: String?
-    ) {
-        when (security) {
-            "tls" -> {
-                streamSettings.addProperty("security", "tls")
-                streamSettings.add("tlsSettings", JsonObject().apply {
-                    require(
-                        !allowInsecure ||
-                            !pinnedCertificate.isNullOrBlank() ||
-                            !verifyByName.isNullOrBlank()
-                    ) {
-                        "当前 Xray 已移除 allowInsecure，请让服务端提供 pcs/pinSHA256 证书指纹"
-                    }
-                    addProperty("serverName", sni ?: server)
-                    if (alpn.isNotEmpty()) add("alpn", JsonArray().apply { alpn.forEach { add(it) } })
-                    fingerprint?.let { addProperty("fingerprint", it) }
-                    pinnedCertificate?.let { addProperty("pinnedPeerCertSha256", it) }
-                    verifyByName?.let { addProperty("verifyPeerCertByName", it) }
-                })
-            }
-            "reality" -> {
-                streamSettings.addProperty("security", "reality")
-                streamSettings.add("realitySettings", JsonObject().apply {
-                    addProperty("serverName", sni ?: server)
-                    addProperty("fingerprint", fingerprint ?: "chrome")
-                    publicKey?.let { addProperty("publicKey", it) }
-                    shortId?.let { addProperty("shortId", it) }
-                    spiderX?.let { addProperty("spiderX", it) }
-                })
-            }
-        }
-    }
-
-    private fun normalizeXrayTransport(value: String?): String = when (value?.trim()?.lowercase()) {
-        null, "", "none", "tcp", "raw" -> "tcp"
-        "websocket" -> "ws"
-        "gun" -> "grpc"
-        "http-upgrade" -> "httpupgrade"
-        "splithttp", "split-http" -> "xhttp"
-        "http", "h2" -> "h2"
-        "mkcp" -> "kcp"
-        else -> value.trim().lowercase()
-    }
-
-    private fun normalizeKcpHeader(value: String): String = when (value.lowercase()) {
-        "none", "srtp", "utp", "wechat-video", "dtls", "wireguard", "dns" -> value.lowercase()
-        else -> "none"
-    }
-
 
     companion object {
         val XRAY_SUPPORTED_TYPES: Set<NodeType> = ProtocolCoreSettings.XRAY_CAPABLE_PROTOCOLS.toSet()

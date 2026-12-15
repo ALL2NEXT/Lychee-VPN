@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/xtls/xray-core/common/net"
@@ -26,7 +27,20 @@ func TestKotlinConfigurationFixtures(t *testing.T) {
 	}
 	for _, path := range files {
 		t.Run(filepath.Base(path), func(t *testing.T) {
-			if _, err := loadConfig(path); err != nil {
+			config, err := loadConfig(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Only the synthetic loopback fixtures may start listeners here.
+			if !strings.HasPrefix(filepath.Base(path), "sanitized-") {
+				return
+			}
+			instance, err := core.New(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer instance.Close()
+			if err := instance.Start(); err != nil {
 				t.Fatal(err)
 			}
 		})

@@ -29,7 +29,7 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], manifest = Config.NONE, application = Application::class)
 class XrayVpnConfigTest {
-    private val node = Node("sample", "sample", NodeType.SOCKS, "127.0.0.1", 34567, "")
+    private val node = Node("sample", "sample", NodeType.SOCKS, "127.0.0.1", 34567, "socks://127.0.0.1:34567")
     private fun base(): JsonObject = JsonParser.parseString("""
         {"inbounds":[{"listen":"127.0.0.1","port":20800,"protocol":"socks","settings":{"udp":true},
         "sniffing":{"enabled":true,"routeOnly":true,"destOverride":["http","tls","quic"]}}],

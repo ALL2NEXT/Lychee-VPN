@@ -7,6 +7,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
+import io.github.all2next.vpn.shared.model.protocol.NodeSpecCodec
+import io.github.all2next.vpn.shared.model.protocol.ProtocolInput
 import androidx.sqlite.db.SupportSQLiteDatabase
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import java.io.File
@@ -18,7 +20,7 @@ import java.io.File
         NodeGroupMemberEntity::class,
         HomeNodeTestResultsEntity::class
     ],
-    version = 18,
+    version = 19,
     exportSchema = false
 )
 @TypeConverters(NodeTypeConverter::class)
@@ -55,6 +57,32 @@ internal abstract class AppDatabase : RoomDatabase() {
                 db.execSQL(
                     "ALTER TABLE `home_node_test_results` ADD COLUMN `lastTestStage` TEXT DEFAULT NULL"
                 )
+            }
+        }
+
+        internal val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE nodes ADD COLUMN nodeSpecJson TEXT")
+                // Page by rowid to bound memory and avoid modifying an open cursor.
+                var after = Long.MIN_VALUE
+                while (true) {
+                    val rows = db.query("SELECT rowid, rawLink FROM nodes WHERE rowid > ? ORDER BY rowid LIMIT 128", arrayOf(after)).use { cursor ->
+                        buildList {
+                            while (cursor.moveToNext()) add(cursor.getLong(0) to cursor.getString(1))
+                        }
+                    }
+                    if (rows.isEmpty()) break
+                    rows.forEach { (row, link) ->
+                        after = row
+                        val json = try {
+                            NodeSpecCodec.encode(ProtocolInput.uri(link).normalize())
+                        } catch (_: Exception) {
+                            // Preserve malformed legacy records for editing and export.
+                            return@forEach
+                        }
+                        db.execSQL("UPDATE nodes SET nodeSpecJson = ? WHERE rowid = ?", arrayOf<Any>(json, row))
+                    }
+                }
             }
         }
 
@@ -113,9 +141,7 @@ internal abstract class AppDatabase : RoomDatabase() {
                 DB_NAME
             )
                 .openHelperFactory(factory)
-                .addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18)
-                // 发布前开发版允许在表结构变化时重建本地数据库。
-                .fallbackToDestructiveMigration()
+                .addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19)
                 .build()
         }
 

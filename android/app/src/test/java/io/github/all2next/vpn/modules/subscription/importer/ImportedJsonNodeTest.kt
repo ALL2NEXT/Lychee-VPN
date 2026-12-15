@@ -29,14 +29,14 @@ class ImportedJsonNodeTest {
         JsonParser.parseString(XrayConfigGenerator().generateTestConfig(node))
             .asJsonObject.getAsJsonArray("outbounds")[0].asJsonObject
 
-    @Test fun singBoxVlessJsonBecomesUsableUriForBothCoresAndDropsOtherSettings() {
+    @Test fun singBoxVlessJsonImportsDirectlyAndExportsShareUri() {
         val node = nodes("""
             {"log":{"level":"debug"},"inbounds":[{"type":"tun"}],
               "outbounds":[{"type":"vless","tag":"Japan","server":"node.example","server_port":443,
                 "uuid":"${uuid}","tls":{"enabled":true,"server_name":"sni.example",
                 "utls":{"enabled":true,"fingerprint":"chrome"}},
                 "transport":{"type":"ws","path":"/websocket","headers":{"Host":"host.example"}},
-                "multiplex":{"enabled":true}},{"type":"direct"}],"route":{"final":"Japan"}}
+                "multiplex":{"enabled":false}},{"type":"direct"}],"route":{"final":"Japan"}}
         """.trimIndent()).single()
         assertEquals("Japan", node.name)
         assertFalse(node.rawLink.contains("multiplex"))
@@ -60,13 +60,13 @@ class ImportedJsonNodeTest {
                 "id":"${uuid}","encryption":"none","flow":"xtls-rprx-vision"}]}]},
               "streamSettings":{"network":"tcp","security":"reality",
                 "realitySettings":{"serverName":"sni.example","fingerprint":"chrome",
-                  "publicKey":"public-key","shortId":"abcd"}},
-              "mux":{"enabled":true}}]}
+                  "publicKey":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE","shortId":"abcd"}},
+              "mux":{"enabled":false}}]}
         """.trimIndent()).single()
         val uri = Uri.parse(node.rawLink)
-        assertEquals("public-key", uri.getQueryParameter("pbk"))
+        assertEquals("AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE", uri.getQueryParameter("pbk"))
         assertEquals("xtls-rprx-vision", uri.getQueryParameter("flow"))
-        assertEquals("public-key", singBox(node).getAsJsonObject("tls")
+        assertEquals("AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE", singBox(node).getAsJsonObject("tls")
             .getAsJsonObject("reality").get("public_key").asString)
         assertEquals("abcd", xray(node).getAsJsonObject("streamSettings")
             .getAsJsonObject("realitySettings").get("shortId").asString)
@@ -88,7 +88,7 @@ class ImportedJsonNodeTest {
         }
     }
 
-    @Test fun vmessTlsAndTransportSurviveJsonToUriToBothCores() {
+    @Test fun vmessTlsAndTransportSurviveDirectJsonImportForBothCores() {
         val node = nodes("""
             {"type":"vmess","tag":"VMess","server":"vmess.example","server_port":443,
               "uuid":"${uuid}","security":"auto","alter_id":0,
