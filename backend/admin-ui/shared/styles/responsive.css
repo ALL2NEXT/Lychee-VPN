@@ -17,19 +17,12 @@
     @media (max-width: 1050px) {
       .subscription-manager-layout { grid-template-columns: 250px minmax(0, 1fr); }
       .source-list-header, .source-row { grid-template-columns: 18px minmax(80px, 1fr) minmax(68px, .7fr) minmax(85px, .9fr) 42px 64px; }
-      .user-admin-layout { grid-template-columns: minmax(0, 1fr) minmax(250px, 290px); gap: 12px; }
-    }
-    @media (max-width: 900px) {
-      .user-admin-layout { grid-template-columns: minmax(0, 1fr); }
-      .user-admin-workspace { order: 0; }
-      .user-admin-sidebar { order: 1; }
     }
     @media (max-width: 700px) {
       :root { --dashboard-title-row-height: 96px; }
       .dashboard-title-row { flex-wrap: wrap; gap: 8px 14px; padding: 8px 12px; }
       .dashboard-title-row h2 { flex: 1 1 100%; }
       .settings-save-toolbar { flex: 1 1 100%; gap: 8px 14px; }
-      .user-admin-filter-panel { padding: 14px; }
       .user-admin-column-dialog { width: calc(100vw - 24px); max-height: calc(100vh - 24px); padding: 16px; }
       .user-admin-column-groups, .user-admin-column-options { grid-template-columns: minmax(0, 1fr); }
       .registration-code-issue-row { grid-template-columns: repeat(2, minmax(110px, 150px)); }

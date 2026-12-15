@@ -14,11 +14,42 @@
      .user-admin-table th:first-child, .user-admin-table td:first-child { width: 34px; min-width: 34px; max-width: 34px; padding-left: 6px; padding-right: 6px; text-align: center; }
      .user-admin-table .user-admin-checkbox { width: auto; min-width: 0; padding: 0; margin: 0; }
      .user-admin-table [data-admin-user-column][hidden] { display: none !important; }
-     .user-admin-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 340px); align-items: start; gap: 14px; margin-top: 12px; }
-     .user-admin-sidebar, .user-admin-workspace { min-width: 0; }
+     .user-admin-layout { min-width: 0; container-type: inline-size; }
+     .user-admin-toolbar {
+       display: flex; align-items: center; gap: 10px; overflow-x: auto;
+       padding: 5px 4px 12px; margin: 0 -4px; scrollbar-width: thin;
+     }
+     .user-admin-toolbar > :is(input, select, button) {
+       flex: none; width: auto; height: 40px; margin: 0; white-space: nowrap; font-size: 13px;
+     }
+     #userAdminSearch { flex: 1 1 300px; min-width: 182px; max-width: 380px; }
+     #userAdminSummary { flex: none; margin: 0 auto 0 2px; color: var(--ink-muted); font-size: 13px; white-space: nowrap; }
+     @container (max-width: 1080px) {
+       #userAdminSummary { order: 1; }
+       .user-admin-toolbar { gap: 6px; }
+       .user-admin-toolbar > :is(button, select) { padding-inline: 9px; }
+     }
+     .user-admin-toolbar > [popovertarget]::after {
+       content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 2px 3px 10px;
+       border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+     }
+     .user-admin-popup {
+       box-sizing: border-box; width: min(360px, 94vw); max-height: 75dvh; padding: 16px;
+       color: var(--ink); background: var(--surface); border: 1px solid var(--line);
+       border-radius: 10px; box-shadow: 0 6px 24px rgb(0 0 0 / 14%); overflow: auto;
+     }
+     @supports (top: anchor(bottom)) {
+       [popovertarget="userAccountActions"] { anchor-name: --user-account; }
+       [popovertarget="userDeviceActions"] { anchor-name: --user-device; }
+       #userAccountActions { position-anchor: --user-account; }
+       #userDeviceActions { position-anchor: --user-device; }
+       .user-admin-popup {
+         inset: calc(anchor(bottom) + 6px) auto 12px clamp(3vw, anchor(right) - 360px, 97vw - 360px);
+         margin: 0; height: fit-content; max-height: stretch;
+       }
+     }
      .user-admin-pagination { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 10px; }
      .user-admin-pagination span { color: #5f6368; font-size: 13px; }
-     .user-admin-sidebar { display: grid; align-content: start; gap: 12px; }
      .user-admin-control-panel { min-width: 0; padding: 14px; background: #f8fafd; border: 1px solid #dadce0; border-radius: 10px; }
      .user-admin-session-content { display: grid; gap: 12px; }
      .user-admin-session-summary { margin: 0; padding: 10px; border-radius: 8px; color: #526078; background: #f1f5fa; }
@@ -31,7 +62,6 @@
      .user-admin-session-table button { margin: 0; white-space: nowrap; }
      .user-admin-session-actions { display: flex; justify-content: flex-end; }
      .user-admin-control-panel h3 { margin: 0 0 10px; color: #202124; font-size: 15px; }
-     .user-admin-filter-controls { display: grid; gap: 14px; }
      .user-admin-filter-field { display: grid; gap: 6px; min-width: 0; margin: 0; color: #5f6368; font-size: 13px; font-weight: 600; }
      .user-admin-filter-field input, .user-admin-filter-field select { width: 100%; min-width: 0; }
      .user-admin-filter-section { min-width: 0; margin: 0; padding: 7px 11px 11px; border: 1px solid #d7e0ea; border-radius: 10px; background: #fff; }
@@ -51,18 +81,16 @@
      .user-admin-filter-note { display: block; margin-top: 7px; color: #718099; font-size: 12px; line-height: 1.45; }
      .user-admin-filter-section .traffic-zero-filters { display: grid; gap: 7px; }
      .user-admin-zero-filter { width: 100%; min-height: 36px; padding: 7px 9px; text-align: left; }
-     .user-admin-summary { margin: 0; padding: 10px 11px; border-radius: 9px; color: #526078; background: #f1f5fa; font-size: 13px; line-height: 1.55; }
      .user-admin-separation-note { margin: 9px 0 0; color: #718099; font-size: 12px; line-height: 1.45; }
-     .user-admin-operations-panel { margin: 0; }
      .user-admin-operations-heading { display: grid; gap: 10px; margin-bottom: 12px; }
      .user-admin-operations-heading > div:first-child { display: grid; gap: 4px; }
      .user-admin-operations-heading h3 { margin: 0; }
      .user-admin-header-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
      .user-admin-header-actions button { width: 100%; min-width: 0; margin: 0; }
-     .user-admin-operation-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+     .user-admin-operation-controls { margin-top: 10px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
      .user-admin-operation-controls button { width: 100%; min-width: 0; margin: 0; white-space: normal; }
      .user-admin-operation-controls #userAdminBatchDelete { grid-column: 1 / -1; }
-     .user-admin-device-operations { display: grid; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid #d7e0ea; }
+     .user-admin-device-operations { display: grid; gap: 8px; }
      .user-admin-device-operations-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #526078; font-size: 13px; }
      .user-admin-device-operations-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
      .user-admin-device-operations-buttons button { width: 100%; min-width: 0; margin: 0; padding: 7px 8px; white-space: normal; }

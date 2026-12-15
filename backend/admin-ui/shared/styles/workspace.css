@@ -125,7 +125,6 @@
       border-radius: 14px;
       box-shadow: none;
     }
-    .user-admin-layout { grid-template-columns: minmax(0, 1fr) minmax(300px, 340px); gap: 14px; }
     .user-admin-workspace { container: user-admin-workspace / inline-size; }
     .user-admin-table { width: max-content; min-width: 100%; table-layout: auto; }
     .user-admin-table th, .user-admin-table td { width: auto; padding: 9px 7px; }
@@ -141,7 +140,6 @@
     .user-admin-table th:first-child, .user-admin-table td:first-child { width: 46px; min-width: 46px; max-width: 46px; }
     .user-admin-cell-ellipsis { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
 
-    .user-admin-summary { color: var(--ink-muted); background: var(--surface-soft); }
     .user-admin-filter-section { border-color: var(--line); background: var(--surface); }
     .user-admin-filter-option { color: var(--ink); }
     .user-admin-filter-toggle { color: var(--ink-muted); }
