@@ -1,5 +1,13 @@
 package io.github.all2next.vpn.modules.connection.ui
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import io.github.all2next.vpn.modules.connection.data.LanPairing
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withTimeoutOrNull
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.Bitmap
@@ -114,6 +122,11 @@ internal fun LanSharingScreen(
                 subtitle = "端口 ${settings.port} · 认证${if (settings.username.isNotBlank() && settings.password.isNotBlank()) "已设置" else "未设置"}",
                 onClick = { showSettingsDialog = true }
             )
+            if (settings.enabled && vpnState == VpnState.CONNECTED && addresses.isNotEmpty()) {
+                androidx.compose.runtime.key(settings, addresses) {
+                    PairDesktop(settings, addresses)
+                }
+            }
             SettingsListSectionHeader("分享配置")
             LanShareUriPanel(
                 settings = settings,
@@ -353,4 +366,71 @@ private fun buildSocksImportUri(address: String, settings: LanInboundSettings): 
     val username = Uri.encode(settings.username)
     val password = Uri.encode(settings.password)
     return "socks://$username:$password@$address:${settings.port}#LAN-SOCKS5"
+}
+
+@Composable
+private fun PairDesktop(settings: LanInboundSettings, addresses: List<String>) {
+    var open by remember { mutableStateOf(false) }
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    LaunchedEffect(lifecycle) {
+        if (lifecycle != Lifecycle.State.RESUMED) open = false
+    }
+    SettingsListRow(
+        icon = Icons.Outlined.Lan,
+        title = "配对 All2Socks",
+        subtitle = "同一局域网或 USB 共享网络，无需复制配置",
+        onClick = { open = true }
+    )
+    if (!open || lifecycle != Lifecycle.State.RESUMED) return
+    val approval = remember { CompletableDeferred<Boolean>() }
+    var code by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("请在电脑的 All2Socks 中点击「配对」。90 秒内有效。") }
+    var done by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        try {
+            val sent = withTimeoutOrNull(90_000L) {
+                withContext(Dispatchers.IO) {
+                    val auth = settings.username.isNotBlank() && settings.password.isNotBlank()
+                    LanPairing.share(
+                        addresses, settings.port,
+                        if (auth) settings.username else "",
+                        if (auth) settings.password else "",
+                        active = { isActive && open }
+                    ) { peer, number ->
+                        withContext(Dispatchers.Main) {
+                            message = "电脑 $peer 请求配对。请核对两端数字，一致后再发送代理配置。"
+                            code = number.chunked(4).joinToString(" ")
+                        }
+                        approval.await()
+                    }
+                }
+                true
+            }
+            message = if (sent == true) "配置已发送，请在电脑上确认并保存。" else "配对已超时，请重新发起。"
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: java.net.SocketTimeoutException) {
+            message = "配对已超时，请确认两台设备位于同一局域网。"
+        } catch (_: Exception) {
+            message = "配对失败，请检查局域网连接并重试。"
+        }
+        done = true
+    }
+    AppAlertDialog(
+        title = { Text("配对 All2Socks") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(message)
+                if (code.isNotEmpty()) Text(code, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        onDismissRequest = { open = false },
+        confirmButton = {
+            if (done) TextButton(onClick = { open = false }) { Text("完成") }
+            else if (code.isNotEmpty()) TextButton(onClick = { approval.complete(true) }) { Text("一致，发送配置") }
+        },
+        dismissButton = {
+            if (!done) TextButton(onClick = { open = false }) { Text("取消") }
+        }
+    )
 }
