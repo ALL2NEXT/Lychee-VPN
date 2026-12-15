@@ -2,7 +2,7 @@ import { bindActions } from "../../shared/util/actions.client.js";
 import { ADMIN_API_BASE, headers, parseResponseJson, adminErrorMessage } from "../../core/network/admin-api.client.js";
 import { el, value } from "../../shared/util/dom.client.js";
 import { esc, formatMegabytes } from "../../shared/util/format.client.js";
-import { show } from "../../shared/components/status.client.js";
+import { show, showToolbarMessage } from "../../shared/components/status.client.js";
 
 const ADMIN_USER_PAGE_SIZE = 50;
 let adminUserData = null;
@@ -436,7 +436,7 @@ function csvCell(value) {
 
 function exportAdminUsersCsv() {
   const users = currentPageUsers();
-  if (!users.length) return show("当前页没有可导出的用户", true);
+  if (!users.length) return showToolbarMessage("当前页没有可导出的用户", true);
   const lines = [["UID", "昵称", "邮箱", "注册时间", "封禁状态", "风控状态", "活跃会话", "设备上限", "累计流量 MB"]];
   users.forEach((user) => lines.push([
     user.uid, user.nickname, user.email, user.createdAt,
@@ -450,7 +450,7 @@ function exportAdminUsersCsv() {
   link.download = `users-page-${adminUserPageIndex + 1}-${new Date().toISOString().slice(0, 10)}.csv`;
   link.click();
   URL.revokeObjectURL(url);
-  show(`已导出当前页 ${users.length} 个用户`);
+  showToolbarMessage(`已导出当前页 ${users.length} 个用户`);
 }
 
 export function isAdminUserBatchBusy() {

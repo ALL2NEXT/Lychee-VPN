@@ -53,6 +53,9 @@
      }
      .settings-save-status { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--ink-muted, #5f6368); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
      .settings-save-status.error { color: var(--red, #b3261e); }
+     #toolbarMessage { color: var(--green); }
+     #toolbarMessage:empty, #toolbarMessage:not(:empty) + #settingsSaveStatus { display: none; }
+     #toolbarMessage.error { color: var(--red); }
      .dashboard-refresh-button { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 6px; min-height: 38px; margin: 0; white-space: nowrap; }
      .dashboard-refresh-button .subscription-icon { flex-basis: 16px; width: 16px; height: 16px; }
      .dashboard-refresh-button[aria-busy="true"] .subscription-icon { animation: dashboard-refresh-spin .8s linear infinite; }
