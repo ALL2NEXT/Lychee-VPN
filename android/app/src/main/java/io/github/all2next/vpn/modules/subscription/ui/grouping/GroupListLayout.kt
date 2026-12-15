@@ -31,6 +31,9 @@ import io.github.all2next.vpn.shared.ui.AppScreenScaffold
 internal val groupAccent: Color
     @Composable get() = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color(0xFF64ACFF) else Color(0xFF0066D6)
 
+internal val groupPageColor: Color
+    @Composable get() = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color.Black else Color(0xFFF2F2F7)
+
 @Composable
 internal fun GroupListLayout(
     title: String,
@@ -44,14 +47,12 @@ internal fun GroupListLayout(
     onImport: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    val colors = MaterialTheme.colorScheme
-    val dark = colors.surface.luminance() < 0.5f
     AppScreenScaffold(
         title = title,
         titleFontSize = 32.sp,
         onBack = onBack,
         showBackNavigation = false,
-        containerColor = if (dark) Color(0xFF000000) else Color(0xFFF2F2F7),
+        containerColor = groupPageColor,
         contentPadding = PaddingValues(horizontal = 16.dp),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         actions = {
@@ -66,45 +67,52 @@ internal fun GroupListLayout(
             }
         }
     ) {
-        val focus = LocalFocusManager.current
-        var focused by remember { mutableStateOf(false) }
-        val cancel = {
-            focus.clearFocus()
-            onQueryChange("")
-        }
-        BackHandler(enabled = focused || query.isNotEmpty(), onBack = cancel)
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                BasicTextField(
-                    query, onQueryChange,
-                    modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused }
-                        .background(colors.onSurface.copy(alpha = if (dark) 0.14f else 0.07f), RoundedCornerShape(12.dp))
-                        .heightIn(min = 40.dp),
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
-                    cursorBrush = SolidColor(groupAccent),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    decorationBox = { input ->
-                        Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Search, null, Modifier.size(21.dp), tint = colors.onSurfaceVariant)
-                            Box(Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 8.dp)) {
-                                if (query.isEmpty()) Text(placeholder, color = colors.onSurfaceVariant, maxLines = 1)
-                                input()
-                            }
-                            if (query.isNotEmpty()) {
-                                IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(30.dp)) {
-                                    Icon(Icons.Rounded.Cancel, "清除搜索", Modifier.size(19.dp), tint = colors.onSurfaceVariant)
-                                }
-                            }
+            GroupSearchField(query, placeholder, onQueryChange)
+            Box(Modifier.weight(1f)) { content() }
+        }
+    }
+}
+
+@Composable
+internal fun GroupSearchField(query: String, placeholder: String, onQueryChange: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val dark = colors.surface.luminance() < 0.5f
+    val focus = LocalFocusManager.current
+    var focused by remember { mutableStateOf(false) }
+    val cancel = {
+        focus.clearFocus()
+        onQueryChange("")
+    }
+    BackHandler(enabled = focused || query.isNotEmpty(), onBack = cancel)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        BasicTextField(
+            query, onQueryChange,
+            modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused }
+                .background(colors.onSurface.copy(alpha = if (dark) 0.14f else 0.07f), RoundedCornerShape(12.dp))
+                .heightIn(min = 40.dp),
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+            cursorBrush = SolidColor(groupAccent),
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            decorationBox = { input ->
+                Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Search, null, Modifier.size(21.dp), tint = colors.onSurfaceVariant)
+                    Box(Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 8.dp)) {
+                        if (query.isEmpty()) Text(placeholder, color = colors.onSurfaceVariant, maxLines = 1)
+                        input()
+                    }
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(30.dp)) {
+                            Icon(Icons.Rounded.Cancel, "清除搜索", Modifier.size(19.dp), tint = colors.onSurfaceVariant)
                         }
                     }
-                )
-                if (focused || query.isNotEmpty()) {
-                    Text("取消", Modifier.clickable(role = Role.Button, onClick = cancel)
-                        .padding(start = 12.dp, top = 10.dp, bottom = 10.dp), color = groupAccent)
                 }
             }
-            Box(Modifier.weight(1f)) { content() }
+        )
+        if (focused || query.isNotEmpty()) {
+            Text("取消", Modifier.clickable(role = Role.Button, onClick = cancel)
+                .padding(start = 12.dp, top = 10.dp, bottom = 10.dp), color = groupAccent)
         }
     }
 }

@@ -19,12 +19,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Button
@@ -106,7 +105,6 @@ internal fun SubscriptionGroupingScreen(
     var unqualifiedDeleteDialogVisible by rememberSaveable { mutableStateOf(false) }
     var isDeletingUnqualifiedNodes by rememberSaveable { mutableStateOf(false) }
     var pendingUnqualifiedNodes by remember { mutableStateOf<List<Node>>(emptyList()) }
-    var isSearchActive by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val unqualifiedNodes = remember(nodes, testResults, displayedTestStage) {
         nodes.filter { node ->
@@ -143,23 +141,9 @@ internal fun SubscriptionGroupingScreen(
         onBack = handleBack,
         backEnabled = !isClosing,
         showBackNavigation = showBackNavigation,
-        isSearchActive = isSearchActive,
-        searchQuery = searchQuery,
-        searchPlaceholder = "搜索节点名称或服务器地址",
-        onSearchQueryChange = { searchQuery = it },
-        onSearchClose = {
-            isSearchActive = false
-            searchQuery = ""
-        },
+        titleFontSize = 28.sp,
+        containerColor = groupPageColor,
         actions = {
-            if (!isSearchActive) {
-                IconButton(onClick = { isSearchActive = true }) {
-                    Icon(
-                        imageVector = Icons.Outlined.Search,
-                        contentDescription = "搜索节点"
-                    )
-                }
-            }
             Box {
                 IconButton(
                     onClick = { manualTestMenuExpanded = true },
@@ -267,15 +251,12 @@ internal fun SubscriptionGroupingScreen(
                 }
             }
         },
-        contentPadding = PaddingValues(
-            start = 0.dp,
-            top = 16.dp,
-            end = 0.dp,
-            bottom = 0.dp
-        ),
+        contentPadding = PaddingValues(horizontal = 16.dp),
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            GroupSearchField(searchQuery, "搜索节点名称或服务器地址") { searchQuery = it }
+            Spacer(Modifier.height(14.dp))
             NodeListContent(
                 nodes = nodes,
                 searchQuery = searchQuery,
@@ -720,50 +701,46 @@ private fun NodeListContent(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
-                            top = 4.dp,
                             bottom = bottomContentPadding
                         ),
                         verticalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
-                        items(
+                        itemsIndexed(
                             items = visibleNodes,
-                            key = { it.id }
-                        ) { node ->
-                            NodeListItem(
-                                node = node,
-                                isSelected = node.id == selectedNodeId,
-                                enabled = interactionEnabled,
-                                displaySettings = nodeDisplaySettings,
-                                coreSettings = protocolCoreSettings,
-                                testResult = testResults[node.id],
-                                testStage = testStage,
-                                isTestRunning = isTesting &&
-                                    node.id in testingNodeIds,
-                                canStartTest = canStartTest,
-                                onTest = { stage -> onRunManualNodeTest(node, stage) },
-                                onShare = if (node.subscriptionSourceId.isNullOrBlank()) {
-                                    { onShareNode(node) }
-                                } else {
-                                    null
-                                },
-                                onEdit = if (canManageNodes) {
-                                    { onEditNode(node) }
-                                } else {
-                                    null
-                                },
-                                onDelete = if (canDeleteNodes) {
-                                    { onDeleteNode(node) }
-                                } else {
-                                    null
-                                },
-                                onClick = { onNodeSelected(node) }
-                            )
-                            Divider(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant
-                            )
+                            key = { _, node -> node.id }
+                        ) { index, node ->
+                            val selected = node.id == selectedNodeId
+                            GroupListItem(index, visibleNodes.size, selected) {
+                                NodeListItem(
+                                    node = node,
+                                    isSelected = selected,
+                                    enabled = interactionEnabled,
+                                    displaySettings = nodeDisplaySettings,
+                                    coreSettings = protocolCoreSettings,
+                                    testResult = testResults[node.id],
+                                    testStage = testStage,
+                                    isTestRunning = isTesting &&
+                                        node.id in testingNodeIds,
+                                    canStartTest = canStartTest,
+                                    onTest = { stage -> onRunManualNodeTest(node, stage) },
+                                    onShare = if (node.subscriptionSourceId.isNullOrBlank()) {
+                                        { onShareNode(node) }
+                                    } else {
+                                        null
+                                    },
+                                    onEdit = if (canManageNodes) {
+                                        { onEditNode(node) }
+                                    } else {
+                                        null
+                                    },
+                                    onDelete = if (canDeleteNodes) {
+                                        { onDeleteNode(node) }
+                                    } else {
+                                        null
+                                    },
+                                    onClick = { onNodeSelected(node) }
+                                )
+                            }
                         }
                     }
                 }

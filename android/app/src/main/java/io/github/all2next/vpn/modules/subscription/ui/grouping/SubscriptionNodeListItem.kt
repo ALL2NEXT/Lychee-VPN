@@ -189,7 +189,7 @@ internal fun NodeListItem(
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface
+        color = if (isSelected) groupAccent.copy(alpha = 0.09f) else Color.Transparent
     ) {
         Row(
             modifier = Modifier
@@ -211,7 +211,7 @@ internal fun NodeListItem(
                                 .width(4.dp)
                                 .fillMaxHeight()
                                 .padding(vertical = 10.dp)
-                                .background(MaterialTheme.colorScheme.primary)
+                                .background(groupAccent, androidx.compose.foundation.shape.RoundedCornerShape(2.dp))
                         )
                     }
                 }
@@ -219,7 +219,7 @@ internal fun NodeListItem(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
+                    .padding(start = 4.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
