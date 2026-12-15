@@ -92,13 +92,6 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     });
   });
 
-  await t.test("GitHub Release 查询接口受管理员鉴权保护", async () => {
-    const denied = await call("/local-admin/api/github-release", {
-      method: "POST", body: { owner: "ALL2NEXT", repo: "Lychee-VPN" }, status: 401,
-    });
-    assert.equal(denied.data.error, "unauthorized");
-  });
-
   await t.test("托管 APK 管理接口受管理员鉴权且 R2 缺失不影响远程功能", async () => {
     const denied = await call("/local-admin/api/managed-apks", { status: 401 });
     assert.equal(denied.data.error, "unauthorized");

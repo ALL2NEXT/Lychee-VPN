@@ -116,9 +116,7 @@ test("托管列表仅在已认证并进入面板后读取，401 清除读取状�
   assert.equal(requestCount(calls, "GET", managed), 0);
   await login(page);
   await openUpdate(page);
-  await shown(page, "#githubReleaseAssetPicker", false);
   await shown(page, "#managedMigrationNotice", false);
-  await shown(page, "#githubReleaseStatus", false);
   assert.equal(requestCount(calls, "GET", managed), 0);
 
   await page.locator("#remoteUrlResourceTab").focus();
@@ -197,30 +195,18 @@ test("存储不可用时禁止点击、键盘和拖放上传，失败保留最�
   assert.equal(await row(page, "4.4.4").getByRole("button", { name: "发布", exact: true }).isDisabled(), true);
 });
 
-test("自动刷新只加载活动资源并保留远程草稿，GitHub 查询中也保留原表单", async (t) => {
-  const releaseRequest = deferred();
-  const queryStarted = deferred();
+test("自动刷新只加载活动资源并保留远程草稿", async (t) => {
   const { page, calls } = await openPage(t, (info) => {
     if (info.path === endpoint + "/state" && info.query) return { json: { settings: { ...savedSettings, remoteAppVersion: "4.5.0" } } };
-    if (info.path === endpoint + "/github-release") {
-      queryStarted.resolve();
-      return releaseRequest.promise;
-    }
   });
   await page.clock.install();
   await login(page);
   await openUpdate(page);
   await page.locator("#settingsAutoSaveToggle").uncheck();
   await page.locator("#latestAppVersion").fill("9.0.0");
-  await page.locator("#fetchGithubRelease").click();
-  await queryStarted.promise;
-  assert.equal(await page.locator("#fetchGithubRelease").isDisabled(), true);
   await page.locator("#dashboardRefreshButton").click();
   await page.locator("#dashboardRefreshButton:not([disabled])").waitFor();
   assert.equal(await page.locator("#latestAppVersion").inputValue(), "9.0.0");
-  assert.equal(await page.locator("#fetchGithubRelease").isDisabled(), true);
-  releaseRequest.resolve({ status: 502, json: { error: "github_api_unreachable" } });
-  await textIs(page, "#githubReleaseStatus", "无法连接 GitHub");
   await openManaged(page);
   await row(page, "4.4.4").waitFor();
   await page.locator("#dashboardAutoRefreshToggle").check();
@@ -235,14 +221,8 @@ test("自动刷新只加载活动资源并保留远程草稿，GitHub 查询中�
   assert.equal(requestCount(calls, "PUT", endpoint + "/state"), 0);
 });
 
-test("GitHub 版本与 APK URL 原子进入草稿保存，且仅在多个候选时显示选择器", async (t) => {
-  const asset = (version, name = "lychee-vpn.apk") => ({
-    name, browserDownloadUrl: "https://github.com/ALL2NEXT/Lychee-VPN/releases/download/v" + version + "/" + name,
-  });
-  const first = asset("4.4.5");
-  let release = { version: "4.4.5", assets: [first], selectedAsset: first };
+test("远程链接直接保存手动填写的版本与源文件 URL", async (t) => {
   const { page, calls } = await openPage(t, (info) => {
-    if (info.path.endsWith("/github-release")) return { json: release };
     if (info.path.endsWith("/state") && info.method === "PUT") {
       return { json: { state: { settings: { ...publication, ...info.body.settings,
         remoteAppVersion: info.body.settings.latestAppVersion }, subscriptionGroups: [] } } };
@@ -250,34 +230,17 @@ test("GitHub 版本与 APK URL 原子进入草稿保存，且仅在多个候选�
   });
   await login(page);
   await openUpdate(page);
-  await textIs(page, "#githubVersionNotice", "与应用版本 4.4.4 不一致");
-  await page.locator("#fetchGithubRelease").click();
-  await textIs(page, "#settingsSaveStatus", "所有修改已保存");
+  const source = "https://downloads.example.org/client.apk?channel=stable";
+  await page.locator("#settingsAutoSaveToggle").uncheck();
+  await page.locator("#latestAppVersion").fill("4.4.5");
+  await page.locator("#remoteSourceUrl").fill(source);
+  await page.locator("#settingsManualSave").click();
   await page.waitForFunction(() => document.getElementById("currentAppVersion").textContent === "4.4.5");
+  await textIs(page, "#settingsSaveStatus", "所有修改已保存");
   const writes = () => calls.filter((call) => call.path === endpoint + "/state" && call.method === "PUT");
   assert.equal(writes().length, 1);
   assert.equal(writes()[0].body.settings.latestAppVersion, "4.4.5");
-  assert.equal(writes()[0].body.settings.remoteSourceUrl, first.browserDownloadUrl);
-  await shown(page, "#githubReleaseAssetPicker", false);
-  await page.locator("#fetchGithubRelease").click();
-  await textIs(page, "#githubReleaseStatus", "已使用最新版本");
-  assert.equal(writes().length, 1);
-
-  release = { version: "4.4.6", selectedAsset: null, assets: [asset("4.4.6", "arm64.apk"), asset("4.4.6", "universal.apk")] };
-  await page.locator("#fetchGithubRelease").click();
-  await shown(page, "#githubReleaseAssetPicker");
-  assert.equal(writes().length, 1);
-  assert.equal(await page.locator("#latestAppVersion").inputValue(), "4.4.5");
-  await page.locator("#githubReleaseAssetSelect").selectOption("1");
-  await page.locator("#applyGithubReleaseAsset").click();
-  await page.waitForFunction(() => document.getElementById("currentAppVersion").textContent === "4.4.6");
-  assert.equal(writes().at(-1).body.settings.remoteSourceUrl, release.assets[1].browserDownloadUrl);
-  await shown(page, "#githubReleaseAssetPicker", false);
-  await page.locator("#settingsAutoSaveToggle").uncheck();
-  await page.locator("#remoteSourceUrl").fill("https://files.example.com/v4.3.0/app.apk");
-  await shown(page, "#githubVersionNotice", false);
-  assert.equal(await page.locator("#fetchGithubRelease").isDisabled(), true);
-  assert.equal(calls.find((call) => call.path.endsWith("/github-release")).headers.authorization, "Bearer fixture-admin");
+  assert.equal(writes()[0].body.settings.remoteSourceUrl, source);
 });
 
 test("上传进度与后端实测校验进度分开显示，失败、取消与完成独立反馈", async (t) => {

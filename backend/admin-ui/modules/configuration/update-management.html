@@ -34,7 +34,6 @@
       data-resource-panel="remote_url" aria-labelledby="remoteUrlResourceTab">
       <div class="app-update-heading">
         <h3>远程链接</h3>
-        <button type="button" class="secondary" id="fetchGithubRelease" aria-describedby="githubReleaseHint">从 GitHub 导入</button>
       </div>
       <div class="field app-update-version-field">
         <label for="latestAppVersion">应用版本</label>
@@ -43,17 +42,7 @@
       <div class="field">
         <label for="remoteSourceUrl">源文件 URL</label>
         <input id="remoteSourceUrl" type="url" placeholder="https://example.com/lychee-vpn.apk"
-          autocomplete="url" aria-describedby="githubVersionNotice">
-        <p id="githubVersionNotice" class="app-update-status app-update-notice" role="status"></p>
-      </div>
-      <p id="githubReleaseHint" class="app-update-status"></p>
-      <p id="githubReleaseStatus" class="app-update-status" role="status"></p>
-      <div id="githubReleaseAssetPicker" class="github-release-picker" hidden>
-        <div class="field">
-          <label for="githubReleaseAssetSelect">APK 附件</label>
-          <select id="githubReleaseAssetSelect"></select>
-        </div>
-        <button type="button" class="secondary" id="applyGithubReleaseAsset" disabled>应用所选附件</button>
+          autocomplete="url">
       </div>
       <p class="app-update-status">保存远程配置后会立即发布该版本和分发策略。</p>
     </section>

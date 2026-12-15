@@ -1,17 +1,13 @@
 import { setValue, value } from "../../shared/util/dom.client.js";
 import { show } from "../../shared/components/status.client.js";
-import { ADMIN_API_PREFIX, ADMIN_GITHUB_RELEASE_PATH } from "../../../contracts/admin-api.ts";
-import { ADMIN_API_BASE, adminJsonRequest } from "../../core/network/admin-api.client.js";
-import { hasAdminSession } from "../../core/session/admin-session.client.js";
 import {
   initializeManagedApkManagement, refreshManagedApks, resetManagedApks, setManagedApkPanelActive,
 } from "./managed-apks.client.js";
 
 const aboutFields = ["websiteUrl", "feedbackEmail", "feedbackUrl", "githubUrl", "telegramUrl"];
 const semverPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
-const defaultGithubRepository = { owner: "ALL2NEXT", repo: "Lychee-VPN", preferredAssetName: "" };
 const get = (id) => document.getElementById(id);
-const page = { open: false, panel: "remote_url", published: null, remoteDraft: null, distributionDraft: "direct", github: { phase: "idle" } };
+const page = { open: false, panel: "remote_url", published: null, remoteDraft: null, distributionDraft: "direct" };
 const resourceSources = ["remote_url", "r2", "local_file"];
 
 export function fillAboutSettings(settings) {
@@ -22,7 +18,7 @@ export function fillAppUpdateSettings(settings, { preserveDraft = false } = {}) 
   const firstLoad = !page.published;
   fillPublishedAppUpdateSummary(settings);
   if (firstLoad) selectResourcePanel(resourceSources.includes(settings.resourceSource) ? settings.resourceSource : "remote_url");
-  if (!preserveDraft && !["loading", "choose"].includes(page.github.phase)) {
+  if (!preserveDraft) {
     const draft = {
       latestAppVersion: settings.remoteAppVersion || (settings.resourceSource === "remote_url" ? settings.latestAppVersion : "") || "",
       remoteSourceUrl: settings.remoteSourceUrl || "",
@@ -35,8 +31,6 @@ export function fillAppUpdateSettings(settings, { preserveDraft = false } = {}) 
     page.distributionDraft = settings.distributionStrategy === "cdn_proxy" ? "cdn_proxy" : "direct";
     setValue("distributionStrategy", page.distributionDraft);
   }
-  renderGithub();
-  renderVersionNotice();
   renderDistributionHint();
 }
 
@@ -139,7 +133,6 @@ function selectResourcePanel(source) {
   setManagedApkPanelActive(page.open && source !== "remote_url", source);
   document.dispatchEvent?.(new Event("lychee:app-update-panel-changed"));
   renderDistributionHint();
-  renderGithub();
 }
 
 export function resetAppUpdateSettings() {
@@ -147,8 +140,6 @@ export function resetAppUpdateSettings() {
   page.published = null;
   page.remoteDraft = null;
   page.distributionDraft = "direct";
-  page.github.request?.abort();
-  page.github = { phase: "idle" };
   resetManagedApks();
   selectResourcePanel("remote_url");
   fillAppUpdateSettings({});
@@ -170,16 +161,7 @@ export function initializeAppUpdateSettings() {
     });
   }
   for (const id of ["latestAppVersion", "remoteSourceUrl"]) {
-    get(id)?.addEventListener("input", (event) => {
-      readAppUpdateSettings();
-      if (page.github.phase !== "idle") {
-        const wasLoading = page.github.phase === "loading";
-        page.github.request?.abort();
-        page.github = wasLoading ? { phase: "error", message: "获取期间配置已更改，请重新获取。" } : { phase: "idle" };
-      }
-      renderVersionNotice();
-      renderGithub();
-    });
+    get(id)?.addEventListener("input", readAppUpdateSettings);
   }
   get("distributionStrategy")?.addEventListener("change", () => {
     page.distributionDraft = value("distributionStrategy") === "cdn_proxy" ? "cdn_proxy" : "direct";
@@ -205,13 +187,6 @@ export function initializeAppUpdateSettings() {
     const url = safeHttpUrl(page.published?.appDownloadUrl);
     if (url) window.open(url, "_blank", "noopener,noreferrer");
   });
-  get("fetchGithubRelease")?.addEventListener("click", loadGithubRelease);
-  get("applyGithubReleaseAsset")?.addEventListener("click", () => {
-    const release = page.github.release;
-    const asset = release?.assets[Number(get("githubReleaseAssetSelect").value)];
-    if (page.github.phase === "choose" && asset) applyGithubRelease(release, asset);
-  });
-  renderGithub();
   initializeManagedApkManagement({
     onPublication: fillPublishedAppUpdateSummary,
     currentVersion: () => page.published?.latestAppVersion || "",
@@ -252,125 +227,6 @@ function safeHttpUrl(value) {
   }
 }
 
-function renderVersionNotice() {
-  const notice = get("githubVersionNotice");
-  if (!notice) return;
-  const source = value("remoteSourceUrl");
-  let tag = "";
-  if (parseGithubRepositoryUrl(source) && source) {
-    const parts = new URL(source).pathname.split("/").filter(Boolean).map(decodeURIComponent);
-    if (parts[2] === "releases" && ["tag", "download"].includes(parts[3])) tag = parts[4]?.replace(/^v/, "") || "";
-  }
-  const version = value("latestAppVersion").trim();
-  notice.textContent = semverPattern.test(tag) && semverPattern.test(version) && tag !== version
-    ? "GitHub Release 标签 v" + tag + " 与应用版本 " + version + " 不一致，请检查。" : "";
-}
-
-function renderGithub() {
-  const { phase, message, release } = page.github;
-  const source = value("remoteSourceUrl");
-  const repo = parseGithubRepositoryUrl(source);
-  const button = get("fetchGithubRelease");
-  if (!button) return;
-  button.disabled = !repo || phase === "loading" || !hasAdminSession() || page.panel !== "remote_url";
-  button.textContent = phase === "loading" ? "正在获取…" : "从 GitHub 导入";
-  setText("githubReleaseHint", !repo ? "输入 GitHub 仓库或 Release 地址。"
-    : !source.trim() ? "留空时查询 Lychee VPN 官方仓库。" : "支持仓库、Release 或 APK 附件地址。");
-  setText("githubReleaseStatus", message || "");
-  get("githubReleaseStatus")?.classList.toggle("error", phase === "error");
-  const picker = get("githubReleaseAssetPicker");
-  const pickerWasHidden = picker?.hidden;
-  if (picker) picker.hidden = phase !== "choose";
-  const apply = get("applyGithubReleaseAsset");
-  if (apply) apply.disabled = phase !== "choose" || !hasAdminSession();
-  const select = get("githubReleaseAssetSelect");
-  if (select && phase !== "choose") select.innerHTML = "";
-  if (select && phase === "choose" && pickerWasHidden) {
-    select.innerHTML = release.assets.map((asset, index) =>
-      '<option value="' + index + '">' + escapeHtml(asset.name) + '</option>').join("");
-    select.value = "0";
-  }
-}
-
-async function loadGithubRelease() {
-  const repository = parseGithubRepositoryUrl(value("remoteSourceUrl"));
-  if (!repository || page.github.phase === "loading" || !hasAdminSession() || page.panel !== "remote_url") return;
-  const request = new AbortController();
-  page.github = { phase: "loading", request, message: "正在查询 GitHub 最新正式版本…" };
-  renderGithub();
-  try {
-    const url = ADMIN_API_BASE + ADMIN_GITHUB_RELEASE_PATH.slice(ADMIN_API_PREFIX.length);
-    const release = await adminJsonRequest(url, { method: "POST", body: JSON.stringify(repository), signal: request.signal });
-    if (page.github.request !== request) return;
-    if (!semverPattern.test(release.version || "") || !Array.isArray(release.assets) ||
-        !release.assets.length || !release.assets.every(isGithubApkAsset)) {
-      throw Object.assign(new Error(), { code: "github_release_invalid_response" });
-    }
-    const selected = release.selectedAsset && release.assets.find((asset) =>
-      asset.browserDownloadUrl === release.selectedAsset.browserDownloadUrl);
-    if (selected || release.assets.length === 1) {
-      page.github = { phase: "idle" };
-      applyGithubRelease(release, selected || release.assets[0]);
-    } else {
-      page.github = { phase: "choose", release, message: "此版本有多个 APK，请选择要使用的附件。" };
-      renderGithub();
-    }
-  } catch (error) {
-    if (page.github.request !== request) return;
-    page.github = { phase: "error", message: githubReleaseErrorMessage(error.code) };
-    renderGithub();
-  }
-}
-
-function applyGithubRelease(release, asset) {
-  const currentVersion = value("latestAppVersion").trim();
-  const currentSource = value("remoteSourceUrl").trim();
-  if (currentVersion === release.version && currentSource === asset.browserDownloadUrl) {
-    page.github = { phase: "success", message: "当前配置已使用最新版本 " + release.version + "。" };
-    renderGithub();
-    return;
-  }
-  if (semverPattern.test(currentVersion) && compareVersions(release.version, currentVersion) < 0 &&
-      !window.confirm("GitHub 最新版本 " + release.version + " 低于当前配置 " + currentVersion + "。确认填写回退版本？")) {
-    page.github = { ...page.github, message: "已取消填写。" };
-    renderGithub();
-    return;
-  }
-  const sourceInput = get("remoteSourceUrl");
-  setValue("latestAppVersion", release.version);
-  setValue("remoteSourceUrl", asset.browserDownloadUrl);
-  page.github = { phase: "idle" };
-  sourceInput.dispatchEvent(new Event("input", { bubbles: true }));
-  page.github = { phase: "success", message: "已填入版本 " + release.version + " 和 APK 下载地址。" };
-  renderGithub();
-}
-
-export function parseGithubRepositoryUrl(rawValue) {
-  const raw = String(rawValue || "").trim();
-  if (!raw) return { ...defaultGithubRepository };
-  let url;
-  try { url = new URL(raw); } catch (_) { return null; }
-  if (url.protocol !== "https:" || url.hostname.toLowerCase() !== "github.com" || url.port || url.username || url.password) return null;
-  let parts;
-  try { parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent); } catch (_) { return null; }
-  if (parts.length < 2) return null;
-  const owner = parts[0];
-  const repo = parts[1];
-  if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(owner) ||
-      !/^[A-Za-z0-9_.-]{1,100}$/.test(repo) || repo === "." || repo === "..") return null;
-  let preferredAssetName = "";
-  const suffix = parts.slice(2);
-  if (suffix.length === 0 || (suffix.length === 1 && suffix[0] === "releases") ||
-      (suffix.length === 2 && suffix[0] === "releases" && suffix[1] === "latest") ||
-      (suffix.length === 3 && suffix[0] === "releases" && suffix[1] === "tag" && Boolean(suffix[2]))) {
-    // Repository and Release links use the existing release lookup API.
-  } else if (suffix.length >= 4 && suffix[0] === "releases" && suffix[1] === "download" &&
-      Boolean(suffix[2]) && /\.apk$/i.test(suffix[suffix.length - 1])) {
-    preferredAssetName = suffix[suffix.length - 1];
-  } else return null;
-  return { owner, repo, preferredAssetName };
-}
-
 function compareVersions(left, right) {
   const leftParts = left.split(".");
   const rightParts = right.split(".");
@@ -381,32 +237,4 @@ function compareVersions(left, right) {
     if (a !== b) return a > b ? 1 : -1;
   }
   return 0;
-}
-
-function isGithubApkAsset(asset) {
-  if (!asset || typeof asset.name !== "string" || !/\.apk$/i.test(asset.name) || typeof asset.browserDownloadUrl !== "string") return false;
-  try {
-    const url = new URL(asset.browserDownloadUrl);
-    return url.protocol === "https:" && url.hostname.toLowerCase() === "github.com" && !url.port &&
-      !url.username && !url.password && !url.search && !url.hash;
-  } catch (_) { return false; }
-}
-
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, (character) =>
-    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[character]);
-}
-
-function githubReleaseErrorMessage(code) {
-  const messages = {
-    invalid_github_repository: "GitHub owner 或 repository 格式无效。",
-    github_api_unreachable: "无法连接 GitHub 官方 API，请检查后端网络后重试。",
-    github_api_rate_limited: "GitHub API 请求受限；可稍后重试，或由部署环境配置可选 GITHUB_TOKEN。",
-    github_api_request_failed: "GitHub 官方 API 请求失败，请检查仓库和网络后重试。",
-    github_release_not_found: "未找到该仓库的最新正式 Release，请确认仓库公开且已发布正式版本。",
-    github_release_invalid_version: "最新 Release 标签不符合项目三段式数字 SemVer 规则。",
-    github_release_apk_not_found: "最新正式 Release 没有 APK 附件；现有配置保持不变。",
-    github_release_invalid_response: "GitHub 返回的数据无效，现有配置保持不变。",
-  };
-  return messages[code] || "获取 GitHub Release 失败，请稍后重试；现有配置保持不变。";
 }

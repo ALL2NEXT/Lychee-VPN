@@ -150,7 +150,7 @@ npx wrangler d1 migrations apply LOGS_DB --remote --config wrangler.jsonc
 
 `USERS_DB.app_update_settings` 保存当前发布的来源（`remote_url|r2|local_file`）、分发策略（`direct|cdn_proxy`）、最新版本和托管对象引用，同时保留上次保存的远程版本及源 URL。Linux 可选择本地文件或 R2；Worker 使用 R2。`/api/app/update` 和 `/api/client` 仍只返回现有客户端字段 `latestAppVersion`、`appDownloadUrl`。APK 对象使用 `android/branding.properties` 生成的文件名，并沿用 `vMAJOR.MINOR.PATCH/<releaseApkName>` 目录。
 
-- **远程资源**：管理员保存一个 HTTP/HTTPS 源文件 URL。关闭 CDN 时客户端直接访问该 URL，APK 不经过业务后端。开启 CDN 时复用现有 Worker `/download/v<version>/<resource-id>/<releaseApkName>` 代理，URL 切换不会清除源地址。GitHub Release 查询和附件选择与 CDN 开关无关。Worker 会校验公网地址、重定向、Range 和缓存条件。
+- **远程资源**：管理员保存一个 HTTP/HTTPS 源文件 URL。关闭 CDN 时客户端直接访问该 URL，APK 不经过业务后端。开启 CDN 时复用现有 Worker `/download/v<version>/<resource-id>/<releaseApkName>` 代理，URL 切换不会清除源地址。Worker 会校验公网地址、重定向、Range 和缓存条件。
 - **托管资源**：Worker 自动使用配置的 R2 Binding，Linux 自动使用本地文件系统。后台列出实际版本目录中的 APK；R2 的计数和空间仅统计本系统管理的 APK 对象，Linux 另显示底层文件系统可用空间。`latest/` 不作为历史包列出。
 - **显式发布**。管理员分片上传并校验 APK 后，可单独发布。服务端读取真实 manifest，验证包名、版本、版本代码、APK v2/v3 签名和配置的证书指纹，并计算整文件 SHA-256。校验记录绑定对象路径、大小、资源代次、ETag 和校验策略。发布前只重新核对这些元数据及现有校验记录。当前发布包不能删除，版本回退需要确认。
 

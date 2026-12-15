@@ -62,15 +62,12 @@ main:has(.app-update-page.active) { min-width: 0; }
 }
 .app-update-mode-fields { display: grid; min-width: 0; gap: 12px; margin-top: 20px; }
 .app-update-heading { justify-content: space-between; flex-wrap: wrap; }
-.app-update-mode-fields .field, .app-update-mode-fields input, .github-release-picker select { min-width: 0; }
+.app-update-mode-fields .field, .app-update-mode-fields input { min-width: 0; }
 .app-update-mode-fields .field { gap: 4px; }
 .app-update-distribution { display: grid; gap: 10px; margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); }
 .app-update-distribution .field { display: grid; gap: 4px; max-width: 320px; }
 .app-update-distribution select { width: 100%; }
 .app-update-version-field { max-width: 168px; }
-.github-release-picker { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
-.github-release-picker .field { flex: 1 1 180px; max-width: 520px; }
-.github-release-picker select { width: 100%; }
 .app-update-cdn-toggle {
   width: fit-content;
   margin-top: 4px;

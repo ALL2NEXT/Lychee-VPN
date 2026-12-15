@@ -11,7 +11,7 @@ const { outputFiles: [testBundle] } = await build({
       export { initializeAdminUsers, loadAdminUsers, resetAdminUsers } from "./admin-ui/modules/account/index.client.js";
       export { initializeAdminDeviceLoginPolicy, loadAdminDeviceLoginPolicy, openAdminDeviceLoginPolicy, resetAdminDeviceLoginPolicy } from "./admin-ui/modules/account/index.client.js";
       export { initializeSettingsDrafts, fillState, clearSavedSettings, hasUnsavedAdminChanges } from "./admin-ui/app/settings.client.js";
-      export { initializeAppUpdateSettings, parseGithubRepositoryUrl, validateAppUpdateSettings } from "./admin-ui/modules/configuration/index.client.js";
+      export { initializeAppUpdateSettings, validateAppUpdateSettings } from "./admin-ui/modules/configuration/index.client.js";
       export { initializeAdminDevices, isAdminDeviceBatchBusy, loadAdminDevices, resetAdminDevices } from "./admin-ui/modules/device/index.client.js";
       export { initializeVipCodes, loadVipCodes, openVipCodes } from "./admin-ui/modules/membership/index.client.js";
       export { loadClientSecurityReports } from "./admin-ui/modules/security/index.client.js";
@@ -635,24 +635,6 @@ test('保存关于页时保留未提交的版本更新草稿', async t => {
   assert.equal(h.get('latestAppVersion').value, '2.0.0');
   assert.equal(h.panels.get('about-page').dataset.settingsDirty, 'false');
   assert.equal(h.panels.get('update-management').dataset.settingsDirty, 'true');
-});
-
-test('GitHub Release 地址解析支持仓库、Release、标签和 APK 下载地址', () => {
-  const parse = harness({after() {}}).modules.parseGithubRepositoryUrl;
-  for (const path of [
-    'https://github.com/OWNER/REPO',
-    'https://github.com/OWNER/REPO/releases',
-    'https://github.com/OWNER/REPO/releases/latest',
-    'https://github.com/OWNER/REPO/releases/tag/v1.0.0',
-  ]) {
-    assert.deepEqual(JSON.parse(JSON.stringify(parse(path))), {owner: 'OWNER', repo: 'REPO', preferredAssetName: ''});
-  }
-  assert.deepEqual(JSON.parse(JSON.stringify(parse('https://github.com/OWNER/REPO/releases/download/v1.0.0/app.apk'))), {
-    owner: 'OWNER', repo: 'REPO', preferredAssetName: 'app.apk',
-  });
-  assert.deepEqual(JSON.parse(JSON.stringify(parse(''))), {owner: 'ALL2NEXT', repo: 'Lychee-VPN', preferredAssetName: ''});
-  assert.equal(parse('https://files.example.com/app.apk'), null);
-  assert.equal(parse('https://github.com/OWNER/REPO/issues'), null);
 });
 
 test('离开提示只检查未保存的设置', t => {
