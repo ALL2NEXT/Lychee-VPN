@@ -386,12 +386,12 @@ function renderClientSecurityReports() {
           (pendingCount ? '' : ' disabled') + '>忽略</button>' +
       '</div></td></tr>';
   }).join('');
-  host.innerHTML = '<div class="security-report-table-scroll"><table class="security-report-table">' +
+  host.innerHTML = '<table class="security-report-table">' +
     '<colgroup><col class="security-col-device"><col class="security-col-account"><col class="security-col-check">' +
     '<col class="security-col-anomaly"><col class="security-col-review"><col class="security-col-reported">' +
     '<col class="security-col-actions"></colgroup><thead><tr><th scope="col">设备</th><th scope="col">关联账号</th>' +
     '<th scope="col">最近安检</th><th scope="col">异常汇总</th><th scope="col">审批状态</th>' +
-    '<th scope="col">最近上报</th><th scope="col">操作</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+    '<th scope="col">最近上报</th><th scope="col">操作</th></tr></thead><tbody>' + rows + '</tbody></table>';
 }
 
 function renderClientSecurityReportDialog(device) {

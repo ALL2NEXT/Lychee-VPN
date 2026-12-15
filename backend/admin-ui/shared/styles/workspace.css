@@ -73,6 +73,11 @@
       padding-right: clamp(20px, 2.2vw, 48px);
       padding-left: clamp(20px, 2.2vw, 48px);
     }
+    .admin-list-scroll { min-width: 0; max-height: 65dvh; overflow: auto; }
+    .admin-list-scroll table thead th {
+      position: sticky; top: 0; z-index: 1; box-sizing: border-box;
+      height: 36px; padding-block: 4px; line-height: 1.2; box-shadow: inset 0 -1px var(--line);
+    }
     /* 列表页占满桌面视口，数据在表格内滚动。 */
     @media (min-width: 701px) {
       #dashboard:has(.tab-panel[data-panel="users"].active),
@@ -104,14 +109,45 @@
         margin: 0;
         overflow: hidden;
       }
-      .tab-panel[data-panel="system-logs"] .system-logs-workspace { min-height: 0; }
-      .tab-panel[data-panel="environment-anomalies"] .security-anomalies-workspace { min-height: 0; }
-      .tab-panel[data-panel="system-logs"] .system-logs-browser .system-logs-wrap {
-        flex: 1 1 auto;
-        min-height: 0;
-        max-height: none;
-      }
+      .admin-list-scroll { min-height: 0; max-height: none; }
     }
+     .admin-list-toolbar {
+       display: flex; flex: none; align-items: center; gap: 10px; overflow-x: auto;
+       padding: 5px 4px 12px; margin: 0 -4px; scrollbar-width: thin;
+     }
+     .admin-list-toolbar > :is(input, select, button) {
+       flex: none; width: auto; height: 40px; margin: 0; white-space: nowrap; font-size: 13px;
+     }
+     .admin-list-toolbar > .admin-list-search { flex: 1 1 300px; min-width: 182px; max-width: 380px; }
+     .admin-list-summary { flex: none; margin: 0 auto 0 2px; color: var(--ink-muted); font-size: 13px; white-space: nowrap; }
+     @container (max-width: 1080px) {
+       .admin-list-summary { order: 1; }
+       .admin-list-toolbar { gap: 6px; }
+       .admin-list-toolbar > :is(button, select) { padding-inline: 9px; }
+     }
+     .admin-list-toolbar > [popovertarget]::after {
+       content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 2px 3px 10px;
+       border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+     }
+     .admin-list-popup {
+       box-sizing: border-box; width: min(360px, 94vw); max-height: 75dvh; padding: 16px;
+       color: var(--ink); background: var(--surface); border: 1px solid var(--line);
+       border-radius: 10px; box-shadow: 0 6px 24px rgb(0 0 0 / 14%); overflow: auto;
+     }
+     @supports (top: anchor(bottom)) {
+       [popovertarget="securityPolicyPanel"] { anchor-name: --security-policy; }
+       #securityPolicyPanel { position-anchor: --security-policy; }
+       [popovertarget="systemLogActions"] { anchor-name: --log-actions; }
+       #systemLogActions { position-anchor: --log-actions; }
+       [popovertarget="userAccountActions"] { anchor-name: --user-account; }
+       [popovertarget="userDeviceActions"] { anchor-name: --user-device; }
+       #userAccountActions { position-anchor: --user-account; }
+       #userDeviceActions { position-anchor: --user-device; }
+       .admin-list-popup {
+         inset: calc(anchor(bottom) + 6px) auto 12px clamp(3vw, anchor(right) - 360px, 97vw - 360px);
+         margin: 0; height: fit-content; max-height: stretch;
+       }
+     }
     .dashboard-heading { align-items: center; margin-bottom: 30px; }
     .growth-card, .distribution-card{
       background: var(--surface);

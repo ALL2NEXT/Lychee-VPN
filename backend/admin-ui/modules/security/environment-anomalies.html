@@ -1,27 +1,11 @@
 
   <section class="card tab-panel" role="tabpanel" data-panel="environment-anomalies" aria-labelledby="dashboardTitle">
     <div class="security-anomalies-workspace">
-      <section class="security-policy-panel" aria-labelledby="subscriptionSecurityPolicyTitle">
-        <div class="security-policy-copy">
-          <h3 id="subscriptionSecurityPolicyTitle">官方订阅安全策略</h3>
-          <p>设置设备环境检测结果对官方配置和订阅下发的影响。</p>
-        </div>
-        <div class="security-policy-controls">
-          <label for="subscriptionSecurityMode">下发策略</label>
-          <select id="subscriptionSecurityMode">
-            <option value="record_only">仅记录上报，依然下发订阅</option>
-            <option value="require_clean">必须环境安全才能获取订阅</option>
-          </select>
-          <button id="saveSubscriptionSecurityPolicy" type="button">保存策略</button>
-        </div>
-        <p id="subscriptionSecurityPolicyStatus" class="security-policy-status" role="status" aria-live="polite">正在读取官方订阅安全策略</p>
-      </section>
-
       <section class="security-report-browser" aria-labelledby="clientSecurityReportsTitle">
         <h3 id="clientSecurityReportsTitle" class="sr-only">环境异常设备</h3>
-        <div class="security-report-toolbar">
+        <div class="admin-list-toolbar">
           <label class="sr-only" for="clientSecurityReportQuery">搜索设备 ID 或 UID</label>
-          <input class="security-report-search" id="clientSecurityReportQuery" type="search" maxlength="200" placeholder="⌕ 搜索设备 ID 或 UID…" aria-label="搜索设备 ID 或 UID">
+          <input class="admin-list-search" id="clientSecurityReportQuery" type="search" maxlength="200" placeholder="搜索设备 ID 或 UID" aria-label="搜索设备 ID 或 UID">
           <label class="sr-only" for="clientSecurityReportStatus">审批状态</label>
           <select id="clientSecurityReportStatus" aria-label="审批状态">
             <option value="">全部状态</option>
@@ -31,11 +15,25 @@
           </select>
           <label class="sr-only" for="clientSecurityReportFindingCode">异常代码</label>
           <input class="security-report-code-filter" id="clientSecurityReportFindingCode" type="search" maxlength="200" placeholder="筛选异常代码" aria-label="筛选异常代码">
+          <span id="clientSecurityReportsSummary" class="admin-list-summary" role="status" aria-live="polite">尚未读取环境异常</span>
+          <button class="secondary" type="button" popovertarget="securityPolicyPanel">订阅策略</button>
+          <section id="securityPolicyPanel" class="admin-list-popup" popover aria-labelledby="subscriptionSecurityPolicyTitle">
+            <div class="security-policy-copy">
+              <h3 id="subscriptionSecurityPolicyTitle">官方订阅安全策略</h3>
+              <p>设置设备环境检测结果对官方配置和订阅下发的影响。</p>
+            </div>
+            <div class="security-policy-controls">
+              <label for="subscriptionSecurityMode">下发策略</label>
+              <select id="subscriptionSecurityMode">
+                <option value="record_only">仅记录上报，依然下发订阅</option>
+                <option value="require_clean">必须环境安全才能获取订阅</option>
+              </select>
+              <button id="saveSubscriptionSecurityPolicy" type="button">保存策略</button>
+            </div>
+            <p id="subscriptionSecurityPolicyStatus" class="security-policy-status" role="status" aria-live="polite">正在读取官方订阅安全策略</p>
+          </section>
         </div>
-        <div class="security-report-table-heading">
-          <span id="clientSecurityReportsSummary" role="status" aria-live="polite">尚未读取环境异常</span>
-        </div>
-        <div id="clientSecurityReports" class="security-report-table-wrap">
+        <div id="clientSecurityReports" class="security-report-table-wrap admin-list-scroll">
           <div class="loading-state">进入环境异常页后读取设备异常</div>
         </div>
         <div class="security-report-pagination" aria-label="环境异常分页">

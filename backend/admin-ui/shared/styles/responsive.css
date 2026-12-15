@@ -1,9 +1,5 @@
     @media (max-width: 1280px) {
       .subscription-manager-layout { grid-template-columns: 250px minmax(0, 1fr); }
-      .system-logs-toolbar { flex-wrap: wrap; }
-      .system-logs-toolbar input[type="search"] { flex: 1 1 100%; }
-      .system-logs-toolbar select { flex: 1 1 130px; }
-      .system-logs-date-filter { flex: 1 1 135px; }
       .source-list-header, .source-row { grid-template-columns: 18px minmax(74px, 1.1fr) minmax(68px, .7fr) minmax(76px, 1fr) 42px 64px; }
       .source-list-header-remark, .source-row > .source-row-remark,
       .source-list-header-expiry, .source-row > .source-expiry-cell { display: none; }
@@ -28,19 +24,11 @@
       .registration-code-issue-row { grid-template-columns: repeat(2, minmax(110px, 150px)); }
       .registration-code-issue-row > button { grid-column: 1 / -1; justify-self: start; }
       .registration-code-usages-dialog { width: calc(100% - 24px); padding: 16px; }
-      .system-logs-table-heading { align-items: flex-start; flex-direction: column; padding-right: 12px; padding-left: 12px; }
-      .system-logs-selection-actions { width: 100%; justify-content: flex-start; }
-      .system-logs-toolbar { align-items: stretch; flex-wrap: wrap; padding: 12px; }
-      .system-logs-toolbar input[type="search"], .system-logs-toolbar select,
-      .system-logs-date-filter, .system-logs-toolbar > button { flex: 1 1 100%; width: 100%; }
       .api-statistics-category { min-height: 320px; }
-      .system-logs-date-separator { display: none; }
-      .system-logs-wrap { max-height: 60vh; }
       .system-logs-pagination { grid-template-columns: 1fr auto; align-items: start; }
       .system-logs-pagination > span { grid-column: 1 / -1; }
       .system-logs-page-buttons { flex-wrap: wrap; }
       .system-log-detail-drawer { width: 100vw; min-width: 0; }
-      .tab-panel[data-panel="system-logs"] .system-logs-workspace { min-height: 500px; padding: 0; }
       body.subscriptions-fullscreen { overflow: auto; }
       body.subscriptions-fullscreen #dashboard, body.subscriptions-fullscreen .dashboard-workspace { height: auto; min-height: 100vh; overflow: visible; }
       body.subscriptions-fullscreen .tab-panel[data-panel="subscriptions"].active { min-height: 100vh; height: auto; overflow: visible; padding: 8px; }
