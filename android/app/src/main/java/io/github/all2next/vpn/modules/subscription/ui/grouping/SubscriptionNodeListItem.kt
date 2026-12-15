@@ -23,7 +23,7 @@ import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.outlined.Speed
-import androidx.compose.material3.DropdownMenu
+import io.github.all2next.vpn.shared.ui.AppDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -265,7 +265,7 @@ internal fun NodeListItem(
                                             tint = MaterialTheme.colorScheme.onSurface
                                         )
                                     }
-                                    DropdownMenu(
+                                    AppDropdownMenu(
                                         expanded = testMenuExpanded,
                                         onDismissRequest = { testMenuExpanded = false }
                                     ) {

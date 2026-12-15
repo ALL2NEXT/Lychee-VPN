@@ -42,7 +42,6 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -69,6 +68,7 @@ import io.github.all2next.vpn.shared.model.SubscriptionGroup
 import io.github.all2next.vpn.modules.subscription.data.icon.SubscriptionFaviconLoader
 import io.github.all2next.vpn.modules.subscription.data.icon.PersonalSourceIconStore
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
+import io.github.all2next.vpn.shared.ui.DialogAction
 import io.github.all2next.vpn.shared.util.TrafficUsageFormatter
 import java.time.Instant
 import java.time.ZoneId
@@ -250,6 +250,7 @@ internal fun SubscriptionGroupActionsDialog(
     }
 
     AppAlertDialog(
+        contentScrolls = true,
         onDismissRequest = onDismissRequest,
         title = { Text(sourceName, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
@@ -275,7 +276,7 @@ internal fun SubscriptionGroupActionsDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismissRequest) {
+            DialogAction(onClick = onDismissRequest) {
                 Text("取消")
             }
         }

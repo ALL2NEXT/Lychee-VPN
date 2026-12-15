@@ -27,11 +27,6 @@ object MonetThemeOverlay {
         @ReadOnlyComposable
         get() = MaterialTheme.colorScheme.background
 
-    val dialogSurface: Color
-        @Composable
-        @ReadOnlyComposable
-        get() = MaterialTheme.colorScheme.surface
-
     val controlSurface: Color
         @Composable
         @ReadOnlyComposable

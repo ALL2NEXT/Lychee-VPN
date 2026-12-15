@@ -23,7 +23,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import io.github.all2next.vpn.R
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
+import io.github.all2next.vpn.shared.ui.DialogAction
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
 import kotlinx.coroutines.launch
 
@@ -119,7 +119,7 @@ fun SplitRoutingSettingsScreen(
             title = { Text(stringResource(R.string.per_app_inbound_information)) },
             text = { Text(stringResource(R.string.per_app_inbound_summary)) },
             confirmButton = {
-                TextButton(onClick = { showPerAppInformation = false }) {
+                DialogAction(onClick = { showPerAppInformation = false }) {
                     Text(stringResource(R.string.per_app_inbound_ok))
                 }
             }
@@ -132,7 +132,7 @@ fun SplitRoutingSettingsScreen(
             title = { Text(stringResource(R.string.routing_rules_information)) },
             text = { Text(stringResource(R.string.routing_rules_summary)) },
             confirmButton = {
-                TextButton(onClick = { showRoutingInformation = false }) {
+                DialogAction(onClick = { showRoutingInformation = false }) {
                     Text(stringResource(R.string.routing_rules_ok))
                 }
             }

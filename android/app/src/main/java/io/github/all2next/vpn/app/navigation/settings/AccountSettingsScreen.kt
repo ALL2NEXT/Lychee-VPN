@@ -33,13 +33,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Email
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
+import io.github.all2next.vpn.shared.ui.DialogAction
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -439,6 +439,7 @@ internal fun AccountSettingsScreen(
     }
     selectedNotification?.let { notification ->
         AppAlertDialog(
+            contentScrolls = true,
             onDismissRequest = { selectedNotification = null },
             title = { Text(notification.title) },
             text = {
@@ -460,7 +461,7 @@ internal fun AccountSettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { selectedNotification = null }) { Text("知道了") }
+                DialogAction(onClick = { selectedNotification = null }) { Text("知道了") }
             }
         )
     }
@@ -480,7 +481,7 @@ internal fun AccountSettingsScreen(
                 )
             },
             confirmButton = {
-                TextButton(
+                DialogAction(
                     onClick = {
                         if (!updateBackendUrl(backendUrlDraft)) {
                             Toast.makeText(
@@ -508,7 +509,7 @@ internal fun AccountSettingsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showBackendDialog = false }) {
+                DialogAction(onClick = { showBackendDialog = false }) {
                     Text("取消")
                 }
             }
@@ -532,7 +533,7 @@ internal fun AccountSettingsScreen(
                 )
             },
             confirmButton = {
-                TextButton(
+                DialogAction(
                     onClick = { session.updateNickname(normalizedNickname) },
                     enabled = canSaveNickname
                 ) {
@@ -540,7 +541,7 @@ internal fun AccountSettingsScreen(
                 }
             },
             dismissButton = {
-                TextButton(
+                DialogAction(
                     onClick = { showNicknameDialog = false },
                     enabled = !isUpdatingNickname
                 ) {
@@ -571,7 +572,8 @@ internal fun AccountSettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(
+                DialogAction(
+                    destructive = true,
                     enabled = !isDeletingAccount && deletePassword.length in 8..128,
                     onClick = {
                         showDeleteConfirmation = false
@@ -579,13 +581,12 @@ internal fun AccountSettingsScreen(
                     }
                 ) {
                     Text(
-                        if (isDeletingAccount) "注销中…" else "注销账户并清除数据后退出",
-                        color = MaterialTheme.colorScheme.error
+                        if (isDeletingAccount) "注销中…" else "注销账户并清除数据后退出"
                     )
                 }
             },
             dismissButton = {
-                TextButton(
+                DialogAction(
                     enabled = !isDeletingAccount,
                     onClick = { showDeleteConfirmation = false }
                 ) {

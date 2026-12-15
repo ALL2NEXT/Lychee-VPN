@@ -35,7 +35,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +63,7 @@ import io.github.all2next.vpn.modules.connection.api.ConnectionActions
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.VpnState
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
+import io.github.all2next.vpn.shared.ui.DialogAction
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
 import io.github.all2next.vpn.shared.ui.components.SettingsListRow
 import io.github.all2next.vpn.shared.ui.components.SettingsListSectionHeader
@@ -180,6 +180,7 @@ private fun LanSharingSettingsDialog(
     onSave: () -> Unit
 ) {
     AppAlertDialog(
+        contentScrolls = true,
         onDismissRequest = onDismiss,
         title = { Text("SOCKS5 接入参数") },
         text = {
@@ -219,10 +220,10 @@ private fun LanSharingSettingsDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onSave) { Text("保存并应用") }
+            DialogAction(onClick = onSave) { Text("保存并应用") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            DialogAction(onClick = onDismiss) { Text("取消") }
         }
     )
 }
@@ -306,6 +307,7 @@ private fun LanShareQrDialog(address: String, uri: String, onDismiss: () -> Unit
     val image = qrCode?.getOrNull()
 
     AppAlertDialog(
+        contentScrolls = true,
         onDismissRequest = onDismiss,
         title = { Text("扫码导入") },
         text = {
@@ -334,7 +336,7 @@ private fun LanShareQrDialog(address: String, uri: String, onDismiss: () -> Unit
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
+            DialogAction(onClick = onDismiss) { Text("关闭") }
         }
     )
 }
@@ -426,11 +428,11 @@ private fun PairDesktop(settings: LanInboundSettings, addresses: List<String>) {
         },
         onDismissRequest = { open = false },
         confirmButton = {
-            if (done) TextButton(onClick = { open = false }) { Text("完成") }
-            else if (code.isNotEmpty()) TextButton(onClick = { approval.complete(true) }) { Text("一致，发送配置") }
+            if (done) DialogAction(onClick = { open = false }) { Text("完成") }
+            else if (code.isNotEmpty()) DialogAction(onClick = { approval.complete(true) }) { Text("一致，发送配置") }
         },
         dismissButton = {
-            if (!done) TextButton(onClick = { open = false }) { Text("取消") }
+            if (!done) DialogAction(onClick = { open = false }) { Text("取消") }
         }
     )
 }

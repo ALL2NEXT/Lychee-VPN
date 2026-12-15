@@ -64,6 +64,7 @@ import io.github.all2next.vpn.shared.model.NodeSource
 import io.github.all2next.vpn.modules.node.api.CountryContinent
 import io.github.all2next.vpn.modules.node.api.CountryOption
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
+import io.github.all2next.vpn.shared.ui.DialogAction
 
 @Composable
 internal fun CountryGroupingDestination(
@@ -240,6 +241,7 @@ private fun CountryGroupingScreen(
 
     if (sourceDialogVisible) {
         AppAlertDialog(
+            contentScrolls = true,
             onDismissRequest = { sourceDialogVisible = false },
             title = { Text("选择仓库源") },
             text = {
@@ -307,12 +309,12 @@ private fun CountryGroupingScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { sourceDialogVisible = false }) {
+                DialogAction(onClick = { sourceDialogVisible = false }) {
                     Text("取消")
                 }
             },
             confirmButton = {
-                TextButton(
+                DialogAction(
                     onClick = {
                         onSaveSourceIds(draftSourceIds)
                         sourceDialogVisible = false

@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.sp
 import io.github.all2next.vpn.modules.account.api.AccountDeviceInfo
 import io.github.all2next.vpn.modules.account.api.AccountLoginChallenge
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
+import io.github.all2next.vpn.shared.ui.DialogAction
 
 @Composable
 internal fun LoginDeviceSelectionScreen(
@@ -97,7 +98,8 @@ internal fun LoginDeviceSelectionScreen(
                 Text("所选设备将需要重新登录。本操作只撤销登录会话，不会删除账户或设备历史记录。")
             },
             confirmButton = {
-                TextButton(
+                DialogAction(
+                    destructive = true,
                     enabled = !isBusy,
                     onClick = {
                         showConfirmation = false
@@ -106,7 +108,7 @@ internal fun LoginDeviceSelectionScreen(
                 ) { Text("确认并登录") }
             },
             dismissButton = {
-                TextButton(onClick = { showConfirmation = false }) { Text("再检查一下") }
+                DialogAction(onClick = { showConfirmation = false }) { Text("再检查一下") }
             }
         )
     }

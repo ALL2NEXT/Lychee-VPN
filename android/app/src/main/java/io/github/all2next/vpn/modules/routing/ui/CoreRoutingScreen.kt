@@ -26,7 +26,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material3.DropdownMenu
+import io.github.all2next.vpn.shared.ui.AppDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -73,6 +73,7 @@ import io.github.all2next.vpn.shared.model.SmartRoutingRule
 import io.github.all2next.vpn.shared.model.SmartRoutingRuleType
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
+import io.github.all2next.vpn.shared.ui.DialogAction
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -304,7 +305,7 @@ internal fun CoreRoutingScreen(
             IconButton(onClick = { menuExpanded = true }) {
                 Icon(Icons.Outlined.MoreVert, contentDescription = "路由规则菜单")
             }
-            DropdownMenu(
+            AppDropdownMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false }
             ) {
@@ -368,7 +369,7 @@ internal fun CoreRoutingScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    DropdownMenu(
+                    AppDropdownMenu(
                         expanded = strategyMenuExpanded,
                         onDismissRequest = { strategyMenuExpanded = false }
                     ) {
@@ -527,7 +528,7 @@ internal fun CoreRoutingScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showPresets = false }) { Text("取消") }
+                DialogAction(onClick = { showPresets = false }) { Text("取消") }
             }
         )
     }

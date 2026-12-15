@@ -29,7 +29,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.Divider
-import androidx.compose.material3.DropdownMenu
+import io.github.all2next.vpn.shared.ui.AppDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,7 +39,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,6 +60,7 @@ import io.github.all2next.vpn.core.engine.assets.RuleManager
 import io.github.all2next.vpn.core.engine.assets.SingBoxRuleSetCatalog
 import io.github.all2next.vpn.core.engine.assets.SingBoxRuleSetCatalogEntry
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
+import io.github.all2next.vpn.shared.ui.DialogAction
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
 import java.text.DateFormat
 import java.util.Date
@@ -140,7 +140,7 @@ internal fun RoutingAssetsScreen(
                 IconButton(onClick = { addMenuExpanded = true }) {
                     Icon(Icons.Outlined.Add, contentDescription = "添加资源文件")
                 }
-                DropdownMenu(
+                AppDropdownMenu(
                     expanded = addMenuExpanded,
                     onDismissRequest = { addMenuExpanded = false }
                 ) {
@@ -219,7 +219,7 @@ internal fun RoutingAssetsScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    DropdownMenu(
+                    AppDropdownMenu(
                         expanded = sourceMenuExpanded,
                         onDismissRequest = { sourceMenuExpanded = false }
                     ) {
@@ -324,7 +324,7 @@ internal fun RoutingAssetsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    DropdownMenu(
+                    AppDropdownMenu(
                         expanded = ruleSetSourceMenuExpanded,
                         onDismissRequest = { ruleSetSourceMenuExpanded = false }
                     ) {
@@ -421,13 +421,13 @@ internal fun RoutingAssetsScreen(
             title = { Text("删除资源文件") },
             text = { Text("删除“${asset.name}”及其本地文件？") },
             confirmButton = {
-                TextButton(onClick = {
+                DialogAction(destructive = true, onClick = {
                     viewModel.removeAsset(asset)
                     deleteTarget = null
                 }) { Text("删除") }
             },
             dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) { Text("取消") }
+                DialogAction(onClick = { deleteTarget = null }) { Text("取消") }
             }
         )
     }
@@ -438,13 +438,13 @@ internal fun RoutingAssetsScreen(
             title = { Text("删除 sing-box 规则集") },
             text = { Text("删除“${entry.title}”的本地文件？规则集来源仍保留，可重新下载。") },
             confirmButton = {
-                TextButton(onClick = {
+                DialogAction(destructive = true, onClick = {
                     viewModel.removeSingBoxRuleSet(entry)
                     deleteRuleSetTarget = null
                 }) { Text("删除") }
             },
             dismissButton = {
-                TextButton(onClick = { deleteRuleSetTarget = null }) { Text("取消") }
+                DialogAction(onClick = { deleteRuleSetTarget = null }) { Text("取消") }
             }
         )
     }
@@ -455,13 +455,13 @@ internal fun RoutingAssetsScreen(
             title = { Text("删除 sing-box 规则集") },
             text = { Text("删除“$name”的本地文件？应用需要时会从安装包重新初始化。") },
             confirmButton = {
-                TextButton(onClick = {
+                DialogAction(destructive = true, onClick = {
                     viewModel.removeBuiltInSingBoxRuleSet(name)
                     deleteBuiltInRuleSetTarget = null
                 }) { Text("删除") }
             },
             dismissButton = {
-                TextButton(onClick = { deleteBuiltInRuleSetTarget = null }) { Text("取消") }
+                DialogAction(onClick = { deleteBuiltInRuleSetTarget = null }) { Text("取消") }
             }
         )
     }
@@ -647,13 +647,13 @@ private fun RoutingAssetEditorDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            DialogAction(
                 onClick = { onSave(name.trim(), url.trim()) },
                 enabled = name.isNotBlank() && isValidAssetUrl(url)
             ) { Text("保存") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            DialogAction(onClick = onDismiss) { Text("取消") }
         }
     )
 }

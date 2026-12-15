@@ -19,7 +19,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,6 +32,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
+import io.github.all2next.vpn.shared.ui.DialogAction
 import io.github.all2next.vpn.shared.ui.components.SettingsListRow
 import io.github.all2next.vpn.shared.ui.components.SettingsListSwitchRow
 import kotlinx.coroutines.flow.StateFlow
@@ -149,6 +149,7 @@ private fun HysteriaBandwidthParametersDialog(
         (validUpload != uploadMbps || validDownload != downloadMbps)
 
     AppAlertDialog(
+        contentScrolls = true,
         onDismissRequest = onDismiss,
         title = { Text("参数设置") },
         text = {
@@ -222,7 +223,7 @@ private fun HysteriaBandwidthParametersDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            DialogAction(
                 enabled = hasChanges && !isAdapting,
                 onClick = {
                     if (validUpload != null && validDownload != null) {
@@ -234,7 +235,7 @@ private fun HysteriaBandwidthParametersDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            DialogAction(onClick = onDismiss) {
                 Text("取消")
             }
         }

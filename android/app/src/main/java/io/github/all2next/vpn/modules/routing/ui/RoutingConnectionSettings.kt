@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -25,7 +24,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +44,7 @@ import io.github.all2next.vpn.shared.model.DnsDomainStrategy
 import io.github.all2next.vpn.shared.model.DnsSettings
 import io.github.all2next.vpn.shared.model.IpAddressFamily
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
+import io.github.all2next.vpn.shared.ui.DialogAction
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
 import io.github.all2next.vpn.shared.ui.components.SettingsListChoiceRow
 import io.github.all2next.vpn.shared.ui.components.SettingsListRow
@@ -205,7 +204,7 @@ private fun DnsEndpointEditDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            DialogAction(
                 enabled = normalizedValue != null,
                 onClick = {
                     normalizedValue?.let(onSave)
@@ -216,7 +215,7 @@ private fun DnsEndpointEditDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            DialogAction(onClick = onDismiss) {
                 Text("取消")
             }
         }

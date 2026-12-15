@@ -12,7 +12,6 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.all2next.vpn.shared.model.IpAddressFamily
 import io.github.all2next.vpn.shared.model.IpFamilyRoutingSettings
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
+import io.github.all2next.vpn.shared.ui.DialogAction
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
 import io.github.all2next.vpn.shared.ui.components.SettingsListRow
 import io.github.all2next.vpn.shared.ui.components.SettingsListSectionHeader
@@ -126,7 +126,7 @@ private fun ServiceRequestTimeoutDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            DialogAction(
                 enabled = seconds != null && seconds * 1000L != timeoutMs,
                 onClick = { seconds?.let { onSave(it * 1000L) }; onDismiss() }
             ) {
@@ -134,7 +134,7 @@ private fun ServiceRequestTimeoutDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            DialogAction(onClick = onDismiss) {
                 Text("取消")
             }
         }

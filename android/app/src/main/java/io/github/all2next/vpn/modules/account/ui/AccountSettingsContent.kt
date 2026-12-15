@@ -53,6 +53,7 @@ import io.github.all2next.vpn.modules.account.api.AccountDevicesState
 import io.github.all2next.vpn.modules.account.api.AccountTrafficInfo
 import io.github.all2next.vpn.modules.account.api.AccountTrafficPeriod
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
+import io.github.all2next.vpn.shared.ui.DialogAction
 import io.github.all2next.vpn.shared.ui.components.SettingsListRow
 import io.github.all2next.vpn.shared.ui.components.SettingsListSectionHeader
 import io.github.all2next.vpn.shared.util.TrafficUsageFormatter
@@ -322,7 +323,7 @@ internal fun VipDetailContent(
                 }
             },
             confirmButton = {
-                TextButton(
+                DialogAction(
                     enabled = canActivateVip,
                     onClick = {
                         showEditor = false
@@ -331,7 +332,7 @@ internal fun VipDetailContent(
                 ) { Text("激活") }
             },
             dismissButton = {
-                TextButton(onClick = { showEditor = false }) { Text("取消") }
+                DialogAction(onClick = { showEditor = false }) { Text("取消") }
             }
         )
     }
@@ -421,7 +422,8 @@ internal fun AccountDeviceListContent(
             title = { Text("退出这台设备？") },
             text = { Text("该设备的登录会话将被撤销，下次访问时需要重新登录。") },
             confirmButton = {
-                TextButton(
+                DialogAction(
+                    destructive = true,
                     enabled = !state.isMutating,
                     onClick = {
                         pendingRevokeDeviceId = null
@@ -430,7 +432,7 @@ internal fun AccountDeviceListContent(
                 ) { Text("退出设备") }
             },
             dismissButton = {
-                TextButton(onClick = { pendingRevokeDeviceId = null }) { Text("取消") }
+                DialogAction(onClick = { pendingRevokeDeviceId = null }) { Text("取消") }
             }
         )
     }
@@ -440,7 +442,8 @@ internal fun AccountDeviceListContent(
             title = { Text("退出所有其他设备？") },
             text = { Text("所有其他设备都需要重新登录。本操作不会立即切断已有 VPN 连接。") },
             confirmButton = {
-                TextButton(
+                DialogAction(
+                    destructive = true,
                     enabled = !state.isMutating,
                     onClick = {
                         confirmRevokeOthers = false
@@ -449,7 +452,7 @@ internal fun AccountDeviceListContent(
                 ) { Text("确认退出") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmRevokeOthers = false }) { Text("取消") }
+                DialogAction(onClick = { confirmRevokeOthers = false }) { Text("取消") }
             }
         )
     }

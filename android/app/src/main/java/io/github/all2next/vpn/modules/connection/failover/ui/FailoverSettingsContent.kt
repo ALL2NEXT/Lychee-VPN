@@ -16,7 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Divider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +43,7 @@ import io.github.all2next.vpn.shared.model.FailoverRuntimeStatus
 import io.github.all2next.vpn.shared.model.FailoverTransferSettings
 import io.github.all2next.vpn.shared.model.FailoverTransferStrategy
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
+import io.github.all2next.vpn.shared.ui.DialogAction
 import io.github.all2next.vpn.shared.ui.components.SettingsListRow
 
 private data class FailoverProbeDraft(
@@ -127,6 +127,7 @@ private fun FailoverDetectionEditorDialog(
     var validationMessage by remember { mutableStateOf<String?>(null) }
 
     AppAlertDialog(
+        contentScrolls = true,
         onDismissRequest = onDismiss,
         title = { Text("故障探测参数") },
         text = {
@@ -179,7 +180,7 @@ private fun FailoverDetectionEditorDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            DialogAction(
                 onClick = {
                     val first = firstProbe.toSettings()
                     val second = secondProbe.toSettings()
@@ -199,7 +200,7 @@ private fun FailoverDetectionEditorDialog(
             ) { Text("保存") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            DialogAction(onClick = onDismiss) { Text("取消") }
         }
     )
 }
@@ -314,7 +315,8 @@ internal fun FailoverTransferCard(
 
     if (showPicker) {
         val nodePickerGroup = groups.firstOrNull { it.id == nodePickerGroupId }
-        AlertDialog(
+        AppAlertDialog(
+            contentScrolls = true,
             onDismissRequest = {
                 showPicker = false
                 nodePickerGroupId = null
@@ -457,7 +459,7 @@ internal fun FailoverTransferCard(
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                DialogAction(onClick = {
                     showPicker = false
                     nodePickerGroupId = null
                 }) { Text("关闭") }

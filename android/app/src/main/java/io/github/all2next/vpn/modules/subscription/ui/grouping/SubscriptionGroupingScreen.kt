@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,10 +23,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material3.DropdownMenu
+import io.github.all2next.vpn.shared.ui.AppDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Button
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
+import io.github.all2next.vpn.shared.ui.DialogAction
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Divider
 import androidx.compose.material3.Icon
@@ -154,7 +153,7 @@ internal fun SubscriptionGroupingScreen(
                         contentDescription = "更多操作"
                     )
                 }
-                DropdownMenu(
+                AppDropdownMenu(
                     expanded = manualTestMenuExpanded,
                     onDismissRequest = { manualTestMenuExpanded = false }
                 ) {
@@ -342,7 +341,7 @@ internal fun SubscriptionGroupingScreen(
                 dismissOnClickOutside = false
             ),
             dismissButton = {
-                TextButton(onClick = { manualTestDialogHidden = true }) {
+                DialogAction(onClick = { manualTestDialogHidden = true }) {
                     Text("隐藏")
                 }
             },
@@ -362,7 +361,7 @@ internal fun SubscriptionGroupingScreen(
                 )
             },
             dismissButton = {
-                TextButton(
+                DialogAction(
                     onClick = { clearTestDataDialogVisible = false },
                     enabled = !isClearingTestData
                 ) {
@@ -370,7 +369,8 @@ internal fun SubscriptionGroupingScreen(
                 }
             },
             confirmButton = {
-                TextButton(
+                DialogAction(
+                    destructive = true,
                     onClick = {
                         isClearingTestData = true
                         onClearTestResults(nodes) { message, success ->
@@ -384,7 +384,7 @@ internal fun SubscriptionGroupingScreen(
                     if (isClearingTestData) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp))
                     } else {
-                        Text("清理", color = MaterialTheme.colorScheme.error)
+                        Text("清理")
                     }
                 }
             }
@@ -406,7 +406,7 @@ internal fun SubscriptionGroupingScreen(
                 )
             },
             dismissButton = {
-                TextButton(
+                DialogAction(
                     onClick = {
                         unqualifiedDeleteDialogVisible = false
                         pendingUnqualifiedNodes = emptyList()
@@ -417,9 +417,10 @@ internal fun SubscriptionGroupingScreen(
                 }
             },
             confirmButton = {
-                TextButton(
+                DialogAction(
+                    destructive = true,
                     onClick = {
-                        val deleteNodes = onDeleteNodes ?: return@TextButton
+                        val deleteNodes = onDeleteNodes ?: return@DialogAction
                         isDeletingUnqualifiedNodes = true
                         deleteNodes(pendingUnqualifiedNodes) { message, success ->
                             isDeletingUnqualifiedNodes = false
@@ -435,7 +436,7 @@ internal fun SubscriptionGroupingScreen(
                     if (isDeletingUnqualifiedNodes) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp))
                     } else {
-                        Text("删除", color = MaterialTheme.colorScheme.error)
+                        Text("删除")
                     }
                 }
             }
@@ -481,7 +482,7 @@ internal fun SubscriptionGroupingScreen(
                 }
             },
             dismissButton = {
-                TextButton(
+                DialogAction(
                     onClick = { addNodeDialogVisible = false },
                     enabled = !isManagingNodes
                 ) {
@@ -489,7 +490,7 @@ internal fun SubscriptionGroupingScreen(
                 }
             },
             confirmButton = {
-                Button(
+                DialogAction(
                     onClick = {
                         isManagingNodes = true
                         onImportNodeUris(nodeUris) { message, shouldClose ->
@@ -540,7 +541,7 @@ internal fun SubscriptionGroupingScreen(
                     }
                 },
                 dismissButton = {
-                    TextButton(
+                    DialogAction(
                         onClick = { editingNode = null },
                         enabled = !isManagingNodes
                     ) {
@@ -548,7 +549,7 @@ internal fun SubscriptionGroupingScreen(
                     }
                 },
                 confirmButton = {
-                    Button(
+                    DialogAction(
                         onClick = {
                             isManagingNodes = true
                             onUpdateNode(node, editingNodeName, editingNodeUri) { message, success ->

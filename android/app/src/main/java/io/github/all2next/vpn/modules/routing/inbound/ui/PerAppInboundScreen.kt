@@ -24,11 +24,12 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
+import io.github.all2next.vpn.shared.ui.DialogAction
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Divider
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.material3.DropdownMenu
+import io.github.all2next.vpn.shared.ui.AppDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -37,7 +38,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -131,7 +131,7 @@ internal fun PerAppInboundScreen(
                     contentDescription = stringResource(R.string.per_app_inbound_more_actions)
                 )
             }
-            DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+            AppDropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.per_app_inbound_select_all)) },
                     enabled = !isLoading && apps.isNotEmpty(),
@@ -246,7 +246,7 @@ internal fun PerAppInboundScreen(
             title = { Text(stringResource(R.string.per_app_inbound_mode_information)) },
             text = { Text(stringResource(R.string.per_app_inbound_mode_summary)) },
             confirmButton = {
-                TextButton(onClick = { showModeInformation = false }) {
+                DialogAction(onClick = { showModeInformation = false }) {
                     Text(stringResource(R.string.per_app_inbound_ok))
                 }
             }

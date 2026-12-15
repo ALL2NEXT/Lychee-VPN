@@ -19,6 +19,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.*
+import io.github.all2next.vpn.shared.ui.AppAlertDialog
+import io.github.all2next.vpn.shared.ui.DialogAction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -151,10 +153,11 @@ internal fun HomeTestsCard(
         }
     }
     if (showUnlockDetails) {
-        AlertDialog(
+        AppAlertDialog(
+            contentScrolls = true,
             onDismissRequest = { showUnlockDetails = false },
             confirmButton = {
-                TextButton(onClick = { showUnlockDetails = false }) { Text("关闭") }
+                DialogAction(onClick = { showUnlockDetails = false }) { Text("关闭") }
             },
             title = { Text("解锁检测详情") },
             text = {

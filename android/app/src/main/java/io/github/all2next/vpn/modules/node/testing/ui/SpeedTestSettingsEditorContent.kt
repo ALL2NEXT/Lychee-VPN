@@ -19,7 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
+import io.github.all2next.vpn.shared.ui.AppDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -614,7 +614,7 @@ private fun ResultRetentionInput(
                         .clickable { unitMenuExpanded = true }
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 )
-                DropdownMenu(
+                AppDropdownMenu(
                     expanded = unitMenuExpanded,
                     onDismissRequest = { unitMenuExpanded = false }
                 ) {

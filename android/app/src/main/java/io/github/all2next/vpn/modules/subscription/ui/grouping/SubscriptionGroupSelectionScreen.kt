@@ -29,7 +29,7 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.rounded.InsertDriveFile
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
-import androidx.compose.material3.Button
+import io.github.all2next.vpn.shared.ui.DialogAction
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -623,6 +623,7 @@ private fun SubscriptionGroupSelectionScreen(
 
     if (countryDialogVisible) {
         AppAlertDialog(
+            contentScrolls = true,
             onDismissRequest = { countryDialogVisible = false },
             title = { Text("选择仓库源地区") },
             text = {
@@ -690,12 +691,12 @@ private fun SubscriptionGroupSelectionScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { countryDialogVisible = false }) {
+                DialogAction(onClick = { countryDialogVisible = false }) {
                     Text("取消")
                 }
             },
             confirmButton = {
-                TextButton(
+                DialogAction(
                     onClick = {
                         val savedCodes = if (
                             availableCountryCodes.isNotEmpty() &&
@@ -782,7 +783,7 @@ private fun SubscriptionGroupSelectionScreen(
                 }
             },
             dismissButton = {
-                TextButton(
+                DialogAction(
                     onClick = { addDialogVisible = false },
                     enabled = !isSubmitting
                 ) {
@@ -790,7 +791,7 @@ private fun SubscriptionGroupSelectionScreen(
                 }
             },
             confirmButton = {
-                Button(
+                DialogAction(
                     onClick = {
                         isSubmitting = true
                         onCreateSubscriptionGroup(
@@ -826,6 +827,7 @@ private fun SubscriptionGroupSelectionScreen(
         val canSaveUserAgent = selectedUserAgentMode == PersonalSourceUserAgentMode.AUTO ||
             editingCustomUserAgent.isNotBlank()
         AppAlertDialog(
+            contentScrolls = true,
             onDismissRequest = { cancelEditGroup() },
             title = { Text("编辑私人源") },
             text = {
@@ -1005,7 +1007,7 @@ private fun SubscriptionGroupSelectionScreen(
                 }
             },
             dismissButton = {
-                TextButton(
+                DialogAction(
                     onClick = { cancelEditGroup() },
                     enabled = !isSubmitting && !isImportingLocalIcon
                 ) {
@@ -1013,7 +1015,7 @@ private fun SubscriptionGroupSelectionScreen(
                 }
             },
             confirmButton = {
-                Button(
+                DialogAction(
                     onClick = { saveEditedGroup() },
                     enabled = group != null && groupName.isNotBlank() &&
                         canSaveIconSettings && canSaveUserAgent &&
@@ -1043,7 +1045,7 @@ private fun SubscriptionGroupSelectionScreen(
                 )
             },
             dismissButton = {
-                TextButton(
+                DialogAction(
                     onClick = { deleteDialogVisible = false },
                     enabled = !isSubmitting
                 ) {
@@ -1051,7 +1053,8 @@ private fun SubscriptionGroupSelectionScreen(
                 }
             },
             confirmButton = {
-                TextButton(
+                DialogAction(
+                    destructive = true,
                     onClick = {
                         isSubmitting = true
                         val onComplete: (Boolean) -> Unit = { success ->
@@ -1070,7 +1073,7 @@ private fun SubscriptionGroupSelectionScreen(
                     },
                     enabled = !isSubmitting
                 ) {
-                    Text("删除", color = MaterialTheme.colorScheme.error)
+                    Text("删除")
                 }
             }
         )

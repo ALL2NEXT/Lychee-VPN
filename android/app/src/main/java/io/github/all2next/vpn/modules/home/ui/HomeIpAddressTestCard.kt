@@ -11,7 +11,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import io.github.all2next.vpn.shared.ui.AppAlertDialog
+import io.github.all2next.vpn.shared.ui.DialogAction
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -146,7 +147,8 @@ private fun IpAddressDetailsDialog(
     onDismiss: () -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
-    AlertDialog(
+    AppAlertDialog(
+        contentScrolls = true,
         onDismissRequest = onDismiss,
         title = { Text("${label}地址详情") },
         text = {
@@ -196,6 +198,6 @@ private fun IpAddressDetailsDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
+        confirmButton = { DialogAction(onClick = onDismiss) { Text("关闭") } }
     )
 }

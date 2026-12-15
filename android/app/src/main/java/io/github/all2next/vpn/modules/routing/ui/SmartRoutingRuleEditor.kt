@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
+import io.github.all2next.vpn.shared.ui.AppDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,6 +31,7 @@ import io.github.all2next.vpn.shared.model.SmartRoutingRule
 import io.github.all2next.vpn.shared.model.SmartRoutingRuleAction
 import io.github.all2next.vpn.shared.model.SmartRoutingRuleType
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
+import io.github.all2next.vpn.shared.ui.DialogAction
 import java.util.UUID
 
 @Composable
@@ -85,6 +86,7 @@ internal fun SmartRoutingRuleEditorDialog(
     }
 
     AppAlertDialog(
+        contentScrolls = true,
         onDismissRequest = onDismiss,
         title = { Text(if (initialRule == null) "添加路由规则" else "编辑路由规则") },
         text = {
@@ -152,7 +154,7 @@ internal fun SmartRoutingRuleEditorDialog(
                         TextButton(onClick = { networkMenuExpanded = true }) {
                             Text(network.ifBlank { "不限" })
                         }
-                        DropdownMenu(
+                        AppDropdownMenu(
                             expanded = networkMenuExpanded,
                             onDismissRequest = { networkMenuExpanded = false }
                         ) {
@@ -177,7 +179,7 @@ internal fun SmartRoutingRuleEditorDialog(
                             IconButton(onClick = { outboundMenuExpanded = true }) {
                                 Icon(Icons.Outlined.ArrowDropDown, contentDescription = "出口标签建议")
                             }
-                            DropdownMenu(
+                            AppDropdownMenu(
                                 expanded = outboundMenuExpanded,
                                 onDismissRequest = { outboundMenuExpanded = false }
                             ) {
@@ -207,18 +209,16 @@ internal fun SmartRoutingRuleEditorDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            DialogAction(
                 onClick = { onSave(buildRule()) },
                 enabled = name.isNotBlank()
             ) { Text("保存") }
         },
         dismissButton = {
-            Row {
-                if (initialRule != null) {
-                    TextButton(onClick = { onDelete(initialRule.id) }) { Text("删除") }
-                }
-                TextButton(onClick = onDismiss) { Text("取消") }
+            if (initialRule != null) {
+                DialogAction(destructive = true, onClick = { onDelete(initialRule.id) }) { Text("删除") }
             }
+            DialogAction(onClick = onDismiss) { Text("取消") }
         }
     )
 }
