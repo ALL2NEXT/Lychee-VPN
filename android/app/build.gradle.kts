@@ -134,7 +134,6 @@ val securityFlagProperties = linkedMapOf(
     "SECURITY_DETECT_CAPTURE" to "detectCapture",
     "SECURITY_DETECT_XPOSED" to "detectXposed",
     "SECURITY_DETECT_LSPOSED" to "detectLsposed",
-    "SECURITY_DETECT_FRIDA" to "detectFrida",
     "SECURITY_DETECT_ROOT" to "detectRoot",
     "SECURITY_DETECT_LSPATCH" to "detectLspatch",
     "SECURITY_DETECT_NPATCH" to "detectNpatch",

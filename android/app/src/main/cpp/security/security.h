@@ -14,7 +14,6 @@ void addFinding(std::vector<std::string>* findings, const std::string& code);
 void detectCapture(JNIEnv* env, jobject context, std::vector<std::string>* findings);
 void detectXposed(JNIEnv* env, jobject context, std::vector<std::string>* findings);
 void detectLsposed(JNIEnv* env, jobject context, std::vector<std::string>* findings);
-void detectFrida(std::vector<std::string>* findings);
 void detectRoot(std::vector<std::string>* findings);
 void detectLspatch(JNIEnv* env, jobject context, std::vector<std::string>* findings);
 void detectNpatch(JNIEnv* env, jobject context, std::vector<std::string>* findings);

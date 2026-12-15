@@ -11,9 +11,6 @@
 #ifndef SECURITY_DETECT_LSPOSED
 #define SECURITY_DETECT_LSPOSED 1
 #endif
-#ifndef SECURITY_DETECT_FRIDA
-#define SECURITY_DETECT_FRIDA 1
-#endif
 #ifndef SECURITY_DETECT_ROOT
 #define SECURITY_DETECT_ROOT 1
 #endif
@@ -67,9 +64,6 @@ std::vector<std::string> scan(JNIEnv* env, jobject context) {
 #endif
 #if SECURITY_DETECT_LSPOSED
     detectLsposed(env, context, &findings);
-#endif
-#if SECURITY_DETECT_FRIDA
-    detectFrida(&findings);
 #endif
 #if SECURITY_DETECT_ROOT
     detectRoot(&findings);

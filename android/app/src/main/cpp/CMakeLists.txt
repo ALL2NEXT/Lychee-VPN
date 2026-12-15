@@ -14,7 +14,6 @@ option(SECURITY_BLOCK_HTTP_PROXY "强制安全网络传输并绕过系统 HTTP/P
 option(SECURITY_DETECT_CAPTURE "检测系统 HTTP 代理配置" ON)
 option(SECURITY_DETECT_XPOSED "检测 Xposed 痕迹" ON)
 option(SECURITY_DETECT_LSPOSED "检测 LSPosed 痕迹" ON)
-option(SECURITY_DETECT_FRIDA "检测 Frida 和进程跟踪信号" ON)
 option(SECURITY_DETECT_ROOT "检测 su、Root 框架和特征挂载" ON)
 option(SECURITY_DETECT_LSPATCH "检测 LSPatch 重打包和组件注入" ON)
 option(SECURITY_DETECT_NPATCH "检测 NPatch 文件、组件和原生库" ON)
@@ -47,7 +46,6 @@ add_library( # Sets the name of the library.
              security/capture_proxy_detector.cpp
              security/xposed_detector.cpp
              security/lsposed_detector.cpp
-             security/frida_detector.cpp
              security/root_detector.cpp
              security/lspatch_detector.cpp
              security/npatch_detector.cpp
@@ -61,7 +59,6 @@ target_compile_definitions(native-lib PRIVATE
         SECURITY_DETECT_CAPTURE=$<BOOL:${SECURITY_DETECT_CAPTURE}>
         SECURITY_DETECT_XPOSED=$<BOOL:${SECURITY_DETECT_XPOSED}>
         SECURITY_DETECT_LSPOSED=$<BOOL:${SECURITY_DETECT_LSPOSED}>
-        SECURITY_DETECT_FRIDA=$<BOOL:${SECURITY_DETECT_FRIDA}>
         SECURITY_DETECT_ROOT=$<BOOL:${SECURITY_DETECT_ROOT}>
         SECURITY_DETECT_LSPATCH=$<BOOL:${SECURITY_DETECT_LSPATCH}>
         SECURITY_DETECT_NPATCH=$<BOOL:${SECURITY_DETECT_NPATCH}>

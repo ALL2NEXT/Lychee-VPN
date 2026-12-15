@@ -11,7 +11,6 @@ native 安全代码直接放在 `app/src/main/cpp/security/`，不再包含 `det
 | `signature_detector.cpp` | 上报签名不匹配或签名信息不可读取 |
 | `xposed_detector.cpp` | 检查核心类、ClassLoader/DEX 路径、方法缓存、Hook 回调、调用栈、映射与文件；命中后上报 |
 | `lsposed_detector.cpp` | 检查 LSPosed 类、加载器、调用栈、LSPlant 映射及已知 Java 方法的异常 native 标志；命中后上报 |
-| `frida_detector.cpp` | 检查映射、特征线程、管道/FD、server 文件、端口、D-Bus、跟踪者与 native 代码完整性；命中或关键进程信息不可读取时上报 |
 | `root_detector.cpp` | 检查 su/PATH、Magisk/KernelSU/APatch 文件、专属挂载、SELinux 域、有效 capabilities 与 Magisk 服务；命中后上报 |
 | `lspatch_detector.cpp` | 检查 ApplicationInfo 组件工厂/Application、metadata、加载器类、APK assets、私有缓存与映射；命中后上报 |
 | `npatch_detector.cpp` | 检查 NPatch 组件、metadata、加载器类、APK 配置/原始包、私有目录结构与原生库映射；命中后上报 |
@@ -48,14 +47,11 @@ API、订阅、图标、测速下载、公网 IP 查询、分应用规则及 Geo
 
 抓包相关网络事件通过 JNI 回到 Kotlin 上报队列。系统 HTTP/PAC 代理仍会被隔离；这些网络安全措施只影响对应请求，不触发进程退出。
 
-Frida 端口探测使用有界的本机 IPv4/IPv6 连接，不读取 Android 10+ 限制的 `/proc/net`。开放端口本身不能证明 Frida，因此命中只作为风险信号上报。普通 GLib 线程名 `gmain/gdbus` 不作为 Frida 特征。
-
 ## 注入与提权检查
 
 参考并独立实现以下项目中的检测思路，固定阅读版本，未引入上游运行时代码、二进制或构建插件：
 
-- [Catched](https://github.com/cnfatal/Catched/tree/c0ecaac9ea7dfd160ad16792f223be3e65977ff4)：ClassLoader、方法缓存、ART 方法标志、D-Bus、Root、LSPatch/NPatch。
-- [DetectFrida](https://github.com/darvincisec/DetectFrida/tree/86a88feb9988b0d279c648dc8144c39cb128736d)：特征线程、命名管道、内存与磁盘中的 native 可执行代码对比、直接系统调用。
+- [Catched](https://github.com/cnfatal/Catched/tree/c0ecaac9ea7dfd160ad16792f223be3e65977ff4)：ClassLoader、方法缓存、ART 方法标志、Root、LSPatch/NPatch。
 
 ClassLoader 检查覆盖应用、系统、当前扫描线程的 context loader 及其父链，查找已知框架核心类与明确的框架路径；不会仅因应用使用自定义加载器而判定异常。类探测使用 `Class.forName(name, false, loader)`，避免主动执行待查类的初始化；读取已存在的 Xposed 静态缓存可能触发该类初始化。未启用 VMDebug 全堆实例枚举。
 
@@ -64,17 +60,6 @@ ART 检查通过 JNI 反射读取 `Runtime.exec`、`ClassLoader.loadClass`、`Ac
 Root 检查不执行 su、不发起提权请求。管理器安装记录仍属于软件名单；su、Root 专属挂载或实际进程提权痕迹作为风险信号上报。`test-keys`、普通 `overlay/tmpfs`、开发者选项本身不作为 Root 证据。受系统权限隐藏的 Root 文件不可见时，不能据此保证设备未 Root。
 
 LSPatch/NPatch 只检查本应用的组件、metadata、资产、私有目录和已加载映射，不会仅因安装了对应管理器而上报风险。普通自定义 AppComponentFactory、仅 sourceDir 位于 cache、只读 profile 或通用 Seccomp/SIGSYS 状态均不单独作为重打包证据。
-
-## Frida 检查细节
-
-- maps、task、fd、readlink 和磁盘/内存读取在 arm64 上通过 SVC 直接调用 `openat/read/pread64/getdents64/readlinkat/faccessat/close`，减少对可被 Hook 的 libc 文件 API 的依赖。文本读取上限 4 MiB，目录最多 16,384 项，检测线程/FD 在枚举后退出或关闭属于正常竞态。
-- 扫描 `frida`、`gum-js-loop`、`linjector` 特征线程及 Frida/linjector 文件描述符链接；读取各线程 status 的 TracerPid，覆盖只跟踪工作线程的情况。未读取所有进程，也不依赖外部进程或 `/proc/net` 可见性。
-- 27042/27043 同时探测 IPv4/IPv6 回环；每个连接最多等待 40 ms，连接成功后共享 80 ms 收发预算，发送包含首字节 NUL 的 D-Bus `AUTH`，校验完整响应行。该握手覆盖使用 D-Bus 的实现；协议不同、改端口或改名不能保证检出。
-- 使用 `dl_iterate_phdr` 获取本应用 native 库和 libc 的 `PT_LOAD/PF_X` 范围，依据 maps 的真实文件偏移逐字节比较磁盘文件与 `/proc/self/mem`，兼容独立 SO 与 APK 映射。每轮最多比较 16 MiB，按 8 KiB 分块读取；不使用可通过求和碰撞绕过的加法校验，也不调用 libc `memcmp` 比较代码。
-- 代码不一致返回 `native_code_modified`，可写的可执行代码映射返回 `native_code_writable`，作为风险数据上报。此信号也能发现其他 inline Hook，不限定为 Frida。
-- XOM 或系统禁止读取 `/proc/self/mem` 时返回能力状态 `frida_integrity_unavailable`，通过日志记录检测能力受限，其余检查继续；该状态不作为风险、不上传。maps、线程列表、FD 列表、TracerPid 等关键检查不可用时上报对应能力代码。
-
-代码完整性检查在现有完整扫描周期内执行，没有另建无限循环线程。未照搬上游 O-LLVM 工具链或替换系统 libc，不扫描任意匿名内存以防自匹配和越界。
 
 ## 构建开关
 
@@ -86,7 +71,7 @@ Release 默认开启检测、报告和相关防护。Debug 默认关闭检测、
 | `security.blockHttpProxy` | true | 保持代理绕过及网络发送路径防护 |
 | `security.reportFindings` | true | 将检测结果写入本地队列并上报，后台把关联账号身份标记为机器人 |
 
-检测开关为 `detectCapture`、`detectXposed`、`detectLsposed`、`detectFrida`、`detectRoot`、`detectLspatch`、`detectNpatch`、`verifySignature`、`detectBlacklist`、`detectAdb`、`detectDeveloperMode`，均使用 `security.` 前缀。代理防护开启时，即使关闭 `detectCapture`，仍会检查系统代理。
+检测开关为 `detectCapture`、`detectXposed`、`detectLsposed`、`detectRoot`、`detectLspatch`、`detectNpatch`、`verifySignature`、`detectBlacklist`、`detectAdb`、`detectDeveloperMode`，均使用 `security.` 前缀。代理防护开启时，即使关闭 `detectCapture`，仍会检查系统代理。
 
 `expectedCertSha256` 使用预期签名证书的 64 位十六进制 SHA-256，通过 `-Psecurity.expectedCertSha256=<值>` 设置。继续使用原签名证书和密钥。
 

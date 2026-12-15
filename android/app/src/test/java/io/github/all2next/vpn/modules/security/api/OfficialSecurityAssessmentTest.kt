@@ -12,8 +12,8 @@ class OfficialSecurityAssessmentTest {
     @Test
     fun flaggedAssessmentKeepsEveryDistinctFinding() {
         assertEquals(
-            OfficialSecurityAssessment("flagged", listOf("frida_maps", "http_proxy_configured")),
-            OfficialSecurityAssessment.fromFindings(listOf(" frida_maps ", "http_proxy_configured", "frida_maps"))
+            OfficialSecurityAssessment("flagged", listOf("http_proxy_configured", "root_uid")),
+            OfficialSecurityAssessment.fromFindings(listOf(" root_uid ", "http_proxy_configured", "root_uid"))
         )
     }
 }
