@@ -345,8 +345,7 @@ function renderClientSecurityReports() {
     const name = deviceName(device);
     const deviceId = String(device.deviceId || '');
     const accounts = Array.isArray(device.accounts) ? device.accounts : [];
-    const primaryUid = device.userUid ||
-      (accounts.find(function(account) { return account.reported; }) || accounts[0] || {}).uid || '';
+    const primaryUid = accounts[0]?.uid || '';
     const primaryAccount = accounts.find(function(account) { return account.uid === primaryUid; });
     const primaryLabel = primaryAccount?.nickname
       ? primaryAccount.nickname + ' · ' + shortDeviceId(primaryUid)
@@ -405,7 +404,7 @@ function renderClientSecurityReportDialog(device) {
   const accountItems = accounts.length ? accounts.map(function(account) {
     return '<li class="security-detail-account"><code class="security-detail-code">' + esc(account.uid || '—') + '</code>' +
       '<span class="security-detail-account-name">' + esc(account.nickname || '未设置昵称') + '</span>' +
-      (account.reported ? '<span class="security-badge security-status-pending">触发上报</span>' : '') + '</li>';
+      '</li>';
   }).join('') : '<li class="security-detail-empty">没有可用的关联账号记录</li>';
   const findingItems = findings.map(function(finding) {
     return '<li class="security-detail-finding"><header class="security-detail-finding-header">' +
@@ -418,7 +417,6 @@ function renderClientSecurityReportDialog(device) {
         '<dt>首次上报</dt><dd>' + esc(finding.firstReportedAt || '—') + '</dd>' +
         '<dt>最近上报</dt><dd>' + esc(finding.lastReportedAt || '—') + '</dd>' +
         '<dt>审核时间</dt><dd>' + esc(finding.reviewedAt || '—') + '</dd>' +
-        '<dt>触发账号 UID</dt><dd><code class="security-detail-code">' + esc(finding.userUid || '—') + '</code></dd>' +
         '<dt>报告 ID</dt><dd>' + esc(finding.reportId ?? '—') + '</dd>' +
       '</dl><button class="secondary" type="button" data-client-report-action="dismiss" data-client-report-id="' +
         esc(finding.reportId) + '" aria-label="忽略此异常 ' + esc(finding.findingCode) + '"' +

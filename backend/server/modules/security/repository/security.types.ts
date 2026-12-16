@@ -20,7 +20,7 @@ export interface SecurityAccountRow {
   nickname: string;
   email: string | null;
   status: string;
-  created_at: string;
+  created_at: number;
   historical_device_count: number;
   banned_device_count: number;
 }
@@ -35,7 +35,7 @@ export interface SecurityDeviceRow {
   app_version: string;
   first_bound_at: string;
   last_bound_at: string;
-  last_seen_at: string;
+  last_seen_at: number;
   is_current: number;
   blocked: number;
 }

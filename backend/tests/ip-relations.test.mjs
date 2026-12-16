@@ -1,3 +1,5 @@
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -5,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { setTimeout } from "node:timers/promises";
 import test from "node:test";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-import { initializeWorkerDatabases, workerDatabases, seedLogSettings } from "./support/storage.mjs";
+import { initializeWorkerDatabases, workerDatabases } from "./support/storage.mjs";
 import { normalizeClientIp } from "../server/infrastructure/http/client-ip.ts";
 import { initializeUserSchemaDatabase } from "../server/infrastructure/storage/user-schema.ts";
 import { writeUserIpLink } from "../server/modules/security/repository/user-ip.repository.ts";
@@ -37,7 +39,7 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     bindings: { ADMIN_PATH: "local-admin", ADMIN_TOKEN: "local-test-token" },
   }));
   t.after(() => mf.dispose());
-  const { LOGS_DB: logsDb } = await initializeWorkerDatabases(mf);
+  const { ACTIVITY_DB: logsDb } = await initializeWorkerDatabases(mf);
   const db = await mf.getD1Database("USERS_DB");
   const ip1 = "192.0.2.65";
   const ip2 = "198.51.100.2";
@@ -74,12 +76,19 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
   }
   const links = (query = "") => call("/local-admin/api/ip-relations" + query, { admin: true });
   const row = (uid, deviceId, ip) => db.prepare(
-    "SELECT * FROM account_device_ip_stats_mb WHERE user_uid = ? AND device_id = ? AND ip = ?",
+    "SELECT * FROM relation_details WHERE user_uid = ? AND device_id = ? AND ip = ?",
   ).bind(uid, deviceId, ip).first();
 
   await t.test("USERS_DB v37 migration resets ambiguous IP totals atomically and preserves valid usage", async () => {
     const legacy = await mf.getD1Database("LEGACY_DB");
-    await initializeUserSchemaDatabase(legacy);
+    const fixture = new DatabaseSync(":memory:");
+    fixture.exec(readFileSync(new URL("./support/users-v45.sql",import.meta.url),"utf8"));
+    await legacy.batch(fixture.prepare("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY rowid").all().map(r=>legacy.prepare(r.sql)));
+    for (const table of ["app_schema_mb","app_display_settings","app_update_settings","registration_settings","download_proxy_authorizations","device_login_policy_mb","security_policy_settings_mb"]) {
+      const row=fixture.prepare("SELECT * FROM "+table).get();
+      await legacy.prepare("INSERT INTO "+table+" VALUES ("+Object.keys(row).map(()=>"?").join(",")+")").bind(...Object.values(row)).run();
+    }
+    fixture.close();
     await legacy.batch([
       legacy.prepare("DROP INDEX IF EXISTS idx_client_security_reports_device_status_mb"),
       legacy.prepare("DROP INDEX IF EXISTS idx_client_security_reports_finding_device_mb"),
@@ -168,35 +177,19 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     await legacy.prepare("DROP TABLE user_usage_mb_v37").run();
     assert.equal(await initializeUserSchemaDatabase(legacy), USER_SCHEMA_VERSION);
     assert.equal((await legacy.prepare("SELECT COUNT(*) AS count FROM sqlite_schema WHERE type = 'table' AND name = 'user_ip_links_mb'").first()).count, 0);
-    assert.equal((await legacy.prepare("SELECT COUNT(*) AS count FROM account_device_ip_stats_mb").first()).count, 0);
+    assert.equal((await legacy.prepare("SELECT COUNT(*) AS count FROM relation_details").first()).count, 0);
     assert.deepEqual((await legacy.prepare("SELECT session_id FROM user_usage_mb").all()).results.map(result => result.session_id), ["valid-session"]);
     assert.equal((await legacy.prepare("SELECT COUNT(*) AS count FROM user_sessions_mb WHERE id = 'legacy-session'").first()).count, 1);
     assert.equal((await legacy.prepare("SELECT COUNT(*) AS count FROM user_session_refresh_history_mb WHERE token_hash = 'old-refresh-hash'").first()).count, 1);
-    assert.equal((await legacy.prepare("SELECT COUNT(*) AS count FROM device_account_links_mb WHERE user_uid = 'legacy-uid'").first()).count, 1);
+    assert.equal((await legacy.prepare("SELECT COUNT(*) AS count FROM migration_unlocated_v45 WHERE user_uid = 'legacy-uid'").first()).count, 1);
     const deviceColumns = (await legacy.prepare("PRAGMA table_info(user_devices_mb)").all()).results;
     assert.equal(deviceColumns.some(column => column.name === "user_id" || column.name === "created_at"), false);
     assert.equal(deviceColumns.some(column => column.name === "first_seen_at"), true);
-    assert.equal((await legacy.prepare("SELECT first_seen_at FROM user_devices_mb WHERE id = 1").first()).first_seen_at, "2026-10-01T00:00:00+08:00");
+    assert.equal((await legacy.prepare("SELECT first_seen_at FROM user_devices_mb WHERE id = 1").first()).first_seen_at, Date.parse("2026-10-01T00:00:00+08:00"));
     const usageUserColumn = (await legacy.prepare("PRAGMA table_info(user_usage_mb)").all()).results.find(column => column.name === "user_id");
     assert.equal(Number(usageUserColumn.notnull), 1);
     assert.equal((await legacy.prepare("PRAGMA foreign_key_list(user_usage_mb)").all()).results[0].on_delete, "CASCADE");
-    const relationColumns = (await legacy.prepare("PRAGMA table_info(account_device_ip_stats_mb)").all()).results;
-    assert.deepEqual(relationColumns.filter(column => Number(column.pk) > 0).sort((a, b) => a.pk - b.pk).map(column => column.name), ["user_uid", "device_id", "ip"]);
-    assert.equal(relationColumns.some(column => column.name === "user_id" || column.name === "last_device_id"), false);
-    const relationIndexes = (await legacy.prepare("PRAGMA index_list(account_device_ip_stats_mb)").all()).results.map(index => index.name);
-    assert.deepEqual(new Set(relationIndexes), new Set([
-      "sqlite_autoindex_account_device_ip_stats_mb_1",
-      "idx_account_device_ip_stats_ip",
-      "idx_account_device_ip_stats_device",
-      "idx_account_device_ip_stats_user",
-    ]));
-    assert.equal((await legacy.prepare("PRAGMA index_list(device_account_links_mb)").all()).results.some(index => index.name === "idx_device_account_links_last_bound"), true);
-    const linkForeignKeys = (await legacy.prepare("PRAGMA foreign_key_list(device_account_links_mb)").all()).results;
-    assert.equal(linkForeignKeys.some(key => key.from === "user_id" && key.on_delete === "CASCADE"), true);
-    const statsForeignKeys = (await legacy.prepare("PRAGMA foreign_key_list(account_device_ip_stats_mb)").all()).results;
-    assert.equal(statsForeignKeys.some(key => key.from === "user_uid" && key.on_delete === "CASCADE"), true);
-    assert.equal(statsForeignKeys.some(key => key.from === "device_id" && key.on_delete === "CASCADE"), true);
-    assert.equal(await initializeUserSchemaDatabase(legacy), USER_SCHEMA_VERSION);
+    assert.equal((await legacy.prepare("PRAGMA foreign_key_list(account_device_ip_relations_mb)").all()).results.length,3);
   });
 
   await t.test("注册、配置和订阅请求建立多对多关系，管理接口鉴权且统计随查询变化", async () => {
@@ -214,7 +207,7 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     await call("/api/client", { ip: ip2, accessToken: tokenA });
     await eventually(async () => Number((await row(uidA, deviceA, ip1))?.request_count) === 3 && Boolean(await row(uidA, deviceA, ip2)) && Boolean(await row(uidB, deviceB, ip1)));
     await eventually(async () => (await logsDb.prepare(
-      "SELECT COUNT(*) AS total FROM system_logs_mb WHERE category = 'request' AND user_uid IN (?, ?)",
+      "SELECT COUNT(*) AS total FROM activity_events_mb WHERE uid IN (?, ?)",
     ).bind(uidA, uidB).first()).total === 5);
     await call("/local-admin/api/ip-relations", { status: 401 });
     const byIp = await links("?ip=" + ip1);
@@ -231,49 +224,11 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
       relationCount: 2, userCount: 1, deviceCount: 1, ipCount: 2,
       requestCount: 4, subscriptionCount: 1, loginCount: 0,
     });
-    const indexedLookups = [
-      ["SELECT user_uid FROM account_device_ip_stats_mb WHERE user_uid = ? ORDER BY last_seen_at DESC", uidA, "idx_account_device_ip_stats_user"],
-      ["SELECT device_id FROM account_device_ip_stats_mb WHERE device_id = ? ORDER BY last_seen_at DESC", deviceA, "idx_account_device_ip_stats_device"],
-      ["SELECT ip FROM account_device_ip_stats_mb WHERE ip = ? ORDER BY last_seen_at DESC", ip1, "idx_account_device_ip_stats_ip"],
-    ];
-    for (const [sql, value, indexName] of indexedLookups) {
-      const plan = await db.prepare("EXPLAIN QUERY PLAN " + sql).bind(value).all();
-      assert.ok(plan.results.some(row => String(row.detail).includes(indexName)), JSON.stringify(plan.results));
+    for (const [column,index] of [["user_id","PRIMARY KEY"],["device_id","relations_device_ip"],["ip_id","relations_ip_user"]]) {
+      const plan = await db.prepare("EXPLAIN QUERY PLAN SELECT * FROM account_device_ip_relations_mb WHERE "+column+"=1").all();
+      assert.ok(plan.results.some(r => r.detail.includes(index)),JSON.stringify(plan.results));
     }
-    const relationPagePlan = await db.prepare(`EXPLAIN QUERY PLAN
-      WITH eligible_links AS (
-        SELECT user_uid, device_id, ip, first_seen_at, last_seen_at,
-          request_count, subscription_count, login_count
-        FROM account_device_ip_stats_mb WHERE ip = ?
-      ), parent_groups AS (
-        SELECT ip AS parent_key, COUNT(*) AS child_count,
-          COUNT(DISTINCT user_uid) AS group_user_count,
-          COUNT(DISTINCT device_id) AS group_device_count,
-          COUNT(DISTINCT ip) AS group_ip_count,
-          SUM(request_count) AS group_request_count,
-          SUM(subscription_count) AS group_subscription_count,
-          SUM(login_count) AS group_login_count,
-          MIN(first_seen_at) AS group_first_seen_at,
-          MAX(last_seen_at) AS group_last_seen_at
-        FROM eligible_links GROUP BY ip
-      ), page_groups AS (
-        SELECT * FROM parent_groups
-        ORDER BY group_last_seen_at DESC, parent_key ASC LIMIT ? OFFSET ?
-      )
-      SELECT page_groups.parent_key, links.user_uid, links.device_id, links.ip
-      FROM page_groups JOIN eligible_links links ON links.ip = page_groups.parent_key
-      LEFT JOIN users_mb ON users_mb.uid = links.user_uid
-      ORDER BY page_groups.group_last_seen_at DESC, page_groups.parent_key ASC,
-        links.request_count DESC, links.last_seen_at DESC, links.user_uid ASC,
-        links.device_id ASC, links.ip ASC`).bind(ip1, 50, 0).all();
-    assert.ok(relationPagePlan.results.some(row => String(row.detail).includes("idx_account_device_ip_stats_ip")), JSON.stringify(relationPagePlan.results));
-    const devicePagePlan = await db.prepare(`EXPLAIN QUERY PLAN
-      SELECT l.device_row_id, d.device_id, u.uid
-      FROM device_account_links_mb l
-      JOIN user_devices_mb d ON d.id = l.device_row_id
-      LEFT JOIN users_mb u ON u.id = l.user_id
-      ORDER BY l.last_bound_at DESC, l.device_row_id DESC LIMIT 50`).all();
-    assert.ok(devicePagePlan.results.some(row => String(row.detail).includes("idx_device_account_links_last_bound")), JSON.stringify(devicePagePlan.results));
+
     assert.equal(byIp.relations.find(link => link.userUid === uidA).subscriptionCount, 1);
     const paged = await links("?ip=" + ip1 + "&direction=user&limit=1&offset=1");
     assert.equal(paged.total, 2);
@@ -283,19 +238,10 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     await call("/local-admin/api/ip-relations?ip=invalid", { admin: true, status: 400 });
     await call("/local-admin/api/ip-relations?uid=invalid", { admin: true, status: 400 });
     await call("/local-admin/api/ip-relations?deviceId=invalid", { admin: true, status: 400 });
-    const logsPath = "/local-admin/api/system-logs?category=request&startDate=2021-01-01&q=" + uidA;
-    const logs = await call(logsPath, { admin: true });
-    assert.equal(logs.total, 4);
-    assert.equal(logs.records.length, logs.total);
-    assert.ok(logs.records.every(log => log.userUid === uidA && log.deviceId === deviceA));
-    assert.equal(logs.records.filter(log => log.identitySource === "session").length, 3);
-    assert.equal(logs.records.find(log => log.path === "/api/account/register").identitySource, "registration");
-    // 延迟清理不能导致查询总数与当前显示行数不一致。
-    await logsDb.prepare("UPDATE system_logs_mb SET occurred_at = ? WHERE id = ?")
-      .bind("2020-01-01T00:00:00+08:00", logs.records[0].id).run();
-    const retained = await call(logsPath, { admin: true });
-    assert.equal(retained.total, logs.total - 1);
-    assert.equal(retained.records.length, retained.total);
+    const audit = await call("/local-admin/api/activity?uid="+uidA, {admin:true});
+    assert.equal(audit.results.length,4);
+    assert.ok(audit.results.every(log => log.uid===uidA && log.device===deviceA));
+
     const userPage = await call(`/local-admin/api/users?limit=1&q=${encodeURIComponent(uidA)}&status=active&identityType=human`, { admin: true });
     assert.equal(userPage.totalCount, 1);
     assert.equal(userPage.users[0].uid, uidA);
@@ -334,20 +280,17 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     await call("/api/client?deviceId=" + deviceB + "&uid=" + uidB, { ip: spoofIp, accessToken: tokenA });
     await eventually(async () => Boolean(await row(uidA, deviceA, spoofIp)));
     assert.equal(await row(uidB, deviceB, spoofIp), null);
-    const historical = await call("/local-admin/api/system-logs?category=request&q=" + uidB, { admin: true });
-    assert.ok(historical.records.some(log => log.deviceId === deviceB && log.userUid === uidB));
+    const historical = await call("/local-admin/api/activity?uid="+uidB, {admin:true});
+    assert.ok(historical.results.some(log => log.device === deviceB && log.uid === uidB));
+
   });
 
-  await t.test("关闭或按时段停止日志不会停止关联采集；无效 IP 不使用 XFF 猜测", async (t) => {
-    t.after(() => seedLogSettings(logsDb, {}));
-    await seedLogSettings(logsDb, { categories: { request: false, outbound: false } });
+  await t.test("审计清理独立于三元关系，无效 IP 不使用 XFF", async () => {
+
     const independentIp = "203.0.113.5";
     await call("/api/client", { ip: independentIp, accessToken: tokenA });
     await eventually(async () => Boolean(await row(uidA, deviceA, independentIp)));
-    assert.equal((await logsDb.prepare("SELECT COUNT(*) AS total FROM system_logs_mb WHERE ip = ?").bind(independentIp).first()).total, 0);
-    const minute = (new Date().getUTCHours() * 60 + new Date().getUTCMinutes() + 480 + 10) % 1440;
-    const clock = n => String(Math.floor((n % 1440) / 60)).padStart(2, "0") + ":" + String(n % 60).padStart(2, "0");
-    await seedLogSettings(logsDb, { schedule: { enabled: true, startTime: clock(minute), endTime: clock(minute + 1) } });
+
     await call("/api/client", { ip: independentIp, accessToken: tokenA });
     await eventually(async () => Number((await row(uidA, deviceA, independentIp))?.request_count) === 2);
     assert.equal((await links("?ip=" + independentIp)).relations[0].requestCount, 2);
@@ -359,8 +302,8 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
       { ip: noLogsIp, path: "/api/client", status: 200, occurredAt: "2026-10-11T12:00:00+08:00" },
     );
     assert.equal((await row(uidA, deviceA, noLogsIp)).request_count, 1);
-    assert.equal((await logsDb.prepare("SELECT COUNT(*) AS total FROM system_logs_mb WHERE ip = ?").bind(noLogsIp).first()).total, 0);
-    await logsDb.prepare("DELETE FROM system_logs_mb WHERE ip = ?").bind(independentIp).run();
+    assert.equal((await logsDb.prepare("SELECT COUNT(*) AS total FROM activity_events_mb WHERE ip = ?").bind(noLogsIp).first()).total, 0);
+    await logsDb.prepare("DELETE FROM activity_events_mb WHERE ip = ?").bind(independentIp).run();
     assert.equal(Number((await row(uidA, deviceA, independentIp)).request_count), 2);
     const before = (await links()).total;
     for (const ip of ["invalid", ""]) {
@@ -386,7 +329,7 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     await Promise.all(Array.from({ length: 12 }, () => call("/api/client", { ip, accessToken: tokenA })));
     await eventually(async () => Number((await row(uidA, deviceA, ip))?.request_count) === 14);
     await eventually(async () => (await logsDb.prepare(
-      "SELECT COUNT(*) AS total FROM system_logs_mb WHERE category = 'request' AND user_uid = ? AND ip = ?",
+      "SELECT COUNT(*) AS total FROM activity_events_mb WHERE uid = ? AND ip = ?",
     ).bind(uidA, ip).first()).total === 14);
     const data = await links("?ip=2001:0DB8:0:0:0:0:0:1");
     assert.equal(data.total, 1);
@@ -401,8 +344,8 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     await writeUserIpLink({ USERS_DB: db }, identity, { ip, path: "/api/client", status: 200, occurredAt: "2026-10-01T12:00:00+08:00" });
     await writeUserIpLink({ USERS_DB: db }, identity, { ip, path: "/api/subscription/11", status: 200, occurredAt: "2026-10-01T11:00:00+08:00" });
     const relation = await row(uidA, deviceA, ip);
-    assert.equal(relation.first_seen_at, "2026-10-01T11:00:00+08:00");
-    assert.equal(relation.last_seen_at, "2026-10-01T12:00:00+08:00");
+    assert.equal(relation.first_seen_at, "2026-10-01T03:00:00.000Z");
+    assert.equal(relation.last_seen_at, "2026-10-01T04:00:00.000Z");
     assert.equal(relation.request_count, 2);
     assert.equal(relation.subscription_count, 1);
   });
@@ -411,7 +354,7 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     const device = await db.prepare("SELECT id FROM user_devices_mb WHERE device_id = ?").bind(deviceB).first();
     const user = await db.prepare("SELECT id FROM users_mb WHERE uid = ?").bind(uidA).first();
     await db.batch([
-      db.prepare("INSERT INTO user_usage_mb (user_id, session_id, started_at, ended_at, reported_at) VALUES (?, 'cascade-session', '2026-10-01T00:00:00+08:00', '2026-10-01T00:01:00+08:00', '2026-10-01T00:01:00+08:00')").bind(user.id),
+      db.prepare("INSERT INTO user_usage_mb (user_id, session_id, started_at, ended_at, reported_at) VALUES (?, 'cascade-session', 1, 2, 2)").bind(user.id),
       db.prepare("INSERT INTO user_device_login_limits_mb (user_id, max_devices, updated_at) VALUES (?, 3, '2026-10-01T00:00:00+08:00')").bind(user.id),
       db.prepare("INSERT INTO notifications_mb (title, body, status, created_at, updated_at) VALUES ('Test', 'Test', 'published', '2026-10-01T00:00:00+08:00', '2026-10-01T00:00:00+08:00')"),
       db.prepare("INSERT INTO device_bans_mb (device_row_id, source_uid, reason, banned_at) VALUES (?, ?, 'manual', '2026-10-01T00:00:00+08:00')").bind(device.id, uidA),
@@ -424,31 +367,30 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     });
     const history = await links("?uid=" + uidA);
     assert.equal(history.total, 0);
-    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM account_device_ip_stats_mb WHERE user_uid = ?").bind(uidA).first()).total, 0);
+    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM relation_details WHERE user_uid = ?").bind(uidA).first()).total, 0);
     assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM user_usage_mb WHERE session_id = 'cascade-session'").first()).total, 0);
     assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM user_sessions_mb WHERE user_id = ?").bind(user.id).first()).total, 0);
     assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM user_device_login_limits_mb WHERE user_id = ?").bind(user.id).first()).total, 0);
     assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM notification_reads_mb WHERE notification_id = ?").bind(notification.id).first()).total, 0);
     assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM user_devices_mb WHERE id = ?").bind(device.id).first()).total, 1);
-    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM device_account_links_mb WHERE device_row_id = ? AND user_uid = ?").bind(device.id, uidA).first()).total, 0);
+    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM device_history WHERE device_row_id = ? AND user_uid = ?").bind(device.id, uidA).first()).total, 0);
     assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM device_bans_mb WHERE device_row_id = ? AND source_uid = ? AND lifted_at IS NULL").bind(device.id, uidA).first()).total, 1);
 
     await call(`/local-admin/api/users/${uidB}`, { method: "DELETE", admin: true });
-    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM account_device_ip_stats_mb WHERE user_uid = ?").bind(uidB).first()).total, 0);
-    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM device_account_links_mb WHERE user_uid = ?").bind(uidB).first()).total, 0);
+    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM relation_details WHERE user_uid = ?").bind(uidB).first()).total, 0);
+    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM device_history WHERE user_uid = ?").bind(uidB).first()).total, 0);
 
     const batchDevice = "c".repeat(64);
     const batchUser = await call("/api/account/register", { method: "POST", body: {
       deviceId: batchDevice, email: "cascade-batch@example.com", password: "ip-test-password-123",
     } });
     const batchUid = batchUser.account.uid;
-    await db.prepare(`INSERT INTO account_device_ip_stats_mb
-      (user_uid, device_id, ip, first_seen_at, last_seen_at)
-      VALUES (?, ?, '203.0.113.201', '2026-10-01T00:00:00+08:00', '2026-10-01T00:00:00+08:00')`)
-      .bind(batchUid, batchDevice).run();
+    await eventually(async () => (await links("?uid="+batchUid)).total > 0);
+
+
     await call("/local-admin/api/users/batch", { method: "DELETE", admin: true, body: { uids: [batchUid] } });
-    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM account_device_ip_stats_mb WHERE user_uid = ?").bind(batchUid).first()).total, 0);
-    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM device_account_links_mb WHERE user_uid = ?").bind(batchUid).first()).total, 0);
+    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM relation_details WHERE user_uid = ?").bind(batchUid).first()).total, 0);
+    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM device_history WHERE user_uid = ?").bind(batchUid).first()).total, 0);
   });
 
   await t.test("关联存储异常只记录采集故障，不传播到业务请求", async (t) => {

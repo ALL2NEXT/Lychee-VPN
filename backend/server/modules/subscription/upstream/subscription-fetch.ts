@@ -1,5 +1,4 @@
 import type { Env } from "../../../infrastructure/runtime/env.ts";
-import { observedFetch } from "../../system-log/index.ts";
 import { decodeExternalSubscriptionContent } from "../format/content.ts";
 import { normalizeRemoteUrl } from "../format/index.ts";
 import { decodeBase64, encodeBase64 } from "../format/text.ts";
@@ -99,7 +98,7 @@ export async function fetchExternalSubscription(url: string, options: { deduplic
   for (const userAgent of SUBSCRIPTION_USER_AGENTS) {
     if (Date.now() >= deadline) break;
     try {
-      const response = await observedFetch(options.env, target.href, {
+      const response = await fetch(target.href, {
         method: "GET", redirect: "follow", signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
         headers: { accept: "text/plain, application/yaml, application/json, */*;q=0.1", "user-agent": userAgent, ...(authorization ? { authorization } : {}) },
       });

@@ -163,29 +163,29 @@ export async function createLinuxStorage(dataDirectory: string, migrationDirecto
   mkdirSync(dataDirectory, { recursive: true });
   const users = openSqliteDatabase(join(dataDirectory, "users.sqlite"));
   let subscriptions: SqliteDatabase | undefined;
-  let logs: SqliteDatabase | undefined;
+  let activity: SqliteDatabase | undefined;
   try {
     subscriptions = openSqliteDatabase(join(dataDirectory, "subscriptions.sqlite"));
     await initializeUserSchemaDatabase(users);
     applySqliteMigrations(subscriptions.database, join(migrationDirectory, "subscriptions"));
 
     try {
-      logs = openSqliteDatabase(join(dataDirectory, "logs.sqlite"));
-      applySqliteMigrations(logs.database, join(migrationDirectory, "logs"));
+      activity = openSqliteDatabase(join(dataDirectory, "logs.sqlite"));
+      applySqliteMigrations(activity.database, join(migrationDirectory, "activity"));
     } catch (error) {
-      logs?.close();
-      logs = undefined;
+      activity?.close();
+      activity = undefined;
       console.error(JSON.stringify({
-        message: "logs_database_unavailable",
+        message: "activity_database_unavailable",
         error: error instanceof Error ? error.message : String(error),
       }));
     }
     return {
       USERS_DB: users,
       SUBSCRIPTIONS_DB: subscriptions,
-      LOGS_DB: logs,
+      ACTIVITY_DB: activity,
       close() {
-        logs?.close();
+        activity?.close();
         subscriptions?.close();
         users.close();
       },

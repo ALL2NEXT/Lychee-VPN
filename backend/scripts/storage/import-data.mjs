@@ -3,11 +3,6 @@ import { importMigratedAppSettings, readAdminAppSettingsRecord } from "../../ser
 import { readSubscriptionContent } from "../../server/modules/subscription/repository/subscription-body.repository.ts";
 import { readExternalCache } from "../../server/modules/subscription/repository/subscription-cache.repository.ts";
 import { readSubscriptionCatalog, saveSubscriptionCatalog } from "../../server/modules/subscription/repository/subscription.repository.ts";
-import {
-  importSystemLogSettings, readSystemLogRecordingSettings,
-} from "../../server/modules/system-log/system-log-settings.repository.ts";
-import { migrateHistoricalLogs } from "./legacy-logs.mjs";
-
 function verify(actual, expected, errorCode) {
   try {
     deepStrictEqual(actual, expected);
@@ -99,17 +94,9 @@ export async function migrateStorageData(legacyUsers, env, plan, digest, verifyO
     };
   });
 
-  progress("LOGS_DB");
-  const logs = await importDomain(env.LOGS_DB, digest, verifyOnly, async (write) => {
-    if (write) await importSystemLogSettings(env, plan.logSettings);
-    verify(await readSystemLogRecordingSettings(env), plan.logSettings, "system_log_settings_verification_failed");
-    return migrateHistoricalLogs(legacyUsers, env.LOGS_DB, write);
-  });
-
   return {
-    ...subscriptions, ...logs,
+    ...subscriptions,
     appSettings: Object.keys(plan.settings).length,
-    logEndpointRules: Object.keys(plan.logSettings.endpointRecording).length,
     existingSubscriptionCatalog: plan.existingCatalog,
     unmatchedCacheIds: plan.unmatchedCacheIds,
     missingDisabledSnapshotIds: plan.missingDisabledSnapshotIds,

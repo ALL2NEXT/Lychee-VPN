@@ -24,11 +24,6 @@
       .registration-code-issue-row { grid-template-columns: repeat(2, minmax(110px, 150px)); }
       .registration-code-issue-row > button { grid-column: 1 / -1; justify-self: start; }
       .registration-code-usages-dialog { width: calc(100% - 24px); padding: 16px; }
-      .api-statistics-category { min-height: 320px; }
-      .system-logs-pagination { grid-template-columns: 1fr auto; align-items: start; }
-      .system-logs-pagination > span { grid-column: 1 / -1; }
-      .system-logs-page-buttons { flex-wrap: wrap; }
-      .system-log-detail-drawer { width: 100vw; min-width: 0; }
       body.subscriptions-fullscreen { overflow: auto; }
       body.subscriptions-fullscreen #dashboard, body.subscriptions-fullscreen .dashboard-workspace { height: auto; min-height: 100vh; overflow: visible; }
       body.subscriptions-fullscreen .tab-panel[data-panel="subscriptions"].active { min-height: 100vh; height: auto; overflow: visible; padding: 8px; }

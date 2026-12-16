@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { readFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,11 +9,9 @@ import test from "node:test";
 import { applySqliteMigrations, openSqliteDatabase } from "../server/entry/linux/storage.ts";
 import { USER_SCHEMA_MIGRATIONS, USER_SCHEMA_STATEMENTS } from "../server/infrastructure/storage/user-schema.ts";
 import { readAdminAppSettingsRecord, readAppSettingsRecord } from "../server/modules/configuration/index.ts";
-import { readLegacyLogSettings, buildLegacyPlan } from "../scripts/storage/legacy-data.mjs";
+import { buildLegacyPlan } from "../scripts/storage/legacy-data.mjs";
 import { readSubscriptionContent } from "../server/modules/subscription/repository/subscription-body.repository.ts";
 import { readSubscriptionCatalog } from "../server/modules/subscription/repository/subscription.repository.ts";
-import { readSystemLogRecordingSettings } from "../server/modules/system-log/system-log-settings.repository.ts";
-import { readSystemLogPayload } from "../server/modules/system-log/system-log.repository.ts";
 
 const backend = fileURLToPath(new URL("../", import.meta.url));
 const migrationDir = join(backend, "migrations");
@@ -37,7 +35,7 @@ test("Legacy migration verifies a frozen backup, resumes after failure and prese
   const time = "2026-10-01T10:00:00+08:00";
   const payload = JSON.stringify({ request: { method: "POST", body: { data: "fixture body \u{1F642}" } } });
   const legacyUsers = openSqliteDatabase(join(data, "users.sqlite"));
-  for (const sql of USER_SCHEMA_STATEMENTS) legacyUsers.database.exec(sql);
+  legacyUsers.database.exec(readFileSync(new URL("./support/users-v45.sql", import.meta.url),"utf8"));
   for (const version of [14, 16, 20, 21, 22, 24]) {
     for (const sql of USER_SCHEMA_MIGRATIONS[version]) legacyUsers.database.exec(sql);
   }
@@ -116,32 +114,19 @@ test("Legacy migration verifies a frozen backup, resumes after failure and prese
   assert.equal(existsSync(join(data, "logs.sqlite")), false);
   assert.equal(existsSync(join(backup, "config.sqlite")), true);
 
-  const logs = openSqliteDatabase(join(data, "logs.sqlite"));
-  applySqliteMigrations(logs.database, join(migrationDir, "logs"));
-  logs.database.exec(`CREATE TRIGGER test_import_abort BEFORE INSERT ON system_logs_mb
-    BEGIN SELECT RAISE(ABORT, 'injected_log_import_failure'); END;`);
-  const interrupted = run("--apply");
-  assert.equal(interrupted.status, 1);
-  assert.match(interrupted.stderr, /injected_log_import_failure/);
-  assert.equal(logs.database.prepare("SELECT COUNT(*) AS count FROM system_logs_mb").get().count, 0);
-  logs.database.exec("DROP TRIGGER test_import_abort");
-  logs.close();
-
   for (const mode of ["--apply", "--apply", "--verify"]) {
     const result = run(mode);
     assert.equal(result.status, 0, result.stderr);
     const report = JSON.parse(result.stdout);
-    assert.equal(report.logs, 2);
-    assert.equal(report.logPayloadParts, 1);
     assert.equal(report.cachedBodies, 1);
     assert.equal(report.managedBodies, 1);
     assert.equal(report.trafficMetadataOnly, 1);
   }
   const USERS_DB = openSqliteDatabase(join(data, "users.sqlite"));
   const SUBSCRIPTIONS_DB = openSqliteDatabase(join(data, "subscriptions.sqlite"));
-  const LOGS_DB = openSqliteDatabase(join(data, "logs.sqlite"));
-  opened.push(USERS_DB, SUBSCRIPTIONS_DB, LOGS_DB);
-  const env = { USERS_DB, SUBSCRIPTIONS_DB, LOGS_DB };
+  const ACTIVITY_DB = openSqliteDatabase(join(data, "logs.sqlite"));
+  opened.push(USERS_DB, SUBSCRIPTIONS_DB, ACTIVITY_DB);
+  const env = { USERS_DB, SUBSCRIPTIONS_DB, ACTIVITY_DB };
   const { groups, versions } = await readSubscriptionCatalog(env, { includeContent: true });
   const [managed, remote] = groups[0].subscriptions;
   assert.equal(managed.content, localText);
@@ -154,15 +139,9 @@ test("Legacy migration verifies a frozen backup, resumes after failure and prese
   assert.equal(adminSettings.resourceSource, "remote_url");
   assert.equal(adminSettings.distributionStrategy, "direct");
   assert.equal(adminSettings.remoteSourceUrl, "https://migrate.example/app.apk");
-  const logSettings = await readSystemLogRecordingSettings(env);
-  assert.equal(logSettings.categories.outbound, false);
-  assert.equal(logSettings.details.outbound.responseBody, true);
-  assert.equal(logSettings.endpointRecording["request:/old"], false);
-  assert.deepEqual((await readSystemLogPayload(env, "legacy-282")).payload, JSON.parse(payload));
-  assert.equal((await readSystemLogPayload(env, "legacy-281")).payload, null);
   assert.equal(USERS_DB.database.prepare("SELECT COUNT(*) AS count FROM users_mb").get().count, 1);
   assert.equal(USERS_DB.database.prepare("SELECT COUNT(*) AS count FROM system_log_payload_parts_mb").get().count, 1);
-  USERS_DB.database.exec("UPDATE app_display_settings SET website_url = 'https://after-cutover.example/'");
+  USERS_DB.database.exec("UPDATE app_settings_mb SET website_url = 'https://after-cutover.example/'");
   assert.equal(run("--apply").status, 1);
   assert.equal((await readAppSettingsRecord(env)).settings.websiteUrl, "https://after-cutover.example/");
 });
@@ -178,5 +157,4 @@ test("Legacy KV-only installations preserve inline subscriptions and do not link
   assert.equal(plan.localBodies.size, 1);
   assert.equal(plan.warmed.size, 0);
   assert.deepEqual(plan.unmatchedCacheIds, ["6"]);
-  assert.equal(readLegacyLogSettings(entries).categories.request, true);
 });

@@ -30,6 +30,9 @@
     }
   ],
 
+  "kv_namespaces": [
+    { "binding": "SUBSCRIPTIONS_KV", "id": "e69b37d6a3ac4e2292bd816b30e96945" }
+  ],
   "d1_databases": [
     {
       "binding": "USERS_DB",
@@ -43,10 +46,10 @@
       "migrations_dir": "migrations/subscriptions"
     },
     {
-      "binding": "LOGS_DB",
+      "binding": "ACTIVITY_DB",
       "database_name": "lychee-backend-logs",
       "database_id": "c6b0cc71-0326-4fe4-ae73-d3d6778cc7f9",
-      "migrations_dir": "migrations/logs"
+      "migrations_dir": "migrations/activity"
     }
   ],
 

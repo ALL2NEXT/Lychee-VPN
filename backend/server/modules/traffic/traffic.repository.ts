@@ -25,8 +25,8 @@ export async function writeTrafficReport(db: Database, report: {
            upload_bytes = MAX(user_usage_mb.upload_bytes, excluded.upload_bytes),
            download_bytes = MAX(user_usage_mb.download_bytes, excluded.download_bytes)`,
   ).bind(
-    report.userId, report.sessionId, report.groupName, report.startedAt, report.endedAt,
-    report.reportedAt, report.uploadBytes, report.downloadBytes,
+    report.userId, report.sessionId, report.groupName, Date.parse(report.startedAt), Date.parse(report.endedAt),
+    Date.parse(report.reportedAt), report.uploadBytes, report.downloadBytes,
   ).run();
   return Number(stored.meta?.changes) > 0;
 }

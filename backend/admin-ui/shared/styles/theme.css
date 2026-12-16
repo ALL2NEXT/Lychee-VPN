@@ -288,9 +288,7 @@ dialog::backdrop {
   .subscription-group-add-row button,
   .subscription-pagination > span:nth-child(3),
   .subscription-editor,
-  .security-device-empty,
-  .system-log-method,
-  .system-log-status
+  .security-device-empty
 ) {
   border-radius: 2px;
   box-shadow: none;

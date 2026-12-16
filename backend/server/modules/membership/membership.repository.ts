@@ -16,13 +16,9 @@ export function redeemCard(db: Database, code: string, userId: number, uid: stri
     ).bind(usedAt, userId, uid, code, userId),
     db.prepare(
       `UPDATE users_mb
-              SET vip_expires_at = strftime(
-                '%Y-%m-%dT%H:%M:%S+08:00',
-                MAX(COALESCE(unixepoch(vip_expires_at), 0), unixepoch(?)) + ? * 86400,
-                'unixepoch', '+8 hours'
-              )
+              SET vip_expires_at = MAX(COALESCE(vip_expires_at,0),?) + ? * 86400000
             WHERE id = ? AND status = 'active' AND changes() > 0`,
-    ).bind(usedAt, durationDays, userId),
+    ).bind(Date.parse(usedAt), durationDays, userId),
   ]);
 }
 

@@ -1,9 +1,9 @@
+import { beijingTimestamp } from "../../../shared/time.ts";
 import type { Env } from "../../../infrastructure/runtime/env.ts";
 import type { RequestUserIdentity } from "../../../shared/observability.ts";
 import { normalizeStoredUid } from "../../../shared/identifiers.ts";
 import { normalizeDeviceId } from "../../device/index.ts";
 import { normalizeClientIp } from "../../../infrastructure/http/client-ip.ts";
-import { beijingTimestamp } from "../../../shared/time.ts";
 import { usersDb } from "../../../infrastructure/storage/user-schema.ts";
 
 interface UserIpRelationRow {
@@ -42,38 +42,26 @@ export async function writeUserIpLink(
   const eventTime = new Date(request.occurredAt);
   if (!ip || !uid || !deviceId || !Number.isInteger(identity.userId) || identity.userId <= 0 ||
       !Number.isFinite(eventTime.getTime())) return;
-  const occurredAt = beijingTimestamp(eventTime);
+  const time = eventTime.getTime();
   try {
     const db = usersDb(env);
-    await db.prepare(
-      `INSERT INTO account_device_ip_stats_mb (
-         user_uid, device_id, ip, request_count, subscription_count, login_count,
-         first_seen_at, last_seen_at
-       )
-       SELECT u.uid, d.device_id, ?, 1, ?, ?, ?, ?
-       FROM users_mb u
-       JOIN user_devices_mb d ON d.device_id = ?
-       JOIN device_account_links_mb l ON l.device_row_id = d.id AND l.user_id = u.id AND l.user_uid = u.uid
-       JOIN user_sessions_mb s ON s.device_row_id = d.id AND s.user_id = u.id
-       WHERE u.id = ? AND u.uid = ? AND s.revoked_at IS NULL
-         AND julianday(s.access_expires_at) > julianday(?)
-       ON CONFLICT(user_uid, device_id, ip) DO UPDATE SET
-         first_seen_at = MIN(account_device_ip_stats_mb.first_seen_at, excluded.first_seen_at),
-         last_seen_at = MAX(account_device_ip_stats_mb.last_seen_at, excluded.last_seen_at),
-         request_count = account_device_ip_stats_mb.request_count + 1,
-         subscription_count = account_device_ip_stats_mb.subscription_count + excluded.subscription_count,
-         login_count = account_device_ip_stats_mb.login_count + excluded.login_count`,
-    ).bind(
-      ip,
-      request.path.startsWith("/api/subscription/") ? 1 : 0,
-      identity.source === "login" ? 1 : 0,
-      occurredAt,
-      occurredAt,
-      deviceId,
-      identity.userId,
-      uid,
-      occurredAt,
-    ).run();
+    await db.batch([
+      db.prepare(`INSERT INTO ip_addresses_mb(ip,ip_type,first_seen_at,last_seen_at) VALUES(?,?,?,?)
+        ON CONFLICT(ip) DO UPDATE SET first_seen_at=MIN(first_seen_at,excluded.first_seen_at),
+        last_seen_at=MAX(last_seen_at,excluded.last_seen_at)`).bind(ip, ip.includes(":") ? 6 : 4, time, time),
+      db.prepare(`INSERT INTO account_device_ip_relations_mb
+        (user_id,device_id,ip_id,first_seen_at,last_seen_at,request_count,login_count,subscription_count)
+        SELECT u.id,d.id,a.id,?,?,1,?,? FROM users_mb u JOIN user_devices_mb d ON d.device_id=?
+        JOIN ip_addresses_mb a ON a.ip=? WHERE u.id=? AND u.uid=?
+          AND EXISTS (SELECT 1 FROM user_sessions_mb s WHERE s.user_id=u.id AND s.device_row_id=d.id
+            AND (? IS NULL OR s.id=?))
+        ON CONFLICT(user_id,device_id,ip_id) DO UPDATE SET
+        first_seen_at=MIN(first_seen_at,excluded.first_seen_at),last_seen_at=MAX(last_seen_at,excluded.last_seen_at),
+        request_count=request_count+1,login_count=login_count+excluded.login_count,
+        subscription_count=subscription_count+excluded.subscription_count`)
+        .bind(time,time,Number(identity.source === "login"),Number(request.path.startsWith("/api/subscription/")),
+          deviceId,ip,identity.userId,uid,identity.sessionId ?? null,identity.sessionId ?? null),
+    ]);
   } catch {
     console.error(JSON.stringify({ message: "user_ip_link_write_failed" }));
   }
@@ -136,7 +124,7 @@ export async function readUserIpLinks(
   const eligibleLinks = `eligible_links AS (
     SELECT user_uid, device_id, ip, first_seen_at, last_seen_at,
       request_count, subscription_count, login_count
-    FROM account_device_ip_stats_mb
+    FROM relation_details
     ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""}
   )`;
   const parentGroups = `parent_groups AS (

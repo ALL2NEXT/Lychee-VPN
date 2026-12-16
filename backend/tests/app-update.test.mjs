@@ -166,7 +166,7 @@ test("schema v45 migrates reliable legacy source markers and leaves unknown mana
   ]) {
     const USERS_DB = openSqliteDatabase(":memory:");
     t.after(() => USERS_DB.close());
-    await initializeUserSchemaDatabase(USERS_DB);
+    USERS_DB.database.exec((await import("node:fs")).readFileSync(new URL("./support/users-v45.sql",import.meta.url),"utf8"));
     USERS_DB.database.exec(`ALTER TABLE app_update_settings ADD COLUMN resource_mode TEXT NOT NULL DEFAULT 'remote';
       ALTER TABLE app_update_settings ADD COLUMN cdn_enabled INTEGER NOT NULL DEFAULT 0;`);
     await USERS_DB.prepare(`UPDATE app_update_settings SET latest_app_version = '2.0.0', resource_mode = ?,
@@ -180,7 +180,7 @@ test("schema v45 migrates reliable legacy source markers and leaves unknown mana
     await USERS_DB.prepare("UPDATE app_schema_mb SET version = 44 WHERE component = 'users'").run();
     await initializeUserSchemaDatabase(USERS_DB);
     const row = await readAppUpdateRecord({ USERS_DB });
-    assert.equal(await readUserSchemaVersion(USERS_DB), 45);
+    assert.equal(await readUserSchemaVersion(USERS_DB), 46);
     assert.equal(row.resourceSource, expectedSource);
     assert.equal(row.distributionStrategy, expectedStrategy);
     assert.equal(row.migrationStatus, expectedStatus);

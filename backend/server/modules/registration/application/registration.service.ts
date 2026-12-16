@@ -13,10 +13,9 @@ export async function registerAccount(env: Env, input: {
   email: string;
   password: string;
   registrationCode: string;
-  registrationIp: string;
   profile: DeviceProfile;
 }) {
-  const { deviceId, email, password, registrationCode, registrationIp, profile } = input;
+  const { deviceId, email, password, registrationCode, profile } = input;
   const db = usersDb(env);
   const currentDevice = await readDeviceStatus(env, deviceId);
   if (currentDevice.accountBanned) return { ok: false, error: "account_banned" } as const;
@@ -30,7 +29,7 @@ export async function registerAccount(env: Env, input: {
   const now = beijingTimestamp();
   const passwordHash = await hashAccountPassword(password);
   const registration = {
-    uid, nickname: defaultNickname(uid), email, passwordHash, now, registrationIp, registrationCode, deviceId,
+    uid, nickname: defaultNickname(uid), email, passwordHash, now, registrationCode, deviceId,
     profile: normalizeDeviceProfile(profile),
   };
   const issue = await prepareSessionIssue(db, uid, deviceId);
@@ -50,6 +49,6 @@ export async function registerAccount(env: Env, input: {
     if (latestPolicy.requireAdminRegistrationCode && !registrationCode) return { ok: false, error: "registration_code_required" } as const;
     return { ok: false, error: "invalid_registration_code" } as const;
   }
-  observeRequestUser(env, { userId, uid, deviceId }, "registration");
+  observeRequestUser(env, { userId, uid, deviceId, sessionId: issue.sessionId }, "registration");
   return { ok: true, account: publicAccount(await readUserWithTraffic(env, userId)), session: issue.tokens } as const;
 }

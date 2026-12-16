@@ -313,14 +313,14 @@ function navigationHarness(savedGroups) {
     'user-management': ['users', 'registration-control', 'login-policy', 'vip-codes'],
     'client-management': ['notifications', 'update-management', 'about-page'],
     'security-center': ['environment-anomalies'],
-    'system-logs': ['system-logs', 'system-log-settings'],
+    'activity': ['activity', 'incidents', 'rules'],
   };
   const labels = {
     'user-trends': '用户趋势', 'traffic-trends': '流量趋势', 'profile-ratio': '占比画像',
     users: '用户总表', 'registration-control': '注册管理', 'vip-codes': 'VIP 卡密',
     subscriptions: '订阅管理', notifications: '通知管理', 'update-management': '版本更新',
-    'about-page': '关于页', 'environment-anomalies': '环境异常', 'system-logs': '网络日志',
-    'system-log-settings': '记录控制',
+    'about-page': '关于页', 'environment-anomalies': '环境异常', 'activity': '行为记录',
+    'incidents': '异常事件', 'rules': '安全规则',
   };
   labels['login-policy'] = '登录策略';
   const tabs = new Map(Object.keys(labels).map(name => {
@@ -388,13 +388,13 @@ test('后台菜单层级、页面注册和设备管理入口符合目标结构',
   const document = readFileSync(new URL('../admin-ui/layout/document.html', import.meta.url), 'utf8');
   const nav = document.match(/<nav class="tab-nav"[\s\S]*?<\/nav>/)?.[0] || '';
   const groupNames = Array.from(nav.matchAll(/data-nav-group="([^"]+)"/g), match => match[1]);
-  assert.deepEqual(groupNames, ['dashboard', 'user-management', 'client-management', 'security-center', 'system-logs']);
+  assert.deepEqual(groupNames, ['dashboard', 'user-management', 'client-management', 'security-center', 'activity']);
   const expectedGroups = {
     dashboard: ['user-trends', 'traffic-trends', 'profile-ratio'],
     'user-management': ['users', 'registration-control', 'login-policy', 'vip-codes'],
     'client-management': ['notifications', 'update-management', 'about-page'],
     'security-center': ['environment-anomalies'],
-    'system-logs': ['system-logs', 'system-log-settings'],
+    'activity': ['activity', 'incidents', 'rules'],
   };
   for (const [name, expected] of Object.entries(expectedGroups)) {
     const group = extractNavigationGroup(nav, name);
@@ -404,7 +404,7 @@ test('后台菜单层级、页面注册和设备管理入口符合目标结构',
   assert.deepEqual(tabIds, [
     'user-trends', 'traffic-trends', 'profile-ratio', 'users', 'registration-control', 'login-policy', 'vip-codes',
     'subscriptions', 'notifications', 'update-management', 'about-page', 'environment-anomalies',
-    'system-logs', 'system-log-settings',
+    'activity', 'incidents', 'rules',
   ]);
   assert.match(nav, /class="tab-button nav-single"[^>]*data-tab="subscriptions"[^>]*>[\s\S]*?<span>订阅管理<\/span>/);
   assert.match(nav, /客户端管理/);
@@ -445,14 +445,14 @@ test('后台菜单层级、页面注册和设备管理入口符合目标结构',
 });
 
 test('导航保留多个展开分组、按页面展开当前分组并更新选中项和标题', () => {
-  const h = navigationHarness(['dashboard', 'system-logs']);
+  const h = navigationHarness(['dashboard', 'activity']);
   h.modules.initializeNavigation();
   assert.equal(h.groups.find(group => group.dataset.navGroup === 'dashboard').querySelector('.nav-submenu').hidden, false);
-  assert.equal(h.groups.find(group => group.dataset.navGroup === 'system-logs').querySelector('.nav-submenu').hidden, false);
+  assert.equal(h.groups.find(group => group.dataset.navGroup === 'activity').querySelector('.nav-submenu').hidden, false);
   const userGroup = h.groups.find(group => group.dataset.navGroup === 'user-management');
   userGroup.querySelector('.nav-parent').onclick();
   assert.equal(userGroup.querySelector('.nav-submenu').hidden, false);
-  assert.deepEqual(JSON.parse(h.localStorage.get('admin.navigation-expanded.v1')).sort(), ['dashboard', 'system-logs', 'user-management']);
+  assert.deepEqual(JSON.parse(h.localStorage.get('admin.navigation-expanded.v1')).sort(), ['activity', 'dashboard', 'user-management']);
 
   h.modules.activateTab('vip-codes');
   assert.equal(h.tabs.get('vip-codes').getAttribute('aria-selected'), 'true');

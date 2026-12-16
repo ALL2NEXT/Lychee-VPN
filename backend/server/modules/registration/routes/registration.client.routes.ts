@@ -1,5 +1,4 @@
 import type { Env } from "../../../infrastructure/runtime/env.ts";
-import { normalizeClientIp } from "../../../infrastructure/http/client-ip.ts";
 import { readJsonObject } from "../../../infrastructure/http/request.ts";
 import { json } from "../../../infrastructure/http/responses.ts";
 import { cleanText } from "../../../shared/values.ts";
@@ -20,8 +19,7 @@ export async function handleRegistration(request: Request, env: Env) {
   if (!email || !password) return json({ ok: false, error: "invalid_registration_credentials" }, 400);
   if (rawCode && !registrationCode) return json({ ok: false, error: "invalid_registration_code" }, 400);
 
-  const registrationIp = normalizeClientIp(request.headers.get("CF-Connecting-IP") || "");
-  const result = await registerAccount(env, { deviceId, email, password, registrationCode, registrationIp, profile: body });
+  const result = await registerAccount(env, { deviceId, email, password, registrationCode, profile: body });
   const errorStatuses = {
     account_banned: 403, device_banned: 403, registration_disabled: 409, registration_code_required: 400,
     email_already_bound: 409, invalid_registration_code: 409,

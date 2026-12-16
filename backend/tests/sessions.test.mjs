@@ -11,7 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout } from "node:timers/promises";
 import test from "node:test";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-import { initializeWorkerDatabases, workerDatabases, seedLogSettings } from "./support/storage.mjs";
+import { initializeWorkerDatabases, workerDatabases } from "./support/storage.mjs";
 import { buildLinux } from "../scripts/build-linux.mjs";
 import { USER_SCHEMA_MIGRATIONS, USER_SCHEMA_STATEMENTS, USER_SCHEMA_VERSION } from "../server/infrastructure/storage/user-schema.ts";
 import { pruneSessionData } from "../server/modules/session/index.ts";
@@ -72,7 +72,7 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
     bindings: { ADMIN_PATH: "local-admin", ADMIN_TOKEN: "sample-admin-key" },
   }));
   t.after(() => worker.dispose());
-  const { LOGS_DB: logsDb } = await initializeWorkerDatabases(worker);
+  const { ACTIVITY_DB: logsDb } = await initializeWorkerDatabases(worker);
   const db = await worker.getD1Database("USERS_DB");
   const call = dispatcher((...args) => worker.dispatchFetch(...args));
   const api = accountApi(call);
@@ -92,20 +92,20 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
   const row = await find(first);
   assert.equal(row.access_token_hash, hash(first.accessToken));
   assert.equal(row.refresh_token_hash, hash(first.refreshToken));
-  assert.equal(Date.parse(row.refresh_expires_at) - Date.parse(row.created_at), 30 * 86_400_000);
-  assert.equal(Date.parse(row.absolute_expires_at) - Date.parse(row.created_at), 90 * 86_400_000);
+  assert.equal(row.refresh_expires_at - row.created_at, 30 * 86_400_000);
+  assert.equal(row.absolute_expires_at - row.created_at, 90 * 86_400_000);
   assert.equal((await api.sync(first)).account.uid, alice.uid);
   assert.equal((await find(first)).last_used_at, row.last_used_at);
 
   const offsetSessionAccount = await api.register({ email: "offset-session@example.test", password, deviceId: deviceD });
   const offsetSessionRow = await find(offsetSessionAccount.session);
-  const futureOffsetExpiry = offsetIso(Date.now() + 7 * 60 * 60 * 1_000);
+  const futureOffsetExpiry = Date.parse(offsetIso(Date.now() + 7 * 60 * 60 * 1_000));
   await db.prepare(`UPDATE user_sessions_mb SET access_expires_at = ?, refresh_expires_at = ?, absolute_expires_at = ?
     WHERE id = ?`).bind(futureOffsetExpiry, futureOffsetExpiry, futureOffsetExpiry, offsetSessionRow.id).run();
   assert.equal((await api.sync(offsetSessionAccount.session)).status, 200);
   const refreshedOffsetSession = await api.refresh(offsetSessionAccount.session);
   assert.equal(refreshedOffsetSession.status, 200);
-  const pastOffsetExpiry = offsetIso(Date.now() - 60 * 60 * 1_000);
+  const pastOffsetExpiry = Date.parse(offsetIso(Date.now() - 60 * 60 * 1_000));
   await db.prepare("UPDATE user_sessions_mb SET absolute_expires_at = ? WHERE id = ?")
     .bind(pastOffsetExpiry, offsetSessionRow.id).run();
   await expectError(api.sync(refreshedOffsetSession.session), 401, "session_expired");
@@ -113,7 +113,7 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
   await db.prepare("DELETE FROM users_mb WHERE uid = ?").bind(offsetSessionAccount.account.uid).run();
   await db.prepare("DELETE FROM user_devices_mb WHERE device_id = ?").bind(deviceD).run();
   assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM user_devices_mb WHERE device_id = ?").bind(deviceD).first()).total, 0);
-  assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM account_device_ip_stats_mb WHERE user_uid = ? AND device_id = ?")
+  assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM relation_details WHERE user_uid = ? AND device_id = ?")
     .bind(offsetSessionAccount.account.uid, deviceD).first()).total, 0);
 
   await expectError(api.login({ ...credentials, password: "incorrect-password" }), 401, "invalid_login_credentials");
@@ -124,7 +124,7 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
   await expectError(call("/local-admin/api/users", { access: first.accessToken }), 401, "unauthorized");
 
   await t.test("expired access refreshes, the current tokens are replaced, and a replay revokes only that session", async () => {
-    const past = new Date(Date.now() - 1_000).toISOString();
+    const past = Date.now() - 1_000;
     await db.prepare("UPDATE user_sessions_mb SET access_expires_at = ? WHERE id = ?").bind(past, row.id).run();
     await expectError(api.sync(first), 401, "access_token_expired");
     const refreshed = await api.refresh(first);
@@ -136,7 +136,7 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
     assert.equal((await api.sync(refreshed.session)).account.uid, alice.uid);
     const history = await db.prepare("SELECT * FROM user_session_refresh_history_mb WHERE session_id = ?").bind(row.id).first();
     assert.equal(history.token_hash, hash(first.refreshToken));
-    assert.match(history.used_at, /Z$/);
+    assert.ok(Number.isSafeInteger(history.used_at));
     await expectError(api.refresh(first), 401, "session_revoked");
     await expectError(api.sync(refreshed.session), 401, "session_revoked");
     assert.equal((await find(refreshed.session)).revoke_reason, "refresh_token_replay");
@@ -184,7 +184,7 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
     });
     assert.equal((await call(`/api/client?${securityQuery}`, { access: first.accessToken })).status, 200);
     assert.equal(await db.prepare("SELECT device_id FROM client_security_reports_mb").first("device_id"), deviceA);
-    assert.equal(await db.prepare("SELECT user_uid FROM client_security_reports_mb").first("user_uid"), alice.uid);
+    assert.ok(!(await db.prepare("PRAGMA table_info(client_security_reports_mb)").all()).results.some(r => r.name === "user_uid"));
     await expectError(call("/api/account/delete", { method: "POST", access: first.accessToken,
       body: { ...forged, password: "wrong" } }), 401, "invalid_account_password");
   });
@@ -238,18 +238,18 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
   await t.test("absolute and refresh expiration, user and device cascade deletion", async () => {
     first = (await api.login()).session;
     await db.prepare("UPDATE user_sessions_mb SET absolute_expires_at = ? WHERE id = ?")
-      .bind(new Date(Date.now() + 60_000).toISOString(), (await find(first)).id).run();
+      .bind(Date.now() + 60_000, (await find(first)).id).run();
     const capped = (await api.refresh(first)).session;
     assert.ok(capped.expiresIn <= 60);
     assert.equal(capped.refreshExpiresAt, capped.absoluteExpiresAt);
     await db.prepare("UPDATE user_sessions_mb SET absolute_expires_at = ? WHERE id = ?")
-      .bind(new Date(Date.now() - 1_000).toISOString(), (await find(capped)).id).run();
+      .bind(Date.now() - 1_000, (await find(capped)).id).run();
     await expectError(api.refresh(capped), 401, "session_expired");
     await expectError(api.sync(capped), 401, "session_expired");
     other = (await api.login({ ...credentials, deviceId: deviceB })).session;
     const otherRow = await find(other);
     await db.prepare("UPDATE user_sessions_mb SET refresh_expires_at = ? WHERE id = ?")
-      .bind(new Date(Date.now() - 1_000).toISOString(), otherRow.id).run();
+      .bind(Date.now() - 1_000, otherRow.id).run();
     await expectError(api.refresh(other), 401, "refresh_token_expired");
     await db.prepare("DELETE FROM user_devices_mb WHERE id = ?").bind(otherRow.device_row_id).run();
     assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM user_devices_mb WHERE id = ?")
@@ -262,9 +262,7 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
     assert.equal(await db.prepare("SELECT uid FROM users_mb WHERE uid = ?").bind(alice.uid).first("uid"), alice.uid);
   });
 
-  await t.test("request details preserve credentials in login, authorization, URL, and refresh data", async () => {
-    await seedLogSettings(logsDb, { categories: { request: true, outbound: false },
-      details: { requestUrl: true, requestHeaders: true, requestBody: true, responseHeaders: true, responseBody: true } });
+  await t.test("activity excludes credentials in login, authorization, URL, and refresh data", async () => {
     const signedIn = (await api.login()).session;
     const rotated = (await api.refresh(signedIn)).session;
     await call("/api/account/sync?accessToken=fixture-query-secret", { method: "POST", access: rotated.accessToken,
@@ -273,16 +271,29 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
       body: { appVersion: "4.0.0", extra: { password: "nested-fixture-secret" } } });
     let captured = "";
     for (let i = 0; i < 100; i++) {
-      const parts = (await logsDb.prepare("SELECT content FROM system_log_payload_parts_mb").all()).results;
-      captured = parts.map((part) => part.content).join("\n");
-      if (captured.includes(password) && captured.includes("/api/account/refresh")) break;
+      const parts = (await logsDb.prepare("SELECT * FROM activity_events_mb").all()).results;
+      captured = JSON.stringify(parts);
+      if (captured.includes("/api/account/refresh")) break;
       await setTimeout(20);
     }
-    assert.ok(captured.includes(password));
+    assert.ok(!captured.includes(password));
     assert.ok(captured.includes("/api/account/refresh"));
     for (const fixture of [signedIn.accessToken, signedIn.refreshToken, rotated.accessToken, rotated.refreshToken,
-      "nested-fixture-secret", "fixture-query-secret"]) assert.ok(captured.includes(fixture), fixture);
-    assert.match(captured, /\["authorization",\s*"Bearer /i);
+      "nested-fixture-secret", "fixture-query-secret"]) assert.ok(!captured.includes(fixture), fixture);
+    assert.doesNotMatch(captured, /\["authorization",\s*"Bearer /i);
+  });
+
+  await t.test("password change audits only the result and revokes every session", async () => {
+    const email = "password-change@example.test";
+    const credentials = {email,password,deviceId:hash("password-device")};
+    const current = (await api.register(credentials)).session;
+    const next = password + "-next";
+    const changed = await call("/api/account/password",{method:"POST",access:current.accessToken,
+      body:{password,newPassword:next}});
+    assert.equal(changed.status,200);
+    await expectError(api.sync(current),401,"session_revoked");
+    assert.equal((await api.login({...credentials,password:next})).status,200);
+    assert.ok(!JSON.stringify((await logsDb.prepare("SELECT * FROM activity_events_mb").all()).results).includes(next));
   });
 
   await t.test("scheduled cleanup cascades expired sessions and preserves rotated hashes for live sessions", async () => {
@@ -292,7 +303,7 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
     assert.equal(live, 1);
     await pruneSessionData({ USERS_DB: db });
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM user_sessions_mb WHERE absolute_expires_at <= ?")
-      .bind(new Date().toISOString()).first("n"), 0);
+      .bind(Date.now()).first("n"), 0);
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM api_rate_limits_mb WHERE bucket_key = 'old'").first("n"), 0);
     assert.equal(await db.prepare(`SELECT COUNT(*) AS n FROM user_session_refresh_history_mb h
       JOIN user_sessions_mb s ON s.id = h.session_id WHERE s.revoked_at IS NULL`).first("n"), live);
@@ -318,7 +329,7 @@ test("Linux entry on SQLite migrates v31, rotates and revokes sessions, and rate
     db.close();
     rmSync(directory, { recursive: true, force: true });
   });
-  for (const sql of USER_SCHEMA_STATEMENTS) db.exec(sql);
+  db.exec(readFileSync(new URL("./support/users-v45.sql", import.meta.url), "utf8"));
   for (const version of [14, 16, 20, 21, 22, 24]) {
     for (const sql of USER_SCHEMA_MIGRATIONS[version]) db.exec(sql);
   }
@@ -373,13 +384,13 @@ test("Linux entry on SQLite migrates v31, rotates and revokes sessions, and rate
   await api.login({ email: "offset-sqlite@example.test", password, deviceId: hash("offset-sqlite-2") }, "203.0.113.120");
   const offsetSessionId = db.prepare(`SELECT s.id FROM user_sessions_mb s
     JOIN user_devices_mb d ON d.id = s.device_row_id WHERE d.device_id = ?`).get(hash("offset-sqlite-2")).id;
-  const nearExpiry = offsetIso(Date.now() + 7 * 60 * 60 * 1_000);
+  const nearExpiry = Date.parse(offsetIso(Date.now() + 7 * 60 * 60 * 1_000));
   db.prepare("UPDATE user_sessions_mb SET refresh_expires_at = ?, absolute_expires_at = ? WHERE id = ?")
     .run(nearExpiry, nearExpiry, offsetSessionId);
   const withinEightHours = await api.login({ email: "offset-sqlite@example.test", password, deviceId: hash("offset-sqlite-3") }, "203.0.113.121");
   assert.equal(withinEightHours.status, 409);
   assert.equal(withinEightHours.quota.currentDevices, 2);
-  const alreadyExpired = offsetIso(Date.now() - 60 * 60 * 1_000);
+  const alreadyExpired = Date.parse(offsetIso(Date.now() - 60 * 60 * 1_000));
   db.prepare("UPDATE user_sessions_mb SET refresh_expires_at = ?, absolute_expires_at = ? WHERE id = ?")
     .run(alreadyExpired, alreadyExpired, offsetSessionId);
   const afterOffsetExpiry = await api.login({ email: "offset-sqlite@example.test", password, deviceId: hash("offset-sqlite-3") }, "203.0.113.122");
@@ -431,8 +442,8 @@ test("Linux entry on SQLite migrates v31, rotates and revokes sessions, and rate
   const sqliteDeviceCount = db.prepare(`SELECT COUNT(DISTINCT s.device_row_id) AS n
     FROM user_sessions_mb s JOIN user_devices_mb d ON d.id = s.device_row_id
     WHERE s.user_id = ? AND s.revoked_at IS NULL
-      AND julianday(s.refresh_expires_at) > julianday(?) AND julianday(s.absolute_expires_at) > julianday(?)`).get(
-    sqliteUserId, new Date().toISOString(), new Date().toISOString(),
+      AND s.refresh_expires_at > ? AND s.absolute_expires_at > ?`).get(
+    sqliteUserId, Date.now(), Date.now(),
   ).n;
   assert.equal(sqliteDeviceCount, 2);
 
@@ -451,8 +462,8 @@ test("Linux entry on SQLite migrates v31, rotates and revokes sessions, and rate
   const finalSqliteDeviceCount = db.prepare(`SELECT COUNT(DISTINCT s.device_row_id) AS n
     FROM user_sessions_mb s JOIN user_devices_mb d ON d.id = s.device_row_id
     WHERE s.user_id = ? AND s.revoked_at IS NULL
-      AND julianday(s.refresh_expires_at) > julianday(?) AND julianday(s.absolute_expires_at) > julianday(?)`).get(
-    sqliteUserId, new Date().toISOString(), new Date().toISOString(),
+      AND s.refresh_expires_at > ? AND s.absolute_expires_at > ?`).get(
+    sqliteUserId, Date.now(), Date.now(),
   ).n;
   assert.equal(finalSqliteDeviceCount, 1);
 });

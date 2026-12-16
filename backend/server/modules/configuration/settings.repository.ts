@@ -34,9 +34,9 @@ function registrationFlags(row: RegistrationRow) {
 
 export async function readRegistrationPolicy(env: Env): Promise<RegistrationPolicy> {
   const row = await usersDb(env).prepare(
-    `SELECT ${registrationColumns} FROM registration_settings WHERE id = 1`,
+    `SELECT ${registrationColumns} FROM app_settings_mb WHERE id = 1`,
   ).first<RegistrationRow>();
-  if (!row) throw new Error("registration_settings_missing");
+  if (!row) throw new Error("app_settings_mb_missing");
   return registrationFlags(row);
 }
 
@@ -71,10 +71,11 @@ export async function readAdminAppSettingsRecord(env: Env) {
   const row = await usersDb(env).prepare(
     `SELECT website_url AS websiteUrl, feedback_email AS feedbackEmail, feedback_url AS feedbackUrl,
         github_url AS githubUrl, telegram_url AS telegramUrl, ${updateColumns}, ${registrationColumns},
-        MAX(display.updated_at, updates.updated_at, registration.updated_at) AS updatedAt
-     FROM app_display_settings display
+        COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ',NULLIF(MAX(display.display_updated_at,
+          COALESCE(ROUND((julianday(updates.updated_at)-2440587.5)*86400000),0), display.registration_updated_at),0)/1000.0,
+          'unixepoch'),'') AS updatedAt
+     FROM app_settings_mb display
      JOIN app_update_settings updates USING (id)
-     JOIN registration_settings registration USING (id)
      WHERE display.id = 1`,
   ).first<SettingsRow>();
   if (!row) throw new Error("app_settings_missing");
@@ -131,11 +132,11 @@ export async function readClientAppSettingsRecord(env: Env) {
 export const readAppSettingsRecord = readClientAppSettingsRecord;
 
 const configurationFields = {
-  app_display_settings: {
+  display: {
     websiteUrl: "website_url", feedbackEmail: "feedback_email", feedbackUrl: "feedback_url",
     githubUrl: "github_url", telegramUrl: "telegram_url",
   },
-  registration_settings: {
+  registration: {
     registrationEnabled: "registration_enabled", requireAdminRegistrationCode: "require_admin_registration_code",
   },
 } satisfies Record<string, Partial<Record<keyof SettingsPatch, string>>>;
@@ -181,9 +182,9 @@ export async function writeAppSettings(
     });
     const assignments = fields.map(([, column]) => `${column} = ?`);
     return [db.prepare(
-      `UPDATE ${table} SET ${assignments.join(", ")}, updated_at = ?
+      `UPDATE app_settings_mb SET ${assignments.join(", ")}, ${table}_updated_at = ?
        WHERE id = 1 AND (${fields.map(([, column]) => `${column} IS NOT ?`).join(" OR ")})`,
-    ).bind(...values, timestamp, ...values)];
+    ).bind(...values, Date.parse(timestamp), ...values)];
   });
   if (statements.length) await db.batch(statements);
 }

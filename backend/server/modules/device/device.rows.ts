@@ -12,7 +12,7 @@ export interface DeviceLinkRow extends DeviceFields {
   device_id: string;
   first_bound_at: string;
   last_bound_at: string;
-  last_seen_at: string;
+  last_seen_at: number;
   is_current: number;
   blocked: number;
 }
@@ -31,6 +31,6 @@ export interface DeviceInventoryRow extends DeviceFields {
   active_bans: string | null;
   historical_account_count: number;
   linked_uids: string;
-  first_seen_at: string;
-  last_seen_at: string;
+  first_seen_at: number;
+  last_seen_at: number;
 }

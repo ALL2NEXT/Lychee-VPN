@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
-const schemaSql = readFileSync(new URL("../schema.sql", import.meta.url), "utf8");
+const schemaSql = readFileSync(new URL("./support/users-v45.sql", import.meta.url), "utf8");
 const migrationSql = readFileSync(new URL("../migrations/users/0029_account_device_ip_stats_and_device_cleanup.sql", import.meta.url), "utf8");
 
 test("users v38 to v39 migration preserves records and cascades account/device cleanup", () => {

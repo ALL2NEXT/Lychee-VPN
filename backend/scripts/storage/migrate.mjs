@@ -1,3 +1,4 @@
+import { inspectCurrent, verifyCurrent, retireLogs } from "./activity-cutover.mjs";
 import { createHash } from "node:crypto";
 import { createReadStream, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
   realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -118,8 +119,8 @@ function openLinuxForVerification(data) {
       if (!existsSync(path)) throw new Error(`storage_database_missing:${file}`);
       connections.push(openSqliteDatabase(path));
     }
-    const [USERS_DB, SUBSCRIPTIONS_DB, LOGS_DB] = connections;
-    return { USERS_DB, SUBSCRIPTIONS_DB, LOGS_DB, close: () => connections.forEach((db) => db.close()) };
+    const [USERS_DB, SUBSCRIPTIONS_DB, ACTIVITY_DB] = connections;
+    return { USERS_DB, SUBSCRIPTIONS_DB, ACTIVITY_DB, close: () => connections.forEach((db) => db.close()) };
   } catch (error) {
     for (const db of connections) db.close();
     throw error;
@@ -144,11 +145,18 @@ async function main() {
   const identity = cloud?.identity ?? { platform: "linux", data };
   const manifest = await obtainBackup(directory, identity, cloud?.backup ?? ((path) => linuxBackup(data, path)), mode === "verify");
   const legacyUsers = openBackup(directory, manifest.files, "users.sqlite");
+  const oldLogs = openBackup(directory, manifest.files, "logs.sqlite");
   const legacySubscriptions = openBackup(directory, manifest.files, "subscriptions.sqlite");
   let target;
   let scratch;
   try {
-    const plan = await buildLegacyPlan(readConfigBackup(directory, manifest), legacySubscriptions);
+    const current = inspectCurrent(legacyUsers,legacySubscriptions);
+    if (current) console.error(JSON.stringify({unlocated:current.unlocated}));
+    if (!current && legacyUsers && columns(legacyUsers,"account_device_ip_relations_mb").size) {
+      throw new Error("already_upgraded_use_original_backup");
+    }
+    if (!current && cloud && !values["legacy-kv-id"]) throw new Error("legacy_namespace_required");
+    const plan = current ? null : await buildLegacyPlan(readConfigBackup(directory, manifest), legacySubscriptions);
     if (mode === "dry-run") {
       const root = realpathSync(tmpdir());
       scratch = mkdtempSync(join(root, "lychee-storage-"));
@@ -163,12 +171,18 @@ async function main() {
     } else {
       target = mode === "verify" ? openLinuxForVerification(data) : await createLinuxStorage(data, migrations);
     }
-    if (!target.LOGS_DB) throw new Error("logs_database_unavailable");
-    const report = await migrateStorageData(legacyUsers, target, plan, manifest.digest, mode === "verify",
+    if (!target.ACTIVITY_DB) throw new Error("activity_database_unavailable");
+    const report = current ? await verifyCurrent(current,legacySubscriptions,target) : await migrateStorageData(legacyUsers, target, plan, manifest.digest, mode === "verify",
       (database) => console.error(JSON.stringify({ mode, verifying: database })));
-    console.log(JSON.stringify({ ok: true, mode, backup: directory, ...report }, null, 2));
+    if (!await target.ACTIVITY_DB.prepare("SELECT id FROM security_rules_mb WHERE id='frequency'").first()) {
+      throw new Error("activity_schema_missing");
+    }
+    const oldTables = await retireLogs(oldLogs,target.ACTIVITY_DB,mode !== "verify");
+    if (oldTables && mode === "verify") throw new Error("log_cutover_incomplete");
+    console.log(JSON.stringify({ ok: true, oldTables, mode, backup: directory, ...report }, null, 2));
   } finally {
     target?.close?.();
+    oldLogs?.close();
     legacySubscriptions?.close();
     legacyUsers?.close();
     if (scratch) {

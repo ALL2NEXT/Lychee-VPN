@@ -1,6 +1,6 @@
 export { writeUserIpLink } from "./repository/user-ip.repository.ts";
 export {
-  evaluateOfficialSourceAccess,
+  changeManagedDeviceBans, evaluateOfficialSourceAccess,
   getSubscriptionSecurityPolicy,
   setSubscriptionSecurityPolicy,
 } from "./application/security.service.ts";

@@ -38,7 +38,7 @@ export async function dispatchBackendRequest(request: Request, env: Env, ctx?: B
           bindings: {
             usersDb: Boolean(env.USERS_DB),
             subscriptionsDb: Boolean(env.SUBSCRIPTIONS_DB),
-            logsDb: Boolean(env.LOGS_DB),
+            activityDb: Boolean(env.ACTIVITY_DB),
             adminToken: Boolean(env.ADMIN_TOKEN),
           },
           database: {

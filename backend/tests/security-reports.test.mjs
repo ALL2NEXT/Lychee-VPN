@@ -15,7 +15,7 @@ const deviceB = "b".repeat(64);
 const password = "security-test-password-123";
 
 test("USERS_DB v39 to v40 migration attributes existing reports and cascades account deletion", () => {
-  const schema = readFileSync(new URL("../schema.sql", import.meta.url), "utf8");
+  const schema = readFileSync(new URL("./support/users-v45.sql", import.meta.url), "utf8");
   const migration = readFileSync(new URL("../migrations/users/0030_client_security_report_user_uid.sql", import.meta.url), "utf8");
   let v39Schema = schema.replace(/  user_uid TEXT REFERENCES users_mb\(uid\) ON DELETE CASCADE,\r?\n/, "");
   v39Schema = v39Schema.replace(/,\r?\n  last_security_status TEXT NOT NULL DEFAULT 'unknown'[\s\S]*?last_security_check_at TEXT/, "");
@@ -72,7 +72,7 @@ test("USERS_DB v39 to v40 migration attributes existing reports and cascades acc
 });
 
 test("USERS_DB v40 to v41 migration adds device checks and the singleton subscription policy", () => {
-  const schema = readFileSync(new URL("../schema.sql", import.meta.url), "utf8");
+  const schema = readFileSync(new URL("./support/users-v45.sql", import.meta.url), "utf8");
   const migration = readFileSync(new URL("../migrations/users/0031_subscription_security_policy.sql", import.meta.url), "utf8");
   let v40Schema = schema.replace(/,\r?\n  last_security_status TEXT NOT NULL DEFAULT 'unknown'[\s\S]*?last_security_check_at TEXT/, "");
   v40Schema = v40Schema.replace(/CREATE TABLE security_policy_settings_mb[\s\S]*?VALUES \(1, 'record_only', strftime\('%Y-%m-%dT%H:%M:%fZ', 'now'\)\);\r?\n?/, "");
@@ -175,9 +175,6 @@ test("security reports aggregate all device findings with manual device review",
   assert.equal(firstReport.identityType, undefined);
   await reportOfficialCheck(alice.session.accessToken, "flagged", ["frida_maps", "root_uid"]);
   assert.equal((await db.prepare("SELECT identity_type FROM users_mb WHERE uid = ?").bind(aliceUid).first()).identity_type, "human");
-  assert.equal((await db.prepare("SELECT user_uid FROM client_security_reports_mb WHERE device_id = ? AND finding_code = 'frida_maps'")
-    .bind(deviceA).first()).user_uid, aliceUid);
-
   const bobOnDeviceA = await call("/api/account/login", { method: "POST", body: {
     deviceId: deviceA, email: "security-bob@example.test", password,
   } });
@@ -196,15 +193,15 @@ test("security reports aggregate all device findings with manual device review",
   assert.equal(filtered.totalCount, 1);
   const device = filtered.devices[0];
   assert.equal(device.deviceId, deviceA);
-  assert.ok(device.reportUserUids.includes(device.userUid));
-  assert.deepEqual(new Set(device.reportUserUids), new Set([aliceUid, bobUid]));
+  const incidents = await call("/local-admin/api/incidents?kind=environment&device="+deviceA,{admin:true});
+  assert.deepEqual(new Set(incidents.results.map(event=>event.uid)),new Set([aliceUid,bobUid]));
   assert.deepEqual(new Set(device.accounts.map(account => account.uid)), new Set([aliceUid, bobUid]));
   assert.equal(device.totalReportCount, 6);
   assert.equal(device.findings.length, 4);
   assert.equal(device.lastSecurityStatus, "flagged");
   assert.ok(device.lastSecurityCheckAt);
   assert.equal(device.findings.find(finding => finding.findingCode === "frida_maps").reportCount, 3);
-  assert.equal(device.findings.find(finding => finding.findingCode === "frida_maps").userUid, bobUid);
+  assert.equal(device.findings.find(finding => finding.findingCode === "frida_maps").userUid, undefined);
   assert.ok(device.findings.every(finding => finding.reportId && finding.status === "pending"));
   await call("/local-admin/api/security/client-reports?status=invalid", { admin: true, status: 400 });
   await call("/local-admin/api/security/client-reports?limit=0", { admin: true, status: 400 });
@@ -226,7 +223,7 @@ test("security reports aggregate all device findings with manual device review",
     method: "PUT", admin: true, body: { subscriptionSecurityMode: "require_clean" },
   });
   assert.equal(updatedPolicy.subscriptionSecurityMode, "require_clean");
-  await recordOfficialSecurityAssessment(db, bobUid, deviceB, {
+  await recordOfficialSecurityAssessment(db, deviceB, {
     status: "flagged", codes: ["policy_dismissed_finding"],
   }, "2026-10-01T12:00:00+08:00");
   await call(`/local-admin/api/security/devices/${deviceB}/review`, {
@@ -271,7 +268,7 @@ test("security reports aggregate all device findings with manual device review",
     .bind(deviceA).first()).count, 1);
   assert.equal((await db.prepare("SELECT COUNT(*) AS count FROM client_security_reports_mb WHERE device_id = ? AND status = 'banned'")
     .bind(deviceA).first()).count, 3);
-  await recordOfficialSecurityAssessment(db, bobUid, deviceA, {
+  await recordOfficialSecurityAssessment(db, deviceA, {
     status: "flagged", codes: ["frida_maps"],
   }, "2026-10-01T12:00:00+08:00");
   assert.equal((await db.prepare("SELECT status, report_count FROM client_security_reports_mb WHERE device_id = ? AND finding_code = 'frida_maps'")

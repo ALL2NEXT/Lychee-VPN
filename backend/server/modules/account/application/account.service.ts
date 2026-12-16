@@ -12,9 +12,9 @@ import {
   prepareLoginDeviceChallenge, prepareSessionIssue, readLoginDeviceChallenge, refreshLoginDeviceChallenge,
   type AuthContext,
 } from "../../session/index.ts";
-import { isFormalAccount, verifyAccountPassword } from "../domain/account.domain.ts";
+import { hashAccountPassword, isFormalAccount, verifyAccountPassword } from "../domain/account.domain.ts";
 import {
-  deleteAuthenticatedUser, publicAccount, readLoginCredentials, readLoginCredentialsById, readStoredPassword,
+  replacePassword, deleteAuthenticatedUser, publicAccount, readLoginCredentials, readLoginCredentialsById, readStoredPassword,
   readUserWithTraffic, updateNickname,
 } from "../repository/account.repository.ts";
 
@@ -51,7 +51,6 @@ async function createDeviceLimitChallenge(
     if ((await readDeviceStatus(env, deviceId)).deviceBanned) return { ok: false, error: "device_banned" } as const;
     return { ok: false, error: "invalid_login_credentials" } as const;
   }
-  observeRequestUser(env, { userId, uid, deviceId }, "login");
   return deviceLimitResponse(env, userId, deviceId, challenge.token, challenge.expiresAt);
 }
 
@@ -82,7 +81,7 @@ export async function loginAccount(env: Env, deviceId: string, email: string, pa
     }
     return { ok: false, error: "invalid_login_credentials" } as const;
   }
-  observeRequestUser(env, { userId, uid: row.uid, deviceId }, "login");
+  observeRequestUser(env, { userId, uid: row.uid, deviceId, sessionId: issue.sessionId }, "login");
   return { ok: true, account: publicAccount(await readUserWithTraffic(env, userId)), session: issue.tokens } as const;
 }
 
@@ -156,12 +155,19 @@ export async function completeLoginWithDeviceSelection(
     if (!refreshed) return { ok: false, error: "login_challenge_expired" } as const;
     return deviceLimitResponse(env, userId, challenge.device_id, refreshed.token, refreshed.expiresAt);
   }
-  observeRequestUser(env, { userId, uid: current.uid, deviceId: challenge.device_id }, "login");
+  observeRequestUser(env, { userId, uid: current.uid, deviceId: challenge.device_id, sessionId: issue.sessionId }, "login");
   return {
     ok: true,
     account: publicAccount(await readUserWithTraffic(env, userId)),
     session: issue.tokens,
   } as const;
+}
+
+export async function changePassword(env: Env, auth: AuthContext, password: string, next: string) {
+  const db = usersDb(env);
+  const stored = await readStoredPassword(db, auth.userId);
+  if (!stored || !isFormalAccount(stored) || !await verifyAccountPassword(password, stored.password_hash)) return false;
+  return replacePassword(db, auth.userId, auth.sessionId, stored.password_hash, await hashAccountPassword(next));
 }
 
 export async function deleteOwnAccount(env: Env, auth: AuthContext, password: string) {

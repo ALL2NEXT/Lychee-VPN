@@ -32,7 +32,8 @@ export async function evaluateOfficialSourceAccess(
   const db = usersDb(env);
   const checkedAt = beijingTimestamp();
   if (assessment) {
-    await recordOfficialSecurityAssessment(db, auth.uid, auth.deviceId, assessment, checkedAt);
+    const findings = await recordOfficialSecurityAssessment(db, auth.deviceId, assessment, checkedAt);
+    if (findings.length) env.securitySignal?.("environment",findings);
   }
   const [policy, device] = await Promise.all([
     readSubscriptionSecurityPolicy(db),

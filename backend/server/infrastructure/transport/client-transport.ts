@@ -219,8 +219,17 @@ export async function handleClientTransport(
     opened = await openRequestPacket(packet, keys.privateKey);
     try { restored = restoreRequest(request, opened.plaintext); }
     finally { opened.plaintext.fill(0); }
-    await rememberRequest(env, packet, restored.timestamp);
-  } catch { return json({ error: "invalid_encrypted_request" }, 400); }
+    try { await rememberRequest(env, packet, restored.timestamp); }
+    catch (error) {
+      if (error instanceof Error && error.message === "replayed_request") throw error;
+      console.error("transport_nonce_storage_failed");
+      return json({ error: "transport_unavailable" }, 503);
+    }
+  } catch (error) {
+    env.securitySignal?.(error instanceof Error && error.message === "replayed_request" ? "replay"
+      : error instanceof Error && error.name === "OperationError" ? "integrity" : "malformed");
+    return json({ error: "invalid_encrypted_request" }, 400);
+  }
   try {
     const response = await dispatch(restored.request);
     return await encryptedResponse(response, opened.responseKey);

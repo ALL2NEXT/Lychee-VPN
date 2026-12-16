@@ -23,18 +23,18 @@ export async function writeLoginBinding(
   now: string, verifiedPasswordHash: string, sessionInsert: PreparedStatement,
   options: {
     beforeStatements?: PreparedStatement[];
-    challengeGuard?: { hash: string; usedAt: string };
+    challengeGuard?: { hash: string; consumptionId: string };
   } = {},
 ) {
   const { brand, model, androidVersion, androidSdk, appVersion } = profile;
   const challengeGuardSql = options.challengeGuard
     ? `AND EXISTS (
          SELECT 1 FROM login_device_challenges_mb c
-         WHERE c.challenge_hash = ? AND c.used_at = ? AND c.user_id = users_mb.id AND c.device_id = ?
+         WHERE c.challenge_hash = ? AND c.consumption_id = ? AND c.user_id = users_mb.id AND c.device_id = ?
        )`
     : "";
   const challengeValues = options.challengeGuard
-    ? [options.challengeGuard.hash, options.challengeGuard.usedAt, deviceId]
+    ? [options.challengeGuard.hash, options.challengeGuard.consumptionId, deviceId]
     : [];
   const bindDevice = db.prepare(
     `INSERT INTO user_devices_mb
@@ -58,7 +58,7 @@ export async function writeLoginBinding(
        SELECT 1 FROM device_bans_mb b WHERE b.device_row_id = user_devices_mb.id AND b.lifted_at IS NULL
      )`,
   ).bind(
-    deviceId, brand, model, androidVersion, androidSdk, appVersion, now, now,
+    deviceId, brand, model, androidVersion, androidSdk, appVersion, Date.parse(now), Date.parse(now),
     userId, verifiedPasswordHash, deviceId,
     deviceId, now, now, now, now, now,
     ...challengeValues,
@@ -66,7 +66,6 @@ export async function writeLoginBinding(
   const results = await db.batch<{ user_id: number }>([
     ...(options.beforeStatements || []),
     bindDevice,
-    recordDeviceLink(db, userId, deviceId, now),
     sessionInsert,
   ]);
   return results.at(-1)?.results.length === 1;
@@ -85,20 +84,10 @@ export async function updateBoundDevice(
          AND EXISTS (
            SELECT 1 FROM users_mb u JOIN user_sessions_mb s ON s.user_id = u.id
            WHERE u.id = ? AND u.status = 'active' AND s.device_row_id = user_devices_mb.id
-             AND s.revoked_at IS NULL AND julianday(s.access_expires_at) > julianday(?)
+             AND s.revoked_at IS NULL AND s.access_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
          )
          AND NOT EXISTS (SELECT 1 FROM device_bans_mb WHERE device_row_id = ? AND lifted_at IS NULL)`,
-    ).bind(brand, model, androidVersion, androidSdk, appVersion, now, deviceRowId, userId, now, deviceRowId),
-    recordDeviceLink(db, userId, deviceId, now),
+    ).bind(brand, model, androidVersion, androidSdk, appVersion, Date.parse(now), deviceRowId, userId, now, deviceRowId),
   ]);
   return Number(updated.meta?.changes) > 0;
-}
-
-function recordDeviceLink(db: Database, userId: number, deviceId: string, now: string) {
-  return db.prepare(
-    `INSERT INTO device_account_links_mb (device_row_id, user_id, user_uid, first_bound_at, last_bound_at)
-     SELECT d.id, u.id, u.uid, ?, ? FROM user_devices_mb d JOIN users_mb u ON u.id = ?
-     WHERE d.device_id = ? AND changes() > 0
-     ON CONFLICT(device_row_id, user_uid) DO UPDATE SET user_id = excluded.user_id, last_bound_at = excluded.last_bound_at`,
-  ).bind(now, now, userId, deviceId);
 }

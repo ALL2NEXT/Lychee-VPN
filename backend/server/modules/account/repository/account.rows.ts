@@ -15,7 +15,7 @@ export interface TrafficFields {
   month_download_bytes: number;
   total_upload_bytes: number;
   total_download_bytes: number;
-  last_report_at: string | null;
+  last_report_at: number | null;
   active_today: number;
   active_this_month: number;
 }
@@ -27,10 +27,9 @@ export interface UserRow extends Partial<DeviceFields>, Partial<TrafficFields> {
   status: UserStatus;
   email: string | null;
   password_hash: string;
-  vip_expires_at?: string | null;
+  vip_expires_at?: number | null;
   identity_type?: UserIdentityType;
-  created_at: string;
-  registration_ip?: string | null;
+  created_at: number;
   device_brand?: string | null;
   device_model?: string | null;
   device_android_version?: string | null;

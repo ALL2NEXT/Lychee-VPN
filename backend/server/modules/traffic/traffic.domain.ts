@@ -1,4 +1,3 @@
-import { beijingTimestamp } from "../../shared/time.ts";
 import { boundedBytes, megabytesToBytes } from "../../shared/traffic-bytes.ts";
 
 export function normalizeReportTimestamp(value: unknown, fallback: string | null = ""): string | null {
@@ -6,7 +5,7 @@ export function normalizeReportTimestamp(value: unknown, fallback: string | null
   const date = typeof value === "number"
     ? new Date(value)
     : new Date(String(value));
-  return Number.isFinite(date.getTime()) ? beijingTimestamp(date) : null;
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
 }
 
 

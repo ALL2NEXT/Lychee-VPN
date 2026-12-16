@@ -36,13 +36,13 @@ Worker 固定从上游获取 Android 代理应用包名列表，业务正文为 
 
 ## Cloudflare 绑定
 
-Worker 绑定 `USERS_DB`、`SUBSCRIPTIONS_DB` 和 `LOGS_DB`。两份 Wrangler 配置沿用同一个 Worker 和用户库。部署时填写实际订阅库和日志库的数据库 ID。管理入口、访问令牌和传输密钥由 `ADMIN_PATH`、`ADMIN_TOKEN`、`CLIENT_TRANSPORT_PRIVATE_KEY` Worker Secrets 提供。
+Worker 绑定 `USERS_DB`、`SUBSCRIPTIONS_DB` 和 `ACTIVITY_DB`。两份 Wrangler 配置沿用同一个 Worker 和用户库。部署时填写实际订阅库和行为库的数据库 ID。管理入口、访问令牌和传输密钥由 `ADMIN_PATH`、`ADMIN_TOKEN`、`CLIENT_TRANSPORT_PRIVATE_KEY` Worker Secrets 提供。
 
 管理页面位于 `https://<WORKER_HOST>/<ADMIN_PATH>`，管理 API 通过 `Authorization: Bearer <ADMIN_TOKEN>` 鉴权。[Cloudflare 创建绑定、迁移和部署步骤](docs/storage.md#cloudflare-worker)
 
 ## 数据库初始化
 
-Worker 的 `/health` 检查用户库版本与绑定。空用户库通过 `schema.sql` 初始化，当前版本为 v42。Linux 在启动时应用用户、订阅和日志库迁移。已有安装先在维护窗口运行独立迁移工具并验证备份。[数据库表结构、旧数据迁移和回滚](docs/storage.md)
+Worker 的 `/health` 检查用户库版本与绑定。空用户库通过 `schema.sql` 初始化，当前版本为 v46。Linux 在启动时应用用户、订阅和行为库迁移。已有安装先在维护窗口运行独立迁移工具并验证备份。[数据库表结构、旧数据迁移和回滚](docs/storage.md)
 
 ## APK 下载配置
 
@@ -58,9 +58,9 @@ Worker 部署用 `DOWNLOAD_PROXY_PUBLIC_BASE_URL` 指向当前现有 Worker 公�
 
 ## 用户关联 IP
 
-用户总表按 UID 和 IP 汇总显示关联设备数。三元关系明细由 `USERS_DB.account_device_ip_stats_mb` 保存，按 `(user_uid, device_id, ip)` 独立累计请求、订阅及登录次数。只记录成功请求的可信账户、当前绑定设备和规范化 IP；IPv4、IPv6 映射地址会规范化，不信任 `X-Forwarded-For`。
+用户总表通过 `account_device_ip_relations_mb` 的内部主键查询历史关系。当前设备额度由有效会话决定。
 
-关联写入、聚合和查询不依赖系统日志。关闭日志、清理历史日志或 LOGS_DB 不可用都不会影响统计。删除用户会保留安全关联历史，并显示“已删除”；用户流量、会话、设备限制和公告已读数据按用户生命周期级联清理。
+账户删除级联清理会话、三元关系和流量。行为记录与安全事件独立保留。查看 [行为安全及升级说明](docs/activity.md)。
 
 管理 API 支持按 UID、设备 ID 或 IP 分组，并返回三元记录数、去重账户/设备/IP 数、请求/订阅/登录总次数。支持 `deviceId` 精确筛选及稳定分页：
 
@@ -102,17 +102,17 @@ npm run linux:build
 ```sh
 npx wrangler d1 execute USERS_DB --local --file schema.sql --persist-to .wrangler/dev-storage
 npx wrangler d1 migrations apply SUBSCRIPTIONS_DB --local --persist-to .wrangler/dev-storage
-npx wrangler d1 migrations apply LOGS_DB --local --persist-to .wrangler/dev-storage
+npx wrangler d1 migrations apply ACTIVITY_DB --local --persist-to .wrangler/dev-storage
 npm run dev -- --persist-to .wrangler/dev-storage
 ```
 
 ## Worker 部署
 
-`wrangler.jsonc` 与 `wrangler.tiered.jsonc` 指向同一个 `lychee-backend` Worker 和三库资源。维护者按[存储部署手册](docs/storage.md#cloudflare-worker)填写订阅库和日志库 ID，完成初始化或备份迁移，并在获得发布授权后部署。GitHub Actions 验证本地 D1 迁移、两个 Worker dry-run 和 Linux 构建。
+`wrangler.jsonc` 与 `wrangler.tiered.jsonc` 指向同一个 `lychee-backend` Worker 和三库资源。维护者按[存储部署手册](docs/storage.md#cloudflare-worker)填写订阅库和行为库 ID，完成初始化或备份迁移，并在获得发布授权后部署。GitHub Actions 验证本地 D1 迁移、两个 Worker dry-run 和 Linux 构建。
 
 ## Linux 独立部署
 
-Linux 版通过 Node.js 与 SQLite 运行共享业务代码。启动会初始化用户库并应用订阅及日志库迁移。已有环境使用维护窗口下的升级命令。[Linux 升级与回滚](docs/storage.md#linux)
+Linux 版通过 Node.js 与 SQLite 运行共享业务代码。启动会初始化用户库并应用订阅及行为库迁移。已有环境使用维护窗口下的升级命令。[Linux 升级与回滚](docs/storage.md#linux)
 
 需要 Linux x64/ARM64 上可用的 Node.js `22.18.0` 或更新版本。Linux 构建会将服务入口和后台页面资源打包为 `dist/linux/server.mjs`：
 
@@ -122,7 +122,7 @@ npm ci
 npm run linux:build
 ```
 
-新装时把完整的 `dist/linux/` 目录复制到服务器的 `/opt/vpn-backend/dist/linux/`。该目录包含运行入口、订阅迁移和日志迁移 SQL。
+新装时把完整的 `dist/linux/` 目录复制到服务器的 `/opt/vpn-backend/dist/linux/`。该目录包含运行入口、订阅迁移和行为库迁移 SQL。
 
 准备环境变量后可直接启动：
 
@@ -139,6 +139,6 @@ npm run linux:start
 
 新装时将 `vpn-backend.service` 安装到 `/etc/systemd/system/`，创建运行用户和组 `vpn-backend`，并创建权限为 `600` 的 `/etc/vpn-backend/backend.env`。环境文件至少包含 `ADMIN_PATH`、`ADMIN_TOKEN` 和 `CLIENT_TRANSPORT_PRIVATE_KEY`。服务默认将数据存放于 `/var/lib/vpn-backend`。确认数据目录归运行用户所有后，运行 `systemctl enable --now vpn-backend.service`。[systemd 单元模板](deploy/linux/vpn-backend.service)
 
-默认监听地址是 `127.0.0.1:8788`。受信任的本机反向代理应覆盖 `CF-Connecting-IP`。对外部直连请求，Linux 使用 TCP 来源 IP。Linux 和 Worker 每日 `19:00 UTC` 清理系统日志和过期鉴权数据。[Nginx 模板](deploy/linux/vpn-admin.nginx.conf)
+默认监听地址是 `127.0.0.1:8788`。受信任的本机反向代理应覆盖 `CF-Connecting-IP`。对外部直连请求，Linux 使用 TCP 来源 IP。Linux 和 Worker 每日 `19:00 UTC` 清理行为记录、异常事件、过期关联和过期鉴权数据。[Nginx 模板](deploy/linux/vpn-admin.nginx.conf)
 
 Linux 版使用 Node.js 内置的 `node:sqlite`，该 API 在 Node.js 文档中仍标记为实验性；升级 Node.js 前应先在备份数据上验证兼容性，参见 [Node.js SQLite 文档](https://nodejs.org/api/sqlite.html)。Cloudflare Worker 的 `serverless.js`、Wrangler 配置和部署方式继续用于原有 Worker 环境。

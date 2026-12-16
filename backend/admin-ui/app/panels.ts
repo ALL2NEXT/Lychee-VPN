@@ -10,10 +10,8 @@ import appUpdatesPanel from "../modules/configuration/update-management.html";
 import registrationPanel from "../modules/registration/registration-control.html";
 import loginPolicyPanel from "../modules/account/login-policy.html";
 import vipCodesPanel from "../modules/membership/vip-codes.html";
-import systemLogsPanel from "../modules/system-log/system-logs.html";
-import systemLogSettingsPanel from "../modules/system-log/system-log-settings.html";
+import activityPanel from "../modules/activity/activity.html";
 
-import apiStatisticsPanel from "../modules/analytics/api-statistics.html";
 
 export const adminPanels = [
   userTrendsPanel,
@@ -28,6 +26,5 @@ export const adminPanels = [
   registrationPanel,
   loginPolicyPanel,
   vipCodesPanel,
-  systemLogsPanel,
-  systemLogSettingsPanel.replace("<!-- __API_STATISTICS__ -->", () => apiStatisticsPanel),
+  activityPanel,
 ].join("");

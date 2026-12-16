@@ -2,10 +2,6 @@ import { createHash } from "node:crypto";
 import { normalizeSettings } from "../../server/modules/configuration/policy.ts";
 import { normalizeSubscriptionGroups } from "../../server/modules/subscription/domain/subscription-normalization.ts";
 import { prepareSubscriptionBody } from "../../server/modules/subscription/domain/subscription-body.ts";
-import {
-  normalizeSystemLogRecordingSettings, SYSTEM_LOG_CATEGORIES, SYSTEM_LOG_DETAIL_KEYS,
-} from "../../server/modules/system-log/system-log-settings.domain.ts";
-
 export function columns(db, table) {
   return new Set(db?.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name) ?? []);
 }
@@ -18,29 +14,6 @@ function readJson(entries, key) {
   } catch {
     throw new Error(`legacy_json_invalid:${key}`);
   }
-}
-
-export function readLegacyLogSettings(entries) {
-  const settings = normalizeSystemLogRecordingSettings(readJson(entries, "system-log-settings:v1"));
-  const prefix = "system-log-settings:v2:";
-  for (const category of SYSTEM_LOG_CATEGORIES) {
-    const enabled = readJson(entries, `${prefix}category:${category}`);
-    if (typeof enabled === "boolean") settings.categories[category] = enabled;
-    for (const detail of SYSTEM_LOG_DETAIL_KEYS) {
-      const value = readJson(entries, `${prefix}detail:${category}:${detail}`);
-      if (typeof value === "boolean") settings.details[category][detail] = value;
-    }
-  }
-  settings.schedule = readJson(entries, prefix + "schedule") ?? settings.schedule;
-  settings.endpointRecording = readJson(entries, prefix + "endpoints") ?? settings.endpointRecording;
-  for (const key of [...entries.keys()].sort()) {
-    if (!key.startsWith(prefix + "endpoint:")) continue;
-    const suffix = key.slice((prefix + "endpoint:").length);
-    const rule = Buffer.from(suffix, "base64url").toString("utf8");
-    const value = readJson(entries, key);
-    if (typeof value === "boolean") settings.endpointRecording[rule] = value;
-  }
-  return normalizeSystemLogRecordingSettings(settings);
 }
 
 function legacyDatabaseCatalog(db) {
@@ -228,7 +201,6 @@ export async function buildLegacyPlan(entries, subscriptionDb) {
   return {
     settings: normalizeLegacyAppSettings(state.settings),
     updatedAt: typeof state.updatedAt === "string" && Number.isFinite(Date.parse(state.updatedAt)) ? state.updatedAt : "",
-    logSettings: readLegacyLogSettings(entries),
     groups, versions, localBodies, warmed, metadataOnly, unmatchedCacheIds, missingDisabledSnapshotIds,
     existingCatalog: Boolean(existing),
   };

@@ -63,7 +63,7 @@ test("architecture reports forbidden edges, storage in routes and cycles", (t) =
     "server/modules/account/account.routes.ts": `
       import { db } from "../../infrastructure/storage/db.ts";
       export function run(env: unknown) {
-        const { USERS_DB: connection, LOGS_DB } = env;
+        const { USERS_DB: connection, ACTIVITY_DB } = env;
         connection["prepare"]("SELECT 1");
       }
     `,
@@ -93,7 +93,7 @@ test("architecture reports forbidden edges, storage in routes and cycles", (t) =
     assert.ok(rules.has(rule), "Missing rule: " + rule);
   }
   assert.ok(violations.some(({ rule, detail }) => rule === "route-storage" && detail === "USERS_DB"));
-  assert.ok(violations.some(({ rule, detail }) => rule === "route-storage" && detail === "LOGS_DB"));
+  assert.ok(violations.some(({ rule, detail }) => rule === "route-storage" && detail === "ACTIVITY_DB"));
   assert.ok(violations.some(({ rule, detail }) => rule === "platform-boundary" && detail === "DatabaseSync"));
   assert.ok(violations.some(({ rule, from, detail }) =>
     rule === "application-boundary" && from === "admin-ui/app/main.client.js" &&
@@ -107,7 +107,7 @@ test("Worker configurations use the same three databases", () => {
     const { config, error } = ts.parseConfigFileTextToJson(name, source);
     assert.equal(error, undefined);
     assert.equal(Object.hasOwn(config, "kv_namespaces"), false);
-    assert.deepEqual(config.d1_databases.map(({ binding }) => binding), ["USERS_DB", "SUBSCRIPTIONS_DB", "LOGS_DB"]);
+    assert.deepEqual(config.d1_databases.map(({ binding }) => binding), ["USERS_DB", "SUBSCRIPTIONS_DB", "ACTIVITY_DB"]);
     return config;
   });
   assert.deepEqual(configs[0], configs[1]);

@@ -33,7 +33,7 @@ export function bindLoginDevice(
   profile: DeviceProfile,
   verifiedPasswordHash: string,
   sessionInsert: PreparedStatement,
-  options: { beforeStatements?: PreparedStatement[]; challengeGuard?: { hash: string; usedAt: string } } = {},
+  options: { beforeStatements?: PreparedStatement[]; challengeGuard?: { hash: string; consumptionId: string } } = {},
 ) {
   return writeLoginBinding(
     db, userId, deviceId, normalizeDeviceProfile(profile), beijingTimestamp(), verifiedPasswordHash,
@@ -108,14 +108,14 @@ export async function completeLoginFromDeviceChallenge(
     now: string;
   },
 ) {
-  const usedAt = `${input.now}|${crypto.randomUUID()}`;
-  const consume = consumeLoginDeviceChallenge(db, { ...input, usedAt });
+  const consumptionId = crypto.randomUUID();
+  const consume = consumeLoginDeviceChallenge(db, { ...input, consumptionId });
   const revoke = revokeSelectedChallengeDevices(db, {
     userId: input.userId,
     selectedDeviceRowIds: input.selectedDeviceRowIds,
     challengeHash: input.challengeHash,
     now: input.now,
-    usedAt,
+    consumptionId,
   });
   return writeLoginBinding(
     db,
@@ -125,7 +125,7 @@ export async function completeLoginFromDeviceChallenge(
     input.now,
     input.passwordHash,
     input.sessionInsert,
-    { beforeStatements: [consume, revoke], challengeGuard: { hash: input.challengeHash, usedAt } },
+    { beforeStatements: [consume, revoke], challengeGuard: { hash: input.challengeHash, consumptionId } },
   );
 }
 

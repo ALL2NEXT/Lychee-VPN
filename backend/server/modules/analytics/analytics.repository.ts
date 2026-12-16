@@ -76,8 +76,8 @@ export async function readDashboardProfiles(db: Database) {
        LEFT JOIN user_devices_mb d ON d.id = (
          SELECT s.device_row_id FROM user_sessions_mb s
          WHERE s.user_id = u.id AND s.revoked_at IS NULL
-           AND julianday(s.refresh_expires_at) > julianday('now')
-           AND julianday(s.absolute_expires_at) > julianday('now')
+           AND s.refresh_expires_at > CAST(ROUND((julianday('now')-2440587.5)*86400000) AS INTEGER)
+           AND s.absolute_expires_at > CAST(ROUND((julianday('now')-2440587.5)*86400000) AS INTEGER)
          ORDER BY s.last_used_at DESC, s.id DESC LIMIT 1
        )
        ORDER BY u.created_at DESC`,

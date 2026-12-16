@@ -1,5 +1,5 @@
 export {
-  handleAccountLogin, handleAccountLoginComplete, handleAccountDelete, handleAccountDevices,
+  handleAccountPassword, handleAccountLogin, handleAccountLoginComplete, handleAccountDelete, handleAccountDevices,
   handleAccountDeviceQuota, handleAccountDeviceRevoke, handleAccountDeviceRevokeOthers,
   handleAccountProfile, handleAccountSync,
 } from "./routes/account.routes.ts";

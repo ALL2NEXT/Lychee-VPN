@@ -81,7 +81,6 @@
     /* 列表页占满桌面视口，数据在表格内滚动。 */
     @media (min-width: 701px) {
       #dashboard:has(.tab-panel[data-panel="users"].active),
-      #dashboard:has(.tab-panel[data-panel="system-logs"].active),
       #dashboard:has(.tab-panel[data-panel="environment-anomalies"].active) {
         height: 100vh;
         height: 100dvh;
@@ -89,7 +88,6 @@
         overflow: hidden;
       }
       #dashboard:has(.tab-panel[data-panel="users"].active) .dashboard-workspace,
-      #dashboard:has(.tab-panel[data-panel="system-logs"].active) .dashboard-workspace,
       #dashboard:has(.tab-panel[data-panel="environment-anomalies"].active) .dashboard-workspace {
         height: 100vh;
         height: 100dvh;
@@ -97,7 +95,6 @@
         overflow: hidden;
       }
       .tab-panel[data-panel="users"].active,
-      .tab-panel[data-panel="system-logs"].active,
       .tab-panel[data-panel="environment-anomalies"].active {
         display: flex;
         flex: 1 1 auto;
@@ -137,8 +134,6 @@
      @supports (top: anchor(bottom)) {
        [popovertarget="securityPolicyPanel"] { anchor-name: --security-policy; }
        #securityPolicyPanel { position-anchor: --security-policy; }
-       [popovertarget="systemLogActions"] { anchor-name: --log-actions; }
-       #systemLogActions { position-anchor: --log-actions; }
        [popovertarget="userAccountActions"] { anchor-name: --user-account; }
        [popovertarget="userDeviceActions"] { anchor-name: --user-device; }
        #userAccountActions { position-anchor: --user-account; }
@@ -257,20 +252,19 @@
     .traffic-upload i { background: #34a853; }
 
     .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-    .traffic-detail-wrap, .system-logs-wrap, .table-wrap{
+    .traffic-detail-wrap, .table-wrap{
       background: var(--surface);
       border-color: var(--line);
       border-radius: 12px;
     }
-    .traffic-detail-table th, .security-account-table th, .system-logs-table th{
+    .traffic-detail-table th, .security-account-table th {
       color: #3c4043;
       background: var(--surface-soft);
       border-color: var(--line);
     }
-    .traffic-detail-table td, .security-account-table td, .system-logs-table td{ color: #3c4043; border-color: #e8eaed; }
-    .traffic-detail-table tbody tr:hover td, .security-account-table tbody tr:hover td, .system-logs-table tbody tr:hover td{ background: #f8fafd; }
+    .traffic-detail-table td, .security-account-table td { color: #3c4043; border-color: #e8eaed; }
+    .traffic-detail-table tbody tr:hover td, .security-account-table tbody tr:hover td { background: #f8fafd; }
 
-    .system-logs-table code{ color: #6941c6; }
 
     .settings-save-bar { background: rgb(255 255 255 / 96%); border-color: var(--line); border-radius: 14px; box-shadow: 0 -4px 16px rgb(60 64 67 / 8%); backdrop-filter: blur(8px); }
     #status { color: var(--green); background: var(--surface); }
@@ -301,15 +295,15 @@
     .growth-range-field, .subscription-version-range label,
     .subscription-group-permissions legend, .source-row-heading label { font-size: 13px; }
     .settings-section-description, .security-selection-count, .user-admin-device-detail span{ font-size: 13px; }
-    .system-logs-table, .security-account-table, .traffic-detail-table{ font-size: 13px; }
-    .system-logs-table th, .system-logs-table td, .security-account-table th, .security-account-table td, .traffic-detail-table th, .traffic-detail-table td{
+    .security-account-table, .traffic-detail-table{ font-size: 13px; }
+    .security-account-table th, .security-account-table td, .traffic-detail-table th, .traffic-detail-table td{
       border-right: 0;
       border-bottom-color: #e7edf4;
     }
-    .system-logs-table th, .system-logs-table td, .security-account-table th, .security-account-table td, .traffic-detail-table th, .traffic-detail-table td{ padding: 10px 12px; }
-    .traffic-detail-table th, .security-account-table th, .system-logs-table th{ background: #e9eff6; }
+    .security-account-table th, .security-account-table td, .traffic-detail-table th, .traffic-detail-table td{ padding: 10px 12px; }
+    .traffic-detail-table th, .security-account-table th { background: #e9eff6; }
 
-    .traffic-detail-wrap, .system-logs-wrap, .table-wrap{ border-color: #e1e8f0; }
+    .traffic-detail-wrap, .table-wrap{ border-color: #e1e8f0; }
 
     .security-badge { border-radius: 8px; font-size: 13px; }
     .settings-save-bar {

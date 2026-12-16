@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-import { initializeWorkerDatabases, workerDatabases, seedLogSettings } from "./support/storage.mjs";
+import { initializeWorkerDatabases, workerDatabases } from "./support/storage.mjs";
 import { USER_SCHEMA_VERSION } from "../server/infrastructure/storage/user-schema.ts";
 
 test("本地 Worker 的账号、订阅和管理接口", async (t) => {
@@ -23,7 +23,7 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     bindings: { ADMIN_PATH: "local-admin", ADMIN_TOKEN: "local-test-token" },
   }));
   t.after(() => mf.dispose());
-  const { LOGS_DB: logsDb } = await initializeWorkerDatabases(mf);
+  const { ACTIVITY_DB: logsDb } = await initializeWorkerDatabases(mf);
 
   async function call(path, { method = "GET", body, admin = false, accessToken, extraHeaders = {}, status = 200 } = {}) {
     const response = await mf.dispatchFetch("https://worker.test" + path, {
@@ -64,7 +64,7 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     assert.equal(html.includes("__ADMIN_BASE_PATH__"), false);
     assert.match(html, /<script type="module">/);
     assert.match(html, /id="vipCodesTable"/);
-    assert.match(html, /id="apiStatisticsConfiguredList"/);
+    assert.match(html, /data-panel="activity"/);
     assert.doesNotMatch(html, /\son(?:click|input|change)="/);
     await call("/missing", { status: 404 });
   });
@@ -238,55 +238,6 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     const account = await responses[winner].json();
     await call("/api/account/delete", { method: "POST", accessToken: account.session.accessToken,
       body: { password: attempts[winner].password } });
-  });
-
-  await t.test("开启详细请求日志时原样记录登录、认证和订阅接口内容", async () => {
-    const requestDetails = {
-      requestUrl: true, requestHeaders: true, requestBody: true,
-      responseHeaders: true, responseBody: true,
-    };
-    await seedLogSettings(logsDb, {
-      categories: { request: true, outbound: false },
-      details: { request: requestDetails, outbound: Object.fromEntries(Object.keys(requestDetails).map((key) => [key, false])) },
-    });
-    const password = "fixture-password-not-real";
-    await call("/api/account/login?trace=fixture-login-query", { method: "POST", status: 401, body: {
-      deviceId, email: "user@example.com", password,
-    } });
-    const devicesResponse = await call("/api/account/devices?trace=fixture-auth-query", {
-      method: "POST", accessToken, extraHeaders: { cookie: "fixture-session=fixture-cookie-value" }, body: { deviceId },
-    });
-    const subscription = await call("/api/subscription/1?trace=fixture-subscription-query", { accessToken });
-    assert.equal(subscription.data, source);
-
-    async function captureForPath(path) {
-      let rows = [];
-      for (let attempt = 0; attempt < 50 && !rows.length; attempt += 1) {
-        rows = (await logsDb.prepare(
-          "SELECT l.log_id, p.part_index, p.content FROM system_log_payload_parts_mb p JOIN system_logs_mb l ON l.log_id = p.log_id WHERE l.path = ? ORDER BY l.id DESC, p.part_index ASC",
-        ).bind(path).all()).results;
-        if (!rows.length) await new Promise((resolve) => setTimeout(resolve, 20));
-      }
-      assert.ok(rows.length > 0, path);
-      const logIds = [...new Set(rows.map((row) => row.log_id))];
-      return logIds.map((logId) => JSON.parse(rows.filter((row) => row.log_id === logId).map((row) => row.content).join("")));
-    }
-
-    const loginCapture = (await captureForPath("/api/account/login"))[0];
-    assert.ok(loginCapture.request.url.includes("trace=fixture-login-query"));
-    assert.equal(JSON.parse(loginCapture.request.body.data).password, password);
-
-    const devicesCapture = (await captureForPath("/api/account/devices"))[0];
-    const deviceHeaders = Object.fromEntries(devicesCapture.request.headers);
-    assert.ok(devicesCapture.request.url.includes("trace=fixture-auth-query"));
-    assert.equal(deviceHeaders.authorization, `Bearer ${accessToken}`);
-    assert.equal(deviceHeaders.cookie, "fixture-session=fixture-cookie-value");
-    assert.deepEqual(JSON.parse(devicesCapture.response.body.data), devicesResponse.data);
-
-    const subscriptionCapture = (await captureForPath("/api/subscription/1"))[0];
-    assert.ok(subscriptionCapture.request.url.includes("trace=fixture-subscription-query"));
-    assert.equal(subscriptionCapture.response.body.data, source);
-    await seedLogSettings(logsDb, {});
   });
 
   await t.test("重复上报以会话最大值更新，报表 SQL 和账号流量一致", async () => {

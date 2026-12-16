@@ -68,7 +68,7 @@ test("客户端按会话获取可用订阅，下载时再次校验完整权限",
   const robotToken = robotRegistration.session.accessToken;
   const usersDb = await mf.getD1Database("USERS_DB");
   await usersDb.prepare("UPDATE users_mb SET identity_type = 'bot', vip_expires_at = ? WHERE uid = ?")
-    .bind(new Date(Date.now() + 86_400_000).toISOString(), robotRegistration.account.uid).run();
+    .bind(Date.now() + 86_400_000, robotRegistration.account.uid).run();
   await call("/local-admin/api/state", { method: "PUT", admin: true, body: state });
   const list = async (accessToken) => (await call("/api/client", { accessToken })).data;
 

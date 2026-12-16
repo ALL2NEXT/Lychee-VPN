@@ -1,3 +1,4 @@
+import activityStyles from "../modules/activity/activity.css";
 import layoutStyles from "../shared/styles/layout.css";
 import chartStyles from "../modules/dashboard/charts.css";
 import formStyles from "../shared/styles/forms.css";
@@ -5,8 +6,6 @@ import subscriptionStyles from "../modules/subscription/subscriptions.css";
 import settingStyles from "../modules/configuration/settings.css";
 import registrationStyles from "../modules/registration/registration.css";
 import appInfoStyles from "../modules/configuration/app-info.css";
-import apiStatisticsStyles from "../modules/analytics/api-statistics.css";
-import systemLogStyles from "../modules/system-log/system-logs.css";
 import accessibilityStyles from "../shared/styles/utility.css";
 import securityStyles from "../modules/security/security.css";
 import userStyles from "../modules/account/users.css";
@@ -26,8 +25,6 @@ export const adminStyles = [
   settingStyles,
   registrationStyles,
   appInfoStyles,
-  apiStatisticsStyles,
-  systemLogStyles,
   accessibilityStyles,
   securityStyles,
   userStyles,
@@ -38,4 +35,5 @@ export const adminStyles = [
   notificationStyles,
   themeStyles,
   appUpdateStyles,
+  activityStyles,
 ].join("");

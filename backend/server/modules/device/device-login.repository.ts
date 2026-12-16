@@ -1,3 +1,4 @@
+import { isoTime } from "../../shared/time.ts";
 import type { Database, PreparedStatement } from "../../infrastructure/storage/contracts.ts";
 import { cleanText } from "../../shared/values.ts";
 import { normalizeAndroidSdk, normalizeDeviceId } from "./device.domain.ts";
@@ -7,12 +8,12 @@ interface DeviceLoginPolicyRow {
   enabled: number;
   standard_max_devices: number;
   vip_max_devices: number;
-  updated_at: string;
+  updated_at: number;
 }
 
 interface DeviceLoginQuotaRow extends DeviceLoginPolicyRow {
   user_max_devices: number | null;
-  vip_expires_at: string | null;
+  vip_expires_at: number | null;
   current_devices: number;
   target_has_session: number;
 }
@@ -27,7 +28,7 @@ interface ActiveDeviceRow {
   app_version: string | null;
   login_at: string;
   last_active_at: string;
-  last_seen_at: string | null;
+  last_seen_at: number | null;
   is_current_device: number;
 }
 
@@ -37,8 +38,8 @@ const ACTIVE_DEVICE_COUNT_SQL = `
   JOIN user_devices_mb d ON d.id = s.device_row_id
   WHERE s.user_id = u.id
     AND s.revoked_at IS NULL
-    AND julianday(s.refresh_expires_at) > julianday(?)
-    AND julianday(s.absolute_expires_at) > julianday(?)
+    AND s.refresh_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
+    AND s.absolute_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
     AND NOT EXISTS (
       SELECT 1 FROM device_bans_mb b WHERE b.device_row_id = d.id AND b.lifted_at IS NULL
     )`;
@@ -46,15 +47,15 @@ const ACTIVE_DEVICE_COUNT_SQL = `
 const EFFECTIVE_LIMIT_SQL = `CASE
   WHEN p.enabled = 0 THEN NULL
   WHEN o.max_devices IS NOT NULL THEN o.max_devices
-  WHEN u.vip_expires_at IS NOT NULL AND julianday(u.vip_expires_at) > julianday(?)
+  WHEN u.vip_expires_at IS NOT NULL AND u.vip_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
     THEN p.vip_max_devices
   ELSE p.standard_max_devices
 END`;
 
 export async function readDeviceLoginPolicy(db: Database): Promise<DeviceLoginPolicy> {
   const row = await db.prepare(
-    `SELECT enabled, standard_max_devices, vip_max_devices, updated_at
-     FROM device_login_policy_mb WHERE id = 1`,
+    `SELECT enabled, standard_max_devices, vip_max_devices, device_updated_at AS updated_at
+     FROM app_settings_mb WHERE id = 1`,
   ).first<DeviceLoginPolicyRow>();
   if (!row) throw new Error("device_login_policy_missing");
   return {
@@ -66,9 +67,9 @@ export async function readDeviceLoginPolicy(db: Database): Promise<DeviceLoginPo
 
 export async function writeDeviceLoginPolicy(db: Database, policy: DeviceLoginPolicy, now: string) {
   const result = await db.prepare(
-    `UPDATE device_login_policy_mb SET enabled = ?, standard_max_devices = ?, vip_max_devices = ?, updated_at = ?
+    `UPDATE app_settings_mb SET enabled = ?, standard_max_devices = ?, vip_max_devices = ?, device_updated_at = ?
      WHERE id = 1`,
-  ).bind(policy.enabled, policy.standardMaxDevices, policy.vipMaxDevices, now).run();
+  ).bind(policy.enabled, policy.standardMaxDevices, policy.vipMaxDevices, Date.parse(now)).run();
   return Number(result.meta?.changes) === 1;
 }
 
@@ -102,7 +103,7 @@ export async function readDeviceLoginQuota(
   now: string,
 ): Promise<DeviceLoginQuota> {
   const row = await db.prepare(
-    `SELECT p.enabled, p.standard_max_devices, p.vip_max_devices, p.updated_at,
+    `SELECT p.enabled, p.standard_max_devices, p.vip_max_devices, p.device_updated_at AS updated_at,
        o.max_devices AS user_max_devices, u.vip_expires_at,
        (${ACTIVE_DEVICE_COUNT_SQL}) AS current_devices,
        CASE WHEN ? <> '' AND EXISTS (
@@ -110,14 +111,14 @@ export async function readDeviceLoginQuota(
          JOIN user_sessions_mb target_session ON target_session.device_row_id = target.id
          WHERE target.device_id = ? AND target_session.user_id = u.id
            AND target_session.revoked_at IS NULL
-           AND julianday(target_session.refresh_expires_at) > julianday(?)
-           AND julianday(target_session.absolute_expires_at) > julianday(?)
+           AND target_session.refresh_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
+           AND target_session.absolute_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
            AND NOT EXISTS (
              SELECT 1 FROM device_bans_mb b WHERE b.device_row_id = target.id AND b.lifted_at IS NULL
            )
        ) THEN 1 ELSE 0 END AS target_has_session
      FROM users_mb u
-     JOIN device_login_policy_mb p ON p.id = 1
+     JOIN app_settings_mb p ON p.id = 1
      LEFT JOIN user_device_login_limits_mb o ON o.user_id = u.id
      WHERE u.id = ?`,
   ).bind(now, now, targetDeviceId, targetDeviceId, now, now, userId)
@@ -125,7 +126,7 @@ export async function readDeviceLoginQuota(
   if (!row) throw new Error("account_not_found");
   const enabled = Number(row.enabled) === 1;
   const override = row.user_max_devices === null ? null : Number(row.user_max_devices);
-  const vipActive = row.vip_expires_at !== null && Date.parse(row.vip_expires_at) > Date.parse(now);
+  const vipActive = row.vip_expires_at !== null && row.vip_expires_at > Date.parse(now);
   const maxDevices = !enabled
     ? null
     : override ?? (vipActive ? Number(row.vip_max_devices) : Number(row.standard_max_devices));
@@ -151,16 +152,16 @@ export async function readActiveSessionDevices(
   const excludedClause = excludedDeviceId ? "AND d.device_id <> ?" : "";
   const rows = await db.prepare(
     `SELECT d.id, d.device_id, d.brand, d.model, d.android_version, d.android_sdk, d.app_version,
-       strftime('%Y-%m-%dT%H:%M:%fZ', MAX(julianday(s.created_at))) AS login_at,
-       strftime('%Y-%m-%dT%H:%M:%fZ', MAX(julianday(s.last_used_at))) AS last_active_at,
+       strftime('%Y-%m-%dT%H:%M:%fZ', MAX(s.created_at)/1000.0,'unixepoch') AS login_at,
+       strftime('%Y-%m-%dT%H:%M:%fZ', MAX(s.last_used_at)/1000.0,'unixepoch') AS last_active_at,
        d.last_seen_at,
        CASE WHEN d.id = ? THEN 1 ELSE 0 END AS is_current_device
      FROM user_devices_mb d
      JOIN user_sessions_mb s ON s.device_row_id = d.id
      JOIN users_mb u ON u.id = s.user_id AND u.status = 'active'
        AND s.revoked_at IS NULL
-       AND julianday(s.refresh_expires_at) > julianday(?)
-       AND julianday(s.absolute_expires_at) > julianday(?)
+       AND s.refresh_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
+       AND s.absolute_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
      WHERE s.user_id = ? AND u.email IS NOT NULL AND trim(u.email) <> ''
        AND NOT EXISTS (
          SELECT 1 FROM device_bans_mb b WHERE b.device_row_id = d.id AND b.lifted_at IS NULL
@@ -179,7 +180,7 @@ export async function readActiveSessionDevices(
     appVersion: cleanText(row.app_version),
     loginAt: cleanText(row.login_at),
     lastActiveAt: cleanText(row.last_active_at),
-    lastSeenAt: cleanText(row.last_seen_at),
+    lastSeenAt: isoTime(row.last_seen_at),
     isCurrentDevice: Number(row.is_current_device) === 1,
   }));
 }
@@ -192,10 +193,10 @@ export async function revokeDeviceSessions(
   reason = "remote_logout",
 ) {
   const result = await db.prepare(
-    `UPDATE user_sessions_mb SET revoked_at = ?, revoke_reason = ?
+    `UPDATE user_sessions_mb SET revoked_at = CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER), revoke_reason = ?
      WHERE user_id = ? AND device_row_id = ? AND revoked_at IS NULL
-       AND julianday(refresh_expires_at) > julianday(?)
-       AND julianday(absolute_expires_at) > julianday(?)
+       AND refresh_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
+       AND absolute_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
        AND EXISTS (SELECT 1 FROM user_devices_mb d WHERE d.id = ?)`,
   ).bind(now, reason, userId, deviceRowId, now, now, deviceRowId).run();
   return Number(result.meta?.changes) || 0;
@@ -209,10 +210,10 @@ export async function revokeOtherDeviceSessions(
   reason = "remote_logout",
 ) {
   const result = await db.prepare(
-    `UPDATE user_sessions_mb SET revoked_at = ?, revoke_reason = ?
+    `UPDATE user_sessions_mb SET revoked_at = CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER), revoke_reason = ?
      WHERE user_id = ? AND device_row_id <> ? AND revoked_at IS NULL
-       AND julianday(refresh_expires_at) > julianday(?)
-       AND julianday(absolute_expires_at) > julianday(?)
+       AND refresh_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
+       AND absolute_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
        AND EXISTS (SELECT 1 FROM user_devices_mb d
                    WHERE d.id = user_sessions_mb.device_row_id)` ,
   ).bind(now, reason, userId, currentDeviceRowId, now, now).run();
@@ -228,14 +229,14 @@ export function consumeLoginDeviceChallenge(
     passwordHash: string;
     selectedDeviceRowIds: number[];
     now: string;
-    usedAt: string;
+    consumptionId: string;
   },
 ): PreparedStatement {
   const selected = JSON.stringify(input.selectedDeviceRowIds);
   return db.prepare(
-    `UPDATE login_device_challenges_mb SET used_at = ?
+    `UPDATE login_device_challenges_mb SET used_at = ?, consumption_id = ?
      WHERE challenge_hash = ? AND user_id = ? AND device_id = ? AND password_hash = ?
-       AND used_at IS NULL AND julianday(expires_at) > julianday(?)
+       AND used_at IS NULL AND expires_at > ?
        AND EXISTS (
          SELECT 1 FROM users_mb u WHERE u.id = login_device_challenges_mb.user_id
            AND u.status = 'active' AND u.password_hash = login_device_challenges_mb.password_hash
@@ -255,21 +256,21 @@ export function consumeLoginDeviceChallenge(
          WHERE s.user_id = login_device_challenges_mb.user_id
            AND d.device_id <> login_device_challenges_mb.device_id
            AND s.revoked_at IS NULL
-           AND julianday(s.refresh_expires_at) > julianday(?)
-           AND julianday(s.absolute_expires_at) > julianday(?)
+           AND s.refresh_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
+           AND s.absolute_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
            AND NOT EXISTS (
              SELECT 1 FROM device_bans_mb b WHERE b.device_row_id = d.id AND b.lifted_at IS NULL
            )
        ) = json_array_length(?)
        AND (
-         EXISTS (SELECT 1 FROM device_login_policy_mb WHERE id = 1 AND enabled = 0)
+         EXISTS (SELECT 1 FROM app_settings_mb WHERE id = 1 AND enabled = 0)
          OR EXISTS (
            SELECT 1 FROM user_devices_mb target
            JOIN user_sessions_mb s ON s.device_row_id = target.id AND s.user_id = login_device_challenges_mb.user_id
            WHERE target.device_id = login_device_challenges_mb.device_id
              AND s.revoked_at IS NULL
-             AND julianday(s.refresh_expires_at) > julianday(?)
-             AND julianday(s.absolute_expires_at) > julianday(?)
+             AND s.refresh_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
+             AND s.absolute_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
              AND NOT EXISTS (
                SELECT 1 FROM device_bans_mb b WHERE b.device_row_id = target.id AND b.lifted_at IS NULL
              )
@@ -280,8 +281,8 @@ export function consumeLoginDeviceChallenge(
              FROM user_sessions_mb s JOIN user_devices_mb d ON d.id = s.device_row_id
              WHERE s.user_id = login_device_challenges_mb.user_id
                AND s.revoked_at IS NULL
-               AND julianday(s.refresh_expires_at) > julianday(?)
-               AND julianday(s.absolute_expires_at) > julianday(?)
+               AND s.refresh_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
+               AND s.absolute_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
                AND NOT EXISTS (
                  SELECT 1 FROM device_bans_mb b WHERE b.device_row_id = d.id AND b.lifted_at IS NULL
                )
@@ -296,8 +297,8 @@ export function consumeLoginDeviceChallenge(
              WHERE s.user_id = login_device_challenges_mb.user_id
                AND d.device_id <> login_device_challenges_mb.device_id
                AND s.revoked_at IS NULL
-               AND julianday(s.refresh_expires_at) > julianday(?)
-               AND julianday(s.absolute_expires_at) > julianday(?)
+               AND s.refresh_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
+               AND s.absolute_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
                AND NOT EXISTS (
                  SELECT 1 FROM device_bans_mb b WHERE b.device_row_id = d.id AND b.lifted_at IS NULL
                )
@@ -305,11 +306,11 @@ export function consumeLoginDeviceChallenge(
              SELECT CASE
                WHEN p.enabled = 0 THEN NULL
                WHEN o.max_devices IS NOT NULL THEN o.max_devices
-               WHEN u.vip_expires_at IS NOT NULL AND julianday(u.vip_expires_at) > julianday(?)
+               WHEN u.vip_expires_at IS NOT NULL AND u.vip_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
                  THEN p.vip_max_devices
                ELSE p.standard_max_devices
              END
-             FROM users_mb u JOIN device_login_policy_mb p ON p.id = 1
+             FROM users_mb u JOIN app_settings_mb p ON p.id = 1
              LEFT JOIN user_device_login_limits_mb o ON o.user_id = u.id
              WHERE u.id = login_device_challenges_mb.user_id
            )
@@ -317,7 +318,7 @@ export function consumeLoginDeviceChallenge(
        )
      RETURNING challenge_hash`,
   ).bind(
-    input.usedAt, input.challengeHash, input.userId, input.deviceId, input.passwordHash, input.now,
+    Date.parse(input.now), input.consumptionId, input.challengeHash, input.userId, input.deviceId, input.passwordHash, Date.parse(input.now),
     selected, input.now, input.now, selected,
     input.now, input.now, input.now, input.now, selected, input.now, input.now, input.now,
   );
@@ -325,18 +326,18 @@ export function consumeLoginDeviceChallenge(
 
 export function revokeSelectedChallengeDevices(
   db: Database,
-  input: { userId: number; selectedDeviceRowIds: number[]; challengeHash: string; now: string; usedAt: string },
+  input: { userId: number; selectedDeviceRowIds: number[]; challengeHash: string; now: string; consumptionId: string },
 ): PreparedStatement {
   return db.prepare(
-    `UPDATE user_sessions_mb SET revoked_at = ?, revoke_reason = 'device_limit_replaced'
+    `UPDATE user_sessions_mb SET revoked_at = CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER), revoke_reason = 'device_limit_replaced'
      WHERE user_id = ? AND revoked_at IS NULL
        AND device_row_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))
-       AND julianday(refresh_expires_at) > julianday(?)
-       AND julianday(absolute_expires_at) > julianday(?)
+       AND refresh_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
+       AND absolute_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
        AND changes() > 0
        AND EXISTS (
          SELECT 1 FROM login_device_challenges_mb c
-         WHERE c.challenge_hash = ? AND c.user_id = ? AND c.used_at = ?
+         WHERE c.challenge_hash = ? AND c.user_id = ? AND c.consumption_id = ?
            AND EXISTS (
              SELECT 1 FROM json_each(c.session_snapshot) snapshot
              WHERE CAST(json_extract(snapshot.value, '$.deviceRowId') AS INTEGER) = user_sessions_mb.device_row_id
@@ -344,19 +345,19 @@ export function revokeSelectedChallengeDevices(
            )
        )`,
   ).bind(input.now, input.userId, JSON.stringify(input.selectedDeviceRowIds), input.now, input.now,
-    input.challengeHash, input.userId, input.usedAt);
+    input.challengeHash, input.userId, input.consumptionId);
 }
 
 export function loginCapacityAllowsSql() {
   return `(
-    EXISTS (SELECT 1 FROM device_login_policy_mb p WHERE p.id = 1 AND p.enabled = 0)
+    EXISTS (SELECT 1 FROM app_settings_mb p WHERE p.id = 1 AND p.enabled = 0)
     OR EXISTS (
       SELECT 1 FROM user_devices_mb target
       JOIN user_sessions_mb s ON s.device_row_id = target.id AND s.user_id = users_mb.id
       WHERE target.device_id = ?
         AND s.revoked_at IS NULL
-        AND julianday(s.refresh_expires_at) > julianday(?)
-        AND julianday(s.absolute_expires_at) > julianday(?)
+        AND s.refresh_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
+        AND s.absolute_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
         AND NOT EXISTS (
           SELECT 1 FROM device_bans_mb b WHERE b.device_row_id = target.id AND b.lifted_at IS NULL
         )
@@ -366,8 +367,8 @@ export function loginCapacityAllowsSql() {
       FROM user_sessions_mb s JOIN user_devices_mb d ON d.id = s.device_row_id
       WHERE s.user_id = users_mb.id
         AND s.revoked_at IS NULL
-        AND julianday(s.refresh_expires_at) > julianday(?)
-        AND julianday(s.absolute_expires_at) > julianday(?)
+        AND s.refresh_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
+        AND s.absolute_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
         AND NOT EXISTS (
           SELECT 1 FROM device_bans_mb b WHERE b.device_row_id = d.id AND b.lifted_at IS NULL
         )
@@ -375,11 +376,11 @@ export function loginCapacityAllowsSql() {
       SELECT CASE
         WHEN p.enabled = 0 THEN NULL
         WHEN o.max_devices IS NOT NULL THEN o.max_devices
-        WHEN users_mb.vip_expires_at IS NOT NULL AND julianday(users_mb.vip_expires_at) > julianday(?)
+        WHEN users_mb.vip_expires_at IS NOT NULL AND users_mb.vip_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
           THEN p.vip_max_devices
         ELSE p.standard_max_devices
       END
-      FROM device_login_policy_mb p
+      FROM app_settings_mb p
       LEFT JOIN user_device_login_limits_mb o ON o.user_id = users_mb.id
       WHERE p.id = 1
     )

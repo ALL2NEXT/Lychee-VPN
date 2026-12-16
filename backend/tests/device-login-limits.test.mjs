@@ -116,13 +116,13 @@ test("device login quotas, challenge completion, session lists and admin control
   // Access Token 过期但 Refresh Token 有效时，设备仍占用额度。
   const secondRow = await db.prepare("SELECT id FROM user_devices_mb WHERE device_id = ?").bind(device("standard-2")).first("id");
   await db.prepare("UPDATE user_sessions_mb SET access_expires_at = ? WHERE device_row_id = ?")
-    .bind(new Date(Date.now() - 1_000).toISOString(), secondRow).run();
+    .bind(Date.now() - 1_000, secondRow).run();
   const stillFull = await api.login("standard@example.test", device("standard-5"));
   assert.equal(stillFull.status, 409);
   assert.ok(stillFull.devices.some((entry) => entry.id === secondRow));
   const staleChallengeHash = createHash("sha256").update(stillFull.challengeToken).digest("hex");
   await db.prepare("UPDATE login_device_challenges_mb SET expires_at = ? WHERE challenge_hash = ?")
-    .bind(offsetIso(Date.now() - 60 * 60 * 1_000), staleChallengeHash).run();
+    .bind(Date.now() - 60 * 60 * 1_000, staleChallengeHash).run();
   const expiredChallenge = await api.complete(stillFull.challengeToken, [firstDeviceRowId]);
   assert.equal(expiredChallenge.status, 410);
   assert.equal(expiredChallenge.error, "login_challenge_expired");
@@ -137,21 +137,21 @@ test("device login quotas, challenge completion, session lists and admin control
   // Refresh Token 或会话绝对期限过期后不再计数；仅 Access Token 过期不会释放 B 的名额。
   const expiredRow = await db.prepare("SELECT id FROM user_devices_mb WHERE device_id = ?").bind(device("standard-3")).first("id");
   await db.prepare("UPDATE user_sessions_mb SET absolute_expires_at = ? WHERE device_row_id = ?")
-    .bind(new Date(Date.now() - 1_000).toISOString(), secondRow).run();
+    .bind(Date.now() - 1_000, secondRow).run();
   await db.prepare("UPDATE user_sessions_mb SET refresh_expires_at = ? WHERE device_row_id = ?")
-    .bind(new Date(Date.now() - 1_000).toISOString(), expiredRow).run();
+    .bind(Date.now() - 1_000, expiredRow).run();
   const afterExpiry = await api.login("standard@example.test", device("standard-6"));
   assert.equal(afterExpiry.status, 200);
   const afterExpiryList = await api.devices(afterExpiry.session);
   assert.equal(afterExpiryList.devices.length, 2);
   assert.equal(afterExpiryList.devices.some((entry) => entry.id === expiredRow || entry.id === secondRow), false);
-  assert.equal(await db.prepare("SELECT COUNT(*) FROM device_account_links_mb WHERE device_row_id = ?").bind(expiredRow).first("COUNT(*)"), 1);
+  assert.equal(await db.prepare("SELECT COUNT(*) FROM device_history WHERE device_row_id = ?").bind(expiredRow).first("COUNT(*)"), 1);
   assert.equal((await api.login("standard@example.test", device("standard-7"))).status, 200);
 
   const vip = await api.register("vip@example.test", device("vip-1"));
   const vipUserId = await db.prepare("SELECT id FROM users_mb WHERE uid = ?").bind(vip.account.uid).first("id");
   await db.prepare("UPDATE users_mb SET vip_expires_at = ? WHERE id = ?")
-    .bind(new Date(Date.now() + 86_400_000).toISOString(), vipUserId).run();
+    .bind(Date.now() + 86_400_000, vipUserId).run();
   for (let i = 2; i <= 5; i += 1) {
     assert.equal((await api.login("vip@example.test", device(`vip-${i}`))).status, 200);
   }
@@ -159,7 +159,7 @@ test("device login quotas, challenge completion, session lists and admin control
   assert.equal(vipOverflow.status, 409);
   assert.equal(vipOverflow.quota.maxDevices, 5);
   await db.prepare("UPDATE users_mb SET vip_expires_at = ? WHERE id = ?")
-    .bind(new Date(Date.now() - 1_000).toISOString(), vipUserId).run();
+    .bind(Date.now() - 1_000, vipUserId).run();
   const vipExpired = await api.login("vip@example.test", device("vip-7"));
   assert.equal(vipExpired.status, 409);
   assert.equal(vipExpired.quota.maxDevices, 3);
@@ -175,12 +175,12 @@ test("device login quotas, challenge completion, session lists and admin control
     JOIN user_devices_mb d ON d.id = s.device_row_id WHERE d.device_id = ?`)
     .bind(device("offset-expiry-2")).first("id");
   await db.prepare("UPDATE user_sessions_mb SET refresh_expires_at = ?, absolute_expires_at = ? WHERE id = ?")
-    .bind(offsetIso(Date.now() + 7 * 60 * 60 * 1_000), offsetIso(Date.now() + 7 * 60 * 60 * 1_000), offsetSessionId).run();
+    .bind(Date.parse(offsetIso(Date.now() + 7 * 60 * 60 * 1_000)), Date.parse(offsetIso(Date.now() + 7 * 60 * 60 * 1_000)), offsetSessionId).run();
   const withinEightHours = await api.login("offset-expiry@example.test", device("offset-expiry-4"));
   assert.equal(withinEightHours.status, 409);
   assert.equal(withinEightHours.quota.currentDevices, 3);
   assert.equal(withinEightHours.quota.requiredSignOutCount, 1);
-  const expiredWithinEightHours = offsetIso(Date.now() - 60 * 60 * 1_000);
+  const expiredWithinEightHours = Date.parse(offsetIso(Date.now() - 60 * 60 * 1_000));
   await db.prepare("UPDATE user_sessions_mb SET refresh_expires_at = ?, absolute_expires_at = ? WHERE id = ?")
     .bind(expiredWithinEightHours, expiredWithinEightHours, offsetSessionId).run();
   const afterOffsetExpiry = await api.login("offset-expiry@example.test", device("offset-expiry-4"));
@@ -268,7 +268,7 @@ test("device login quotas, challenge completion, session lists and admin control
     FROM user_sessions_mb s JOIN user_devices_mb d ON d.id = s.device_row_id
     WHERE s.user_id = ? AND s.revoked_at IS NULL
       AND s.refresh_expires_at > ? AND s.absolute_expires_at > ?`)
-    .bind(concurrentUserId, new Date().toISOString(), new Date().toISOString())
+    .bind(concurrentUserId, Date.now(), Date.now())
     .first("COUNT(DISTINCT s.device_row_id)");
   assert.equal(concurrentDeviceCount, 3);
   const challengeStale = await api.register("challenge-stale@example.test", device("challenge-stale-1"));

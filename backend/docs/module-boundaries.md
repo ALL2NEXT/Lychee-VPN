@@ -17,13 +17,13 @@
 | `configuration` | 应用展示、APP 更新、托管 APK 生命周期、注册策略和代理应用包名单 | `index.ts` 提供设置读写和注册策略。`routes.ts` 提供代理应用包名单、受管理员认证的 CDN 代理授权同步和托管 APK 管理路由。`apk-storage/` 负责上传、对象清单、按需校验及显式发布。`policy.ts` 提供设置归一化 |
 | `notification` | 公告创建、更新、可见性和已读 | `routes.ts` 提供 `handleAdminNotifications` 和 `handleClientNotifications` |
 | `analytics` | 用户增长、活跃、流量与设备画像聚合 | `routes.ts` 提供 `handleAdminAnalytics` |
-| `system-log` | 日志存储查询、记录策略、详情和清理 | `routes.ts` 提供日志管理。`index.ts` 提供 `readSystemLogRecordingSettings`、`isSystemLogEntryRecordingEnabled`、`writeSystemLogs`、`pruneSystemLogs` 与记录设置类型 |
+| `activity` | 结构化行为记录、异常聚合、规则和保留周期 | `routes.ts` 提供管理入口，`index.ts` 对接观测中间件与清理任务 |
 
 `middleware/authenticate.ts` 从 Session 得到用户和设备，并将可信 `AuthContext` 交给路由。登录和注册将 Session 插入附加到设备绑定批处理。注册、卡密和安全复核等操作在发起业务流程的模块仓储中执行跨表批处理。跨表统计使用所属模块内的查询和投影类型。
 
-`user_devices_mb` 保存物理设备资料和最近一次官方源环境检测状态。账号历史绑定由 `device_account_links_mb` 保存，当前账号与设备关系由未撤销的 `user_sessions_mb` 确认；服务端不得再从设备表读取账号归属。后台用户总表使用服务端游标分页，设备会话和账号 IP 统计在打开单个用户详情时按需读取。
+设备无账户归属。历史关联从三元关系去重，当前登录从会话查询。没有可信 IP 时跳过关系写入，保留会话。
 
-`security` 的账户—设备—IP 关联统计、官方源环境检测、订阅安全策略与异常审核由 `USERS_DB` 自主管理。环境检测只随官方目录或托管订阅请求提交；安全结果只更新设备检查状态，危险结果同时记录异常及上报账号，不自动调整账号身份或封禁状态。`record_only` 只记录后继续下发，`require_clean` 要求本次检测安全并始终拒绝已封禁设备。设备异常按设备分页，设备审批及单项忽略由后台人工触发。查询、去重统计和分页在同一 USERS_DB 中完成，不依赖 `system-log`、`LOGS_DB` 或日志保留策略。
+`security` 负责设备环境审核、安全策略、设备封禁和 IP 关系。环境汇总不保存触发账户，`activity` 使用验证过的身份快照记录具体事件。
 
 ## 源码依赖图
 
@@ -65,17 +65,17 @@ flowchart LR
   subscription --> session
   subscription --> account
   subscription --> security
-  subscription --> systemLog
-  configuration --> systemLog
+  activity --> session
+  activity --> security
   security --> session
   security --> device
   account --> device
   account --> session
   analytics["analytics"]
-  systemLog["system-log"]
+
 ```
 
-应用组装多模块 API。出站请求经 `system-log` 使用统一的日志策略与公共观测基础设施。Web 的 `analytics` 使用 `system-log/index.client.js` 读取和更新端点记录状态。应用初始化时把统计面板的展示回调交给日志页面。
+应用层统一组装模块，观测入口包围协议解析和分发。出站请求不再采集报文。
 
 ## Web 管理模块
 
@@ -87,7 +87,7 @@ flowchart LR
 | `registration`、`membership` | 注册模式、注册码、VIP 卡密。应用把片段组装到同一面板 |
 | `subscription`、`configuration` | 分组与订阅编辑、应用信息和更新设置 |
 | `notification` | 公告管理 |
-| `analytics`、`system-log` | API 统计、网络日志和记录控制 |
+| `activity` | 行为记录、异常事件和安全规则 |
 
 业务模块对应用层暴露命名的 `index.client.js` 动作。`app/` 持有导航、自动刷新、跨模块草稿和初始化。`layout/` 持有文档外壳。`core/network/` 统一管理 API 路径、鉴权请求头和响应解析。`core/session/` 持有管理员令牌。`shared/` 放置共用 DOM 工具、状态提示和样式。
 

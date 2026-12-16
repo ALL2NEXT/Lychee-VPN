@@ -5,7 +5,7 @@ import { normalizeDeviceId } from "../../device/index.ts";
 import type { AuthContext } from "../../session/index.ts";
 import { normalizeAccountEmail, normalizeAccountPassword, normalizeNickname } from "../domain/account.domain.ts";
 import {
-  completeLoginWithDeviceSelection, deleteOwnAccount, listOwnAccountDevices, loginAccount,
+  changePassword, completeLoginWithDeviceSelection, deleteOwnAccount, listOwnAccountDevices, loginAccount,
   readOwnAccountDeviceQuota,
   revokeOwnAccountDevice, revokeOwnOtherAccountDevices, syncAccount, updateOwnProfile,
 } from "../application/account.service.ts";
@@ -40,6 +40,15 @@ export async function handleAccountLoginComplete(request: Request, env: Env) {
       : result.error === "account_banned" || result.error === "device_banned" ? 403
         : 401;
   return json(result, status);
+}
+
+export async function handleAccountPassword(request: Request, env: Env, auth: AuthContext) {
+  const body = await readJsonObject(request);
+  const password = normalizeAccountPassword(body.password);
+  const next = normalizeAccountPassword(body.newPassword);
+  if (!password || !next || password === next) return json({ok:false,error:"invalid_password_change"},400);
+  return await changePassword(env,auth,password,next)
+    ? json({ok:true}) : json({ok:false,error:"invalid_account_password"},401);
 }
 
 export async function handleAccountDelete(request: Request, env: Env, auth: AuthContext) {

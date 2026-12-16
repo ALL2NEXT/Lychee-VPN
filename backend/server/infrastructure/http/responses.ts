@@ -6,8 +6,10 @@ export function corsHeaders(): Record<string, string> {
   };
 }
 
+export const responseErrors = new WeakMap<Response, string>();
+
 export function json(value: unknown, status = 200): Response {
-  return new Response(JSON.stringify(value), {
+  const response = new Response(JSON.stringify(value), {
     status,
     headers: {
       ...corsHeaders(),
@@ -15,4 +17,8 @@ export function json(value: unknown, status = 200): Response {
       "cache-control": "no-store",
     },
   });
+  if (value && typeof value === "object" && "error" in value && typeof value.error === "string") {
+    responseErrors.set(response, value.error);
+  }
+  return response;
 }

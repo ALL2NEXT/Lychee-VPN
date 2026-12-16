@@ -1,3 +1,4 @@
+import { isoTime } from "../../shared/time.ts";
 import type { Database } from "../../infrastructure/storage/contracts.ts";
 import { normalizeStoredUid } from "../../shared/identifiers.ts";
 import { cleanText } from "../../shared/values.ts";
@@ -23,14 +24,14 @@ export async function readDeviceRelations(db: Database, limit: number) {
          EXISTS (
            SELECT 1 FROM user_sessions_mb s
            WHERE s.device_row_id = d.id AND s.user_id = l.user_id AND s.revoked_at IS NULL
-             AND julianday(s.refresh_expires_at) > julianday('now')
-             AND julianday(s.absolute_expires_at) > julianday('now')
+             AND s.refresh_expires_at > CAST(ROUND((julianday('now')-2440587.5)*86400000) AS INTEGER)
+             AND s.absolute_expires_at > CAST(ROUND((julianday('now')-2440587.5)*86400000) AS INTEGER)
          ) AS is_current,
          EXISTS (
            SELECT 1 FROM device_bans_mb b
            WHERE b.device_row_id = d.id AND b.lifted_at IS NULL
          ) AS blocked
-       FROM device_account_links_mb l
+       FROM device_history l
        JOIN user_devices_mb d ON d.id = l.device_row_id
        LEFT JOIN users_mb u ON u.id = l.user_id
        ORDER BY l.last_bound_at DESC, l.device_row_id DESC
@@ -50,7 +51,7 @@ export async function readDeviceRelations(db: Database, limit: number) {
     blocked: Number(row.blocked) === 1,
     firstBoundAt: cleanText(row.first_bound_at),
     lastBoundAt: cleanText(row.last_bound_at),
-    lastSeenAt: cleanText(row.last_seen_at),
+    lastSeenAt: isoTime(row.last_seen_at),
   }));
 }
 
@@ -61,7 +62,7 @@ export async function readDeviceInventory(db: Database, limit: number) {
            device_row_id,
            COUNT(*) AS historical_account_count,
            GROUP_CONCAT(user_uid) AS linked_uids
-         FROM device_account_links_mb
+         FROM device_history
          GROUP BY device_row_id
        ), active_bans AS (
          SELECT
@@ -93,8 +94,8 @@ export async function readDeviceInventory(db: Database, limit: number) {
        LEFT JOIN users_mb u ON u.id = (
          SELECT s.user_id FROM user_sessions_mb s
          WHERE s.device_row_id = d.id AND s.revoked_at IS NULL
-           AND julianday(s.refresh_expires_at) > julianday('now')
-           AND julianday(s.absolute_expires_at) > julianday('now')
+           AND s.refresh_expires_at > CAST(ROUND((julianday('now')-2440587.5)*86400000) AS INTEGER)
+           AND s.absolute_expires_at > CAST(ROUND((julianday('now')-2440587.5)*86400000) AS INTEGER)
          ORDER BY s.last_used_at DESC, s.id DESC LIMIT 1
        )
        LEFT JOIN link_stats l ON l.device_row_id = d.id
@@ -116,7 +117,7 @@ export async function readDeviceInventory(db: Database, limit: number) {
     androidVersion: cleanText(row.android_version),
     androidSdk: normalizeAndroidSdk(row.android_sdk),
     appVersion: cleanText(row.app_version),
-    firstSeenAt: cleanText(row.first_seen_at),
-    lastSeenAt: cleanText(row.last_seen_at),
+    firstSeenAt: isoTime(row.first_seen_at),
+    lastSeenAt: isoTime(row.last_seen_at),
   }));
 }

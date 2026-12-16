@@ -40,3 +40,7 @@ export function beijingTimestamp(date = new Date()) {
 export function isFutureTimestamp(value: unknown, now = Date.now()) {
   return Date.parse(cleanText(value)) > now;
 }
+
+export function isoTime(ms: number | null | undefined) {
+  return ms == null ? "" : new Date(ms).toISOString();
+}

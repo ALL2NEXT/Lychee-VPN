@@ -1,4 +1,4 @@
-import type { RequestUserIdentity, SystemLogDraft, SystemLogRecordingSettings } from "../../shared/observability.ts";
+import type { RequestUserIdentity } from "../../shared/observability.ts";
 import type { Database } from "../storage/contracts.ts";
 import type { ManagedApkStorage } from "../storage/managed-apk.ts";
 
@@ -6,7 +6,7 @@ import type { ManagedApkStorage } from "../storage/managed-apk.ts";
 export interface Env {
   USERS_DB?: Database;
   SUBSCRIPTIONS_DB?: Database;
-  LOGS_DB?: Database;
+  ACTIVITY_DB?: Database;
   ADMIN_PATH?: string;
   ADMIN_TOKEN?: string;
   SERVICE_NAME?: string;
@@ -30,9 +30,8 @@ export interface Env {
   runtimePlatform?: RuntimePlatform;
   /** Base64 PKCS#8 RSA private key; provision as a secret, never in the APK. */
   CLIENT_TRANSPORT_PRIVATE_KEY?: string;
-  __systemLogSink?: (entry: SystemLogDraft) => void;
-  __systemLogTaskSink?: (task: Promise<unknown>) => void;
-  __systemLogRecordingSettings?: SystemLogRecordingSettings | null;
+  requestIp?: string;
+  securitySignal?: (code: string, findings?: number[]) => void;
   __requestUserSink?: (identity: RequestUserIdentity) => void;
 }
 

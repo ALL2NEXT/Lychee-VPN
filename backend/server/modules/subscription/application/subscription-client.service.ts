@@ -34,14 +34,7 @@ export async function readClientSubscriptionCatalog(env: Env, auth: AuthContext,
   let catalog = initial;
   if (due.length) {
     if (ctx) {
-      // Outbound tasks may finish after the HTTP response. They reuse its policy and persist their own logs.
-      const backgroundEnv = {
-        ...env,
-        __systemLogRecordingSettings: env.__systemLogRecordingSettings,
-        __systemLogSink: undefined,
-        __systemLogTaskSink: undefined,
-      };
-      ctx.waitUntil(refreshDueSubscriptions(backgroundEnv, due, initial.cache));
+      ctx.waitUntil(refreshDueSubscriptions(env, due, initial.cache));
     } else {
       await refreshDueSubscriptions(env, due, initial.cache);
       catalog = await readSubscriptionCatalog(env, { includeCache: true });

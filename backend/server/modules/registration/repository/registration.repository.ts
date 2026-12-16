@@ -14,19 +14,18 @@ export async function insertRegistration(
     email: string;
     passwordHash: string;
     now: string;
-    registrationIp: string;
     registrationCode: string;
     deviceId: string;
     profile: ReturnType<typeof normalizeDeviceProfile>;
   },
   sessionInsert: PreparedStatement,
 ) {
-  const { uid, nickname, email, passwordHash, now, registrationIp, registrationCode, deviceId, profile } = input;
+  const { uid, nickname, email, passwordHash, now, registrationCode, deviceId, profile } = input;
   const statements = [
     db.prepare(
-      `INSERT INTO users_mb (uid, nickname, email, password_hash, identity_type, created_at, registration_ip)
-           SELECT ?, ?, ?, ?, 'human', ?, ?
-           WHERE EXISTS (SELECT 1 FROM registration_settings WHERE id = 1
+      `INSERT INTO users_mb (uid, nickname, email, password_hash, identity_type, created_at)
+           SELECT ?, ?, ?, ?, 'human', ?
+           WHERE EXISTS (SELECT 1 FROM app_settings_mb WHERE id = 1
              AND registration_enabled = 1 AND (require_admin_registration_code = 0 OR ? IS NOT NULL))
            AND (? IS NULL OR EXISTS (
              SELECT 1 FROM registration_codes_mb WHERE code = ? AND use_count < max_uses
@@ -35,7 +34,7 @@ export async function insertRegistration(
              SELECT 1 FROM user_devices_mb d JOIN device_bans_mb b ON b.device_row_id = d.id
              WHERE d.device_id = ? AND b.lifted_at IS NULL
            )`,
-    ).bind(uid, nickname, email, passwordHash, now, registrationIp,
+    ).bind(uid, nickname, email, passwordHash, Date.parse(now),
       registrationCode || null, registrationCode || null, registrationCode || null, deviceId),
   ];
   if (registrationCode) {
@@ -62,14 +61,7 @@ export async function insertRegistration(
              SELECT 1 FROM device_bans_mb b
              WHERE b.device_row_id = user_devices_mb.id AND b.lifted_at IS NULL
            )`,
-    ).bind(deviceId, profile.brand, profile.model, profile.androidVersion, profile.androidSdk, profile.appVersion, now, now, uid),
-    db.prepare(
-      `INSERT INTO device_account_links_mb (device_row_id, user_id, user_uid, first_bound_at, last_bound_at)
-           SELECT d.id, u.id, u.uid, ?, ? FROM user_devices_mb d
-           JOIN users_mb u ON u.uid = ? WHERE d.device_id = ? AND changes() > 0
-           ON CONFLICT(device_row_id, user_uid) DO UPDATE SET
-             user_id = excluded.user_id, last_bound_at = excluded.last_bound_at`,
-    ).bind(now, now, uid, deviceId),
+    ).bind(deviceId, profile.brand, profile.model, profile.androidVersion, profile.androidSdk, profile.appVersion, Date.parse(now), Date.parse(now), uid),
     sessionInsert,
   );
   const results = await db.batch<{ user_id: number }>(statements);

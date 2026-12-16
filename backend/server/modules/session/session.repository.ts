@@ -7,15 +7,15 @@ export interface SessionRow {
   id: string;
   user_id: number;
   device_row_id: number;
-  access_expires_at: string;
-  refresh_expires_at: string;
-  absolute_expires_at: string;
-  last_used_at: string;
-  revoked_at: string | null;
+  access_expires_at: number;
+  refresh_expires_at: number;
+  absolute_expires_at: number;
+  last_used_at: number;
+  revoked_at: number | null;
   uid: string;
   status: string;
   identity_type: "human" | "bot";
-  vip_expires_at: string | null;
+  vip_expires_at: number | null;
   device_id: string;
   app_version: string;
   device_banned: number;
@@ -28,7 +28,7 @@ export interface LoginDeviceChallengeRow {
   password_hash: string;
   created_at: string;
   expires_at: string;
-  used_at: string | null;
+  used_at: number | null;
   session_snapshot: string;
 }
 
@@ -51,8 +51,8 @@ export function insertLoginDeviceChallenge(
        SELECT json_group_array(json_object('deviceRowId', d.id, 'sessionId', s.id))
        FROM user_sessions_mb s JOIN user_devices_mb d ON d.id = s.device_row_id
        WHERE s.user_id = u.id AND s.revoked_at IS NULL
-         AND julianday(s.refresh_expires_at) > julianday(?)
-         AND julianday(s.absolute_expires_at) > julianday(?)
+         AND s.refresh_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
+         AND s.absolute_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
          AND NOT EXISTS (
            SELECT 1 FROM device_bans_mb b WHERE b.device_row_id = d.id AND b.lifted_at IS NULL
          )
@@ -64,7 +64,7 @@ export function insertLoginDeviceChallenge(
          WHERE d.device_id = ? AND b.lifted_at IS NULL
        )
      RETURNING challenge_hash`,
-  ).bind(hash, deviceId, passwordHash, createdAt, expiresAt, snapshotAt, snapshotAt,
+  ).bind(hash, deviceId, passwordHash, Date.parse(createdAt), Date.parse(expiresAt), snapshotAt, snapshotAt,
     userId, passwordHash, deviceId);
 }
 
@@ -75,12 +75,12 @@ export function invalidateLoginDeviceChallenge(
   deviceId: string,
   passwordHash: string,
   now: string,
-  usedAt: string,
+  consumptionId: string,
 ) {
   return db.prepare(
-    `UPDATE login_device_challenges_mb SET used_at = ?
+    `UPDATE login_device_challenges_mb SET used_at = ?, consumption_id = ?
      WHERE challenge_hash = ? AND user_id = ? AND device_id = ? AND password_hash = ?
-       AND used_at IS NULL AND julianday(expires_at) > julianday(?)
+       AND used_at IS NULL AND expires_at > ?
        AND EXISTS (
          SELECT 1 FROM users_mb u WHERE u.id = login_device_challenges_mb.user_id
            AND u.status = 'active' AND u.password_hash = login_device_challenges_mb.password_hash
@@ -90,12 +90,14 @@ export function invalidateLoginDeviceChallenge(
          WHERE d.device_id = login_device_challenges_mb.device_id AND b.lifted_at IS NULL
        )
      RETURNING challenge_hash`,
-  ).bind(usedAt, hash, userId, deviceId, passwordHash, now);
+  ).bind(Date.parse(now), consumptionId, hash, userId, deviceId, passwordHash, Date.parse(now));
 }
 
 export function findLoginDeviceChallenge(db: Database, hash: string) {
   return db.prepare(
-    `SELECT challenge_hash, user_id, device_id, password_hash, created_at, expires_at, used_at, session_snapshot
+    `SELECT challenge_hash, user_id, device_id, password_hash,
+       strftime('%Y-%m-%dT%H:%M:%fZ',created_at/1000.0,'unixepoch') AS created_at,
+       strftime('%Y-%m-%dT%H:%M:%fZ',expires_at/1000.0,'unixepoch') AS expires_at, used_at, session_snapshot
      FROM login_device_challenges_mb WHERE challenge_hash = ?`,
   ).bind(hash).first<LoginDeviceChallengeRow>();
 }
@@ -107,12 +109,11 @@ export function sessionInsert(db: Database, id: string, uid: string, deviceId: s
         created_at, access_expires_at, refresh_expires_at, absolute_expires_at, last_used_at)
      SELECT ?, u.id, d.id, ?, ?, ?, ?, ?, ?, ?
      FROM users_mb u JOIN user_devices_mb d ON d.device_id = ?
-     JOIN device_account_links_mb l ON l.device_row_id = d.id AND l.user_id = u.id
      WHERE u.uid = ? AND u.status = 'active' AND changes() > 0
        AND NOT EXISTS (SELECT 1 FROM device_bans_mb WHERE device_row_id = d.id AND lifted_at IS NULL)
      RETURNING user_id`,
-  ).bind(id, issue.accessHash, issue.refreshHash, now, issue.accessExpiresAt,
-    issue.tokens.refreshExpiresAt, issue.tokens.absoluteExpiresAt, now, deviceId, uid);
+  ).bind(id, issue.accessHash, issue.refreshHash, Date.parse(now), Date.parse(issue.accessExpiresAt),
+    Date.parse(issue.tokens.refreshExpiresAt), Date.parse(issue.tokens.absoluteExpiresAt), Date.parse(now), deviceId, uid);
 }
 
 export function findSession(db: Database, type: "access" | "refresh", hash: string) {
@@ -136,15 +137,15 @@ export async function rotateSession(db: Database, id: string, oldHash: string, n
     `UPDATE user_sessions_mb SET access_token_hash = ?, refresh_token_hash = ?, access_expires_at = ?,
        refresh_expires_at = ?, last_used_at = ?
      WHERE id = ? AND refresh_token_hash = ? AND revoked_at IS NULL
-       AND julianday(refresh_expires_at) > julianday(?)
-       AND julianday(absolute_expires_at) > julianday(?)
+       AND refresh_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
+       AND absolute_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
        AND EXISTS (SELECT 1 FROM users_mb u JOIN user_devices_mb d ON d.id = user_sessions_mb.device_row_id
                    WHERE u.id = user_sessions_mb.user_id
                      AND u.status = 'active'
                      AND NOT EXISTS (SELECT 1 FROM device_bans_mb WHERE device_row_id = d.id AND lifted_at IS NULL))
      RETURNING id`,
-  ).bind(issue.accessHash, issue.refreshHash, issue.accessExpiresAt, issue.tokens.refreshExpiresAt,
-    now, id, oldHash, now, now).first<string>("id");
+  ).bind(issue.accessHash, issue.refreshHash, Date.parse(issue.accessExpiresAt), Date.parse(issue.tokens.refreshExpiresAt),
+    Date.parse(now), id, oldHash, now, now).first<string>("id");
   return rotated !== null;
 }
 
@@ -156,13 +157,13 @@ export function findRefreshHistory(db: Database, hash: string) {
 export function revoke(db: Database, id: string, now: string, reason: string) {
   return db.prepare(
     "UPDATE user_sessions_mb SET revoked_at = ?, revoke_reason = ? WHERE id = ? AND revoked_at IS NULL",
-  ).bind(now, reason, id).run();
+  ).bind(Date.parse(now), reason, id).run();
 }
 
 export function touchLastUse(db: Database, id: string, now: string, oldest: string) {
   return db.prepare(
-    "UPDATE user_sessions_mb SET last_used_at = ? WHERE id = ? AND julianday(last_used_at) <= julianday(?) AND revoked_at IS NULL",
-  ).bind(now, id, oldest).run();
+    "UPDATE user_sessions_mb SET last_used_at = ? WHERE id = ? AND last_used_at <= ? AND revoked_at IS NULL",
+  ).bind(Date.parse(now), id, Date.parse(oldest)).run();
 }
 
 export async function recordRateLimit(db: Database, key: string, start: number, end: number, limit: number) {
@@ -175,11 +176,10 @@ export async function recordRateLimit(db: Database, key: string, start: number, 
 }
 
 export async function pruneSessions(db: Database, now: number) {
-  const timestamp = new Date(now).toISOString();
   await db.batch([
-    db.prepare("DELETE FROM user_sessions_mb WHERE julianday(absolute_expires_at) IS NULL OR julianday(absolute_expires_at) <= julianday(?) OR julianday(refresh_expires_at) IS NULL OR julianday(refresh_expires_at) <= julianday(?)")
-      .bind(timestamp, timestamp),
-    db.prepare("DELETE FROM login_device_challenges_mb WHERE julianday(expires_at) IS NULL OR julianday(expires_at) <= julianday(?)").bind(timestamp),
+    db.prepare("DELETE FROM user_sessions_mb WHERE absolute_expires_at <= ? OR refresh_expires_at <= ?")
+      .bind(now, now),
+    db.prepare("DELETE FROM login_device_challenges_mb WHERE expires_at <= ?").bind(now),
     db.prepare("DELETE FROM api_rate_limits_mb WHERE expires_at <= ?").bind(now),
   ]);
 }

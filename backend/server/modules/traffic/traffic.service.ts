@@ -1,6 +1,5 @@
 import type { Env } from "../../infrastructure/runtime/env.ts";
 import { usersDb } from "../../infrastructure/storage/user-schema.ts";
-import { beijingTimestamp } from "../../shared/time.ts";
 import { cleanText } from "../../shared/values.ts";
 import type { AuthContext } from "../session/index.ts";
 import { normalizeReportTimestamp, reportBytes } from "./traffic.domain.ts";
@@ -11,7 +10,7 @@ export async function reportTraffic(env: Env, auth: AuthContext, body: Record<st
   if (!sessionId) return { ok: false, error: "invalid_report" } as const;
 
   const now = new Date();
-  const endedAt = normalizeReportTimestamp(body && body.endedAt, beijingTimestamp(now));
+  const endedAt = normalizeReportTimestamp(body && body.endedAt, now.toISOString());
   const startedAt = normalizeReportTimestamp(body && body.startedAt, endedAt);
   if (
     !startedAt ||
@@ -28,7 +27,7 @@ export async function reportTraffic(env: Env, auth: AuthContext, body: Record<st
     groupName: cleanText(body.subscriptionGroupName).slice(0, 200),
     startedAt,
     endedAt,
-    reportedAt: beijingTimestamp(now),
+    reportedAt: now.toISOString(),
     uploadBytes: reportBytes(body.uploadBytes, body.uploadMb),
     downloadBytes: reportBytes(body.downloadBytes, body.downloadMb),
   });

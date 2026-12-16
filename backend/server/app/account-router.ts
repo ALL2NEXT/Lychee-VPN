@@ -4,7 +4,7 @@ import { json } from "../infrastructure/http/responses.ts";
 import { AUTH_ENTRY_LIMITS } from "../shared/client-api.ts";
 import { handleRegistration } from "../modules/registration/routes.ts";
 import {
-  handleAccountLogin, handleAccountLoginComplete, handleAccountDelete, handleAccountDevices,
+  handleAccountPassword, handleAccountLogin, handleAccountLoginComplete, handleAccountDelete, handleAccountDevices,
   handleAccountDeviceQuota, handleAccountDeviceRevoke, handleAccountDeviceRevokeOthers,
   handleAccountProfile, handleAccountSync,
 } from "../modules/account/routes.ts";
@@ -16,7 +16,7 @@ import { handleTrafficReport } from "../modules/traffic/routes.ts";
 export async function handleAccountEntry(path: string, request: Request, env: Env) {
   const limit = AUTH_ENTRY_LIMITS.get(path);
   if (request.method !== "POST" || !limit) return null;
-  const retryAfter = await rateLimitAuth(env, path, normalizeClientIp(request.headers.get("cf-connecting-ip")), limit);
+  const retryAfter = await rateLimitAuth(env, path, env.requestIp ?? normalizeClientIp(request.headers.get("cf-connecting-ip")), limit);
   if (retryAfter) {
     const response = json({ ok: false, error: "rate_limited" }, 429);
     response.headers.set("Retry-After", String(retryAfter));
@@ -33,6 +33,10 @@ export async function handleAccount(path: string, request: Request, env: Env, au
   if (path === "/api/account/logout" && request.method === "POST") return handleSessionLogout(env, auth);
   if (path === "/api/account/activate-vip" && request.method === "POST") {
     return handleMembershipActivation(request, env, auth);
+  }
+  if (path === "/api/account/password" && request.method === "POST") {
+    if (await rateLimitAuth(env,path,auth.uid,5)) return json({error:"rate_limited"},429);
+    return handleAccountPassword(request, env, auth);
   }
   if (path === "/api/account/delete" && request.method === "POST") {
     return handleAccountDelete(request, env, auth);

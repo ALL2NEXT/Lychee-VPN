@@ -75,7 +75,7 @@ test("旧分组权限在移除账户类型字段前后保持一致", async (t) =
   assert.equal(columns.some((column) => column.name === "allowed_account_types_json"), false);
 
   for (const name of migrations.slice(accountTypeRemoval + 1)) await apply(name);
-  const inline = (await db.prepare("SELECT id, content FROM subscription_sources WHERE source_type = 'content'").all()).results;
+  const inline = (await db.prepare("SELECT id, content FROM migration_subscription_content WHERE content <> ''").all()).results;
   for (const row of inline) await db.batch(replaceSubscriptionBody(db, row.id, await prepareSubscriptionBody(row.content)));
   const after = await state();
   assert.deepEqual(after.subscriptionGroups.map((group) => group.enabled), [true, false, false, false]);

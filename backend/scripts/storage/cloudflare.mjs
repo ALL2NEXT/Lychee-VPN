@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import ts from "typescript";
 
-const databaseNames = { USERS_DB: "users", SUBSCRIPTIONS_DB: "subscriptions", LOGS_DB: "logs" };
+const databaseNames = { USERS_DB: "users", SUBSCRIPTIONS_DB: "subscriptions", ACTIVITY_DB: "logs" };
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 
 export function cloudflareStorage(configPath, namespace) {
@@ -14,7 +14,7 @@ export function cloudflareStorage(configPath, namespace) {
   const account = config?.account_id;
   const token = process.env.CLOUDFLARE_API_TOKEN;
   if (!/^[\da-f]{32}$/i.test(account) || !token) throw new Error("cloudflare_account_or_token_missing");
-  if (!/^[\da-f]{32}$/i.test(namespace)) throw new Error("valid_legacy_namespace_id_required");
+  if (namespace && !/^[\da-f]{32}$/i.test(namespace)) throw new Error("valid_legacy_namespace_id_required");
   const ids = Object.fromEntries(Object.keys(databaseNames).map((binding) => {
     const id = config.d1_databases?.find((item) => item.binding === binding)?.database_id;
     if (!uuid.test(id)) throw new Error(`real_d1_id_required:${binding}`);
@@ -63,12 +63,13 @@ export function cloudflareStorage(configPath, namespace) {
         }
         names.push(name + ".sql", name + ".sqlite");
       }
+      if (!namespace) return names;
       const entries = await exportNamespace(apiFetch, namespace);
       writeFileSync(join(directory, "legacy-config.json"), JSON.stringify(entries), { mode: 0o600, flag: "wx" });
       return [...names, "legacy-config.json"];
     },
     migrateSchemas() {
-      for (const binding of ["SUBSCRIPTIONS_DB", "LOGS_DB"]) {
+      for (const binding of ["SUBSCRIPTIONS_DB", "ACTIVITY_DB"]) {
         wrangler(["d1", "migrations", "apply", binding, "--remote"]);
       }
     },

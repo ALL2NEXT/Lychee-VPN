@@ -1,3 +1,4 @@
+import { isoTime } from "../../../shared/time.ts";
 import type { Database, DatabaseResult } from "../../../infrastructure/storage/contracts.ts";
 import { normalizeStoredUid } from "../../../shared/identifiers.ts";
 import { cleanText } from "../../../shared/values.ts";
@@ -24,7 +25,7 @@ export async function readSecurityAccounts(db: Database) {
              THEN l.device_row_id END)
              AS banned_device_count
          FROM users_mb u
-         LEFT JOIN device_account_links_mb l ON l.user_id = u.id
+         LEFT JOIN device_history l ON l.user_id = u.id
          LEFT JOIN device_bans_mb b
            ON b.device_row_id = l.device_row_id
           AND b.lifted_at IS NULL
@@ -47,14 +48,14 @@ export async function readSecurityAccounts(db: Database) {
            EXISTS (
              SELECT 1 FROM user_sessions_mb s
              WHERE s.device_row_id = d.id AND s.user_id = l.user_id AND s.revoked_at IS NULL
-               AND julianday(s.refresh_expires_at) > julianday('now')
-               AND julianday(s.absolute_expires_at) > julianday('now')
+               AND s.refresh_expires_at > CAST(ROUND((julianday('now')-2440587.5)*86400000) AS INTEGER)
+               AND s.absolute_expires_at > CAST(ROUND((julianday('now')-2440587.5)*86400000) AS INTEGER)
            ) AS is_current,
            EXISTS (
              SELECT 1 FROM device_bans_mb b
              WHERE b.device_row_id = d.id AND b.lifted_at IS NULL
            ) AS blocked
-         FROM device_account_links_mb l
+         FROM device_history l
          JOIN user_devices_mb d ON d.id = l.device_row_id
          WHERE l.user_id IS NOT NULL
          ORDER BY l.last_bound_at DESC, d.id DESC`,
@@ -77,7 +78,7 @@ export async function readSecurityAccounts(db: Database) {
       blocked: Number(row.blocked) === 1,
       firstBoundAt: cleanText(row.first_bound_at),
       lastBoundAt: cleanText(row.last_bound_at),
-      lastSeenAt: cleanText(row.last_seen_at),
+      lastSeenAt: isoTime(row.last_seen_at),
     });
     devicesByUser.set(userId, devices);
   }
@@ -88,7 +89,7 @@ export async function readSecurityAccounts(db: Database) {
       nickname: user.nickname,
       email: user.email,
       accountType: user.accountType,
-      createdAt: cleanText(row.created_at),
+      createdAt: isoTime(row.created_at),
       historicalDeviceCount: Number(row.historical_device_count) || 0,
       bannedDeviceCount: Number(row.banned_device_count) || 0,
       devices: devicesByUser.get(Number(row.id)) || [],
@@ -107,13 +108,7 @@ const CLIENT_REPORT_FILTER = `
   ))
   AND (? = '' OR instr(lower(r.device_id), lower(?)) > 0
     OR EXISTS (
-      SELECT 1 FROM client_security_reports_mb rq
-      JOIN users_mb qu ON qu.uid = rq.user_uid
-       WHERE rq.device_id = r.device_id
-         AND instr(lower(qu.uid), lower(?)) > 0
-    )
-    OR EXISTS (
-      SELECT 1 FROM device_account_links_mb ql
+      SELECT 1 FROM device_history ql
       JOIN user_devices_mb qd ON qd.id = ql.device_row_id
        WHERE qd.device_id = r.device_id
          AND instr(lower(ql.user_uid), lower(?)) > 0
@@ -123,7 +118,7 @@ function clientReportFilterBindings(filters: ClientReportFilters) {
   return [
     filters.status, filters.status,
     filters.findingCode, filters.findingCode,
-    filters.q, filters.q, filters.q, filters.q,
+    filters.q, filters.q, filters.q,
   ];
 }
 
@@ -162,10 +157,10 @@ export async function readClientReports(db: Database, filters: ClientReportFilte
          (SELECT rs.last_reported_at
             FROM client_security_reports_mb rs
            WHERE rs.device_id = f.device_id
-           ORDER BY julianday(rs.last_reported_at) DESC, rs.id DESC LIMIT 1) AS latest_reported_at
+           ORDER BY rs.last_reported_at DESC, rs.id DESC LIMIT 1) AS latest_reported_at
        FROM filtered_devices f
        LEFT JOIN user_devices_mb d ON d.device_id = f.device_id
-       ORDER BY julianday(latest_reported_at) DESC, f.device_id DESC
+       ORDER BY latest_reported_at DESC, f.device_id DESC
        LIMIT ? OFFSET ?`,
     ).bind(...filterBindings, filters.limit, filters.offset),
   ]);
@@ -178,10 +173,10 @@ export async function readClientReports(db: Database, filters: ClientReportFilte
     android_sdk: number | null;
     app_version: string | null;
     last_security_status: string | null;
-    last_security_check_at: string | null;
+    last_security_check_at: number | null;
     blocked: number;
     total_report_count: number;
-    latest_reported_at: string | null;
+    latest_reported_at: number | null;
   }>).results;
   const deviceIds = deviceRows.map((row) => row.device_id);
   if (deviceIds.length === 0) return { devices: [], totalCount };
@@ -189,47 +184,35 @@ export async function readClientReports(db: Database, filters: ClientReportFilte
   const packedDeviceIds = JSON.stringify(deviceIds);
   const detailResults = await db.batch([
     db.prepare(
-      `SELECT device_id, id, user_uid, finding_code, report_count, status,
+      `SELECT device_id, id, finding_code, report_count, status,
               first_reported_at, last_reported_at, reviewed_at
          FROM client_security_reports_mb
         WHERE device_id IN (SELECT value FROM json_each(?))
-        ORDER BY device_id, julianday(last_reported_at) DESC, id DESC`,
+        ORDER BY device_id, last_reported_at DESC, id DESC`,
     ).bind(packedDeviceIds),
     db.prepare(
-      `SELECT device_id, uid, nickname, status, MAX(is_report_user) AS is_report_user
-         FROM (
-           SELECT r.device_id, u.uid, u.nickname, u.status, 1 AS is_report_user
-             FROM client_security_reports_mb r
-             JOIN users_mb u ON u.uid = r.user_uid
-            WHERE r.device_id IN (SELECT value FROM json_each(?))
-           UNION ALL
-           SELECT d.device_id, u.uid, u.nickname, u.status, 0 AS is_report_user
-             FROM device_account_links_mb l
-             JOIN user_devices_mb d ON d.id = l.device_row_id
-             JOIN users_mb u ON u.uid = l.user_uid
-            WHERE d.device_id IN (SELECT value FROM json_each(?))
-         ) identities
-        GROUP BY device_id, uid
-        ORDER BY device_id, is_report_user DESC, uid`,
-    ).bind(packedDeviceIds, packedDeviceIds),
+      `SELECT d.device_id, u.uid, u.nickname, u.status
+         FROM device_history l JOIN user_devices_mb d ON d.id=l.device_row_id
+         JOIN users_mb u ON u.id=l.user_id
+        WHERE d.device_id IN (SELECT value FROM json_each(?))
+        ORDER BY d.device_id, u.uid`,
+    ).bind(packedDeviceIds),
   ]);
   const findingRows = (detailResults[0] as DatabaseResult<{
     device_id: string;
     id: number;
-    user_uid: string | null;
     finding_code: string;
     report_count: number;
     status: string;
-    first_reported_at: string;
-    last_reported_at: string;
-    reviewed_at: string | null;
+    first_reported_at: number;
+    last_reported_at: number;
+    reviewed_at: number | null;
   }>).results;
   const accountRows = (detailResults[1] as DatabaseResult<{
     device_id: string;
     uid: string;
     nickname: string;
     status: string;
-    is_report_user: number;
   }>).results;
   const findingsByDevice = new Map<string, typeof findingRows>();
   for (const row of findingRows) {
@@ -248,11 +231,7 @@ export async function readClientReports(db: Database, filters: ClientReportFilte
     totalCount,
     devices: deviceRows.map((row) => {
       const findings = findingsByDevice.get(row.device_id) || [];
-      const reportUserUids = Array.from(new Set(findings
-        .map((finding) => normalizeStoredUid(finding.user_uid) || "")
-        .filter(Boolean)));
       const accounts = accountsByDevice.get(row.device_id) || [];
-      const latestFinding = findings.find((finding) => finding.user_uid) || null;
       return {
         deviceId: normalizeDeviceId(row.device_id),
         brand: cleanText(row.brand),
@@ -263,41 +242,36 @@ export async function readClientReports(db: Database, filters: ClientReportFilte
         lastSecurityStatus: row.last_security_status === "clean" || row.last_security_status === "flagged"
           ? row.last_security_status
           : "unknown",
-        lastSecurityCheckAt: cleanText(row.last_security_check_at),
+        lastSecurityCheckAt: isoTime(row.last_security_check_at),
         blocked: Number(row.blocked) === 1,
-        userUid: normalizeStoredUid(latestFinding?.user_uid) || null,
-        reportUserUids,
         accounts: accounts.map((account) => ({
           uid: normalizeStoredUid(account.uid),
           nickname: cleanText(account.nickname),
           status: cleanText(account.status),
-          reported: Number(account.is_report_user) === 1,
         })),
         findings: findings.map((finding) => ({
           reportId: Number(finding.id),
-          userUid: normalizeStoredUid(finding.user_uid) || null,
           findingCode: cleanText(finding.finding_code),
           reportCount: Number(finding.report_count) || 0,
           status: cleanText(finding.status),
-          firstReportedAt: cleanText(finding.first_reported_at),
-          lastReportedAt: cleanText(finding.last_reported_at),
-          reviewedAt: cleanText(finding.reviewed_at),
+          firstReportedAt: finding.first_reported_at == null ? "" : new Date(finding.first_reported_at).toISOString(),
+          lastReportedAt: finding.last_reported_at == null ? "" : new Date(finding.last_reported_at).toISOString(),
+          reviewedAt: finding.reviewed_at == null ? "" : new Date(finding.reviewed_at).toISOString(),
         })),
         totalReportCount: Number(row.total_report_count) || 0,
-        latestReportedAt: cleanText(row.latest_reported_at),
+        latestReportedAt: row.latest_reported_at == null ? "" : new Date(row.latest_reported_at).toISOString(),
       };
     }),
   };
 }
 
-function clientReportUpsert(db: Database, userUid: string, deviceId: string, code: string, reportedAt: string) {
+function clientReportUpsert(db: Database, deviceId: string, code: string, reportedAt: string) {
   return db.prepare(
     `INSERT INTO client_security_reports_mb (
-           device_id, user_uid, finding_code, first_reported_at, last_reported_at, report_count, status
-         ) VALUES (?, ?, ?, ?, ?, 1, 'pending')
+           device_id, finding_code, first_reported_at, last_reported_at, report_count, status
+         ) VALUES (?, ?, ?, ?, 1, 'pending')
          ON CONFLICT(device_id, finding_code) DO UPDATE SET
-           user_uid = excluded.user_uid,
-           last_reported_at = excluded.last_reported_at,
+           last_reported_at = MAX(last_reported_at, excluded.last_reported_at),
            report_count = MIN(client_security_reports_mb.report_count + 1, 1000000000),
            status = CASE
              WHEN client_security_reports_mb.status IN ('banned', 'dismissed')
@@ -308,13 +282,12 @@ function clientReportUpsert(db: Database, userUid: string, deviceId: string, cod
              WHEN client_security_reports_mb.status IN ('banned', 'dismissed')
                THEN client_security_reports_mb.reviewed_at
              ELSE NULL
-           END`,
-  ).bind(deviceId, userUid, code, reportedAt, reportedAt);
+           END RETURNING id`,
+  ).bind(deviceId, code, Date.parse(reportedAt), Date.parse(reportedAt));
 }
 
 export async function recordOfficialSecurityAssessment(
   db: Database,
-  userUid: string,
   deviceId: string,
   assessment: { status: "clean" | "flagged"; codes: string[] },
   checkedAt: string,
@@ -323,21 +296,22 @@ export async function recordOfficialSecurityAssessment(
     `UPDATE user_devices_mb
         SET last_security_status = ?, last_security_check_at = ?
       WHERE device_id = ?`,
-  ).bind(assessment.status, checkedAt, deviceId)];
+  ).bind(assessment.status, Date.parse(checkedAt), deviceId)];
   if (assessment.status === "flagged") {
-    statements.push(...assessment.codes.map((code) => clientReportUpsert(db, userUid, deviceId, code, checkedAt)));
+    statements.push(...assessment.codes.map((code) => clientReportUpsert(db, deviceId, code, checkedAt)));
   }
-  await db.batch(statements);
+  const rows = await db.batch<{id:number}>(statements);
+  return rows.slice(1).map(row => row.results[0].id).sort((a,b) => a-b);
 }
 
 export async function readSubscriptionSecurityPolicy(db: Database): Promise<SecurityPolicySettings> {
   const row = await db.prepare(
-    `SELECT subscription_security_mode, updated_at
-       FROM security_policy_settings_mb WHERE id = 1`,
-  ).first<{ subscription_security_mode: string; updated_at: string }>();
+    `SELECT subscription_security_mode, security_updated_at AS updated_at
+       FROM app_settings_mb WHERE id = 1`,
+  ).first<{ subscription_security_mode: string; updated_at: number }>();
   return {
     subscriptionSecurityMode: row?.subscription_security_mode === "require_clean" ? "require_clean" : "record_only",
-    updatedAt: cleanText(row?.updated_at),
+    updatedAt: row?.updated_at ? isoTime(row.updated_at) : "",
   };
 }
 
@@ -347,12 +321,12 @@ export async function writeSubscriptionSecurityPolicy(
   updatedAt: string,
 ) {
   await db.prepare(
-    `INSERT INTO security_policy_settings_mb (id, subscription_security_mode, updated_at)
+    `INSERT INTO app_settings_mb (id, subscription_security_mode, security_updated_at)
        VALUES (1, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          subscription_security_mode = excluded.subscription_security_mode,
-         updated_at = excluded.updated_at`,
-  ).bind(mode, updatedAt).run();
+         security_updated_at = excluded.security_updated_at`,
+  ).bind(mode, Date.parse(updatedAt)).run();
   return { subscriptionSecurityMode: mode, updatedAt } satisfies SecurityPolicySettings;
 }
 
@@ -417,7 +391,7 @@ export async function dismissReport(db: Database, reportId: number, reviewedAt: 
   const result = await db.prepare(
     "UPDATE client_security_reports_mb SET status = 'dismissed', reviewed_at = ? " +
       "WHERE id = ? AND status = 'pending'",
-  ).bind(reviewedAt, reportId).run();
+  ).bind(Date.parse(reviewedAt), reportId).run();
   return Number(result.meta && result.meta.changes || 0);
 }
 
@@ -440,7 +414,7 @@ export async function reviewDeviceClientReports(
       db.prepare(
         "UPDATE client_security_reports_mb SET status = 'banned', reviewed_at = ? " +
           "WHERE device_id = ? AND status = 'pending'",
-      ).bind(reviewedAt, deviceId),
+      ).bind(Date.parse(reviewedAt), deviceId),
     ]);
     return {
       changedBanCount: Number(results[0].meta && results[0].meta.changes || 0),
@@ -452,7 +426,7 @@ export async function reviewDeviceClientReports(
     const result = await db.prepare(
       "UPDATE client_security_reports_mb SET status = 'dismissed', reviewed_at = ? " +
         "WHERE device_id = ? AND status = 'pending'",
-    ).bind(reviewedAt, deviceId).run();
+    ).bind(Date.parse(reviewedAt), deviceId).run();
     return { changedBanCount: 0, changedReportCount: Number(result.meta && result.meta.changes || 0) };
   }
 
@@ -462,7 +436,7 @@ export async function reviewDeviceClientReports(
     db.prepare(
       "UPDATE client_security_reports_mb SET status = 'dismissed', reviewed_at = ? " +
         "WHERE device_id = ? AND status = 'banned'",
-    ).bind(reviewedAt, deviceId),
+    ).bind(Date.parse(reviewedAt), deviceId),
   ]);
   return {
     changedBanCount: Number(results[0].meta && results[0].meta.changes || 0),
