@@ -45,7 +45,8 @@ internal class ConnectionController(
     nodes: NodeSelection,
     bandwidthDuration: StateFlow<Long>,
     bandwidthUrl: StateFlow<String>,
-    ipAddressTestSettings: StateFlow<IpAddressTestSettings>
+    ipAddressTestSettings: StateFlow<IpAddressTestSettings>,
+    autoExitTest: () -> Boolean
 ) : ConnectionActions {
     private val tag = "ConnectionController"
     private val preferences = ConnectionPreferences(context)
@@ -88,22 +89,27 @@ internal class ConnectionController(
     )
     override val failoverRuntimeStatus = ServiceManager.failoverStatus
 
-    private val entryRefresh = MutableStateFlow(0L)
-    override fun refreshEntry() { entryRefresh.value++ }
+    private val entryRefresh = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    override fun refreshEntry() { entryRefresh.trySend(Unit) }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    override val entryDetection = combine(
-        nodes.currentNode.map { it?.server.orEmpty() }.distinctUntilChanged(),
-        ipAddressTestSettings, ServiceManager.networkRevision, entryRefresh
-    ) { server, settings, _, _ -> server to settings }.transformLatest { (server, settings) ->
-        if (server.isNotBlank()) emit(IpAddressSnapshot(IpAddressDetectionStatus.CHECKING))
+    override val entryDetection = nodes.currentNode.map { it?.server.orEmpty() }.distinctUntilChanged()
+        .flatMapLatest { server ->
+            entryRefresh.receiveAsFlow().map { server }.onStart { emit("") }
+        }.transformLatest { server ->
+        if (server.isBlank()) {
+            emit(IpAddressSnapshot())
+            return@transformLatest
+        }
+        val settings = ipAddressTestSettings.value
+        emit(IpAddressSnapshot(IpAddressDetectionStatus.CHECKING))
         emit(EntryDetector.detect(server, settings) { host ->
             val network = BoxVpnService.activePhysicalNetwork() ?: NetworkUtils.physicalNetwork(context)
             checkNotNull(network).getAllByName(host)
         })
     }
 
-    private val ipDetection = ConnectionIpDetection(context, scope, ipAddressTestSettings)
+    private val ipDetection = ConnectionIpDetection(context, scope, ipAddressTestSettings, autoExitTest)
     override val ipAddressDetectionState = ipDetection.state
     private val requests = ConnectionRequests(
         scope, lifecycle, nodes,

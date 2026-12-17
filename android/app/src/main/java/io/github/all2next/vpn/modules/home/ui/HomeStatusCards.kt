@@ -4,6 +4,8 @@ import io.github.all2next.vpn.modules.node.api.ui.unlockTestIconResource
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -57,6 +59,7 @@ internal fun HomeTestsCard(
     running: Boolean,
     autoSelecting: Boolean
 ) {
+    val options by viewModel.homeModuleSettings.collectAsStateWithLifecycle()
     val node by viewModel.homeTestNode.collectAsStateWithLifecycle()
     val isTesting by viewModel.isTesting.collectAsStateWithLifecycle()
     val ipTestState by viewModel.unlockTestState.collectAsStateWithLifecycle()
@@ -93,6 +96,8 @@ internal fun HomeTestsCard(
     if (linkStages.isNotEmpty()) {
         QualityPanel(
             title = "链路质量",
+            autoTest = options.autoLinkTest,
+            onAutoTest = { viewModel.setAutoTest(link = true, enabled = it) },
             enabled = canStart,
             onStart = { viewModel.startCurrentNodeDataTest(linkStages) },
             onStop = if (canStop && !stopInIpPanel) viewModel::stopCurrentTest else null
@@ -134,11 +139,13 @@ internal fun HomeTestsCard(
         }
         QualityPanel(
             title = "IP 质量",
+            autoTest = options.autoIpTest,
+            onAutoTest = { viewModel.setAutoTest(link = false, enabled = it) },
             enabled = canStart,
             onStart = { viewModel.startCurrentNodeDataTest(ipStages, includeExit = showExit, includeEntry = showEntry) },
-            onStop = if (canStop && stopInIpPanel) viewModel::stopCurrentTest else null,
-            headerAction = { if (!showExit) unlockAction() }
+            onStop = if (canStop && stopInIpPanel) viewModel::stopCurrentTest else null
         ) {
+            if (!showExit) Row(Modifier.padding(horizontal = 14.dp)) { unlockAction() }
             if (showExit || showEntry) {
                 val entry by viewModel.entrySnapshot.collectAsStateWithLifecycle()
                 val state by viewModel.ipAddressDetectionState.collectAsStateWithLifecycle()
@@ -178,10 +185,11 @@ internal fun HomeTestsCard(
 @Composable
 private fun QualityPanel(
     title: String,
+    autoTest: Boolean,
+    onAutoTest: (Boolean) -> Unit,
     enabled: Boolean,
     onStart: () -> Unit,
     onStop: (() -> Unit)?,
-    headerAction: @Composable () -> Unit = {},
     content: @Composable () -> Unit
 ) {
     Surface(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
@@ -191,7 +199,12 @@ private fun QualityPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                headerAction()
+                Text("自动测试", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 6.dp))
+                Switch(
+                    checked = autoTest,
+                    onCheckedChange = onAutoTest,
+                    modifier = Modifier.semantics { contentDescription = "$title，自动测试" }
+                )
                 if (onStop != null) {
                     TextButton(onClick = onStop) { Text("停止检测") }
                 } else IconButton(onClick = onStart, enabled = enabled) {

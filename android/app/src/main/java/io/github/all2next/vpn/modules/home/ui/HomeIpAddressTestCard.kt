@@ -52,7 +52,7 @@ internal fun HomeAddressRows(
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         if (state != null) AddressRow("原始", state.before, settings, metadata)
-        if (entry != null) AddressRow("入口", entry, settings, metadata, isEntry = true)
+        if (entry != null) AddressRow("入口", entry, settings, metadata)
         if (state != null) {
             AddressRow("出口", state.after, settings, metadata, disconnected = !connected,
                 isExit = true, trailingAction = exitAction)
@@ -67,7 +67,6 @@ private fun AddressRow(
     settings: IpAddressTestSettings,
     metadata: Map<String, IpMetadata>,
     disconnected: Boolean = false,
-    isEntry: Boolean = false,
     isExit: Boolean = false,
     trailingAction: @Composable () -> Unit = {}
 ) {
@@ -83,7 +82,7 @@ private fun AddressRow(
     val status = when {
         disconnected -> "未连接"
         snapshot.status == IpAddressDetectionStatus.CHECKING -> "检测中"
-        snapshot.status == IpAddressDetectionStatus.NOT_CHECKED -> if (isEntry) "未选择线路" else "未检测"
+        snapshot.status == IpAddressDetectionStatus.NOT_CHECKED -> "未检测"
         snapshot.status == IpAddressDetectionStatus.TIMED_OUT -> "检测超时"
         result == null -> "检测失败"
         else -> "检测完成"

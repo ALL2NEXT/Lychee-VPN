@@ -28,6 +28,10 @@ internal class HomeDisplaySettings(private val scope: CoroutineScope, context: C
         }
     }
 
+    fun setAutoTest(link: Boolean, enabled: Boolean) {
+        scope.launch { preferences.setAutoTest(link, enabled) }
+    }
+
     fun setHomeModuleSettings(settings: HomeModuleSettings) {
         scope.launch {
             preferences.setHomeModuleSettings(settings)

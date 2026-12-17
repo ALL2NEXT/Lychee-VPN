@@ -25,13 +25,17 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import io.github.all2next.vpn.shared.model.VpnState
 
 internal class HomeViewModel(
     private val connection: ConnectionActions,
     private val nodes: NodeGroups,
     private val tests: NodeTests,
     subscriptions: SubscriptionSources,
-    homeSettings: HomeDisplaySettings,
+    private val homeSettings: HomeDisplaySettings,
     val skinSettings: StateFlow<SkinSettings>,
     private val ipLocationLookup: IpLocationLookup
 ) : ViewModel() {
@@ -58,7 +62,7 @@ internal class HomeViewModel(
     val isNetworkTesting = combine(isTesting, isHysteriaBandwidthAdapting, unlockTestState) {
         testing, adapting, unlock ->
         testing || adapting || unlock.isRunning
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), false)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val ipAddressTestSettings = homeSettings.ipAddressTestSettings
     val homeModuleSettings = homeSettings.homeModuleSettings
 
@@ -69,8 +73,31 @@ internal class HomeViewModel(
 
     init {
         viewModelScope.launch {
+            vpnState.drop(1).collectLatest { state ->
+                if (state == VpnState.CONNECTED) runConnectedTests()
+            }
+        }
+        viewModelScope.launch {
             collectHomeMetadata(ipAddressDetectionState, entrySnapshot, ipLocationLookup, _ipMetadata)
         }
+    }
+
+    fun setAutoTest(link: Boolean, enabled: Boolean) = homeSettings.setAutoTest(link, enabled)
+
+    private suspend fun runConnectedTests() {
+        val options = homeModuleSettings.value
+        if (options.autoIpTest) {
+            if (options.showEntryTest) connection.refreshEntry()
+            val ip = ipAddressTestSettings.value
+            if (options.showIpAddressTest && (ip.ipv4Enabled || ip.ipv6Enabled)) connection.refreshExit()
+        }
+        val stages = options.automaticStages(
+            skinSettings.value.homeTestDisplayStages,
+            hasUnlockServices = tests.speedTestSettings.value.unlockTestIds.isNotEmpty()
+        )
+        if (stages.isEmpty()) return
+        combine(isNetworkTesting, isAutoSelecting) { busy, selecting -> busy || selecting }.first { !it }
+        if (vpnState.value == VpnState.CONNECTED) tests.startCurrentNodeDataTest(stages)
     }
 
     fun setProxyMode(mode: ProxyMode) = connection.setProxyMode(mode)

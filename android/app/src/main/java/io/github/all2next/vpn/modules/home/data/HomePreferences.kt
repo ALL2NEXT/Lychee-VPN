@@ -41,9 +41,21 @@ internal class HomePreferences(
         }
     }
 
+    suspend fun setAutoTest(link: Boolean, enabled: Boolean) {
+        store.edit { preferences ->
+            val current = decodeHomeModuleSettings(preferences)
+            preferences[HOME_MODULE_SETTINGS_JSON] = encodeHomeModuleSettings(
+                if (link) current.copy(autoLinkTest = enabled) else current.copy(autoIpTest = enabled)
+            )
+        }
+    }
+
     suspend fun setHomeModuleSettings(settings: HomeModuleSettings) {
         store.edit { preferences ->
-            preferences[HOME_MODULE_SETTINGS_JSON] = encodeHomeModuleSettings(settings)
+            val current = decodeHomeModuleSettings(preferences)
+            preferences[HOME_MODULE_SETTINGS_JSON] = encodeHomeModuleSettings(
+                settings.copy(autoLinkTest = current.autoLinkTest, autoIpTest = current.autoIpTest)
+            )
             preferences.remove(LEGACY_MANUAL_IP_ADDRESS_TEST_PANEL_ENABLED)
         }
     }
@@ -99,6 +111,8 @@ internal class HomePreferences(
             JSONObject(preferences[HOME_MODULE_SETTINGS_JSON].orEmpty())
         }.getOrNull() ?: return defaults
         return HomeModuleSettings(
+            autoLinkTest = json.optBoolean("autoLinkTest", defaults.autoLinkTest),
+            autoIpTest = json.optBoolean("autoIpTest", defaults.autoIpTest),
             showEntryTest = json.optBoolean("showEntryTest", defaults.showEntryTest),
             showIpAddressTest = json.optBoolean("showIpAddressTest", defaults.showIpAddressTest),
         )
@@ -106,6 +120,8 @@ internal class HomePreferences(
 
     private fun encodeHomeModuleSettings(settings: HomeModuleSettings): String =
         JSONObject().apply {
+            put("autoLinkTest", settings.autoLinkTest)
+            put("autoIpTest", settings.autoIpTest)
             put("showEntryTest", settings.showEntryTest)
             put("showIpAddressTest", settings.showIpAddressTest)
         }.toString()

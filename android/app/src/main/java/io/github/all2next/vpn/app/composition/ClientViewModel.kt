@@ -61,7 +61,8 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
     val homeSettings = HomeDisplaySettings(viewModelScope, application)
     private val connectionControl = ConnectionController(
         application, viewModelScope, nodes, bandwidthDuration, bandwidthUrl,
-        homeSettings.ipAddressTestSettings
+        homeSettings.ipAddressTestSettings,
+        autoExitTest = { homeSettings.homeModuleSettings.value.run { autoIpTest && showIpAddressTest } }
     )
     val connection: ConnectionActions = connectionControl
     val nodeTests: NodeTests = NodeTesting(

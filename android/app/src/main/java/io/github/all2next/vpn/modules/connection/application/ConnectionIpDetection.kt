@@ -37,7 +37,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal class ConnectionIpDetection(
     context: Context,
     private val scope: CoroutineScope,
-    private val settings: StateFlow<IpAddressTestSettings>
+    private val settings: StateFlow<IpAddressTestSettings>,
+    private val autoExitTest: () -> Boolean
 ) {
     private data class PhysicalLink(val network: Network, val properties: LinkProperties?, val validated: Boolean)
 
@@ -71,8 +72,7 @@ internal class ConnectionIpDetection(
                 ServiceManager.networkRevision
             ) { state, _, _, _ -> state }.collect { state ->
                 refreshBeforeConnection()
-                if (state == VpnState.CONNECTED) startAfterDetection()
-                else {
+                if (state != VpnState.CONNECTED) {
                     afterJob?.cancel()
                     after.value = IpAddressSnapshot()
                 }
@@ -85,18 +85,20 @@ internal class ConnectionIpDetection(
             if (afterJob?.isActive != true) startAfterDetection()
         } else if (canProbeDirectly()) {
             if (before.snapshot.value.status != IpAddressDetectionStatus.CHECKING) before.clear()
-            refreshBeforeConnection()
+            refreshBeforeConnection(manual = true)
         }
     }
 
-    fun refreshBeforeConnection() {
+    fun refreshBeforeConnection(manual: Boolean = false) {
         val config = settings.value.normalized()
         before.invalidateIfChanged(config)
+        if (!manual) return
         val link = physicalLink(connectivity.activeNetwork) ?: return
         if (canProbeDirectly()) before.refresh(link, config)
     }
 
     suspend fun awaitBeforeConnection() {
+        if (!autoExitTest()) return
         val link = physicalLink(connectivity.activeNetwork) ?: return
         if (canProbeDirectly()) before.await(link, settings.value.normalized())
     }
