@@ -1,37 +1,30 @@
 package io.github.all2next.vpn.modules.node.testing.ui
 
 import kotlinx.coroutines.flow.StateFlow
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.automirrored.outlined.Login
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.runtime.key
+import io.github.all2next.vpn.shared.ui.components.SettingsListRow
+import io.github.all2next.vpn.shared.ui.components.SettingsListSectionHeader
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,14 +37,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -74,25 +65,7 @@ fun SpeedTestSettingsScreen(
 ) {
     val settings by settingsFlow.collectAsStateWithLifecycle()
     val ipSettings by ipAddressSettingsFlow.collectAsStateWithLifecycle()
-    var editingRules by rememberSaveable { mutableStateOf(false) }
-    BackHandler(enabled = editingRules) { editingRules = false }
-    AppScreenScaffold(
-        title = if (editingRules) "自动优选规则" else "节点测试",
-        onBack = { if (editingRules) editingRules = false else onBack() },
-        contentPadding = PaddingValues(0.dp)
-    ) {
-        if (editingRules) {
-            AutoSelectionRules(settings, onSettingsChanged)
-        } else {
-            SpeedTestSettingsPage(
-                settings = settings,
-                ipAddressTestSettings = ipSettings,
-                onIpAddressTestSettingsChange = onIpAddressSettingsChanged,
-                onEditRules = { editingRules = true },
-                onSave = onSettingsChanged
-            )
-        }
-    }
+    SpeedTestSettingsPage(settings, ipSettings, onIpAddressSettingsChanged, onSettingsChanged, onBack)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -101,12 +74,12 @@ private fun SpeedTestSettingsPage(
     settings: SpeedTestSettings,
     ipAddressTestSettings: IpAddressTestSettings,
     onIpAddressTestSettingsChange: (IpAddressTestSettings) -> Unit,
-    onEditRules: () -> Unit,
-    onSave: (SpeedTestSettings) -> Unit
+    onSave: (SpeedTestSettings) -> Unit,
+    onBack: () -> Unit
 ) {
-    var editingStage by remember { mutableStateOf<SpeedTestStage?>(null) }
-    var addressEditor by remember { mutableStateOf<AddressTest?>(null) }
-    val editingIpAddressSettings = addressEditor != null
+    var editingRules by rememberSaveable { mutableStateOf(false) }
+    var editingStage by rememberSaveable { mutableStateOf<SpeedTestStage?>(null) }
+    var addressEditor by rememberSaveable { mutableStateOf<AddressTest?>(null) }
     var currentSettings by remember(settings) { mutableStateOf(settings) }
     var displayedStages by remember {
         mutableStateOf(normalizeSpeedTestStageOrder(settings.stageOrder))
@@ -302,177 +275,149 @@ private fun SpeedTestSettingsPage(
         if (settlingStage == stage) settlingStage = null
     }
 
-    BackHandler(enabled = editingStage != null || editingIpAddressSettings) {
-        if (editingIpAddressSettings) addressEditor = null else editingStage = null
-    }
-
-    val selectedStage = editingStage
-    Column(modifier = Modifier.fillMaxSize()) {
-        if (selectedStage == null && !editingIpAddressSettings) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(0.dp)
-            ) {
-                item(key = "auto-selection-rules") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clickable(onClick = onEditRules)
-                            .padding(horizontal = 16.dp, vertical = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("自动优选规则", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "参与优选的测试项、保留数量和解锁条件",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Icon(Icons.Outlined.ChevronRight, contentDescription = null)
-                    }
-                }
-                SpeedTestCategory.entries.forEach { category ->
-                    item(key = "category:${category.name}") {
-                        TestCategoryHeading(category)
-                    }
-                    itemsIndexed(
-                        items = displayedStages.filter { it.category == category },
-                        key = { _, stage -> "stage:${stage.name}" }
-                    ) { _, stage ->
-                        val isDragging = draggedStage == stage
-                        val isSettling = settlingStage == stage
-                        val elevation by animateDpAsState(
-                            targetValue = if (isDragging) 4.dp else 0.dp,
-                            label = "SpeedTestStageDragElevation"
-                        )
-                        val placementModifier = if (isDragging || isSettling) {
-                            val itemOffset = if (isDragging && isMoveLayoutPending) {
-                                predictedDraggedItemTop
-                            } else {
-                                listState.layoutInfo.visibleItemsInfo
-                                    .firstOrNull { it.key == "stage:${stage.name}" }
-                                    ?.offset
-                                    ?.toFloat() ?: draggedItemTop
-                            }
-                            Modifier.graphicsLayer {
-                                translationY = if (isDragging) {
-                                    draggedItemTop + dragDistance - itemOffset
-                                } else {
-                                    settleOffsetAnimation.value
-                                }
-                            }
-                        } else {
-                            Modifier.animateItem()
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .zIndex(if (isDragging || isSettling) 1f else 0f)
-                                .then(placementModifier)
-                        ) {
-                            SpeedTestStageSummaryCard(
-                                stage = stage,
-                                settings = currentSettings,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .pointerInput(stage) {
-                                        detectDragGesturesAfterLongPress(
-                                            onDragStart = {
-                                                hapticFeedback.performHapticFeedback(
-                                                    HapticFeedbackType.LongPress
-                                                )
-                                                settlingStage = null
-                                                val info = listState.layoutInfo.visibleItemsInfo
-                                                    .firstOrNull { it.key == "stage:${stage.name}" }
-                                                isMoveLayoutPending = false
-                                                isDropPending = false
-                                                pendingLayoutIndex = -1
-                                                draggedStage = stage
-                                                draggedItemTop = info?.offset?.toFloat() ?: 0f
-                                                draggedItemHeight = info?.size?.toFloat() ?: 1f
-                                                predictedDraggedItemTop = draggedItemTop
-                                                dragDistance = 0f
-                                                updateAutoScrollAmount.value()
-                                            },
-                                            onDrag = { change, amount ->
-                                                change.consume()
-                                                dragDistance += amount.y
-                                                updateAutoScrollAmount.value()
-                                                draggedStage?.let(moveDraggedStage.value)
-                                            },
-                                            onDragEnd = { requestFinishStageDrag.value() },
-                                            onDragCancel = { requestFinishStageDrag.value() }
-                                        )
-                                    },
-                                elevation = elevation,
-                                onClick = { editingStage = stage }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant
-                            )
-                        }
-                    }
-                }
-                items(AddressTest.entries, key = { it.name }) { test ->
-                    IpAddressTestSettingsSummaryCard(
-                        settings = ipAddressTestSettings,
-                        test = test,
-                        onClick = { addressEditor = test }
-                    )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant
-                    )
+    val stageEditor = editingStage
+    val address = addressEditor
+    val detailTitle = if (editingRules) "自动优选规则" else stageEditor?.title ?: address?.title
+    // 每个子页单独持有导航栏的返回状态，列表滚动和排序状态留在外层。
+    key(detailTitle) {
+        AppScreenScaffold(
+            title = detailTitle ?: "节点测试",
+            contentPadding = PaddingValues(0.dp),
+            onBack = {
+                when {
+                    editingRules -> editingRules = false
+                    stageEditor != null -> editingStage = null
+                    address != null -> addressEditor = null
+                    else -> onBack()
                 }
             }
-        } else if (editingIpAddressSettings) {
-            Column(
-                modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp)
-            ) {
-                TextButton(onClick = { addressEditor = null }) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null)
-                    Text("返回测试项")
-                }
+        ) {
+            if (editingRules) {
+                AutoSelectionRules(settings, onSave)
+            } else if (address != null) {
                 IpAddressTestSettingsEditorContent(
-                    entry = addressEditor == AddressTest.ENTRY,
+                    entry = address == AddressTest.ENTRY,
                     settings = ipAddressTestSettings,
-                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    modifier = Modifier.fillMaxSize(),
                     onSettingsChange = onIpAddressTestSettingsChange
                 )
-            }
-        } else {
-            Column(
-                modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp)
-            ) {
-                TextButton(onClick = { editingStage = null }) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null)
-                    Text("返回测试项")
-                }
+            } else if (stageEditor != null) {
                 SpeedTestSettingsEditorContent(
                     settings = currentSettings,
-                    stage = requireNotNull(selectedStage),
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    onSettingsChange = { updatedSettings ->
-                        val settingsWithOrder = updatedSettings.copy(stageOrder = displayedStages)
-                        currentSettings = settingsWithOrder
-                        onSave(settingsWithOrder)
+                    stage = stageEditor,
+                    modifier = Modifier.fillMaxSize(),
+                    onSettingsChange = { updated ->
+                        currentSettings = updated.copy(stageOrder = displayedStages)
+                        onSave(currentSettings)
                     }
                 )
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
+                ) {
+                    item(key = "auto-selection-rules") {
+                        SettingsListSectionHeader("自动优选")
+                        SettingsListRow(
+                            icon = Icons.Outlined.Tune,
+                            title = "自动优选规则",
+                            subtitle = "参与优选的测试项、保留数量和解锁条件",
+                            onClick = { editingRules = true }
+                        )
+                    }
+                    SpeedTestCategory.entries.forEach { category ->
+                        item(key = "category:${category.name}") {
+                            SettingsListSectionHeader(category.title)
+                        }
+                        itemsIndexed(
+                            items = displayedStages.filter { it.category == category },
+                            key = { _, stage -> "stage:${stage.name}" }
+                        ) { _, stage ->
+                            val isDragging = draggedStage == stage
+                            val isSettling = settlingStage == stage
+                            val elevation by animateDpAsState(
+                                targetValue = if (isDragging) 4.dp else 0.dp,
+                                label = "SpeedTestStageDragElevation"
+                            )
+                            val placementModifier = if (isDragging || isSettling) {
+                                val itemOffset = if (isDragging && isMoveLayoutPending) {
+                                    predictedDraggedItemTop
+                                } else {
+                                    listState.layoutInfo.visibleItemsInfo
+                                        .firstOrNull { it.key == "stage:${stage.name}" }
+                                        ?.offset
+                                        ?.toFloat() ?: draggedItemTop
+                                }
+                                Modifier.graphicsLayer {
+                                    translationY = if (isDragging) {
+                                        draggedItemTop + dragDistance - itemOffset
+                                    } else {
+                                        settleOffsetAnimation.value
+                                    }
+                                }
+                            } else {
+                                Modifier.animateItem()
+                            }
+
+                            Column(
+                                modifier = Modifier
+                                    .zIndex(if (isDragging || isSettling) 1f else 0f)
+                                    .then(placementModifier)
+                            ) {
+                                SpeedTestStageSummaryRow(
+                                    stage = stage,
+                                    settings = currentSettings,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .pointerInput(stage) {
+                                            detectDragGesturesAfterLongPress(
+                                                onDragStart = {
+                                                    hapticFeedback.performHapticFeedback(
+                                                        HapticFeedbackType.LongPress
+                                                    )
+                                                    settlingStage = null
+                                                    val info = listState.layoutInfo.visibleItemsInfo
+                                                        .firstOrNull { it.key == "stage:${stage.name}" }
+                                                    isMoveLayoutPending = false
+                                                    isDropPending = false
+                                                    pendingLayoutIndex = -1
+                                                    draggedStage = stage
+                                                    draggedItemTop = info?.offset?.toFloat() ?: 0f
+                                                    draggedItemHeight = info?.size?.toFloat() ?: 1f
+                                                    predictedDraggedItemTop = draggedItemTop
+                                                    dragDistance = 0f
+                                                    updateAutoScrollAmount.value()
+                                                },
+                                                onDrag = { change, amount ->
+                                                    change.consume()
+                                                    dragDistance += amount.y
+                                                    updateAutoScrollAmount.value()
+                                                    draggedStage?.let(moveDraggedStage.value)
+                                                },
+                                                onDragEnd = { requestFinishStageDrag.value() },
+                                                onDragCancel = { requestFinishStageDrag.value() }
+                                            )
+                                        },
+                                    elevation = elevation,
+                                    onClick = { editingStage = stage }
+                                )
+                            }
+                        }
+                    }
+                    item(key = "address-heading") { SettingsListSectionHeader("IP 地址检测") }
+                    items(AddressTest.entries, key = { it.name }) { test ->
+                        IpAddressTestSettingsSummaryRow(
+                            settings = ipAddressTestSettings,
+                            test = test,
+                            onClick = { addressEditor = test }
+                        )
+                    }
+                }
             }
         }
     }
-}
-
-@Composable
-internal fun TestCategoryHeading(category: SpeedTestCategory) {
-    Text(
-        category.title,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary
-    )
 }
 
 private enum class AddressTest(val title: String) {
@@ -480,7 +425,7 @@ private enum class AddressTest(val title: String) {
 }
 
 @Composable
-private fun IpAddressTestSettingsSummaryCard(
+private fun IpAddressTestSettingsSummaryRow(
     test: AddressTest,
     settings: IpAddressTestSettings,
     onClick: () -> Unit
@@ -499,30 +444,16 @@ private fun IpAddressTestSettingsSummaryCard(
         add("${settings.timeoutSeconds} 秒超时")
     }.filter(String::isNotBlank).joinToString(" · ")
 
-    Surface(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        color = MaterialTheme.colorScheme.surface
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(test.title, style = MaterialTheme.typography.bodyLarge,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(summary, style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-            }
-            IconButton(onClick = onClick) {
-                Icon(Icons.Outlined.Edit, contentDescription = "编辑${test.title}设置")
-            }
-        }
-    }
+    SettingsListRow(
+        icon = if (test == AddressTest.ENTRY) Icons.AutoMirrored.Outlined.Login else Icons.AutoMirrored.Outlined.Logout,
+        title = test.title,
+        subtitle = summary,
+        onClick = onClick
+    )
 }
 
 @Composable
-private fun SpeedTestStageSummaryCard(
+private fun SpeedTestStageSummaryRow(
     stage: SpeedTestStage,
     settings: SpeedTestSettings,
     modifier: Modifier = Modifier,
@@ -537,34 +468,16 @@ private fun SpeedTestStageSummaryCard(
         SpeedTestStage.IP_QUALITY -> "已选择 ${settings.unlockTestIds.size} 项服务"
     }
     Surface(
-        modifier = modifier.clickable(onClick = onClick),
-        color = MaterialTheme.colorScheme.surface,
+        modifier = modifier,
+        color = MaterialTheme.colorScheme.background,
         shadowElevation = elevation
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stage.title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = summary,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-
-            }
-            IconButton(onClick = onClick) {
-                Icon(Icons.Outlined.Edit, contentDescription = "编辑${stage.title}")
-            }
-        }
+        SettingsListRow(
+            icon = stage.settingsIcon(),
+            title = stage.title,
+            subtitle = summary,
+            subtitleMaxLines = 1,
+            onClick = onClick
+        )
     }
 }

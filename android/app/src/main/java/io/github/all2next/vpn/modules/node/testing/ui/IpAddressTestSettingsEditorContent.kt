@@ -39,10 +39,10 @@ internal fun IpAddressTestSettingsEditorContent(
         modifier = modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        SettingsListSectionHeader(if (entry) "入口检测" else "出口检测")
         Text(
             if (entry) "读取当前线路的服务器地址，域名通过物理网络解析。按 IP 查询地区并匹配本地 CDN 网段，未命中不代表未使用 CDN。"
             else "查询原始和出口 IP 及所属地区，使用与入口相同的本地网段库识别 CDN 厂商。未命中不代表未使用 CDN。",
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
