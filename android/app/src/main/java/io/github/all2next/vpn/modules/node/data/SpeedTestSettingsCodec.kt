@@ -6,9 +6,7 @@ import org.json.JSONObject
 import io.github.all2next.vpn.shared.model.BandwidthTestTargets
 import io.github.all2next.vpn.shared.model.SpeedTestSelectionMode
 import io.github.all2next.vpn.shared.model.SpeedTestSettings
-import io.github.all2next.vpn.shared.model.SpeedTestStage
 import io.github.all2next.vpn.shared.model.UrlTestTargets
-import io.github.all2next.vpn.shared.model.normalizeSpeedTestStageOrder
 import io.github.all2next.vpn.shared.model.UnlockTestCatalog
 
 internal object SpeedTestSettingsCodec {
@@ -23,15 +21,6 @@ internal object SpeedTestSettingsCodec {
         return runCatching {
             val item = JSONObject(stored)
             SpeedTestSettings(
-                stageOrder = item.optJSONArray("stageOrder")?.let { savedOrder ->
-                    buildList {
-                        repeat(savedOrder.length()) { index ->
-                            SpeedTestStage.entries
-                                .firstOrNull { it.name == savedOrder.optString(index) }
-                                ?.let(::add)
-                        }
-                    }
-                } ?: defaults.stageOrder,
                 tcpingEnabled = item.optBoolean("tcpingEnabled", defaults.tcpingEnabled),
                 urlTestEnabled = item.optBoolean("urlTestEnabled", defaults.urlTestEnabled),
                 packetLossEnabled = item.optBoolean("packetLossEnabled", defaults.packetLossEnabled),
@@ -147,7 +136,6 @@ internal object SpeedTestSettingsCodec {
     internal fun encodeSpeedTestSettings(settings: SpeedTestSettings): String {
         val normalized = settings.normalized()
         return JSONObject().apply {
-            put("stageOrder", JSONArray(normalized.stageOrder.map { it.name }))
             put("tcpingEnabled", normalized.tcpingEnabled)
             put("urlTestEnabled", normalized.urlTestEnabled)
             put("packetLossEnabled", normalized.packetLossEnabled)
@@ -207,7 +195,6 @@ internal object SpeedTestSettingsCodec {
     }
 
     private fun SpeedTestSettings.normalized(): SpeedTestSettings = copy(
-        stageOrder = normalizeSpeedTestStageOrder(stageOrder),
         packetLossCount = packetLossCount.coerceIn(5..100),
         packetLossIntervalMs = packetLossIntervalMs.coerceIn(100..2000),
         packetLossTimeoutMs = packetLossTimeoutMs.coerceIn(200..5000),

@@ -2,7 +2,6 @@ package io.github.all2next.vpn.shared.model
 
 /** 首页、分组和优选共用测试参数，启用开关只控制优选流程。 */
 data class SpeedTestSettings(
-    val stageOrder: List<SpeedTestStage> = SpeedTestStage.entries,
     val tcpingEnabled: Boolean = true,
     val urlTestEnabled: Boolean = true,
     val packetLossEnabled: Boolean = false,
@@ -59,17 +58,6 @@ data class SpeedTestSettings(
             bandwidthTestConcurrency = 3
         )
     }
-}
-
-/** 保持已有拖动顺序，并把数据缺失的测试项补到列表末尾。 */
-fun normalizeSpeedTestStageOrder(order: List<SpeedTestStage>): List<SpeedTestStage> {
-    val uniqueOrder = order.distinct()
-    val stages = (uniqueOrder + SpeedTestStage.entries.filterNot(uniqueOrder::contains)).toMutableList()
-    if (SpeedTestStage.PACKET_LOSS !in uniqueOrder) {
-        stages.remove(SpeedTestStage.PACKET_LOSS)
-        stages.add(stages.indexOf(SpeedTestStage.BANDWIDTH), SpeedTestStage.PACKET_LOSS)
-    }
-    return stages
 }
 
 fun SpeedTestSettings.isStageEnabled(stage: SpeedTestStage): Boolean = when (stage) {

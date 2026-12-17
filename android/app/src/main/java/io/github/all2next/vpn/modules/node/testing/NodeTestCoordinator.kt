@@ -8,7 +8,6 @@ import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
 import io.github.all2next.vpn.shared.model.SpeedTestSettings
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 import io.github.all2next.vpn.shared.model.enabledQualityStages
-import io.github.all2next.vpn.shared.model.normalizeSpeedTestStageOrder
 import io.github.all2next.vpn.modules.node.api.SpeedTestProgress
 import io.github.all2next.vpn.modules.node.api.UnlockTestUiState
 import io.github.all2next.vpn.shared.tasks.GlobalTestExecution
@@ -135,8 +134,7 @@ internal class NodeTestCoordinator(
             }
 
             val settings = speedTestSettings.value
-            val stagesToRun = normalizeSpeedTestStageOrder(settings.stageOrder)
-                .filter { it in displayStages }
+            val stagesToRun = SpeedTestStage.entries.filter { it in displayStages }
             if (stagesToRun.isEmpty()) {
                 return@launch
             }

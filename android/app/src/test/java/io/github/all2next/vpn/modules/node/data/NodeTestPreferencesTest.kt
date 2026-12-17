@@ -99,7 +99,7 @@ class NodeTestPreferencesTest {
     }
 
     @Test
-    fun obsoleteStageIsIgnoredWithoutResettingOtherSettings() = runBlocking {
+    fun savedStageOrderIsDiscardedWithoutResettingOtherSettings() = runBlocking {
         val store = MemoryPreferences()
         val key = stringPreferencesKey("home_speed_test_settings_json")
         store.updateData {
@@ -111,9 +111,8 @@ class NodeTestPreferencesTest {
         val restored = preferences.speedTestSettings.first()
         assertEquals(3200L, restored.tcpingTimeoutMs)
         assertEquals(true, restored.unlockTestsEnabled)
-        assertEquals("IP_QUALITY", restored.stageOrder.first().name)
         preferences.setSpeedTestSettings(restored)
-        assertEquals(false, store.data.first()[key]!!.contains("LINK_TYPE"))
+        assertEquals(false, store.data.first()[key]!!.contains("stageOrder"))
     }
 
     @Test
