@@ -35,6 +35,9 @@ import io.github.all2next.vpn.modules.connection.api.IpAddressDetectionStatus
 import io.github.all2next.vpn.modules.connection.api.IpAddressDetectionState
 import io.github.all2next.vpn.modules.connection.api.IpAddressProbeResult
 import io.github.all2next.vpn.modules.connection.api.IpAddressSnapshot
+import io.github.all2next.vpn.modules.home.application.MetadataKey
+import io.github.all2next.vpn.modules.home.application.metadataKey
+import io.github.all2next.vpn.modules.home.application.originalFields
 import io.github.all2next.vpn.modules.node.api.IpMetadata
 import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import io.github.all2next.vpn.shared.util.CountryCodeResolver
@@ -44,7 +47,7 @@ internal fun HomeAddressRows(
     state: IpAddressDetectionState?,
     entry: IpAddressSnapshot?,
     settings: IpAddressTestSettings,
-    metadata: Map<String, IpMetadata>,
+    metadata: Map<MetadataKey, IpMetadata>,
     connected: Boolean,
     exitAction: @Composable () -> Unit
 ) {
@@ -52,8 +55,8 @@ internal fun HomeAddressRows(
         Modifier.fillMaxWidth().padding(horizontal = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        if (state != null) AddressRow("原始", state.before, settings, metadata)
-        if (entry != null) AddressRow("入口", entry, settings, metadata, fields = settings.entry)
+        if (state != null) AddressRow("原始", state.before, settings, metadata, fields = settings.exit.originalFields())
+        if (entry != null) AddressRow("入口", entry, settings, metadata, fields = settings.entry, isEntry = true)
         if (state != null) {
             AddressRow("出口", state.after, settings, metadata, disconnected = !connected,
                 isExit = true, trailingAction = exitAction)
@@ -61,32 +64,32 @@ internal fun HomeAddressRows(
     }
 }
 
-// 同一个 IP 可同时出现在入口和出口，隐藏仅由另一侧 CDN 网段推断的品牌。
-private fun IpMetadata.forDisplay(fields: IpLookupSettings): IpMetadata =
-    if (!fields.cdn && brandSource == "CDN 网段") copy(brand = null, brandSource = null) else this
-
 @Composable
 private fun AddressRow(
     label: String,
     snapshot: IpAddressSnapshot,
     settings: IpAddressTestSettings,
-    metadata: Map<String, IpMetadata>,
+    metadata: Map<MetadataKey, IpMetadata>,
     fields: IpLookupSettings = settings.exit,
     disconnected: Boolean = false,
+    isEntry: Boolean = false,
     isExit: Boolean = false,
     trailingAction: @Composable () -> Unit = {}
 ) {
     var showDetails by remember { mutableStateOf(false) }
     val results = remember(snapshot, settings, fields, disconnected) {
         buildList {
-            if (!disconnected && settings.ipv4Enabled) addAll(snapshot.ipv4Results)
-            if (!disconnected && settings.ipv6Enabled) addAll(snapshot.ipv6Results)
+            if (!disconnected) {
+                if (fields.preferIpv6 && settings.ipv6Enabled) addAll(snapshot.ipv6Results)
+                if (settings.ipv4Enabled) addAll(snapshot.ipv4Results)
+                if (!fields.preferIpv6 && settings.ipv6Enabled) addAll(snapshot.ipv6Results)
+            }
         }.filter { it.address != null }.distinctBy { it.normalizedAddress }.map {
             if (fields.cdn) it else it.copy(cdnProvider = null, cdnRangesAvailable = false)
         }
     }
     // 多地址时优先展示命中 CDN 的地址，旗帜与网段始终对应同一个 IP。
-    val result = results.firstOrNull { it.cdnProvider != null } ?: results.firstOrNull()
+    val result = results.firstOrNull { fields.cdnFirst && it.cdnProvider != null } ?: results.firstOrNull()
     val status = when {
         disconnected -> "未连接"
         snapshot.status == IpAddressDetectionStatus.CHECKING -> "检测中"
@@ -120,7 +123,7 @@ private fun AddressRow(
                     } else if (addressOnly) {
                         Text(result.address.orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     } else {
-                        val info = result.normalizedAddress?.let(metadata::get)?.forDisplay(fields)
+                        val info = result.normalizedAddress?.let { metadata[fields.metadataKey(it, isEntry)] }
                         val country = info?.countryCode.takeIf { fields.region }
                         if (fields.region) Text(CountryCodeResolver.flagEmoji(country) ?: "🌐", fontSize = 17.sp)
                         if (country != null) Text(country, style = MaterialTheme.typography.titleSmall, maxLines = 1)
@@ -145,7 +148,7 @@ private fun AddressRow(
         }
     }
     if (showDetails) {
-        IpAddressDetailsDialog(label, results, status, metadata, fields) { showDetails = false }
+        IpAddressDetailsDialog(label, results, status, metadata, fields, isEntry) { showDetails = false }
     }
 }
 
@@ -154,8 +157,9 @@ private fun IpAddressDetailsDialog(
     label: String,
     results: List<IpAddressProbeResult>,
     status: String,
-    metadata: Map<String, IpMetadata>,
+    metadata: Map<MetadataKey, IpMetadata>,
     fields: IpLookupSettings,
+    isEntry: Boolean,
     onDismiss: () -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
@@ -172,7 +176,7 @@ private fun IpAddressDetailsDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (results.isEmpty()) Text("没有可显示的 IP 地址。", style = MaterialTheme.typography.bodyMedium)
                 results.forEach { result ->
-                    val info = result.normalizedAddress?.let(metadata::get)?.forDisplay(fields)
+                    val info = result.normalizedAddress?.let { metadata[fields.metadataKey(it, isEntry)] }
                     val country = info?.countryCode.takeIf { fields.region }
                     val region = CountryCodeResolver.displayName(country) ?: "地区未知"
                     val flag = CountryCodeResolver.flagEmoji(country)
@@ -189,7 +193,7 @@ private fun IpAddressDetailsDialog(
                             Text("所属组织：${info?.organization ?: "未知"}", style = detailStyle)
                             Row(verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                NetworkProviderIcon(info, result.cdnProvider)
+                                NetworkProviderIcon(info, result.cdnProvider.takeIf { fields.cdnBrand })
                                 Text("网络品牌：${info?.brand?.name ?: "未收录"}", style = detailStyle)
                             }
                             Text("组织类型：${info?.brand?.kind?.label ?: "未知"}", style = detailStyle)

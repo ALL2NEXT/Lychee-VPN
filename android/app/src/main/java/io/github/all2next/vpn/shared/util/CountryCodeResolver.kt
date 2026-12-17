@@ -188,6 +188,12 @@ object CountryCodeResolver {
         }
     }
 
+    fun fromRouteName(name: String, entry: Boolean): String? {
+        val segment = if (entry) name.findAnyOf(relayArrows)?.let { name.substring(0, it.first) } ?: name
+            else exitSegment(name)
+        return fromFlagEmoji(segment) ?: fromNodeName(segment)
+    }
+
     fun fromNodeName(name: String?): String? {
         val exit = exitSegment(name ?: return null)
         val normalizedName = normalizeText(exit.replace(measurementPattern, " "))

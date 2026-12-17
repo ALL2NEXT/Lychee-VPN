@@ -7,6 +7,7 @@ import io.github.all2next.vpn.modules.connection.api.IpAddressSnapshot
 import io.github.all2next.vpn.modules.home.application.HomeDisplaySettings
 import io.github.all2next.vpn.modules.home.application.collectHomeMetadata
 import io.github.all2next.vpn.modules.node.api.IpLocationLookup
+import io.github.all2next.vpn.modules.home.application.MetadataKey
 import io.github.all2next.vpn.modules.node.api.IpMetadata
 import io.github.all2next.vpn.modules.node.api.NodeGroups
 import io.github.all2next.vpn.modules.node.api.NodeTests
@@ -44,7 +45,7 @@ internal class HomeViewModel(
     val cellularWarning = connection.cellularWarning
     val vpnState = connection.vpnState
     val ipAddressDetectionState = connection.ipAddressDetectionState
-    private val _ipMetadata = MutableStateFlow<Map<String, IpMetadata>>(emptyMap())
+    private val _ipMetadata = MutableStateFlow<Map<MetadataKey, IpMetadata>>(emptyMap())
     val ipMetadata = _ipMetadata.asStateFlow()
     val isHysteriaBandwidthAdapting = connection.isHysteriaBandwidthAdapting
     val currentNode = nodes.currentNode
@@ -78,7 +79,10 @@ internal class HomeViewModel(
             }
         }
         viewModelScope.launch {
-            collectHomeMetadata(ipAddressDetectionState, entrySnapshot, ipAddressTestSettings, ipLocationLookup, _ipMetadata)
+            collectHomeMetadata(
+                ipAddressDetectionState, entrySnapshot, ipAddressTestSettings,
+                currentNode.map { it?.name.orEmpty() }.distinctUntilChanged(), ipLocationLookup, _ipMetadata
+            )
         }
     }
 

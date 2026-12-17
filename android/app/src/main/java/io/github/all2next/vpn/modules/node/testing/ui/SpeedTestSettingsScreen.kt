@@ -52,10 +52,15 @@ private fun SpeedTestSettingsPage(
     var editingRules by rememberSaveable { mutableStateOf(false) }
     var editingStage by rememberSaveable { mutableStateOf<SpeedTestStage?>(null) }
     var addressEditor by rememberSaveable { mutableStateOf<AddressTest?>(null) }
+    var section by rememberSaveable { mutableStateOf<AddressSection?>(null) }
     val scrollState = rememberScrollState()
     val stageEditor = editingStage
     val address = addressEditor
-    val detailTitle = if (editingRules) "自动优选规则" else stageEditor?.title ?: address?.title
+    val detailTitle = when {
+        editingRules -> "自动优选规则"
+        address != null -> section?.let { "${address.title} · ${it.title}" } ?: address.title
+        else -> stageEditor?.title
+    }
     // 每个子页单独持有导航栏的返回状态，列表滚动状态留在外层。
     key(detailTitle) {
         AppScreenScaffold(
@@ -65,6 +70,7 @@ private fun SpeedTestSettingsPage(
                 when {
                     editingRules -> editingRules = false
                     stageEditor != null -> editingStage = null
+                    section != null -> section = null
                     address != null -> addressEditor = null
                     else -> onBack()
                 }
@@ -74,6 +80,8 @@ private fun SpeedTestSettingsPage(
                 AutoSelectionRules(settings, onSave)
             } else if (address != null) {
                 IpAddressTestSettingsEditorContent(
+                    section = section,
+                    onOpen = { section = it },
                     entry = address == AddressTest.ENTRY,
                     settings = ipAddressTestSettings,
                     modifier = Modifier.fillMaxSize(),

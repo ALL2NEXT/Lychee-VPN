@@ -1,5 +1,7 @@
 package io.github.all2next.vpn.modules.node.location
 
+import io.github.all2next.vpn.shared.model.AsnSource
+import io.github.all2next.vpn.shared.model.RegionSource
 import io.github.all2next.vpn.shared.model.IpLookupSettings
 import io.github.all2next.vpn.modules.node.api.NetworkService
 import io.github.all2next.vpn.shared.model.Node
@@ -19,6 +21,77 @@ import java.util.concurrent.TimeUnit
 import kotlin.io.path.createTempDirectory
 
 class NetworkMetadataTest {
+    @Test fun remoteFirstStopsAfterSuccessAndFallsThroughOnFailure() = runBlocking {
+        var requests = 0
+        val resolver = IpMetadataResolver({ "JP" }, { error("unexpected local ASN lookup") }, IpWhoLookup {
+            requests++
+            if (requests == 1) RemoteNetwork("US", 123L, "Example") else null
+        })
+        val fields = IpLookupSettings(
+            regionOrder = listOf(RegionSource.REMOTE, RegionSource.NAME, RegionSource.LOCAL),
+            regionSources = RegionSource.entries.toSet(),
+            asnOrder = AsnSource.entries.reversed(), cloudRanges = false
+        )
+        val first = resolver.lookup("8.8.8.8", null, true, fields) { error("unexpected name lookup") }.last()
+        assertEquals("US", first.countryCode)
+        assertEquals(123L, first.asn)
+        assertEquals(1, requests)
+        val fallback = resolver.lookup("1.1.1.1", null, true, fields.copy(asn = false)) { "HK" }.last()
+        assertEquals("HK", fallback.countryCode)
+        assertEquals(2, requests)
+        val original = resolver.lookup("8.8.4.4", null, false, fields.copy(asn = false)).last()
+        assertEquals("JP", original.countryCode)
+        assertEquals(2, requests)
+    }
+
+    @Test fun firstCompleteAsnWins() = runBlocking {
+        val resolver = IpMetadataResolver({ "US" }, {
+            LocalNetwork(AsRecord(15169, "Google LLC"), null, 1)
+        }, IpWhoLookup { RemoteNetwork("US", 8075, "Microsoft") })
+        val local = IpLookupSettings()
+        val remote = local.copy(asnOrder = AsnSource.entries.reversed())
+        assertEquals(15169L, resolver.lookup("8.8.8.8", null, true, local).last().asn)
+        assertEquals(8075L, resolver.lookup("8.8.8.8", null, true, remote).last().asn)
+    }
+
+    @Test fun regionOrderAndRemotePermissionsAreIndependent() = runBlocking {
+        var geoCalls = 0
+        var onlineCalls = 0
+        val resolver = IpMetadataResolver({ geoCalls++; "US" }, { null }, IpWhoLookup {
+            onlineCalls++
+            RemoteNetwork("DE", 123L, "Example")
+        })
+        val fields = IpLookupSettings(regionSources = RegionSource.entries.toSet(), asnRemote = false)
+        val ip = "8.8.8.8"
+        val named = resolver.lookup(ip, null, true, fields) { "JP" }.last()
+        assertEquals("JP", named.countryCode)
+        assertEquals("节点字串", named.countrySource)
+        assertEquals(0, geoCalls)
+        assertEquals("US", resolver.lookup(ip, null, true, fields).last().countryCode)
+        val local = fields.copy(regionOrder = listOf(RegionSource.LOCAL, RegionSource.NAME, RegionSource.REMOTE))
+        assertEquals("US", resolver.lookup(ip, null, true, local) { error("unexpected name lookup") }.last().countryCode)
+        val offline = fields.copy(regionSources = setOf(RegionSource.NAME))
+        assertNull(resolver.lookup(ip, null, true, offline).last().countryCode)
+        assertEquals(0, onlineCalls)
+        val online = resolver.lookup(ip, null, true, offline.copy(regionSources = setOf(RegionSource.REMOTE))).last()
+        assertEquals("DE", online.countryCode)
+        assertNull(online.asn)
+        assertEquals(1, onlineCalls)
+    }
+
+    @Test fun localAsnCloudAndCdnCanBeSelectedSeparately() = runBlocking {
+        val resolver = IpMetadataResolver({ null }, {
+            LocalNetwork(AsRecord(15169L, "Google LLC"), CloudRange.GOOGLE, 1)
+        }, IpWhoLookup { null })
+        val fields = IpLookupSettings(asnLocal = false, cloudRanges = false, cdnBrand = false)
+        suspend fun lookup(options: IpLookupSettings) =
+            resolver.lookup("8.8.8.8", "Cloudflare", false, options).last()
+        assertNull(lookup(fields).brand)
+        assertEquals("Cloudflare", lookup(fields.copy(cdnBrand = true)).brand?.name)
+        assertEquals(15169L, lookup(fields.copy(asnLocal = true)).asn)
+        assertNotNull(lookup(fields.copy(cloudRanges = true)).cloudSource)
+    }
+
     @Test fun disabledLookupsSkipTheirSourcesAndIgnoreUnrequestedRemoteFields() = runBlocking {
         var geoCalls = 0
         var networkCalls = 0
@@ -32,7 +105,7 @@ class NetworkMetadataTest {
         assertNull(region.asn)
         assertEquals(0, networkCalls)
         assertEquals(0, remoteCalls)
-        val provider = resolver.lookup("8.8.8.8", null, true, IpLookupSettings(region = false)).last()
+        val provider = resolver.lookup("8.8.8.8", null, true, IpLookupSettings(regionSources = emptySet())).last()
         assertNull(provider.countryCode)
         assertEquals(123L, provider.asn)
         assertEquals(1, geoCalls)

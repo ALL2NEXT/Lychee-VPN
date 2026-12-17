@@ -1,5 +1,7 @@
 package io.github.all2next.vpn.modules.home.data
 
+import io.github.all2next.vpn.shared.model.AsnSource
+import io.github.all2next.vpn.shared.model.RegionSource
 import io.github.all2next.vpn.shared.model.IpLookupSettings
 import android.content.Context
 import androidx.datastore.core.DataStore
@@ -75,12 +77,42 @@ internal class HomePreferences(
                 }
             }
         } ?: defaults.enabledProbeSources
+        fun <T : Enum<T>> order(array: JSONArray?, entries: List<T>): List<T> = buildList {
+            if (array != null) repeat(array.length()) { index ->
+                entries.firstOrNull { it.name == array.optString(index) }?.let(::add)
+            }
+            addAll(entries)
+        }.distinct()
         fun lookup(key: String): IpLookupSettings {
             val fields = json.optJSONObject(key) ?: return IpLookupSettings()
+            val regionOrder = if (!fields.has("regionOrder") && fields.optString("regionStrategy") == "LOCAL_FIRST") {
+                listOf(RegionSource.LOCAL, RegionSource.NAME, RegionSource.REMOTE)
+            } else order(fields.optJSONArray("regionOrder"), RegionSource.entries)
+            val enabled = fields.optJSONArray("regionSources")?.let { ids ->
+                RegionSource.entries.filterTo(mutableSetOf()) { source ->
+                    (0 until ids.length()).any { ids.optString(it) == source.name }
+                }
+            } ?: buildSet {
+                // 保留已安装版本中手动关闭的地区来源。
+                if (fields.optBoolean("region", true)) {
+                    val mode = fields.optString("regionStrategy", "LOCAL")
+                    if (mode != "LOCAL") add(RegionSource.NAME)
+                    if (mode != "NAME") add(RegionSource.LOCAL)
+                    if (fields.optBoolean("regionRemote", true)) add(RegionSource.REMOTE)
+                }
+            }
             return IpLookupSettings(
-                region = fields.optBoolean("region", true),
+                regionOrder = regionOrder,
+                asnOrder = order(fields.optJSONArray("asnOrder"), AsnSource.entries),
+                regionSources = enabled,
                 cdn = fields.optBoolean("cdn", true),
-                asn = fields.optBoolean("asn", true)
+                asn = fields.optBoolean("asn", true),
+                preferIpv6 = fields.optBoolean("preferIpv6", false),
+                cdnFirst = fields.optBoolean("cdnFirst", true),
+                cdnBrand = fields.optBoolean("cdnBrand", true),
+                asnLocal = fields.optBoolean("asnLocal", true),
+                cloudRanges = fields.optBoolean("cloudRanges", true),
+                asnRemote = fields.optBoolean("asnRemote", true)
             )
         }
         return IpAddressTestSettings(
@@ -89,6 +121,7 @@ internal class HomePreferences(
             ipv4Enabled = json.optBoolean("ipv4Enabled", defaults.ipv4Enabled),
             ipv6Enabled = json.optBoolean("ipv6Enabled", defaults.ipv6Enabled),
             enabledProbeSources = enabledSources,
+            probeOrder = order(json.optJSONArray("probeOrder"), IpAddressProbeSource.entries),
             timeoutSeconds = json.optInt("timeoutSeconds", defaults.timeoutSeconds)
         ).normalized()
     }
@@ -102,11 +135,20 @@ internal class HomePreferences(
                     .filter(settings.enabledProbeSources::contains)
                     .forEach { put(it.name) }
             })
+            put("probeOrder", JSONArray(settings.probeOrder.map { it.name }))
             put("timeoutSeconds", settings.timeoutSeconds)
             fun encode(fields: IpLookupSettings) = JSONObject()
-                .put("region", fields.region)
+                .put("regionOrder", JSONArray(fields.regionOrder.map { it.name }))
+                .put("regionSources", JSONArray(fields.regionSources.map { it.name }))
                 .put("cdn", fields.cdn)
                 .put("asn", fields.asn)
+                .put("asnOrder", JSONArray(fields.asnOrder.map { it.name }))
+                .put("preferIpv6", fields.preferIpv6)
+                .put("cdnFirst", fields.cdnFirst)
+                .put("cdnBrand", fields.cdnBrand)
+                .put("asnLocal", fields.asnLocal)
+                .put("cloudRanges", fields.cloudRanges)
+                .put("asnRemote", fields.asnRemote)
             put("entry", encode(settings.entry))
             put("exit", encode(settings.exit))
         }.toString()

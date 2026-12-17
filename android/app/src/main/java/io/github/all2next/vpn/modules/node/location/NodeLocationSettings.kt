@@ -43,6 +43,7 @@ internal class NodeLocationSettings(
         address: String,
         cdnProvider: String?,
         allowRemote: Boolean,
-        fields: IpLookupSettings
-    ) = metadataResolver.lookup(address, cdnProvider, allowRemote, fields)
+        fields: IpLookupSettings,
+        nameCountry: () -> String?
+    ) = metadataResolver.lookup(address, cdnProvider, allowRemote, fields, nameCountry)
 }
