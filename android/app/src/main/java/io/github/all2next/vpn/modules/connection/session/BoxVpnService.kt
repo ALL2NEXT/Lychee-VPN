@@ -279,6 +279,13 @@ class BoxVpnService : VpnService() {
                         )
                         TrafficReporter.reportPendingAsync(applicationContext, "vpn_connect")
                         trafficJob = serviceScope.launch {
+            if (accountAtStart != null) launch {
+                monitorVpnSession(readAccountIdentity(applicationContext), accountAtStart) {
+                    withContext(Dispatchers.Main) {
+                        if (controller.isCurrent(ticket) && serviceRequestId == id) connection.stopService(id)
+                    }
+                }
+            }
                             var nextReportAt = SystemClock.elapsedRealtime() + TRAFFIC_REPORT_INTERVAL_MS
                             while (isActive && controller.isCurrent(ticket)) {
                                 delay(1000)

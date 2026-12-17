@@ -82,6 +82,8 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
   const alice = registered.account;
   let first = registered.session;
   let other = (await api.login({ ...credentials, deviceId: deviceB })).session;
+  await expectError(api.sync(first), 401, "session_revoked");
+  first = (await api.login()).session;
   const bob = await api.register({ email: "bob@example.test", password, deviceId: deviceC });
   assert.equal(registered.status, 200);
   assert.equal(registered.headers.get("cache-control"), "no-store");
@@ -140,7 +142,7 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
     await expectError(api.refresh(first), 401, "session_revoked");
     await expectError(api.sync(refreshed.session), 401, "session_revoked");
     assert.equal((await find(refreshed.session)).revoke_reason, "refresh_token_replay");
-    assert.equal((await api.sync(other)).account.uid, alice.uid);
+    await expectError(api.sync(other), 401, "session_revoked");
     first = (await api.login()).session;
   });
 
@@ -150,7 +152,7 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
     const winner = replies.find((reply) => reply.status === 200).session;
     assert.equal(replies.find((reply) => reply.status === 401).error, "session_revoked");
     await expectError(api.sync(winner), 401, "session_revoked");
-    assert.equal((await api.sync(other)).status, 200);
+    await expectError(api.refresh(other), 401, "session_revoked");
     first = (await api.login()).session;
   });
 
@@ -199,13 +201,14 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
     await expectError(api.refresh(first), 401, "session_revoked");
     assert.equal((await find(first)).revoke_reason, "logout");
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM user_devices_mb").first("n"), 3);
+    other = (await api.login({ ...credentials, deviceId: deviceB })).session;
     assert.equal((await api.sync(other)).account.traffic.total.totalBytes, 192);
 
     first = (await api.login()).session;
     const transferred = (await api.login({ email: "bob@example.test", password, deviceId: deviceA })).session;
     await expectError(api.sync(first), 401, "session_revoked");
     assert.equal((await api.sync(transferred)).account.uid, bob.account.uid);
-    assert.equal((await api.sync(other)).account.uid, alice.uid);
+    await expectError(api.sync(other), 401, "session_revoked");
     first = (await api.login()).session;
     await expectError(api.refresh(transferred), 401, "session_revoked");
 
@@ -213,6 +216,8 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
       VALUES (?, ?, 'test-ban', ?)`).bind(row.device_row_id, alice.uid, new Date().toISOString()).run();
     await expectError(api.sync(first), 403, "device_banned");
     await expectError(api.refresh(first), 403, "device_banned");
+    other = (await api.login({ ...credentials, deviceId: deviceB })).session;
+    await expectError(api.login(), 403, "device_banned");
     assert.equal((await api.sync(other)).status, 200);
     await db.prepare("UPDATE device_bans_mb SET lifted_at = ? WHERE device_row_id = ?")
       .bind(new Date().toISOString(), row.device_row_id).run();
@@ -232,6 +237,8 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
     await call(ban, { method: "DELETE", admin: true });
     await expectError(api.sync(first), 401, "session_revoked");
     await expectError(api.refresh(other), 401, "session_revoked");
+    await expectError(api.sync(bob.session), 401, "session_revoked");
+    bob.session = (await api.login({ email: "bob@example.test", password, deviceId: deviceC })).session;
     assert.equal((await api.sync(bob.session)).status, 200);
   });
 
@@ -347,8 +354,6 @@ test("Linux entry on SQLite migrates v31, rotates and revokes sessions, and rate
   await expectError(api.refresh(session), 401, "session_revoked");
 
   const offsetAccount = await api.register({ ...credentials, email: "offset-sqlite@example.test", deviceId: hash("offset-sqlite-1") });
-  await call(`/local-admin/api/users/${offsetAccount.account.uid}/device-limit`, { method: "PATCH", admin: true,
-    body: { maxDevices: 2 } });
   await api.login({ email: "offset-sqlite@example.test", password, deviceId: hash("offset-sqlite-2") }, "203.0.113.120");
   const offsetSessionId = db.prepare(`SELECT s.id FROM user_sessions_mb s
     JOIN user_devices_mb d ON d.id = s.device_row_id WHERE d.device_id = ?`).get(hash("offset-sqlite-2")).id;
@@ -356,8 +361,7 @@ test("Linux entry on SQLite migrates v31, rotates and revokes sessions, and rate
   db.prepare("UPDATE user_sessions_mb SET refresh_expires_at = ?, absolute_expires_at = ? WHERE id = ?")
     .run(nearExpiry, nearExpiry, offsetSessionId);
   const withinEightHours = await api.login({ email: "offset-sqlite@example.test", password, deviceId: hash("offset-sqlite-3") }, "203.0.113.121");
-  assert.equal(withinEightHours.status, 409);
-  assert.equal(withinEightHours.quota.currentDevices, 2);
+  assert.equal(withinEightHours.status, 200);
   const alreadyExpired = Date.parse(offsetIso(Date.now() - 60 * 60 * 1_000));
   db.prepare("UPDATE user_sessions_mb SET refresh_expires_at = ?, absolute_expires_at = ? WHERE id = ?")
     .run(alreadyExpired, alreadyExpired, offsetSessionId);
@@ -375,37 +379,13 @@ test("Linux entry on SQLite migrates v31, rotates and revokes sessions, and rate
   assert.ok(Number(tooMany.headers.get("retry-after")) > 0);
   assert.equal((await call("/api/account/login", { ip: "203.0.113.50", method: "POST", body: credentials })).status, 200);
 
-  await call("/local-admin/api/device-login-policy", { method: "PATCH", admin: true,
-    body: { enabled: true, standardMaxDevices: 1, vipMaxDevices: 5 } });
-  const constrainedLogin = await call("/api/account/login", { ip: "203.0.113.70", method: "POST",
-    body: { ...credentials, deviceId: deviceB } });
-  assert.equal(constrainedLogin.status, 409);
-  assert.equal(constrainedLogin.error, "device_limit_reached");
-  assert.equal(constrainedLogin.quota.requiredSignOutCount, 1);
-  const existingDeviceId = db.prepare("SELECT id FROM user_devices_mb WHERE device_id = ?").get(deviceA).id;
-  const selectedDevice = constrainedLogin.devices.find((entry) => entry.id === existingDeviceId);
-  assert.ok(selectedDevice);
-  const reloginDuringChallenge = await api.login(credentials, "203.0.113.88");
-  assert.equal(reloginDuringChallenge.status, 200);
-  const staleSelection = await call("/api/account/login/complete", { ip: "203.0.113.90", method: "POST",
-    body: { challengeToken: constrainedLogin.challengeToken, selectedDeviceRowIds: [existingDeviceId], model: "SQLite" } });
-  assert.equal(staleSelection.status, 409);
-  assert.equal(staleSelection.error, "device_limit_reached");
-  assert.notEqual(staleSelection.challengeToken, constrainedLogin.challengeToken);
-  assert.equal((await api.sync(reloginDuringChallenge.session)).status, 200);
-  const selectedLogin = await call("/api/account/login/complete", { ip: "203.0.113.71", method: "POST",
-    body: { challengeToken: staleSelection.challengeToken, selectedDeviceRowIds: [existingDeviceId], model: "SQLite" } });
-  assert.equal(selectedLogin.status, 200);
-  await expectError(api.sync(reloginDuringChallenge.session), 401, "session_revoked");
-  await expectError(api.sync(rotated), 401, "session_revoked");
-  assert.equal((await api.sync(selectedLogin.session)).account.uid, account.uid);
-  await call("/local-admin/api/device-login-policy", { method: "PATCH", admin: true,
-    body: { enabled: true, standardMaxDevices: 2, vipMaxDevices: 5 } });
   const sqliteConcurrent = await Promise.all([deviceC, hash("sqlite-concurrent-3"), hash("sqlite-concurrent-4"), hash("sqlite-concurrent-5")]
     .map((deviceId, index) => call("/api/account/login", { ip: `203.0.113.${80 + index}`, method: "POST",
       body: { ...credentials, deviceId } })));
-  assert.equal(sqliteConcurrent.filter((reply) => reply.status === 200).length, 1);
-  assert.equal(sqliteConcurrent.filter((reply) => reply.status === 409).length, 3);
+  assert.ok(sqliteConcurrent.every(r => r.status === 200));
+  const checks = await Promise.all(sqliteConcurrent.map(r => api.sync(r.session)));
+  assert.equal(checks.filter(r => r.status === 200).length, 1);
+  assert.equal(checks.filter(r => r.error === "session_revoked").length, sqliteConcurrent.length - 1);
   const sqliteUserId = db.prepare("SELECT id FROM users_mb WHERE uid = ?").get(account.uid).id;
   const sqliteDeviceCount = db.prepare(`SELECT COUNT(DISTINCT s.device_row_id) AS n
     FROM user_sessions_mb s JOIN user_devices_mb d ON d.id = s.device_row_id
@@ -413,25 +393,11 @@ test("Linux entry on SQLite migrates v31, rotates and revokes sessions, and rate
       AND s.refresh_expires_at > ? AND s.absolute_expires_at > ?`).get(
     sqliteUserId, Date.now(), Date.now(),
   ).n;
-  assert.equal(sqliteDeviceCount, 2);
-
-  await call(`/local-admin/api/users/${account.uid}/device-limit`, { method: "PATCH", admin: true,
-    body: { maxDevices: 1 } });
-  const sqliteChallenge = await call("/api/account/login", { ip: "203.0.113.89", method: "POST",
-    body: { ...credentials, deviceId: hash("sqlite-challenge-new") } });
-  assert.equal(sqliteChallenge.status, 409);
-  const selectedIds = sqliteChallenge.devices.slice(0, sqliteChallenge.quota.requiredSignOutCount)
-    .map((entry) => entry.id);
-  const challengeReplies = await Promise.all([0, 1].map((index) => call("/api/account/login/complete", {
-    ip: `203.0.113.${90 + index}`, method: "POST",
-    body: { challengeToken: sqliteChallenge.challengeToken, selectedDeviceRowIds: selectedIds },
-  })));
-  assert.deepEqual(challengeReplies.map((reply) => reply.status).sort(), [200, 410]);
-  const finalSqliteDeviceCount = db.prepare(`SELECT COUNT(DISTINCT s.device_row_id) AS n
-    FROM user_sessions_mb s JOIN user_devices_mb d ON d.id = s.device_row_id
-    WHERE s.user_id = ? AND s.revoked_at IS NULL
-      AND s.refresh_expires_at > ? AND s.absolute_expires_at > ?`).get(
-    sqliteUserId, Date.now(), Date.now(),
-  ).n;
-  assert.equal(finalSqliteDeviceCount, 1);
+  assert.equal(sqliteDeviceCount, 1);
+  const live = sqliteConcurrent[checks.findIndex(r => r.status === 200)].session;
+  db.exec("CREATE TRIGGER fail_issue AFTER INSERT ON user_sessions_mb BEGIN SELECT RAISE(ABORT, 'issue failed'); END");
+  const failed = await api.login(credentials, "203.0.113.89");
+  assert.equal(failed.status, 500);
+  db.exec("DROP TRIGGER fail_issue");
+  assert.equal((await api.sync(live)).status, 200);
 });

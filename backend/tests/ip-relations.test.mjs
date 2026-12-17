@@ -270,6 +270,8 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
       requestCount: 4, subscriptionCount: 0, loginCount: 1,
     });
     assert.deepEqual(new Set(byDevice.relations.map(link => link.userUid)), new Set([uidA, uidB]));
+    await call("/api/client", { accessToken: tokenA, status: 401 });
+    tokenA = (await call("/api/account/login", { method: "POST", body: credentials })).session.accessToken;
     const spoofIp = "203.0.113.4";
     await call("/api/client?deviceId=" + deviceB + "&uid=" + uidB, { ip: spoofIp, accessToken: tokenA });
     await eventually(async () => Boolean(await row(uidA, deviceA, spoofIp)));
@@ -359,7 +361,6 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     const user = await db.prepare("SELECT id FROM users_mb WHERE uid = ?").bind(uidA).first();
     await db.batch([
       db.prepare("INSERT INTO user_usage_mb (user_id, session_id, started_at, ended_at, reported_at) VALUES (?, 'cascade-session', 1, 2, 2)").bind(user.id),
-      db.prepare("INSERT INTO user_device_login_limits_mb (user_id, max_devices, updated_at) VALUES (?, 3, '2026-10-01T00:00:00+08:00')").bind(user.id),
       db.prepare("INSERT INTO notifications_mb (title, body, status, created_at, updated_at) VALUES ('Test', 'Test', 'published', '2026-10-01T00:00:00+08:00', '2026-10-01T00:00:00+08:00')"),
       db.prepare("INSERT INTO device_bans_mb (device_row_id, source_uid, reason, banned_at) VALUES (?, ?, 'manual', '2026-10-01T00:00:00+08:00')").bind(device.id, uidA),
     ]);
@@ -374,7 +375,6 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM relation_details WHERE user_uid = ?").bind(uidA).first()).total, 0);
     assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM user_usage_mb WHERE session_id = 'cascade-session'").first()).total, 0);
     assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM user_sessions_mb WHERE user_id = ?").bind(user.id).first()).total, 0);
-    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM user_device_login_limits_mb WHERE user_id = ?").bind(user.id).first()).total, 0);
     assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM notification_reads_mb WHERE notification_id = ?").bind(notification.id).first()).total, 0);
     assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM user_devices_mb WHERE id = ?").bind(device.id).first()).total, 1);
     assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM device_history WHERE device_row_id = ? AND user_uid = ?").bind(device.id, uidA).first()).total, 0);

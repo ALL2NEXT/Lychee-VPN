@@ -3,16 +3,12 @@ import type { Env } from "../../infrastructure/runtime/env.ts";
 import type { Database } from "../../infrastructure/storage/contracts.ts";
 import { usersDb } from "../../infrastructure/storage/user-schema.ts";
 import {
-  hashSecret, isOpaqueToken, issueOpaqueSecret, issueTokens, LAST_USE_INTERVAL_MS, SESSION_TTL_MS,
+  hashSecret, isOpaqueToken, issueTokens, LAST_USE_INTERVAL_MS, SESSION_TTL_MS,
   type AuthContext,
 } from "./session.domain.ts";
 import {
-  findLoginDeviceChallenge, findRefreshHistory, findSession, insertLoginDeviceChallenge,
-  invalidateLoginDeviceChallenge, pruneSessions,
-  recordRateLimit, revoke, rotateSession, sessionInsert, touchLastUse, type SessionRow,
+  findRefreshHistory, findSession, pruneSessions, recordRateLimit, revoke, rotateSession, sessionInsert, touchLastUse, type SessionRow,
 } from "./session.repository.ts";
-
-export const LOGIN_DEVICE_CHALLENGE_TTL_MS = 5 * 60 * 1_000;
 
 export async function prepareSessionIssue(db: Database, uid: string, deviceId: string) {
   const now = Date.now();
@@ -24,58 +20,10 @@ export async function prepareSessionIssue(db: Database, uid: string, deviceId: s
   };
 }
 
-export async function prepareLoginDeviceChallenge(
-  db: Database,
-  userId: number,
-  deviceId: string,
-  passwordHash: string,
-  now = Date.now(),
-) {
-  const token = issueOpaqueSecret();
-  const hash = await hashSecret(token);
-  const createdAt = new Date(now).toISOString();
-  const expiresAt = new Date(now + LOGIN_DEVICE_CHALLENGE_TTL_MS).toISOString();
-  return {
-    token,
-    hash,
-    expiresAt,
-    insert: insertLoginDeviceChallenge(db, hash, userId, deviceId, passwordHash, createdAt, expiresAt),
-  };
-}
-
-export async function refreshLoginDeviceChallenge(
-  db: Database,
-  previous: NonNullable<Awaited<ReturnType<typeof readLoginDeviceChallenge>>>,
-) {
-  if (previous.used_at) return null;
-  const token = issueOpaqueSecret();
-  const hash = await hashSecret(token);
-  const now = new Date().toISOString();
-  const consumptionId = crypto.randomUUID();
-  const [invalidated, inserted] = await db.batch([
-    invalidateLoginDeviceChallenge(
-      db, previous.challenge_hash, Number(previous.user_id), previous.device_id,
-      previous.password_hash, now, consumptionId,
-    ),
-    insertLoginDeviceChallenge(
-      db, hash, Number(previous.user_id), previous.device_id, previous.password_hash,
-      previous.created_at, previous.expires_at, true, now,
-    ),
-  ]);
-  if (invalidated.results.length !== 1 || inserted.results.length !== 1) return null;
-  return { token, expiresAt: previous.expires_at };
-}
-
-export async function readLoginDeviceChallenge(db: Database, token: unknown) {
-  if (!isOpaqueToken(token)) return null;
-  const row = await findLoginDeviceChallenge(db, await hashSecret(token));
-  return row;
-}
-
 function sessionError(row: SessionRow, now: number) {
   if (row.device_banned) return "device_banned";
   if (row.status !== "active") return "account_banned";
-  if (row.revoked_at) return "session_revoked";
+  if (row.revoked_at !== null) return "session_revoked";
   if (row.absolute_expires_at <= now) return "session_expired";
   return null;
 }

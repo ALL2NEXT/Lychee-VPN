@@ -26,8 +26,7 @@ interface AdminUserListRow {
   identity_type: string;
   created_at: number;
   vip_expires_at: number | null;
-  active_session_count: number;
-  device_limit: number | null;
+  has_active_session: number;
   total_bytes: number;
 }
 
@@ -66,27 +65,20 @@ export async function readAdminUserList(db: Database, filters: AdminUserListFilt
     db.prepare(
       `SELECT u.id, u.uid, u.nickname, u.email, u.status, u.identity_type, u.created_at,
          u.vip_expires_at,
-         (SELECT COUNT(DISTINCT s.device_row_id) FROM user_sessions_mb s
+         EXISTS (SELECT 1 FROM user_sessions_mb s
           JOIN user_devices_mb d ON d.id = s.device_row_id
-          WHERE s.user_id = u.id AND s.revoked_at IS NULL
+          WHERE s.user_id = u.id AND u.status = 'active' AND s.revoked_at IS NULL
             AND s.refresh_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
             AND s.absolute_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
             AND NOT EXISTS (SELECT 1 FROM device_bans_mb b
-              WHERE b.device_row_id = d.id AND b.lifted_at IS NULL)) AS active_session_count,
-         CASE WHEN p.enabled = 0 THEN NULL
-           WHEN o.max_devices IS NOT NULL THEN o.max_devices
-           WHEN u.vip_expires_at IS NOT NULL AND u.vip_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
-             THEN p.vip_max_devices
-           ELSE p.standard_max_devices END AS device_limit,
+              WHERE b.device_row_id = d.id AND b.lifted_at IS NULL)) AS has_active_session,
          COALESCE((SELECT SUM(r.upload_bytes + r.download_bytes)
            FROM user_usage_mb r WHERE r.user_id = u.id), 0) AS total_bytes
        FROM users_mb u
-       LEFT JOIN app_settings_mb p ON p.id = 1
-       LEFT JOIN user_device_login_limits_mb o ON o.user_id = u.id
        ${where}
        ORDER BY u.created_at DESC, u.id DESC
        LIMIT ?`,
-    ).bind(filters.now, filters.now, filters.now, ...filterValues, filters.limit + 1),
+    ).bind(filters.now, filters.now, ...filterValues, filters.limit + 1),
   ]);
   const countRow = count.results?.[0] as AdminUserCountRow | undefined;
   const queryRows = (query.results || []) as AdminUserListRow[];
@@ -102,8 +94,7 @@ export async function readAdminUserList(db: Database, filters: AdminUserListFilt
     createdAt: isoTime(row.created_at),
     vipExpiresAt: isoTime(row.vip_expires_at) || null,
     vipActive: Boolean(row.vip_expires_at && row.vip_expires_at > Date.parse(filters.now)),
-    activeSessionCount: Number(row.active_session_count) || 0,
-    deviceLimit: row.device_limit === null ? null : Number(row.device_limit),
+    hasActiveSession: Boolean(row.has_active_session),
     totalBytes: Number(row.total_bytes) || 0,
     totalMb: bytesToMegabytes(row.total_bytes),
   }));
@@ -180,17 +171,12 @@ export async function writeUserAndDevicePatch(
     statements.push(db.prepare(
       `UPDATE user_devices_mb SET ${assignments.join(", ")}
          WHERE id = (
-           SELECT COALESCE(
-             (SELECT s.device_row_id FROM user_sessions_mb s
+             SELECT s.device_row_id FROM user_sessions_mb s
               WHERE s.user_id = ? AND s.revoked_at IS NULL
                 AND s.refresh_expires_at > CAST(ROUND((julianday('now')-2440587.5)*86400000) AS INTEGER)
                 AND s.absolute_expires_at > CAST(ROUND((julianday('now')-2440587.5)*86400000) AS INTEGER)
-              ORDER BY s.last_used_at DESC, s.id DESC LIMIT 1),
-             (SELECT l.device_row_id FROM device_history l
-              WHERE l.user_id = ? ORDER BY l.last_bound_at DESC, l.device_row_id DESC LIMIT 1)
-           )
          )`,
-    ).bind(...deviceFields.map(([, value]) => value), userId, userId));
+    ).bind(...deviceFields.map(([, value]) => value), userId));
   }
   const result = await db.batch(statements);
   return result.reduce((total, item) => total + Number(item?.meta?.changes || 0), 0);

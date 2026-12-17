@@ -175,11 +175,13 @@ test("security reports aggregate all device findings with manual device review",
   assert.equal(firstReport.identityType, undefined);
   await reportOfficialCheck(alice.session.accessToken, "flagged", ["frida_maps", "root_uid"]);
   assert.equal((await db.prepare("SELECT identity_type FROM users_mb WHERE uid = ?").bind(aliceUid).first()).identity_type, "human");
-  const bobOnDeviceA = await call("/api/account/login", { method: "POST", body: {
+    await reportOfficialCheck(bob.session.accessToken, "flagged", ["developer_options_enabled"]);
+    const switchDevice = deviceId => call("/api/account/login", { method: "POST",
+      body: {deviceId, email: "security-bob@example.test", password} });
+    let bobOnDeviceA = await call("/api/account/login", { method: "POST", body: {
     deviceId: deviceA, email: "security-bob@example.test", password,
   } });
   await reportOfficialCheck(bobOnDeviceA.session.accessToken, "flagged", ["frida_maps"]);
-  await reportOfficialCheck(bob.session.accessToken, "flagged", ["developer_options_enabled"]);
 
   const firstPage = await call("/local-admin/api/security/client-reports?limit=1&offset=0", { admin: true });
   assert.equal(firstPage.totalCount, 2);
@@ -227,7 +229,9 @@ test("security reports aggregate all device findings with manual device review",
   await call(`/local-admin/api/security/devices/${deviceB}/review`, {
     method: "POST", admin: true, body: { action: "dismiss" },
   });
-  await reportOfficialCheck(bob.session.accessToken, "flagged", ["policy_dismissed_finding"]);
+    const backOnB = await switchDevice(deviceB);
+    await reportOfficialCheck(backOnB.session.accessToken, "flagged", ["policy_dismissed_finding"]);
+    bobOnDeviceA = await switchDevice(deviceA);
   const dismissedPolicyFinding = await db.prepare("SELECT status, report_count FROM client_security_reports_mb WHERE device_id = ? AND finding_code = 'policy_dismissed_finding'")
     .bind(deviceB).first();
   assert.equal(dismissedPolicyFinding.status, "dismissed");

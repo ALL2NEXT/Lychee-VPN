@@ -42,7 +42,7 @@ Worker 绑定 `USERS_DB` 和 `SUBSCRIPTIONS_DB`。两份 Wrangler 配置沿用�
 
 ## 数据库初始化
 
-Worker 的 `/health` 检查用户库版本与绑定。空用户库通过 `schema.sql` 初始化，当前版本为 v47。Linux 在启动时应用用户库和订阅库迁移。已有安装先在维护窗口运行独立迁移工具并验证备份。[数据库表结构、旧数据迁移和回滚](docs/storage.md)
+Worker 的 `/health` 检查用户库版本与绑定。空用户库通过 `schema.sql` 初始化，当前版本为 v48。Linux 在启动时应用用户库和订阅库迁移。已有安装先在维护窗口运行独立迁移工具并验证备份。[数据库表结构、旧数据迁移和回滚](docs/storage.md)
 
 ## APK 下载配置
 
@@ -58,7 +58,7 @@ Worker 部署用 `DOWNLOAD_PROXY_PUBLIC_BASE_URL` 指向当前现有 Worker 公�
 
 ## 用户关联 IP
 
-用户总表通过 `account_device_ip_relations_mb` 的内部主键查询历史关系。当前设备额度由有效会话决定。
+用户总表通过 `account_device_ip_relations_mb` 的内部主键查询历史关系。当前登录设备取自账户唯一有效会话。[会话替换与升级](docs/device-login-sessions.md)
 
 账户删除级联清理会话、三元关系和流量。
 

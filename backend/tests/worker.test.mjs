@@ -125,13 +125,15 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     await call("/api/account/login", { method: "POST", body: { ...credentials, deviceId: secondDeviceId, password: "wrong-password" }, status: 401 });
     const loggedIn = await call("/api/account/login", { method: "POST", body: { ...credentials, appVersion: "", deviceId: secondDeviceId } });
     assert.equal(loggedIn.data.account.uid, uid);
+    await call("/api/account/sync", { method: "POST", accessToken, body: {}, status: 401 });
+    await call("/api/subscription/1?deviceId=" + deviceId, { accessToken: loggedIn.data.session.accessToken, status: 403 });
+    accessToken = (await call("/api/account/login", {method: "POST", body: credentials})).data.session.accessToken;
     const listed = (await call("/api/account/devices", {
       method: "POST", accessToken, body: { deviceId: secondDeviceId, uid: "caller-controlled-uid" },
     })).data;
     assert.equal(listed.ok, true);
-    assert.equal(listed.devices.length, 2);
+    assert.equal(listed.devices.length, 1);
     assert.equal(listed.devices[0].isCurrentDevice, true);
-    assert.equal(listed.devices[1].isCurrentDevice, false);
     assert.equal(listed.devices[0].brand, "Test");
     assert.equal(listed.devices[0].model, "Phone");
     assert.equal(typeof listed.devices[0].lastSeenAt, "string");
@@ -146,7 +148,6 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     assert.equal(Object.hasOwn(client.subscriptions[0], "encrypted"), false);
     const subscription = await call("/api/subscription/1", { accessToken });
     assert.equal(subscription.data, source);
-    await call(`/api/subscription/1?deviceId=${deviceId}`, { accessToken: loggedIn.data.session.accessToken, status: 403 });
   });
 
   await t.test("用户总表使用分页筛选且详情接口按需读取", async () => {
@@ -193,7 +194,7 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
       },
     })).data;
 
-    await call("/api/account/login", {
+    const newLogin = await call("/api/account/login", {
       method: "POST",
       body: {
         deviceId: secondDeviceId,
@@ -213,18 +214,16 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     assert.equal(devices[0].isCurrentDevice, true);
 
     const newOwnerDevices = (await call("/api/account/devices", {
-      method: "POST", accessToken: secondAccount.session.accessToken, body: { deviceId, uid },
+      method: "POST", accessToken: newLogin.data.session.accessToken, body: { deviceId, uid },
     })).data.devices;
-    assert.equal(newOwnerDevices.length, 2);
+    assert.equal(newOwnerDevices.length, 1);
     assert.equal(newOwnerDevices[0].isCurrentDevice, true);
-    assert.equal(newOwnerDevices[0].brand, "Pixel");
-    assert.equal(newOwnerDevices[1].isCurrentDevice, false);
-    assert.equal(newOwnerDevices[1].brand, "Samsung");
+    assert.equal(newOwnerDevices[0].brand, "Samsung");
     assert.equal(JSON.stringify(newOwnerDevices).includes(deviceId), false);
     assert.equal(JSON.stringify(newOwnerDevices).includes(secondDeviceId), false);
     await call("/api/account/delete", {
       method: "POST",
-      accessToken: secondAccount.session.accessToken,
+      accessToken: newLogin.data.session.accessToken,
       body: { password: "another-password-123" },
     });
   });

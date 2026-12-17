@@ -22,6 +22,7 @@ internal class SessionRepository(
     private val offline: () -> Boolean,
     private val elapsedTime: () -> Long,
     private val wallTime: () -> Long = System::currentTimeMillis,
+    private val onInvalidated: () -> Unit = {},
     private val refresh: (BackendSessionRef, String) -> SessionTokens
 ) : BackendSessionAccess {
     private class ActiveSession(
@@ -192,6 +193,7 @@ internal class SessionRepository(
     private fun clearLocked(reason: String?) {
         val cleared = runCatching { storage.clear() }.isSuccess
         active = null
+        if (reason != null) runCatching { onInvalidated() }
         _state.value = LocalSessionState(loginReason = if (cleared) reason else "session_storage_unavailable")
     }
 

@@ -8,7 +8,6 @@ import notificationsPanel from "../modules/notification/notifications.html";
 import aboutPanel from "../modules/configuration/about-page.html";
 import appUpdatesPanel from "../modules/configuration/update-management.html";
 import registrationPanel from "../modules/registration/registration-control.html";
-import loginPolicyPanel from "../modules/account/login-policy.html";
 import vipCodesPanel from "../modules/membership/vip-codes.html";
 
 
@@ -23,6 +22,5 @@ export const adminPanels = [
   aboutPanel,
   appUpdatesPanel,
   registrationPanel,
-  loginPolicyPanel,
   vipCodesPanel,
 ].join("");

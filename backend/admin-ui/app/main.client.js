@@ -1,4 +1,4 @@
-import { initializeAdminDeviceLoginPolicy, initializeAdminUsers } from "../modules/account/index.client.js";
+import { initializeAdminUsers } from "../modules/account/index.client.js";
 import { initializeDashboard } from "../modules/dashboard/index.client.js";
 import { initializeAdminDevices } from "../modules/device/index.client.js";
 import { initializeVipCodes } from "../modules/membership/index.client.js";
@@ -14,7 +14,6 @@ initializeAdminSession();
 initializeNavigation();
 initializeNotifications();
 initializeAdminUsers();
-initializeAdminDeviceLoginPolicy();
 initializeAdminDevices();
 initializeDashboard();
 initializeSubscriptionManager(function() { markSettingsDirty('subscriptions'); });

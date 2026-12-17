@@ -1,10 +1,16 @@
 package io.github.all2next.vpn.modules.account.data
 
 import android.content.Context
+import io.github.all2next.vpn.core.network.auth.BackendAuthInterceptor
+import io.github.all2next.vpn.modules.account.data.model.SessionTokens
+import io.github.all2next.vpn.modules.connection.session.monitorVpnSession
+import java.time.Instant
+import kotlinx.coroutines.withTimeout
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
 import io.github.all2next.vpn.core.network.auth.BackendAuthException
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.modules.account.api.AccountDeviceInfo
-import io.github.all2next.vpn.modules.account.api.AccountDeviceQuota
 import io.github.all2next.vpn.modules.account.api.AccountDevicesError
 import io.github.all2next.vpn.modules.account.api.AccountDevicesState
 import io.github.all2next.vpn.modules.account.api.AccountInfo
@@ -132,10 +138,10 @@ class AccountManagerTest {
     }
 
     @Test
-    fun deviceListFiltersAndSortsRowsWithCurrentDeviceFirst() = runBlocking {
+    fun deviceListKeepsOnlyTheCurrentSession() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(deviceResponse("""
-                {"ok":true,"quota":{"enabled":true,"currentDevices":3,"maxDevices":3,"requiredSignOutCount":0},"devices":[
+                {"ok":true,"devices":[
                     {"id":10,"lastSeenAt":"2026-12-05T00:00:00Z"},
                     {"id":0},
                     {"id":12,"lastSeenAt":"2026-12-06T00:00:00Z"},
@@ -148,11 +154,11 @@ class AccountManagerTest {
 
             val devices = manager.refreshAccountDevices().getOrThrow()
 
-            assertEquals(listOf(11L, 12L, 10L), devices.map { it.id })
+            assertEquals(listOf(11L), devices.map { it.id })
             assertEquals(listOf(11L), devices.filter { it.isCurrentDevice }.map { it.id })
             assertEquals(AccountDevicesState(
                 accountUid = "devices-uid", devices = devices,
-                quota = AccountDeviceQuota(enabled = true, currentDevices = 3, maxDevices = 3), isLoaded = true
+                isLoaded = true
             ),
                 manager.accountDevices.value)
             assertEquals(devices, manager.refreshAccountDevices().getOrThrow())
@@ -272,6 +278,48 @@ class AccountManagerTest {
         }
     }
 
+    @Test
+    fun revokedSessionStopsVpnAndClearsCredentialsWhileOutageKeepsLogin() = runBlocking {
+        MockWebServer().use { server ->
+            val backend = AppConfig.BACKEND_URL.trimEnd('/')
+            val base = (backend + "/").toHttpUrl()
+            val storage = MemorySessionStorage()
+            lateinit var api: AccountApi
+            val manager = AccountManager(context, storage) { api }
+            val sessions = AccountManager::class.java.getDeclaredField("sessions").apply {
+                isAccessible = true
+            }.get(manager) as SessionRepository
+            val expiry = Instant.now().plusSeconds(3600).toString()
+            sessions.install(backend, "vpn-owner", SessionTokens(
+                "a".repeat(43), "r".repeat(43), "Bearer", 900, expiry, expiry
+            )) { preferences.edit().putString("account_id", "vpn-owner").commit() }
+            val owner = manager.requestSession()!!
+            val client = OkHttpClient.Builder()
+                .addInterceptor(BackendAuthInterceptor(base, { backend }) { sessions })
+                .addInterceptor { chain ->
+                    chain.proceed(chain.request().newBuilder().url(server.url("/api/account/sync")).build())
+                }.build()
+            api = Retrofit.Builder().baseUrl(base).client(client)
+                .addConverterFactory(GsonConverterFactory.create()).build().create(AccountApi::class.java)
+            server.enqueue(deviceResponse("""{"error":"unavailable"}""", 503))
+            assertTrue(manager.syncCurrentAccount().isFailure)
+            assertTrue(manager.requestSession() === owner)
+            assertNotNull(storage.saved)
+            server.enqueue(deviceResponse("""{"error":"session_revoked"}""", 401))
+            var disconnects = 0
+            withTimeout(5000) { monitorVpnSession(manager, owner) { disconnects++ } }
+            assertEquals(1, disconnects)
+            assertEquals(2, server.requestCount)
+            assertEquals("session_revoked", manager.sessionStatus.value.loginReason)
+            assertNull(manager.requestSession())
+            assertNull(manager.accountInfo.value)
+            assertNull(storage.saved)
+            assertFalse(preferences.contains("account_id"))
+            assertThrows(BackendAuthException::class.java) { sessions.accessToken(owner) }
+            Unit
+        }
+    }
+
     private fun managerForDevices(server: MockWebServer, wrapApi: (AccountApi) -> AccountApi = { it }): AccountManager {
         preferences.edit().putString("account_id", "devices-uid").putString("account_type", "formal")
             .putString("account_email", "devices@example.com").commit()
@@ -285,7 +333,7 @@ class AccountManagerTest {
     private fun deviceResponse(body: String, status: Int = 200) = MockResponse().setResponseCode(status)
         .setHeader("Content-Type", "application/json").setBody(body)
 
-    private val oneCurrentDevice = """{"ok":true,"quota":{"enabled":true,"currentDevices":1,"maxDevices":3,"requiredSignOutCount":0},"devices":[{"id":17,"isCurrentDevice":true}]}"""
+    private val oneCurrentDevice = """{"ok":true,"devices":[{"id":17,"isCurrentDevice":true}]}"""
 
     private fun setCachedDevices(manager: AccountManager, state: AccountDevicesState) {
         val field = AccountManager::class.java.getDeclaredField("_accountDevices")

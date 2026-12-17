@@ -166,10 +166,6 @@ CREATE TABLE app_settings_mb (
     registration_enabled INTEGER NOT NULL DEFAULT 1 CHECK (registration_enabled IN (0, 1)),
     require_admin_registration_code INTEGER NOT NULL DEFAULT 0 CHECK (require_admin_registration_code IN (0, 1)),
     registration_updated_at INTEGER NOT NULL DEFAULT 0,
-    enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
-    standard_max_devices INTEGER NOT NULL DEFAULT 3 CHECK (standard_max_devices BETWEEN 1 AND 1000),
-    vip_max_devices INTEGER NOT NULL DEFAULT 5 CHECK (vip_max_devices BETWEEN 1 AND 1000),
-    device_updated_at INTEGER NOT NULL DEFAULT 0,
   subscription_security_mode TEXT NOT NULL DEFAULT 'record_only'
     CHECK (subscription_security_mode IN ('record_only', 'require_clean')),
   security_updated_at INTEGER NOT NULL DEFAULT 0
@@ -339,28 +335,16 @@ CREATE TRIGGER trg_user_sessions_replace_device_mb
        WHERE device_row_id = NEW.device_row_id AND id <> NEW.id AND revoked_at IS NULL;
    END;
 
-CREATE TABLE user_device_login_limits_mb (
-    user_id INTEGER PRIMARY KEY,
-    max_devices INTEGER NOT NULL CHECK (max_devices BETWEEN 1 AND 1000),
-    updated_at TEXT NOT NULL,
-    FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE CASCADE
-  );
+CREATE UNIQUE INDEX idx_user_sessions_one_active_mb
+  ON user_sessions_mb(user_id) WHERE revoked_at IS NULL;
 
-CREATE TABLE login_device_challenges_mb (
-    challenge_hash TEXT PRIMARY KEY CHECK (length(challenge_hash) = 64),
-    user_id INTEGER NOT NULL,
-    device_id TEXT NOT NULL,
-    password_hash TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL,
-    used_at INTEGER,
-    consumption_id TEXT,
-    session_snapshot TEXT NOT NULL DEFAULT '[]',
-    FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE CASCADE
-  );
-
-CREATE INDEX idx_login_device_challenges_expiry_mb
-    ON login_device_challenges_mb(expires_at, used_at);
+CREATE TRIGGER trg_user_sessions_replace_account_mb
+  BEFORE INSERT ON user_sessions_mb
+  WHEN NEW.revoked_at IS NULL
+  BEGIN
+    UPDATE user_sessions_mb SET revoked_at = NEW.created_at, revoke_reason = 'new_login'
+    WHERE user_id = NEW.user_id AND revoked_at IS NULL;
+  END;
 
 CREATE TABLE api_rate_limits_mb (
     bucket_key TEXT NOT NULL,
@@ -374,7 +358,7 @@ CREATE INDEX idx_api_rate_limits_mb_expiry
     ON api_rate_limits_mb(expires_at);
 
 INSERT INTO app_schema_mb (component, version, applied_at)
-VALUES ('users', 47, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+VALUES ('users', 48, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
 
 CREATE TABLE IF NOT EXISTS app_update_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),

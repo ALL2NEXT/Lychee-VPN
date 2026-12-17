@@ -145,27 +145,25 @@ test("客户端加密传输覆盖账号、查询参数、错误响应和持久�
 
     const first = await seal("/api/account/devices", { method: "POST", authorization: bearer() });
     const firstList = await open(await send(first.packet), first.responseKey);
-    assert.equal(firstList.status, 200);
-    const { ok, devices } = JSON.parse(firstList.body);
-    assert.equal(ok, true);
-    assert.equal(devices.length, 2);
-    assert.deepEqual(devices.map((device) => device.isCurrentDevice), [true, false]);
-    assert.notEqual(devices[0].id, devices[1].id);
-    assert.deepEqual(devices[1], {
-      id: devices[1].id, brand: "Google", model: "Pixel Test", androidVersion: "16", androidSdk: 36,
-      appVersion: "4.0.1", loginAt: devices[1].loginAt, lastActiveAt: devices[1].lastActiveAt,
-      lastSeenAt: devices[1].lastSeenAt, isCurrentDevice: false,
-    });
-    assert.equal(typeof devices[1].id, "number");
-    assert.ok(devices[1].lastSeenAt);
-    assert.equal(firstList.body.includes(deviceId), false);
-    assert.equal(firstList.body.includes(secondDeviceId), false);
-
-    const second = await seal("/api/account/devices", { method: "POST", authorization: `Bearer ${secondSession.accessToken}` });
+    assert.equal(firstList.status, 401);
+    assert.equal(JSON.parse(firstList.body).error, "session_revoked");
+    session = secondSession;
+    const second = await seal("/api/account/devices", { method: "POST", authorization: bearer() });
     const secondList = await open(await send(second.packet), second.responseKey);
     assert.equal(secondList.status, 200);
-    assert.deepEqual(JSON.parse(secondList.body).devices.map(({ id, isCurrentDevice }) => [id, isCurrentDevice]),
-      [[devices[1].id, true], [devices[0].id, false]]);
+    const { ok, devices } = JSON.parse(secondList.body);
+    assert.equal(ok, true);
+    assert.equal(devices.length, 1);
+    assert.deepEqual(devices[0], {
+      id: devices[0].id, brand: "Google", model: "Pixel Test", androidVersion: "16", androidSdk: 36,
+      appVersion: "4.0.1", loginAt: devices[0].loginAt, lastActiveAt: devices[0].lastActiveAt,
+      lastSeenAt: devices[0].lastSeenAt, isCurrentDevice: true,
+    });
+    assert.equal(typeof devices[0].id, "number");
+    assert.ok(devices[0].lastSeenAt);
+    assert.equal(secondList.body.includes(deviceId), false);
+    assert.equal(secondList.body.includes(secondDeviceId), false);
+
 
     const unauthenticated = await seal("/api/account/devices", { method: "POST" });
     const rejected = await open(await send(unauthenticated.packet, mediaType, { authorization: bearer() }), unauthenticated.responseKey);

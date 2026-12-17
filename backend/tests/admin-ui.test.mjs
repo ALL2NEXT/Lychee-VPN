@@ -9,7 +9,6 @@ const { outputFiles: [testBundle] } = await build({
   stdin: {
     contents: `
       export { initializeAdminUsers, loadAdminUsers, resetAdminUsers } from "./admin-ui/modules/account/index.client.js";
-      export { initializeAdminDeviceLoginPolicy, loadAdminDeviceLoginPolicy, openAdminDeviceLoginPolicy, resetAdminDeviceLoginPolicy } from "./admin-ui/modules/account/index.client.js";
       export { initializeSettingsDrafts, fillState, clearSavedSettings, hasUnsavedAdminChanges } from "./admin-ui/app/settings.client.js";
       export { initializeAppUpdateSettings, validateAppUpdateSettings } from "./admin-ui/modules/configuration/index.client.js";
       export { initializeAdminDevices, isAdminDeviceBatchBusy, loadAdminDevices, resetAdminDevices } from "./admin-ui/modules/device/index.client.js";
@@ -88,12 +87,12 @@ function harness(t) {
   const timers = new Map();
   let timerId = 0;
   const serverUsers = [
-    {id: 1, uid: 'a', nickname: 'Alice', email: 'alice@example.test', accountType: 'formal', status: 'active', identityType: 'human', createdAt: '2026-01-01T00:00:00Z', activeSessionCount: 1, deviceLimit: 4, totalMb: 1.5},
-    {id: 2, uid: 'b', nickname: 'Bob', email: 'bob@example.test', accountType: 'banned', status: 'banned', identityType: 'human', createdAt: '2026-01-01T00:00:00Z', activeSessionCount: 0, deviceLimit: null, totalMb: 0},
+    {id: 1, uid: 'a', nickname: 'Alice', email: 'alice@example.test', accountType: 'formal', status: 'active', identityType: 'human', createdAt: '2026-01-01T00:00:00Z', hasActiveSession: true, totalMb: 1.5},
+    {id: 2, uid: 'b', nickname: 'Bob', email: 'bob@example.test', accountType: 'banned', status: 'banned', identityType: 'human', createdAt: '2026-01-01T00:00:00Z', hasActiveSession: false, totalMb: 0},
     ...Array.from({length: 51}, (_, index) => ({
       id: index + 3, uid: `user-${index + 3}`, nickname: `User ${index + 3}`, email: `user-${index + 3}@example.test`,
       accountType: 'formal', status: 'active', identityType: index === 0 ? 'bot' : 'human',
-      createdAt: '2026-01-01T00:00:00Z', activeSessionCount: index % 2, deviceLimit: 4, totalMb: index,
+      createdAt: '2026-01-01T00:00:00Z', hasActiveSession: index % 2 === 1, totalMb: index,
     })),
   ];
   const serverDevices = [
@@ -120,7 +119,6 @@ function harness(t) {
   };
   let securityPolicy = {subscriptionSecurityMode: 'record_only'};
   const securityOperations = [];
-  let deviceLoginPolicy = {enabled: true, standardMaxDevices: 4, vipMaxDevices: 8};
   const vipCodes = [{code: 'fixture-vip-code', used: false, durationDays: 30, createdAt: '2026-01-01'}];
   async function requestHandler(url, options) {
     if (url.endsWith('/state')) return {state: JSON.parse(options.body)};
@@ -181,14 +179,9 @@ function harness(t) {
       const users = filtered.slice(offset, offset + limit);
       return {users, totalCount: filtered.length, nextCursor: offset + limit < filtered.length ? `page:${offset + limit}` : null};
     }
-    if (parsedUrl.pathname.endsWith('/users/a/device-sessions')) return {devices: [{id: 1, deviceId: 'device-linked-a', brand: 'Fixture', model: 'Phone', androidVersion: '15', appVersion: '1.0.0', loginAt: '2026-01-01', lastActiveAt: '2026-01-02'}], quota: {currentDevices: 1, maxDevices: 4, enabled: true}, userMaxDevices: null};
+    if (parsedUrl.pathname.endsWith('/users/a/device-sessions')) return {devices: [{id: 1, deviceId: 'device-linked-a', brand: 'Fixture', model: 'Phone', androidVersion: '15', appVersion: '1.0.0', loginAt: '2026-01-01', lastActiveAt: '2026-01-02'}]};
     if (parsedUrl.pathname.endsWith('/users/a/ip-relations')) return {relations: [{ip: '192.0.2.1', deviceId: 'device-linked-a', requestCount: 2, subscriptionCount: 1, loginCount: 1, firstSeenAt: '2026-01-01', lastSeenAt: '2026-01-02'}]};
     if (url.endsWith('/devices?limit=1000')) return {devices: serverDevices};
-    if (url.endsWith('/device-login-policy') && options.method === 'PATCH') {
-      deviceLoginPolicy = JSON.parse(options.body);
-      return {policy: deviceLoginPolicy};
-    }
-    if (url.endsWith('/device-login-policy')) return {policy: deviceLoginPolicy};
     if (url.endsWith('/devices/batch') && options.method === 'PATCH') {
       const payload = JSON.parse(options.body);
       deviceOperations.push(payload);
@@ -253,7 +246,6 @@ function harness(t) {
   }
   modules.setAdminToken("fixture-admin");
   modules.initializeAdminUsers();
-  modules.initializeAdminDeviceLoginPolicy();
   modules.initializeAdminDevices();
   modules.initializeVipCodes();
   modules.initializeSettingsDrafts();
@@ -310,7 +302,7 @@ function navigationHarness(savedGroups) {
   const localStorage = new Map([['admin.navigation-expanded.v1', JSON.stringify(savedGroups)]]);
   const groupDefinitions = {
     dashboard: ['user-trends', 'traffic-trends', 'profile-ratio'],
-    'user-management': ['users', 'registration-control', 'login-policy', 'vip-codes'],
+    'user-management': ['users', 'registration-control', 'vip-codes'],
     'client-management': ['notifications', 'update-management', 'about-page'],
     'security-center': ['environment-anomalies'],
   };
@@ -320,7 +312,6 @@ function navigationHarness(savedGroups) {
     subscriptions: '订阅管理', notifications: '通知管理', 'update-management': '版本更新',
     'about-page': '关于页', 'environment-anomalies': '环境异常',
   };
-  labels['login-policy'] = '登录策略';
   const tabs = new Map(Object.keys(labels).map(name => {
     const tab = element();
     tab.dataset.tab = name;
@@ -389,7 +380,7 @@ test('后台菜单层级、页面注册和设备管理入口符合目标结构',
   assert.deepEqual(groupNames, ['dashboard', 'user-management', 'client-management', 'security-center']);
   const expectedGroups = {
     dashboard: ['user-trends', 'traffic-trends', 'profile-ratio'],
-    'user-management': ['users', 'registration-control', 'login-policy', 'vip-codes'],
+    'user-management': ['users', 'registration-control', 'vip-codes'],
     'client-management': ['notifications', 'update-management', 'about-page'],
     'security-center': ['environment-anomalies'],
   };
@@ -399,7 +390,7 @@ test('后台菜单层级、页面注册和设备管理入口符合目标结构',
   }
   const tabIds = Array.from(nav.matchAll(/data-tab="([^"]+)"/g), match => match[1]);
   assert.deepEqual(tabIds, [
-    'user-trends', 'traffic-trends', 'profile-ratio', 'users', 'registration-control', 'login-policy', 'vip-codes',
+    'user-trends', 'traffic-trends', 'profile-ratio', 'users', 'registration-control', 'vip-codes',
     'subscriptions', 'notifications', 'update-management', 'about-page', 'environment-anomalies',
   ]);
   assert.match(nav, /class="tab-button nav-single"[^>]*data-tab="subscriptions"[^>]*>[\s\S]*?<span>订阅管理<\/span>/);
@@ -418,15 +409,7 @@ test('后台菜单层级、页面注册和设备管理入口符合目标结构',
   assert.doesNotMatch(fullDocument, /data-panel="device-management"/);
   assert.doesNotMatch(fullDocument, /adminDeviceManagementDialog|__DEVICE_MANAGEMENT_DIALOG__|data-device-action="open"/);
   const users = readFileSync(new URL('account/users.html', moduleRoot), 'utf8');
-  const loginPolicy = readFileSync(new URL('account/login-policy.html', moduleRoot), 'utf8');
-  const panelRefresh = readFileSync(new URL('../admin-ui/app/panel-refresh.client.js', import.meta.url), 'utf8');
   assert.doesNotMatch(users, /deviceLoginLimitEnabled|deviceLoginStandardLimit|deviceLoginVipLimit|data-login-policy-action/);
-  assert.match(loginPolicy, /data-panel="login-policy"/);
-  assert.match(loginPolicy, /id="deviceLoginLimitEnabled"/);
-  assert.match(loginPolicy, /id="deviceLoginStandardLimit"/);
-  assert.match(loginPolicy, /id="deviceLoginVipLimit"/);
-  assert.match(loginPolicy, /data-login-policy-action="save"/);
-  assert.match(panelRefresh, /'login-policy': function\(\) \{ return loadAdminDeviceLoginPolicy\(\); \}/);
   assert.match(users, /id="adminDeviceSelectionCount"/);
   assert.match(users, /data-device-action="select-visible"/);
   assert.match(users, /data-device-action="ban"/);
@@ -454,11 +437,6 @@ test('导航保留多个展开分组、按页面展开当前分组并更新选�
   assert.equal(h.tabs.get('vip-codes').getAttribute('aria-selected'), 'true');
   assert.equal(h.title.textContent, 'VIP 卡密');
   assert.equal(h.panels.find(panel => panel.dataset.panel === 'vip-codes').classList.contains('active'), true);
-  assert.equal(userGroup.querySelector('.nav-submenu').hidden, false);
-  h.modules.activateTab('login-policy');
-  assert.equal(h.tabs.get('login-policy').getAttribute('aria-selected'), 'true');
-  assert.equal(h.title.textContent, '登录策略');
-  assert.equal(h.panels.find(panel => panel.dataset.panel === 'login-policy').classList.contains('active'), true);
   assert.equal(userGroup.querySelector('.nav-submenu').hidden, false);
   h.modules.activateTab('subscriptions');
   assert.equal(h.tabs.get('subscriptions').getAttribute('aria-selected'), 'true');
@@ -522,36 +500,10 @@ test('用户总表使用服务端游标分页和筛选，详情按需加载，�
   assert.equal(h.deviceOperations.at(-1).action, 'unban');
 });
 
-test('全局登录策略在独立页面读取、保存、刷新并保留现有范围校验', async () => {
+test('用户管理不再注册设备额度配置', () => {
   const h = harness({after() {}});
-  assert.equal(await h.modules.loadAdminDeviceLoginPolicy(), true);
-  assert.equal(h.get('deviceLoginLimitEnabled').checked, true);
-  assert.equal(h.get('deviceLoginStandardLimit').value, '4');
-  assert.equal(h.get('deviceLoginVipLimit').value, '8');
-
-  h.get('deviceLoginLimitEnabled').checked = false;
-  h.get('deviceLoginStandardLimit').value = '6';
-  h.get('deviceLoginVipLimit').value = '12';
-  h.dispatchAction('click', 'data-login-policy-action', 'save');
-  await new Promise(resolve => setImmediate(resolve));
-  const save = h.calls.find(call => call.url.endsWith('/device-login-policy') && call.method === 'PATCH');
-  assert.deepEqual(JSON.parse(save.body), {enabled: false, standardMaxDevices: 6, vipMaxDevices: 12});
-
-  h.get('deviceLoginLimitEnabled').checked = true;
-  h.get('deviceLoginStandardLimit').value = '1001';
-  const saveCount = h.calls.filter(call => call.url.endsWith('/device-login-policy') && call.method === 'PATCH').length;
-  h.dispatchAction('click', 'data-login-policy-action', 'save');
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(h.calls.filter(call => call.url.endsWith('/device-login-policy') && call.method === 'PATCH').length, saveCount);
-
-  assert.equal(await h.modules.loadAdminDeviceLoginPolicy(), true);
-  assert.equal(h.get('deviceLoginLimitEnabled').checked, false);
-  assert.equal(h.get('deviceLoginStandardLimit').value, '6');
-  assert.equal(h.get('deviceLoginVipLimit').value, '12');
-  h.modules.resetAdminDeviceLoginPolicy();
-  assert.equal(h.get('deviceLoginLimitEnabled').checked, false);
-  assert.equal(h.get('deviceLoginStandardLimit').value, '3');
-  assert.equal(h.get('deviceLoginVipLimit').value, '5');
+  assert.equal(navigationHarness([]).tabs.has('login-policy'), false);
+  assert.ok(!h.calls.some(call => call.url.endsWith('/device-login-policy')));
 });
 
 test('VIP 卡密独立加载、发放和供手动刷新使用', async () => {

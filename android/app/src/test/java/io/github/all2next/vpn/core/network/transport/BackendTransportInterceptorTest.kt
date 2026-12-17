@@ -7,7 +7,7 @@ import io.github.all2next.vpn.core.network.auth.BackendAuthInterceptor
 import io.github.all2next.vpn.core.network.auth.BackendSessionAccess
 import io.github.all2next.vpn.modules.account.api.AccountDeviceInfo
 import io.github.all2next.vpn.modules.account.data.AccountApi
-import io.github.all2next.vpn.modules.account.data.model.LoginDeviceSelectionRequest
+import io.github.all2next.vpn.modules.account.data.model.AccountCredentialsRequest
 import io.github.all2next.vpn.shared.model.BackendSessionRef
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -64,7 +64,7 @@ class BackendTransportInterceptorTest {
             addProperty("body", body.toByteArray().toByteString().base64())
         }.toString())
 
-    @Test fun loginDeviceChallengeCompletionIsUnauthenticatedButStillEncrypted() = runBlocking {
+    @Test fun passwordLoginIsUnauthenticatedButStillEncrypted() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(key())
             server.enqueue(encrypted("{\"ok\":false}"))
@@ -78,9 +78,8 @@ class BackendTransportInterceptorTest {
                 .build()
             val api = Retrofit.Builder().baseUrl(base).client(client)
                 .addConverterFactory(GsonConverterFactory.create()).build().create(AccountApi::class.java)
-            val request = LoginDeviceSelectionRequest(
-                challengeToken = "c".repeat(43),
-                selectedDeviceRowIds = listOf(12L),
+            val request = AccountCredentialsRequest(
+                deviceId = "a".repeat(64), email = "user@example.test", password = "secret-password",
                 appVersion = "4.1.0",
                 brand = "Google",
                 model = "Pixel",
@@ -88,14 +87,14 @@ class BackendTransportInterceptorTest {
                 androidSdk = 36
             )
 
-            val response = api.completeLoginChallenge(backend + "/api/account/login/complete", request)
+            val response = api.issueSession(backend + "/api/account/login", request)
 
             assertEquals(200, response.code())
             assertFalse(response.body()!!.ok)
-            assertEquals("/api/account/login/complete", crypto.plaintexts.single()["path"].asString)
+            assertEquals("/api/account/login", crypto.plaintexts.single()["path"].asString)
             val wrappedBody = crypto.plaintexts.single()["body"].asString.decodeBase64()!!.utf8()
-            assertEquals("c".repeat(43), JsonParser.parseString(wrappedBody)
-                .asJsonObject["challengeToken"].asString)
+            assertEquals("secret-password", JsonParser.parseString(wrappedBody)
+                .asJsonObject["password"].asString)
             assertFalse(crypto.plaintexts.single().has("authorization"))
             assertNull(server.takeRequest().getHeader("Authorization"))
             assertNull(server.takeRequest().getHeader("Authorization"))

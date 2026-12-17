@@ -27,16 +27,3 @@ export interface AccountDeviceInfo {
   lastSeenAt: string;
   isCurrentDevice: boolean;
 }
-
-export interface DeviceLoginPolicy {
-  enabled: boolean;
-  standardMaxDevices: number;
-  vipMaxDevices: number;
-}
-
-export interface DeviceLoginQuota {
-  enabled: boolean;
-  currentDevices: number;
-  maxDevices: number | null;
-  requiredSignOutCount: number;
-}

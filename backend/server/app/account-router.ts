@@ -4,8 +4,7 @@ import { json } from "../infrastructure/http/responses.ts";
 import { AUTH_ENTRY_LIMITS } from "../shared/client-api.ts";
 import { handleRegistration } from "../modules/registration/routes.ts";
 import {
-  handleAccountPassword, handleAccountLogin, handleAccountLoginComplete, handleAccountDelete, handleAccountDevices,
-  handleAccountDeviceQuota, handleAccountDeviceRevoke, handleAccountDeviceRevokeOthers,
+  handleAccountPassword, handleAccountLogin, handleAccountDelete, handleAccountDevices,
   handleAccountProfile, handleAccountSync,
 } from "../modules/account/routes.ts";
 import { rateLimitAuth, type AuthContext } from "../modules/session/index.ts";
@@ -23,7 +22,6 @@ export async function handleAccountEntry(path: string, request: Request, env: En
     return response;
   }
   if (path === "/api/account/login") return handleAccountLogin(request, env);
-  if (path === "/api/account/login/complete") return handleAccountLoginComplete(request, env);
   if (path === "/api/account/register") return handleRegistration(request, env);
   return handleSessionRefresh(request, env);
 }
@@ -46,15 +44,6 @@ export async function handleAccount(path: string, request: Request, env: Env, au
   }
   if (path === "/api/account/devices" && request.method === "POST") {
     return handleAccountDevices(env, auth);
-  }
-  if (path === "/api/account/devices/revoke" && request.method === "POST") {
-    return handleAccountDeviceRevoke(request, env, auth);
-  }
-  if (path === "/api/account/devices/revoke-others" && request.method === "POST") {
-    return handleAccountDeviceRevokeOthers(env, auth);
-  }
-  if (path === "/api/account/device-quota" && request.method === "POST") {
-    return handleAccountDeviceQuota(env, auth);
   }
   if (path === "/api/account/report" && request.method === "POST") {
     return handleTrafficReport(request, env, auth);

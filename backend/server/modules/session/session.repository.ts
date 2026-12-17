@@ -21,87 +21,6 @@ export interface SessionRow {
   device_banned: number;
 }
 
-export interface LoginDeviceChallengeRow {
-  challenge_hash: string;
-  user_id: number;
-  device_id: string;
-  password_hash: string;
-  created_at: string;
-  expires_at: string;
-  used_at: number | null;
-  session_snapshot: string;
-}
-
-export function insertLoginDeviceChallenge(
-  db: Database,
-  hash: string,
-  userId: number,
-  deviceId: string,
-  passwordHash: string,
-  createdAt: string,
-  expiresAt: string,
-  requirePreviousUpdate = false,
-  snapshotAt = createdAt,
-) {
-  const previousUpdateGuard = requirePreviousUpdate ? "AND changes() > 0" : "";
-  return db.prepare(
-    `INSERT INTO login_device_challenges_mb
-       (challenge_hash, user_id, device_id, password_hash, created_at, expires_at, session_snapshot)
-     SELECT ?, u.id, ?, ?, ?, ?, COALESCE((
-       SELECT json_group_array(json_object('deviceRowId', d.id, 'sessionId', s.id))
-       FROM user_sessions_mb s JOIN user_devices_mb d ON d.id = s.device_row_id
-       WHERE s.user_id = u.id AND s.revoked_at IS NULL
-         AND s.refresh_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
-         AND s.absolute_expires_at > CAST(ROUND((julianday(?)-2440587.5)*86400000) AS INTEGER)
-         AND NOT EXISTS (
-           SELECT 1 FROM device_bans_mb b WHERE b.device_row_id = d.id AND b.lifted_at IS NULL
-         )
-     ), '[]') FROM users_mb u
-     WHERE u.id = ? AND u.status = 'active' AND u.password_hash = ?
-       ${previousUpdateGuard}
-       AND NOT EXISTS (
-         SELECT 1 FROM user_devices_mb d JOIN device_bans_mb b ON b.device_row_id = d.id
-         WHERE d.device_id = ? AND b.lifted_at IS NULL
-       )
-     RETURNING challenge_hash`,
-  ).bind(hash, deviceId, passwordHash, Date.parse(createdAt), Date.parse(expiresAt), snapshotAt, snapshotAt,
-    userId, passwordHash, deviceId);
-}
-
-export function invalidateLoginDeviceChallenge(
-  db: Database,
-  hash: string,
-  userId: number,
-  deviceId: string,
-  passwordHash: string,
-  now: string,
-  consumptionId: string,
-) {
-  return db.prepare(
-    `UPDATE login_device_challenges_mb SET used_at = ?, consumption_id = ?
-     WHERE challenge_hash = ? AND user_id = ? AND device_id = ? AND password_hash = ?
-       AND used_at IS NULL AND expires_at > ?
-       AND EXISTS (
-         SELECT 1 FROM users_mb u WHERE u.id = login_device_challenges_mb.user_id
-           AND u.status = 'active' AND u.password_hash = login_device_challenges_mb.password_hash
-       )
-       AND NOT EXISTS (
-         SELECT 1 FROM user_devices_mb d JOIN device_bans_mb b ON b.device_row_id = d.id
-         WHERE d.device_id = login_device_challenges_mb.device_id AND b.lifted_at IS NULL
-       )
-     RETURNING challenge_hash`,
-  ).bind(Date.parse(now), consumptionId, hash, userId, deviceId, passwordHash, Date.parse(now));
-}
-
-export function findLoginDeviceChallenge(db: Database, hash: string) {
-  return db.prepare(
-    `SELECT challenge_hash, user_id, device_id, password_hash,
-       strftime('%Y-%m-%dT%H:%M:%fZ',created_at/1000.0,'unixepoch') AS created_at,
-       strftime('%Y-%m-%dT%H:%M:%fZ',expires_at/1000.0,'unixepoch') AS expires_at, used_at, session_snapshot
-     FROM login_device_challenges_mb WHERE challenge_hash = ?`,
-  ).bind(hash).first<LoginDeviceChallengeRow>();
-}
-
 // 与设备绑定一起加入数据库批次；绑定失败时不得签发 Session。
 export function sessionInsert(db: Database, id: string, uid: string, deviceId: string, now: string, issue: IssuedTokens) {
   return db.prepare(
@@ -179,7 +98,6 @@ export async function pruneSessions(db: Database, now: number) {
   await db.batch([
     db.prepare("DELETE FROM user_sessions_mb WHERE absolute_expires_at <= ? OR refresh_expires_at <= ?")
       .bind(now, now),
-    db.prepare("DELETE FROM login_device_challenges_mb WHERE expires_at <= ?").bind(now),
     db.prepare("DELETE FROM api_rate_limits_mb WHERE expires_at <= ?").bind(now),
   ]);
 }

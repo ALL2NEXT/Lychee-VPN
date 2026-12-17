@@ -8,7 +8,6 @@ import appInfoStyles from "../modules/configuration/app-info.css";
 import accessibilityStyles from "../shared/styles/utility.css";
 import securityStyles from "../modules/security/security.css";
 import userStyles from "../modules/account/users.css";
-import loginPolicyStyles from "../modules/account/login-policy.css";
 import workspaceStyles from "../shared/styles/workspace.css";
 import subscriptionWorkspaceStyles from "../modules/subscription/workspace.css";
 import responsiveStyles from "../shared/styles/responsive.css";
@@ -27,7 +26,6 @@ export const adminStyles = [
   accessibilityStyles,
   securityStyles,
   userStyles,
-  loginPolicyStyles,
   workspaceStyles,
   subscriptionWorkspaceStyles,
   responsiveStyles,

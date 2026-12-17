@@ -6,7 +6,7 @@ Worker 使用 Cloudflare D1，Linux 使用 Node.js 内置 SQLite。两端通过 
 
 ### USERS_DB · users.sqlite
 
-用户库 schema 为 v47。下表列出全部运行时表，DDL 包含完整字段、约束、索引及触发器。[用户库 schema.sql](../schema.sql) · [迁移实现](../server/infrastructure/storage/user-schema.ts)
+用户库 schema 为 v48。下表列出全部运行时表，DDL 包含完整字段、约束、索引及触发器。[用户库 schema.sql](../schema.sql) · [迁移实现](../server/infrastructure/storage/user-schema.ts)
 
 | 表 | 主键及职责 |
 | --- | --- |
@@ -18,9 +18,7 @@ Worker 使用 Cloudflare D1，Linux 使用 Node.js 内置 SQLite。两端通过 
 | `user_sessions_mb` | `id`，会话主体、设备、访问及刷新哈希、有效期、撤销状态 |
 | `account_device_ip_relations_mb` | 联合主键 `(user_id, device_id, ip_id)`，首末活动时间与请求、登录、订阅计数 |
 | `user_session_refresh_history_mb` | `(session_id, token_hash)`，唯一刷新哈希及对应会话，用于重放判断 |
-| `app_settings_mb` | 展示、注册、设备限额、订阅安全策略各自按字段更新，共用 id=1 |
-| `user_device_login_limits_mb` | `user_id`，用户级设备上限 |
-| `login_device_challenges_mb` | `challenge_hash`，登录挑战及会话快照、有效期与使用状态 |
+| `app_settings_mb` | 展示、注册、订阅安全策略各自按字段更新，共用 id=1 |
 | `api_rate_limits_mb` | `(bucket_key, window_start)`，接口限流窗口与累计次数 |
 | `client_transport_nonces` | `id`，传输包指纹及防重放有效期 |
 | `registration_codes_mb` | `id`，唯一注册码、次数上限与使用状态 |
@@ -53,6 +51,8 @@ Worker 使用 Cloudflare D1，Linux 使用 Node.js 内置 SQLite。两端通过 
 订阅迁移 0013 将有值的历史正文和键存入迁移归档。现有快照的版本、正文分块、缓存、租约和目录不重建。
 
 ## 用户库迁移历史
+
+v48 按账户保留最新可刷新的会话，撤销过期和多余会话，删除设备额度及一次性选择挑战。详见[单会话升级](device-login-sessions.md)。
 
 v38 用新的三元主键替代旧 `(user_uid, ip)` 汇总。旧汇总无法可靠拆分到历史设备，因此迁移删除旧汇总并从零开始记录新统计，不从日志猜测设备或回填次数。v39 从 `user_devices_mb` 移除账号归属并将 `created_at` 改为 `first_seen_at`；当前会话由 `user_sessions_mb` 确认，历史绑定由 `device_account_links_mb` 记录。迁移保留设备、会话、绑定、封禁与 IP 统计数据，并为用户及设备删除建立 IP 统计级联清理。迁移前应按维护流程备份 USERS_DB；迁移不会清理其他业务数据。每个版本的 DDL 与版本号在同一个数据库批处理中应用；失败会回滚该版本的结构和版本标记。
 
@@ -102,7 +102,7 @@ npx wrangler d1 time-travel info USERS_DB --config wrangler.jsonc
 npx wrangler d1 time-travel info SUBSCRIPTIONS_DB --config wrangler.jsonc
 ```
 
-现有 Worker 的 USERS_DB 结构升级需在部署依赖新结构的 Worker 之前执行对应用户库 SQL 迁移。确认远端 schema 版本和两个库的 bookmark 后，仅执行尚未应用的对应迁移，再核对版本及外键。v43 环境从 0034 开始；v44 环境从 0035 开始，v45 从 0036 开始，v46 仅执行 0037，清理已停用的行为和信号限流记录。
+现有 Worker 的 USERS_DB 结构升级需在部署依赖新结构的 Worker 之前执行对应用户库 SQL 迁移。确认远端 schema 版本和两个库的 bookmark 后，仅执行尚未应用的对应迁移，再核对版本及外键。v43 环境从 0034 开始；v44 环境从 0035 开始，v45 从 0036 开始，v46 从 0037 开始，v47 仅执行 0038。执行 0038 前暂停写入并核对备份，升级后启用配套服务。
 
 ```sh
 npx wrangler d1 execute USERS_DB --remote --file migrations/users/0033_app_update_resource_modes.sql --config wrangler.jsonc --yes
@@ -110,6 +110,7 @@ npx wrangler d1 execute USERS_DB --remote --file migrations/users/0034_app_updat
 npx wrangler d1 execute USERS_DB --remote --file migrations/users/0035_app_update_resource_source.sql --config wrangler.jsonc --yes
 npx wrangler d1 execute USERS_DB --remote --file migrations/users/0036_relations.sql --config wrangler.jsonc --yes
 npx wrangler d1 execute USERS_DB --remote --file migrations/users/0037_remove_activity_limits.sql --config wrangler.jsonc --yes
+npx wrangler d1 execute USERS_DB --remote --file migrations/users/0038_single_session.sql --config wrangler.jsonc --yes
 npx wrangler d1 execute USERS_DB --remote --command "SELECT version FROM app_schema_mb WHERE component = 'users'" --config wrangler.jsonc --json
 npx wrangler d1 execute USERS_DB --remote --command "PRAGMA foreign_key_check" --config wrangler.jsonc --json
 ```

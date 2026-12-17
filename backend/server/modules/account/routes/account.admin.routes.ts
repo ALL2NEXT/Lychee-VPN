@@ -5,8 +5,7 @@ import { normalizeUid } from "../../../shared/identifiers.ts";
 import { cleanText } from "../../../shared/values.ts";
 import {
   changeUsersStatus, changeUserStatus, listAdminUsers, readAdminUserIpRelations, removeUser, removeUsers, resolveUserIdentity, updateAdminUser,
-  readAdminDeviceLoginPolicy, readAdminUserDeviceSessions, revokeAdminUserDevice, revokeAdminUserDevices,
-  updateAdminDeviceLoginPolicy, updateAdminUserDeviceLimit,
+  readAdminUserDeviceSessions, revokeAdminUserDevice, revokeAdminUserDevices,
 } from "../application/account-admin.service.ts";
 
 const MAX_BATCH_USER_COUNT = 100;
@@ -37,14 +36,6 @@ export async function handleAdminUsers(path: string, request: Request, env: Env)
     return json(result, result.ok ? 200 : 400);
   }
 
-  if (path === "/api/device-login-policy" && request.method === "GET") {
-    return json(await readAdminDeviceLoginPolicy(env));
-  }
-  if (path === "/api/device-login-policy" && request.method === "PATCH") {
-    const result = await updateAdminDeviceLoginPolicy(env, await readJsonObject(request));
-    return json(result, result.ok ? 200 : 400);
-  }
-
   const userSessionsMatch = path.match(/^\/api\/users\/([^/]+)\/device-sessions$/);
   if (userSessionsMatch && request.method === "GET") {
     const result = await readAdminUserDeviceSessions(env, decodeURIComponent(userSessionsMatch[1]));
@@ -68,17 +59,6 @@ export async function handleAdminUsers(path: string, request: Request, env: Env)
     const result = await revokeAdminUserDevice(env, decodeURIComponent(deviceSessionMatch[1]), deviceRowId);
     return result ? json(result) : json(ACCOUNT_NOT_FOUND, 404);
   }
-  const userLimitMatch = path.match(/^\/api\/users\/([^/]+)\/device-limit$/);
-  if (userLimitMatch && (request.method === "PATCH" || request.method === "DELETE")) {
-    const reference = decodeURIComponent(userLimitMatch[1]);
-    const maxDevices = request.method === "DELETE" ? null : Number((await readJsonObject(request)).maxDevices);
-    if (maxDevices !== null && (!Number.isSafeInteger(maxDevices) || maxDevices < 1 || maxDevices > 1000)) {
-      return json({ ok: false, error: "invalid_device_limit" }, 400);
-    }
-    const result = await updateAdminUserDeviceLimit(env, reference, maxDevices);
-    return result ? json(result) : json(ACCOUNT_NOT_FOUND, 404);
-  }
-
   if (path === "/api/users/batch" && (request.method === "PATCH" || request.method === "DELETE")) {
     const body = await readJsonObject(request);
     const ids = body.uids || body.accountIds;

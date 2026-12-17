@@ -42,7 +42,7 @@ class SessionRepositoryTest {
         storage: SessionStorage,
         uid: String? = null,
         refresh: (BackendSessionRef, String) -> SessionTokens = { _, _ -> error("unexpected refresh") }
-    ) = SessionRepository(storage, uid, { server }, { offline }, { elapsedTime }, { wallTime }, refresh)
+    ) = SessionRepository(storage, uid, { server }, { offline }, { elapsedTime }, { wallTime }, refresh = refresh)
 
     @Test
     fun loginParsesTheWireResponseAndRestartOnlyRestoresTheRefreshToken() {

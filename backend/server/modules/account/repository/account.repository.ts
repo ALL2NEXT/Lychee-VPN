@@ -15,14 +15,11 @@ import { isoTime, usagePeriodKeys } from "../../../shared/time.ts";
 import { cleanText } from "../../../shared/values.ts";
 import { usersDb } from "../../../infrastructure/storage/user-schema.ts";
 
-const ACCOUNT_DEVICE_ROW_ID_SQL = `COALESCE(
-  (SELECT s.device_row_id FROM user_sessions_mb s
-   WHERE s.user_id = u.id AND s.revoked_at IS NULL
+const ACCOUNT_DEVICE_ROW_ID_SQL = `(
+  SELECT s.device_row_id FROM user_sessions_mb s
+   WHERE s.user_id = u.id AND u.status = 'active' AND s.revoked_at IS NULL
      AND s.refresh_expires_at > CAST(ROUND((julianday('now')-2440587.5)*86400000) AS INTEGER)
      AND s.absolute_expires_at > CAST(ROUND((julianday('now')-2440587.5)*86400000) AS INTEGER)
-   ORDER BY s.last_used_at DESC, s.id DESC LIMIT 1),
-  (SELECT l.device_row_id FROM device_history l
-   WHERE l.user_id = u.id ORDER BY l.last_bound_at DESC, l.device_row_id DESC LIMIT 1)
 )`;
 
 export async function resolveUserIdentity(env: Env, reference: unknown) {
@@ -39,7 +36,8 @@ export async function resolveUserIdentity(env: Env, reference: unknown) {
        JOIN users_mb u ON u.id = s.user_id
        JOIN user_devices_mb d ON d.id = s.device_row_id
        WHERE d.device_id = ? AND s.revoked_at IS NULL
-         AND s.access_expires_at > CAST(ROUND((julianday('now')-2440587.5)*86400000) AS INTEGER)
+         AND s.refresh_expires_at > CAST(ROUND((julianday('now')-2440587.5)*86400000) AS INTEGER)
+         AND s.absolute_expires_at > CAST(ROUND((julianday('now')-2440587.5)*86400000) AS INTEGER)
        ORDER BY s.last_used_at DESC, s.id DESC LIMIT 1`,
     ).bind(normalized).first<{ user_id: number; uid: string }>();
     if (!row) {
@@ -201,11 +199,6 @@ export function publicAdminUser(row: UserRow) {
 export function readLoginCredentials(db: Database, email: string) {
   return db.prepare("SELECT id, uid, status, email, password_hash FROM users_mb WHERE email = ?")
     .bind(email).first<Pick<UserRow, "id" | "uid" | "status" | "email" | "password_hash">>();
-}
-
-export function readLoginCredentialsById(db: Database, userId: number) {
-  return db.prepare("SELECT id, uid, status, email, password_hash FROM users_mb WHERE id = ?")
-    .bind(userId).first<Pick<UserRow, "id" | "uid" | "status" | "email" | "password_hash">>();
 }
 
 export function readStoredPassword(db: Database, userId: number) {

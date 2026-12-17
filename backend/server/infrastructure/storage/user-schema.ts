@@ -179,7 +179,7 @@ const USER_EMAIL_REQUIRED_TRIGGERS = [
    BEGIN SELECT RAISE(ABORT, 'user_email_required'); END`,
 ];
 
-export const USER_SCHEMA_VERSION = 47;
+export const USER_SCHEMA_VERSION = 48;
 const LEGACY_APP_UPDATE_SETTINGS_SCHEMA = `CREATE TABLE IF NOT EXISTS app_update_settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   latest_app_version TEXT NOT NULL DEFAULT '',
@@ -489,10 +489,6 @@ ON client_security_reports_mb(finding_code, device_id)`,
     registration_enabled INTEGER NOT NULL DEFAULT 1 CHECK (registration_enabled IN (0, 1)),
     require_admin_registration_code INTEGER NOT NULL DEFAULT 0 CHECK (require_admin_registration_code IN (0, 1)),
     registration_updated_at INTEGER NOT NULL DEFAULT 0,
-    enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
-    standard_max_devices INTEGER NOT NULL DEFAULT 3 CHECK (standard_max_devices BETWEEN 1 AND 1000),
-    vip_max_devices INTEGER NOT NULL DEFAULT 5 CHECK (vip_max_devices BETWEEN 1 AND 1000),
-    device_updated_at INTEGER NOT NULL DEFAULT 0,
   subscription_security_mode TEXT NOT NULL DEFAULT 'record_only'
     CHECK (subscription_security_mode IN ('record_only', 'require_clean')),
   security_updated_at INTEGER NOT NULL DEFAULT 0
@@ -643,26 +639,15 @@ ON user_usage_mb(usage_day, user_id)`,
      UPDATE user_sessions_mb SET revoked_at = NEW.created_at, revoke_reason = 'new_login'
        WHERE device_row_id = NEW.device_row_id AND id <> NEW.id AND revoked_at IS NULL;
    END`,
-  `CREATE TABLE user_device_login_limits_mb (
-    user_id INTEGER PRIMARY KEY,
-    max_devices INTEGER NOT NULL CHECK (max_devices BETWEEN 1 AND 1000),
-    updated_at TEXT NOT NULL,
-    FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE CASCADE
-  )`,
-  `CREATE TABLE login_device_challenges_mb (
-    challenge_hash TEXT PRIMARY KEY CHECK (length(challenge_hash) = 64),
-    user_id INTEGER NOT NULL,
-    device_id TEXT NOT NULL,
-    password_hash TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL,
-    used_at INTEGER,
-    consumption_id TEXT,
-    session_snapshot TEXT NOT NULL DEFAULT '[]',
-    FOREIGN KEY (user_id) REFERENCES users_mb(id) ON DELETE CASCADE
-  )`,
-  `CREATE INDEX idx_login_device_challenges_expiry_mb
-    ON login_device_challenges_mb(expires_at, used_at)`,
+  `CREATE UNIQUE INDEX idx_user_sessions_one_active_mb
+  ON user_sessions_mb(user_id) WHERE revoked_at IS NULL`,
+  `CREATE TRIGGER trg_user_sessions_replace_account_mb
+  BEFORE INSERT ON user_sessions_mb
+  WHEN NEW.revoked_at IS NULL
+  BEGIN
+    UPDATE user_sessions_mb SET revoked_at = NEW.created_at, revoke_reason = 'new_login'
+    WHERE user_id = NEW.user_id AND revoked_at IS NULL;
+  END`,
   `CREATE TABLE api_rate_limits_mb (
     bucket_key TEXT NOT NULL,
     window_start INTEGER NOT NULL,
@@ -673,7 +658,7 @@ ON user_usage_mb(usage_day, user_id)`,
   `CREATE INDEX idx_api_rate_limits_mb_expiry
     ON api_rate_limits_mb(expires_at)`,
   `INSERT INTO app_schema_mb (component, version, applied_at)
-VALUES ('users', 47, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`,
+VALUES ('users', 48, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`,
   `CREATE TABLE IF NOT EXISTS app_update_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     latest_app_version TEXT NOT NULL DEFAULT '',
@@ -1554,6 +1539,41 @@ ON user_usage_mb(usage_day, user_id)`,
   ],
   47: [
     "DELETE FROM api_rate_limits_mb WHERE bucket_key LIKE 'activity:%' OR bucket_key LIKE 'signal:%'",
+  ],
+  48: [
+  `DROP TABLE login_device_challenges_mb`,
+  `DROP TABLE user_device_login_limits_mb`,
+  `ALTER TABLE app_settings_mb DROP COLUMN enabled`,
+  `ALTER TABLE app_settings_mb DROP COLUMN standard_max_devices`,
+  `ALTER TABLE app_settings_mb DROP COLUMN vip_max_devices`,
+  `ALTER TABLE app_settings_mb DROP COLUMN device_updated_at`,
+  `UPDATE user_sessions_mb
+SET revoked_at = CAST(ROUND((julianday('now')-2440587.5)*86400000) AS INTEGER),
+    revoke_reason = 'invalid_session'
+WHERE revoked_at IS NULL AND (
+  refresh_expires_at <= CAST(ROUND((julianday('now')-2440587.5)*86400000) AS INTEGER)
+  OR absolute_expires_at <= CAST(ROUND((julianday('now')-2440587.5)*86400000) AS INTEGER)
+  OR NOT EXISTS (SELECT 1 FROM users_mb u WHERE u.id = user_sessions_mb.user_id AND u.status = 'active')
+  OR EXISTS (SELECT 1 FROM device_bans_mb b WHERE b.device_row_id = user_sessions_mb.device_row_id AND b.lifted_at IS NULL)
+)`,
+  `UPDATE user_sessions_mb
+SET revoked_at = CAST(ROUND((julianday('now')-2440587.5)*86400000) AS INTEGER),
+    revoke_reason = 'new_login'
+WHERE id IN (
+  SELECT id FROM (
+    SELECT id, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY created_at DESC, id DESC) AS position
+    FROM user_sessions_mb WHERE revoked_at IS NULL
+  ) WHERE position > 1
+)`,
+  `CREATE UNIQUE INDEX idx_user_sessions_one_active_mb
+  ON user_sessions_mb(user_id) WHERE revoked_at IS NULL`,
+  `CREATE TRIGGER trg_user_sessions_replace_account_mb
+  BEFORE INSERT ON user_sessions_mb
+  WHEN NEW.revoked_at IS NULL
+  BEGIN
+    UPDATE user_sessions_mb SET revoked_at = NEW.created_at, revoke_reason = 'new_login'
+    WHERE user_id = NEW.user_id AND revoked_at IS NULL;
+  END`,
   ],
 };
 

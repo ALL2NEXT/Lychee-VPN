@@ -194,10 +194,12 @@ test("v45 data cutover preserves account-device-IP totals, backs up the legacy l
   assert.deepEqual([relation.request_count, relation.login_count, relation.subscription_count], [8, 3, 3]);
   assert.deepEqual([relation.first_seen_at, relation.last_seen_at], [Date.parse("2026-01-01"), Date.parse("2026-02-01")]);
   assert.equal(after.prepare("SELECT ip FROM ip_addresses_mb").get().ip, "192.0.2.1");
-  assert.equal(after.prepare("SELECT vip_max_devices FROM app_settings_mb WHERE registration_enabled=0").get().vip_max_devices, 8);
+  assert.equal(after.prepare("SELECT registration_enabled FROM app_settings_mb").get().registration_enabled, 0);
+  assert.ok(!after.prepare("PRAGMA table_info(app_settings_mb)").all().some(c =>
+    ["enabled", "standard_max_devices", "vip_max_devices", "device_updated_at"].includes(c.name)));
   assert.equal(after.prepare("SELECT COUNT(*) n FROM api_rate_limits_mb WHERE bucket_key LIKE 'activity:%' OR bucket_key LIKE 'signal:%'").get().n, 0);
   assert.equal(after.prepare("SELECT COUNT(*) n FROM api_rate_limits_mb WHERE bucket_key = 'login:base-limit'").get().n, 1);
-  assert.equal(after.prepare("SELECT version FROM app_schema_mb WHERE component='users'").get().version, 47);
+  assert.equal(after.prepare("SELECT version FROM app_schema_mb WHERE component='users'").get().version, 48);
 
   const logsAfter = new DatabaseSync(join(data, "logs.sqlite"));
   opened.push(logsAfter);

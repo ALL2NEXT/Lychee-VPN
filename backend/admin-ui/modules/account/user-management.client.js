@@ -12,7 +12,6 @@ let adminUserSearchTimer = null;
 let adminUserCursorStack = [""];
 let adminUserPageIndex = 0;
 let adminUserDeviceSessionUid = "";
-let adminUserDeviceSessionData = null;
 let adminUserIpRelations = null;
 const adminUserSelection = new Set();
 
@@ -23,7 +22,6 @@ export function resetAdminUsers() {
   adminUserCursorStack = [""];
   adminUserPageIndex = 0;
   adminUserDeviceSessionUid = "";
-  adminUserDeviceSessionData = null;
   adminUserIpRelations = null;
   adminUserSelection.clear();
   if (adminUserSearchTimer !== null) clearTimeout(adminUserSearchTimer);
@@ -90,7 +88,6 @@ function renderAdminUsers() {
     const nickname = String(user.nickname || "未命名用户");
     const createdAt = String(user.createdAt || "").replace("T", " ").replace(/(?:Z|[+-]\d{2}:\d{2})$/, "");
     const banned = user.status === "banned" || user.accountType === "banned";
-    const deviceLimit = user.deviceLimit == null ? "不限制" : `${Number(user.deviceLimit)} 台`;
     return `<tr class="${banned ? "banned" : ""}" data-admin-user-row="${esc(uid)}" data-account-action="open-user-details" data-user-uid="${esc(uid)}" title="点击查看设备会话与 IP 关联">
       <td><input class="user-admin-checkbox" type="checkbox" data-admin-user-select="${esc(uid)}"${adminUserSelection.has(uid) ? " checked" : ""} aria-label="选择用户 ${esc(nickname)}"></td>
       <td class="user-admin-nickname">${esc(nickname)}</td>
@@ -99,13 +96,12 @@ function renderAdminUsers() {
       <td><span class="user-admin-registration-time">${esc(createdAt || "—")}</span></td>
       <td data-user-status>${banned ? "封禁" : "正常"}</td>
       <td>${user.identityType === "bot" ? "机器人" : "真人"}</td>
-      <td>${Number(user.activeSessionCount) || 0}</td>
-      <td>${esc(deviceLimit)}</td>
+      <td>${user.hasActiveSession ? "已登录" : "未登录"}</td>
       <td>${formatMegabytes(user.totalMb)}</td>
     </tr>`;
   }).join("");
   host.innerHTML = `<table class="traffic-detail-table user-admin-table" aria-label="用户总表">
-    <thead><tr><th><input class="user-admin-checkbox" id="userAdminSelectAll" type="checkbox" aria-label="全选当前页"></th><th>昵称</th><th>邮箱</th><th>UID</th><th>注册时间</th><th>封禁状态</th><th>风控状态</th><th>活跃会话</th><th>设备上限</th><th>累计流量</th></tr></thead>
+    <thead><tr><th><input class="user-admin-checkbox" id="userAdminSelectAll" type="checkbox" aria-label="全选当前页"></th><th>昵称</th><th>邮箱</th><th>UID</th><th>注册时间</th><th>封禁状态</th><th>风控状态</th><th>登录状态</th><th>累计流量</th></tr></thead>
     <tbody>${rows}</tbody></table>`;
   document.dispatchEvent(new Event("admin-user-table-rendered"));
   host.querySelectorAll("[data-admin-user-select]").forEach((input) => {
@@ -235,10 +231,7 @@ function renderAdminUserDeviceSessions(data) {
     host.innerHTML = '<p class="user-admin-session-summary">正在读取设备会话和 IP 关联…</p>';
     return;
   }
-  const quota = data.quota || {};
-  const maxDevices = quota.maxDevices == null ? "不限制" : `${Number(quota.maxDevices)} 台`;
   const devices = Array.isArray(data.devices) ? data.devices : [];
-  const override = data.userMaxDevices == null ? "" : String(data.userMaxDevices);
   const sessions = devices.map((device) => {
     const name = [device.brand, device.model].filter(Boolean).join(" ") || "未知设备";
     const version = [device.androidVersion ? `Android ${device.androidVersion}` : "", device.appVersion ? `App ${device.appVersion}` : ""]
@@ -251,10 +244,7 @@ function renderAdminUserDeviceSessions(data) {
   const ipRows = relations.map((relation) => `<tr><td><code>${esc(relation.ip)}</code></td><td><code>${esc(relation.deviceId)}</code></td>
     <td>${Number(relation.requestCount) || 0}</td><td>${Number(relation.subscriptionCount) || 0}</td><td>${Number(relation.loginCount) || 0}</td>
     <td>${esc(formatSessionDate(relation.firstSeenAt))}</td><td>${esc(formatSessionDate(relation.lastSeenAt))}</td></tr>`).join("");
-  host.innerHTML = `<p class="user-admin-session-summary">当前活跃设备：${Number(quota.currentDevices) || 0} / ${esc(maxDevices)}${quota.enabled ? "" : "（全局已关闭限制）"}。专属额度：${esc(override || "跟随全局默认")}</p>
-    <div class="user-admin-session-limit"><label>用户专属上限（1–1000）<input id="userDeviceLimitInput" type="number" min="1" max="1000" value="${esc(override)}" placeholder="全局默认"></label>
-      <button type="button" data-account-action="save-user-device-limit">保存额度</button><button class="secondary" type="button" data-account-action="reset-user-device-limit">恢复全局默认</button></div>
-    <div class="user-admin-session-actions"><button class="danger" type="button" data-account-action="revoke-user-all-devices">撤销全部设备会话</button></div>
+  host.innerHTML = `
     ${sessions ? `<h4>当前设备会话</h4><div class="traffic-detail-wrap"><table class="user-admin-session-table"><thead><tr><th>设备</th><th>登录时间</th><th>最近活跃</th><th>操作</th></tr></thead><tbody>${sessions}</tbody></table></div>` : '<p class="user-admin-session-summary">当前没有有效登录设备。</p>'}
     <h4>IP 关联</h4>${ipRows ? `<div class="traffic-detail-wrap"><table class="user-admin-session-table"><thead><tr><th>IP</th><th>设备 ID</th><th>请求</th><th>订阅</th><th>登录</th><th>首次</th><th>最近</th></tr></thead><tbody>${ipRows}</tbody></table></div>` : '<p class="user-admin-session-summary">暂无 IP 关联记录。</p>'}`;
 }
@@ -262,13 +252,11 @@ function renderAdminUserDeviceSessions(data) {
 async function refreshAdminUserDeviceSessions() {
   if (!adminUserDeviceSessionUid) return;
   const data = await readAdminApi(`/users/${encodeURIComponent(adminUserDeviceSessionUid)}/device-sessions`);
-  adminUserDeviceSessionData = data;
   renderAdminUserDeviceSessions(data);
 }
 
 async function openAdminUserDeviceSessions(uid) {
   adminUserDeviceSessionUid = String(uid || "");
-  adminUserDeviceSessionData = null;
   adminUserIpRelations = null;
   const dialog = el("userAdminDeviceSessionDialog");
   renderAdminUserDeviceSessions(null);
@@ -280,7 +268,6 @@ async function openAdminUserDeviceSessions(uid) {
       readAdminApi(`/users/${reference}/ip-relations`),
     ]);
     if (adminUserDeviceSessionUid !== String(uid || "")) return;
-    adminUserDeviceSessionData = sessions;
     adminUserIpRelations = Array.isArray(relations.relations) ? relations.relations : [];
     renderAdminUserDeviceSessions(sessions);
   } catch (error) {
@@ -289,44 +276,13 @@ async function openAdminUserDeviceSessions(uid) {
   }
 }
 
-async function saveAdminUserDeviceLimit(reset) {
-  if (!adminUserDeviceSessionUid) return;
-  const maxDevices = Number(value("userDeviceLimitInput"));
-  if (!reset && (!Number.isSafeInteger(maxDevices) || maxDevices < 1 || maxDevices > 1000)) {
-    show("用户专属上限必须是 1 至 1000 的整数", true);
-    return;
-  }
-  try {
-    const suffix = `/users/${encodeURIComponent(adminUserDeviceSessionUid)}/device-limit`;
-    adminUserDeviceSessionData = await readAdminApi(suffix, reset
-      ? {method: "DELETE"}
-      : {method: "PATCH", body: JSON.stringify({maxDevices})});
-    renderAdminUserDeviceSessions(adminUserDeviceSessionData);
-    const current = currentPageUsers().find((user) => user.uid === adminUserDeviceSessionUid);
-    if (current) current.deviceLimit = adminUserDeviceSessionData.quota && adminUserDeviceSessionData.quota.maxDevices;
-    show(reset ? "已恢复全局默认额度" : "用户专属额度已保存");
-  } catch (error) {
-    show(error.message || "用户专属额度保存失败", true);
-  }
-}
-
 async function revokeAdminUserDevice(deviceRowId) {
   if (!adminUserDeviceSessionUid || !confirm("撤销该设备的登录会话？该设备下一次访问时需要重新登录。")) return;
   try {
     await readAdminApi(`/users/${encodeURIComponent(adminUserDeviceSessionUid)}/device-sessions/${Number(deviceRowId)}`, {method: "DELETE"});
     await refreshAdminUserDeviceSessions();
+    await loadAdminUsers(true);
     show("设备会话已撤销");
-  } catch (error) {
-    show(error.message || "设备会话撤销失败", true);
-  }
-}
-
-async function revokeAdminUserAllDevices() {
-  if (!adminUserDeviceSessionUid || !confirm("撤销该账户的全部有效设备会话？所有设备都需要重新登录。")) return;
-  try {
-    await readAdminApi(`/users/${encodeURIComponent(adminUserDeviceSessionUid)}/device-sessions`, {method: "DELETE"});
-    await refreshAdminUserDeviceSessions();
-    show("该账户的设备会话已全部撤销");
   } catch (error) {
     show(error.message || "设备会话撤销失败", true);
   }
@@ -336,7 +292,6 @@ function closeAdminUserDeviceSessions() {
   const dialog = el("userAdminDeviceSessionDialog");
   if (dialog && dialog.open) dialog.close();
   adminUserDeviceSessionUid = "";
-  adminUserDeviceSessionData = null;
   adminUserIpRelations = null;
 }
 
@@ -437,11 +392,11 @@ function csvCell(value) {
 function exportAdminUsersCsv() {
   const users = currentPageUsers();
   if (!users.length) return showToolbarMessage("当前页没有可导出的用户", true);
-  const lines = [["UID", "昵称", "邮箱", "注册时间", "封禁状态", "风控状态", "活跃会话", "设备上限", "累计流量 MB"]];
+  const lines = [["UID", "昵称", "邮箱", "注册时间", "封禁状态", "风控状态", "登录状态", "累计流量 MB"]];
   users.forEach((user) => lines.push([
     user.uid, user.nickname, user.email, user.createdAt,
     user.status === "banned" ? "封禁" : "正常", user.identityType === "bot" ? "机器人" : "真人",
-    user.activeSessionCount, user.deviceLimit == null ? "不限制" : user.deviceLimit, user.totalMb,
+    user.hasActiveSession ? "已登录" : "未登录", user.totalMb,
   ]));
   const blob = new Blob(["\ufeff" + lines.map((line) => line.map(csvCell).join(",")).join("\n")], {type: "text/csv;charset=utf-8"});
   const url = URL.createObjectURL(blob);
@@ -481,9 +436,6 @@ export function initializeAdminUsers() {
     unban: function() { void batchSetAdminUserBan(false); },
     delete: batchDeleteAdminUsers,
     "close-device-sessions": closeAdminUserDeviceSessions,
-    "save-user-device-limit": function() { void saveAdminUserDeviceLimit(false); },
-    "reset-user-device-limit": function() { void saveAdminUserDeviceLimit(true); },
     "revoke-user-device": function(button) { void revokeAdminUserDevice(Number(button.dataset.deviceRow)); },
-    "revoke-user-all-devices": function() { void revokeAdminUserAllDevices(); },
   });
 }

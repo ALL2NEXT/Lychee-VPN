@@ -1,9 +1,9 @@
-export { normalizeDeviceId, normalizeDeviceProfile, normalizeAndroidSdk, normalizeDeviceLoginPolicy } from "./device.domain.ts";
+export { normalizeDeviceId, normalizeDeviceProfile, normalizeAndroidSdk } from "./device.domain.ts";
 export {
-  bindLoginDevice, completeLoginFromDeviceChallenge, getDeviceLoginPolicy, getUserDeviceLimitOverride, listAccountDevices,
-  readDeviceSessions, readDeviceStatus, readLoginQuota, revokeOwnDeviceSessions,
-  revokeOwnOtherDeviceSessions, revokeUserDeviceSessions, revokeUserSessions, saveDeviceLoginPolicy,
-  saveUserDeviceLimit, syncUserDevice,
+  bindLoginDevice,
+  readDeviceSessions, readDeviceStatus,
+  revokeUserDeviceSessions, revokeUserSessions,
+  syncUserDevice,
 } from "./device.service.ts";
 export { recordUserIpRelation, readUserIpRelations, pruneUserIpRelations } from "./user-ip.repository.ts";
-export type { AccountDeviceInfo, DeviceLoginPolicy, DeviceLoginQuota, DeviceProfile } from "./device.types.ts";
+export type { AccountDeviceInfo, DeviceProfile } from "./device.types.ts";

@@ -1,6 +1,5 @@
 import type { Database, PreparedStatement } from "../../infrastructure/storage/contracts.ts";
 import type { NormalizedDeviceProfile } from "./device.types.ts";
-import { loginCapacityAllowsSql } from "./device-login.repository.ts";
 
 export async function readDeviceBindingStatus(db: Database, deviceId: string) {
   const row = await db.prepare(
@@ -21,21 +20,8 @@ export async function readDeviceBindingStatus(db: Database, deviceId: string) {
 export async function writeLoginBinding(
   db: Database, userId: number, deviceId: string, profile: NormalizedDeviceProfile,
   now: string, verifiedPasswordHash: string, sessionInsert: PreparedStatement,
-  options: {
-    beforeStatements?: PreparedStatement[];
-    challengeGuard?: { hash: string; consumptionId: string };
-  } = {},
 ) {
   const { brand, model, androidVersion, androidSdk, appVersion } = profile;
-  const challengeGuardSql = options.challengeGuard
-    ? `AND EXISTS (
-         SELECT 1 FROM login_device_challenges_mb c
-         WHERE c.challenge_hash = ? AND c.consumption_id = ? AND c.user_id = users_mb.id AND c.device_id = ?
-       )`
-    : "";
-  const challengeValues = options.challengeGuard
-    ? [options.challengeGuard.hash, options.challengeGuard.consumptionId, deviceId]
-    : [];
   const bindDevice = db.prepare(
     `INSERT INTO user_devices_mb
        (device_id, brand, model, android_version, android_sdk, app_version, first_seen_at, last_seen_at)
@@ -45,8 +31,6 @@ export async function writeLoginBinding(
          SELECT 1 FROM user_devices_mb target JOIN device_bans_mb b ON b.device_row_id = target.id
          WHERE target.device_id = ? AND b.lifted_at IS NULL
        )
-       AND ${loginCapacityAllowsSql()}
-       ${challengeGuardSql}
      ON CONFLICT(device_id) DO UPDATE SET
        brand = COALESCE(NULLIF(excluded.brand, ''), brand),
        model = COALESCE(NULLIF(excluded.model, ''), model),
@@ -60,11 +44,8 @@ export async function writeLoginBinding(
   ).bind(
     deviceId, brand, model, androidVersion, androidSdk, appVersion, Date.parse(now), Date.parse(now),
     userId, verifiedPasswordHash, deviceId,
-    deviceId, now, now, now, now, now,
-    ...challengeValues,
   );
   const results = await db.batch<{ user_id: number }>([
-    ...(options.beforeStatements || []),
     bindDevice,
     sessionInsert,
   ]);

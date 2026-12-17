@@ -106,12 +106,12 @@ internal fun AccountSettingsOverviewContent(
         SettingsGroupLabel(title = "设备")
         SettingsLinkRow(
             icon = Icons.Outlined.PhoneAndroid,
-            title = "已登录设备",
+            title = "当前登录设备",
             subtitle = when {
-                account.accountType != "formal" || account.deviceBlocked -> "设备数量暂不可用"
-                accountDevices.isLoading -> "正在获取设备数量…"
-                accountDevices.error != null || !accountDevices.isLoaded -> "设备数量暂不可用"
-                else -> "${accountDevices.devices.size} 台设备"
+                account.accountType != "formal" || account.deviceBlocked -> "设备信息暂不可用"
+                accountDevices.isLoading -> "正在获取设备信息…"
+                accountDevices.error != null || !accountDevices.isLoaded -> "设备信息暂不可用"
+                else -> accountDevices.devices.firstOrNull { it.isCurrentDevice }?.model?.takeIf { it.isNotBlank() } ?: "本机"
             },
             onClick = onOpenDevices
         )
@@ -360,34 +360,19 @@ internal fun AccountDeviceListContent(
     state: AccountDevicesState,
     onRetry: () -> Unit,
     onOpenDevice: (AccountDeviceInfo) -> Unit,
-    onRevokeDevice: (Long) -> Unit = {},
-    onRevokeOthers: () -> Unit = {}
 ) {
-    var pendingRevokeDeviceId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var confirmRevokeOthers by rememberSaveable { mutableStateOf(false) }
     when {
         state.isLoading -> AccountSettingsLoadingContent(
-            title = "已登录设备加载中…",
+            title = "当前登录设备加载中…",
             subtitle = "正在读取当前账户设备"
         )
         state.error != null || !state.isLoaded -> AccountDeviceLoadErrorContent(state.error, onRetry)
         else -> {
             val current = state.devices.firstOrNull { it.isCurrentDevice }
-            val others = state.devices.filterNot { it.isCurrentDevice }
             Column {
-                val quota = state.quota
-                SettingsListRow(
-                    icon = Icons.Outlined.VerifiedUser,
-                    title = "登录设备额度",
-                    subtitle = when {
-                        quota == null -> "当前 ${state.devices.size} 台设备"
-                        quota.maxDevices == null -> "当前 ${quota.currentDevices} 台有效登录设备 · 不限制数量"
-                        else -> "当前 ${quota.currentDevices} / ${quota.maxDevices} 台有效登录设备"
-                    }
-                )
                 SettingsListSectionHeader("当前设备")
                 if (current != null) {
-                    AccountDeviceRow(current, onOpenDevice, state.isMutating, {})
+                    AccountDeviceRow(current, onOpenDevice)
                 } else {
                     SettingsListRow(
                         icon = Icons.Outlined.Info,
@@ -396,65 +381,8 @@ internal fun AccountDeviceListContent(
                         onClick = onRetry
                     )
                 }
-                if (others.isNotEmpty()) {
-                    SettingsListSectionHeader("其他设备")
-                    others.forEach { device ->
-                        AccountDeviceRow(device, onOpenDevice, state.isMutating) {
-                            pendingRevokeDeviceId = device.id
-                        }
-                    }
-                    SettingsOperationRow(
-                        icon = Icons.AutoMirrored.Outlined.Logout,
-                        title = "退出所有其他设备",
-                        subtitle = "撤销其他设备的登录会话",
-                        enabled = !state.isMutating,
-                        loading = state.isMutating,
-                        danger = true,
-                        onClick = { confirmRevokeOthers = true }
-                    )
-                }
             }
         }
-    }
-    pendingRevokeDeviceId?.let { deviceId ->
-        AppAlertDialog(
-            onDismissRequest = { pendingRevokeDeviceId = null },
-            title = { Text("退出这台设备？") },
-            text = { Text("该设备的登录会话将被撤销，下次访问时需要重新登录。") },
-            confirmButton = {
-                DialogAction(
-                    destructive = true,
-                    enabled = !state.isMutating,
-                    onClick = {
-                        pendingRevokeDeviceId = null
-                        onRevokeDevice(deviceId)
-                    }
-                ) { Text("退出设备") }
-            },
-            dismissButton = {
-                DialogAction(onClick = { pendingRevokeDeviceId = null }) { Text("取消") }
-            }
-        )
-    }
-    if (confirmRevokeOthers) {
-        AppAlertDialog(
-            onDismissRequest = { confirmRevokeOthers = false },
-            title = { Text("退出所有其他设备？") },
-            text = { Text("所有其他设备都需要重新登录。本操作不会立即切断已有 VPN 连接。") },
-            confirmButton = {
-                DialogAction(
-                    destructive = true,
-                    enabled = !state.isMutating,
-                    onClick = {
-                        confirmRevokeOthers = false
-                        onRevokeOthers()
-                    }
-                ) { Text("确认退出") }
-            },
-            dismissButton = {
-                DialogAction(onClick = { confirmRevokeOthers = false }) { Text("取消") }
-            }
-        )
     }
 }
 
@@ -462,8 +390,6 @@ internal fun AccountDeviceListContent(
 private fun AccountDeviceRow(
     device: AccountDeviceInfo,
     onOpenDevice: (AccountDeviceInfo) -> Unit,
-    isMutating: Boolean,
-    onRevoke: () -> Unit
 ) {
     val androidVersion = device.androidVersion.displayOrUnknown()
     SettingsListRow(
@@ -478,9 +404,6 @@ private fun AccountDeviceRow(
                 }
                 formattedAccountTimestamp(device.lastActiveAt)?.let {
                     Text("活跃 $it", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                }
-                if (!device.isCurrentDevice) {
-                    TextButton(enabled = !isMutating, onClick = onRevoke) { Text("退出") }
                 }
             }
         }
@@ -510,7 +433,7 @@ internal fun AccountDeviceDetailUnavailableContent(
 internal fun AccountDevicesUnavailableContent(message: String) {
     SettingsListRow(
         icon = Icons.Outlined.Info,
-        title = "无法查看已登录设备",
+        title = "无法查看当前登录设备",
         subtitle = message
     )
 }
