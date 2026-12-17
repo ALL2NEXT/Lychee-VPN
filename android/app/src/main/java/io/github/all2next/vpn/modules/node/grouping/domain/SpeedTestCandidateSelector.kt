@@ -44,35 +44,6 @@ internal object SpeedTestCandidateSelector {
             .sortedBy { it.second.takeIf { loss -> loss >= 0f } ?: Float.POSITIVE_INFINITY }
             .map { it.first }
 
-    fun concurrencyForStage(
-        settings: SpeedTestSettings,
-        stage: SpeedTestStage,
-        testedCount: Int
-    ): Int {
-        val (mode, value) = when (stage) {
-            SpeedTestStage.TCPING -> settings.tcpingConcurrencyMode to settings.tcpingConcurrency
-            SpeedTestStage.URL_TEST -> settings.urlTestConcurrencyMode to settings.urlTestConcurrency
-            SpeedTestStage.PACKET_LOSS -> SpeedTestSelectionMode.COUNT to settings.packetLossConcurrency
-            SpeedTestStage.BANDWIDTH -> settings.bandwidthTestConcurrencyMode to settings.bandwidthTestConcurrency
-            SpeedTestStage.IP_QUALITY -> settings.unlockTestConcurrencyMode to settings.unlockTestConcurrency
-        }
-        val normalizedValue = value.coerceAtLeast(1)
-        val maxConcurrency = if (stage == SpeedTestStage.IP_QUALITY) {
-            SpeedTestSettings.MAX_PRE_VPN_TEST_CONCURRENCY
-        } else {
-            Int.MAX_VALUE
-        }
-        return when (mode) {
-            SpeedTestSelectionMode.PERCENT ->
-                ((testedCount.coerceAtLeast(1).toLong() * normalizedValue + 99L) / 100L)
-                    .toInt()
-                    .coerceIn(1, testedCount.coerceAtLeast(1))
-                    .coerceAtMost(maxConcurrency)
-
-            SpeedTestSelectionMode.COUNT -> normalizedValue.coerceAtMost(maxConcurrency)
-        }
-    }
-
     fun <T> takeTop(
         items: List<T>,
         mode: SpeedTestSelectionMode,

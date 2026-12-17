@@ -311,11 +311,7 @@ internal class NodeTestCoordinator(
                     )
                     val tcpingResults = executor.internalTestNodes(
                         currentNodes = tcpingNodes,
-                        concurrency = SpeedTestCandidateSelector.concurrencyForStage(
-                            settings,
-                            SpeedTestStage.TCPING,
-                            tcpingNodes.size
-                        ),
+                        concurrency = settings.tcpingConcurrency,
                         timeoutMs = settings.tcpingTimeoutMs,
                         protectSelection = true,
                         autoDeleteTimeoutNodes = settings.tcpingAutoDeleteTimeoutNodes,
@@ -350,11 +346,7 @@ internal class NodeTestCoordinator(
                     )
                     val urlTestResults = executor.runUrlTestNodes(
                         nodes = urlTestNodes,
-                        concurrency = SpeedTestCandidateSelector.concurrencyForStage(
-                            settings,
-                            SpeedTestStage.URL_TEST,
-                            urlTestNodes.size
-                        ),
+                        concurrency = settings.urlTestConcurrency,
                         warmupTimeoutMs = settings.urlTestWarmupTimeoutMs,
                         measurementTimeoutMs = settings.urlTestMeasurementTimeoutMs,
                         targetUrl = settings.urlTestUrl,
@@ -404,11 +396,7 @@ internal class NodeTestCoordinator(
                     var completedBandwidthNodes = 0
                     val speedResults = speedTestNodes
                         .chunked(
-                            SpeedTestCandidateSelector.concurrencyForStage(
-                                settings,
-                                SpeedTestStage.BANDWIDTH,
-                                speedTestNodes.size
-                            )
+                            settings.bandwidthTestConcurrency
                         )
                         .flatMap { batch ->
                             val results = coroutineScope {
@@ -577,11 +565,7 @@ internal class NodeTestCoordinator(
                         )
                         executor.internalTestNodes(
                             currentNodes = candidates,
-                            concurrency = SpeedTestCandidateSelector.concurrencyForStage(
-                                settings,
-                                SpeedTestStage.TCPING,
-                                candidates.size
-                            ),
+                            concurrency = settings.tcpingConcurrency,
                             timeoutMs = settings.tcpingTimeoutMs,
                             autoDeleteTimeoutNodes = settings.tcpingAutoDeleteTimeoutNodes,
                             onProgress = { completed, total ->
@@ -606,11 +590,7 @@ internal class NodeTestCoordinator(
                         )
                         val results = executor.runUrlTestNodes(
                             nodes = candidates,
-                            concurrency = SpeedTestCandidateSelector.concurrencyForStage(
-                                settings,
-                                SpeedTestStage.URL_TEST,
-                                candidates.size
-                            ),
+                            concurrency = settings.urlTestConcurrency,
                             warmupTimeoutMs = settings.urlTestWarmupTimeoutMs,
                             measurementTimeoutMs = settings.urlTestMeasurementTimeoutMs,
                             targetUrl = settings.urlTestUrl,
@@ -648,11 +628,7 @@ internal class NodeTestCoordinator(
                         var completedBandwidthNodes = 0
                         val speedResults = candidates
                             .chunked(
-                                SpeedTestCandidateSelector.concurrencyForStage(
-                                    settings,
-                                    SpeedTestStage.BANDWIDTH,
-                                    candidates.size
-                                )
+                                settings.bandwidthTestConcurrency
                             )
                             .flatMap { batch ->
                                 val results = coroutineScope {

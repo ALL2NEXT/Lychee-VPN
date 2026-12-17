@@ -15,7 +15,6 @@ data class SpeedTestSettings(
     val bandwidthEnabled: Boolean = false,
     val unlockTestsEnabled: Boolean = false,
     val unlockTestIds: Set<String> = emptySet(),
-    val unlockTestConcurrencyMode: SpeedTestSelectionMode = SpeedTestSelectionMode.COUNT,
     val unlockTestConcurrency: Int = 3,
     val unlockTestRequestConcurrency: Int = 4,
     val tcpingSelectionMode: SpeedTestSelectionMode = SpeedTestSelectionMode.PERCENT,
@@ -35,12 +34,9 @@ data class SpeedTestSettings(
     val urlTestBackupUrl: String = UrlTestTargets.DEFAULT_BACKUP_URL,
     val bandwidthTestDurationMs: Long = 3_000L,
     val bandwidthTestUrl: String = BandwidthTestTargets.DEFAULT_URL,
-    val tcpingConcurrencyMode: SpeedTestSelectionMode = SpeedTestSelectionMode.PERCENT,
     val tcpingConcurrency: Int = 30,
-    val urlTestConcurrencyMode: SpeedTestSelectionMode = SpeedTestSelectionMode.PERCENT,
     val urlTestConcurrency: Int = 30,
-    val bandwidthTestConcurrencyMode: SpeedTestSelectionMode = SpeedTestSelectionMode.PERCENT,
-    val bandwidthTestConcurrency: Int = 30
+    val bandwidthTestConcurrency: Int = 3
 ) {
     companion object {
         const val MAX_PRE_VPN_TEST_CONCURRENCY = 32
@@ -58,12 +54,9 @@ data class SpeedTestSettings(
             urlTestMeasurementTimeoutMs = 1_000L,
             urlTestUrl = UrlTestTargets.DEFAULT_URL,
             urlTestBackupUrl = UrlTestTargets.DEFAULT_BACKUP_URL,
-            tcpingConcurrencyMode = SpeedTestSelectionMode.PERCENT,
             tcpingConcurrency = 30,
-            urlTestConcurrencyMode = SpeedTestSelectionMode.PERCENT,
             urlTestConcurrency = 30,
-            bandwidthTestConcurrencyMode = SpeedTestSelectionMode.PERCENT,
-            bandwidthTestConcurrency = 30
+            bandwidthTestConcurrency = 3
         )
     }
 }

@@ -18,6 +18,22 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28], manifest = Config.NONE, application = Application::class)
 class NodeTestPreferencesTest {
     @Test
+    fun fixedConcurrencyUsesEachStageLimit() = runBlocking {
+        val store = MemoryPreferences()
+        val context = RuntimeEnvironment.getApplication()
+        val prefs = NodeTestPreferences(context, store)
+        prefs.setSpeedTestSettings(SpeedTestSettings.default().copy(
+            tcpingConcurrency = 300, urlTestConcurrency = 200,
+            bandwidthTestConcurrency = 30, unlockTestConcurrency = 0
+        ))
+        val saved = NodeTestPreferences(context, store).speedTestSettings.first()
+        assertEquals(300, saved.tcpingConcurrency)
+        assertEquals(128, saved.urlTestConcurrency)
+        assertEquals(3, saved.bandwidthTestConcurrency)
+        assertEquals(1, saved.unlockTestConcurrency)
+    }
+
+    @Test
     fun packetLossSettingsAreSharedAndBounded() = runBlocking {
         val store = MemoryPreferences()
         val context = RuntimeEnvironment.getApplication()

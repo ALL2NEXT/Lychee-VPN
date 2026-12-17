@@ -22,7 +22,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 
-import io.github.all2next.vpn.modules.node.grouping.domain.SpeedTestCandidateSelector
 import io.github.all2next.vpn.modules.node.testing.common.NodeTestProxyManager
 import io.github.all2next.vpn.shared.model.UnlockTestCatalog
 import io.github.all2next.vpn.modules.node.testing.unlock.UnlockTestClassifier
@@ -68,7 +67,7 @@ internal class HomeCandidateTestRunner(
         val definitions = UnlockTestCatalog.definitions.filter { it.id in settings.unlockTestIds }
         if (definitions.isEmpty()) return@coroutineScope emptyList()
         val nodeSemaphore = Semaphore(
-            SpeedTestCandidateSelector.concurrencyForStage(settings, SpeedTestStage.IP_QUALITY, nodes.size)
+            settings.unlockTestConcurrency.coerceIn(1, SpeedTestSettings.MAX_PRE_VPN_TEST_CONCURRENCY)
         )
         val unlockRequestSemaphore = Semaphore(
             settings.unlockTestRequestConcurrency.coerceIn(

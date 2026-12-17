@@ -91,27 +91,6 @@ internal fun SpeedTestSettingsEditorContent(
         mutableStateOf(settings.urlTestMeasurementTimeoutMs.toString())
     }
     var bandwidthDuration by remember(settings.bandwidthTestDurationMs) { mutableStateOf(settings.bandwidthTestDurationMs.toString()) }
-    var tcpingConcurrencyMode by remember(settings.tcpingConcurrencyMode) {
-        mutableStateOf(settings.tcpingConcurrencyMode)
-    }
-    var tcpingConcurrency by remember(settings.tcpingConcurrency) { mutableStateOf(settings.tcpingConcurrency.toString()) }
-    var urlConcurrencyMode by remember(settings.urlTestConcurrencyMode) {
-        mutableStateOf(settings.urlTestConcurrencyMode)
-    }
-    var urlConcurrency by remember(settings.urlTestConcurrency) { mutableStateOf(settings.urlTestConcurrency.toString()) }
-    var bandwidthConcurrencyMode by remember(settings.bandwidthTestConcurrencyMode) {
-        mutableStateOf(settings.bandwidthTestConcurrencyMode)
-    }
-    var bandwidthConcurrency by remember(settings.bandwidthTestConcurrency) { mutableStateOf(settings.bandwidthTestConcurrency.toString()) }
-    var unlockTestConcurrencyMode by remember(settings.unlockTestConcurrencyMode) {
-        mutableStateOf(settings.unlockTestConcurrencyMode)
-    }
-    var unlockTestConcurrency by remember(settings.unlockTestConcurrency) {
-        mutableStateOf(settings.unlockTestConcurrency.toString())
-    }
-    var unlockTestRequestConcurrency by remember(settings.unlockTestRequestConcurrency) {
-        mutableStateOf(settings.unlockTestRequestConcurrency.toString())
-    }
     var urlTestUrl by remember(settings.urlTestUrl) { mutableStateOf(settings.urlTestUrl) }
     var urlTestBackupUrl by remember(settings.urlTestBackupUrl) {
         mutableStateOf(settings.urlTestBackupUrl)
@@ -132,21 +111,9 @@ internal fun SpeedTestSettingsEditorContent(
                         persistSettings { settings -> settings.copy(tcpingTimeoutMs = value) }
                     }
                 }
-                ConcurrencyInput(
-                    mode = tcpingConcurrencyMode,
-                    value = tcpingConcurrency,
-                    onModeChange = { mode ->
-                        tcpingConcurrencyMode = mode
-                        persistSettings { settings -> settings.copy(tcpingConcurrencyMode = mode) }
-                    },
-                    onValueChange = { text ->
-                        tcpingConcurrency = text
-                        val max = if (tcpingConcurrencyMode == SpeedTestSelectionMode.PERCENT) 100 else 512
-                        text.toIntOrNull()?.takeIf { value -> value in 1..max }?.let { value ->
-                            persistSettings { settings -> settings.copy(tcpingConcurrency = value) }
-                        }
-                    }
-                )
+                RangeInput("并发", settings.tcpingConcurrency, 1..512) { value ->
+                    persistSettings { it.copy(tcpingConcurrency = value) }
+                }
                 AutoDeleteSwitchRow(
                     label = "自动删除 TCPing 超时节点",
                     checked = tcpingAutoDeleteTimeoutNodes,
@@ -184,21 +151,9 @@ internal fun SpeedTestSettingsEditorContent(
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                ConcurrencyInput(
-                    mode = urlConcurrencyMode,
-                    value = urlConcurrency,
-                    onModeChange = { mode ->
-                        urlConcurrencyMode = mode
-                        persistSettings { settings -> settings.copy(urlTestConcurrencyMode = mode) }
-                    },
-                    onValueChange = { text ->
-                        urlConcurrency = text
-                        val max = if (urlConcurrencyMode == SpeedTestSelectionMode.PERCENT) 100 else 128
-                        text.toIntOrNull()?.takeIf { value -> value in 1..max }?.let { value ->
-                            persistSettings { settings -> settings.copy(urlTestConcurrency = value) }
-                        }
-                    }
-                )
+                RangeInput("并发", settings.urlTestConcurrency, 1..128) { value ->
+                    persistSettings { it.copy(urlTestConcurrency = value) }
+                }
                 OutlinedTextField(
                     value = urlTestUrl,
                     onValueChange = { text ->
@@ -251,19 +206,19 @@ internal fun SpeedTestSettingsEditorContent(
         if (stage == SpeedTestStage.PACKET_LOSS) {
             SpeedTestStageCard(title = stage.title) {
                 Text("通过物理网络向线路服务器发送 ICMP 请求。无响应可能是服务器禁用 ICMP，不能据此判断线路不可用。")
-                LossInput("检测次数", settings.packetLossCount, 5..100) { value ->
+                RangeInput("检测次数", settings.packetLossCount, 5..100) { value ->
                     persistSettings { it.copy(packetLossCount = value) }
                 }
-                LossInput("发包间隔 (ms)", settings.packetLossIntervalMs, 100..2000) { value ->
+                RangeInput("发包间隔 (ms)", settings.packetLossIntervalMs, 100..2000) { value ->
                     persistSettings { it.copy(packetLossIntervalMs = value) }
                 }
-                LossInput("单包超时 (ms)", settings.packetLossTimeoutMs, 200..5000) { value ->
+                RangeInput("单包超时 (ms)", settings.packetLossTimeoutMs, 200..5000) { value ->
                     persistSettings { it.copy(packetLossTimeoutMs = value) }
                 }
-                LossInput("数据大小 (字节)", settings.packetLossPayloadBytes, 8..1200) { value ->
+                RangeInput("数据大小 (字节)", settings.packetLossPayloadBytes, 8..1200) { value ->
                     persistSettings { it.copy(packetLossPayloadBytes = value) }
                 }
-                LossInput("并发服务器数", settings.packetLossConcurrency, 1..32) { value ->
+                RangeInput("并发服务器数", settings.packetLossConcurrency, 1..32) { value ->
                     persistSettings { it.copy(packetLossConcurrency = value) }
                 }
             }
@@ -279,21 +234,9 @@ internal fun SpeedTestSettingsEditorContent(
                         persistSettings { settings -> settings.copy(bandwidthTestDurationMs = value) }
                     }
                 }
-                ConcurrencyInput(
-                    mode = bandwidthConcurrencyMode,
-                    value = bandwidthConcurrency,
-                    onModeChange = { mode ->
-                        bandwidthConcurrencyMode = mode
-                        persistSettings { settings -> settings.copy(bandwidthTestConcurrencyMode = mode) }
-                    },
-                    onValueChange = { text ->
-                        bandwidthConcurrency = text
-                        val max = if (bandwidthConcurrencyMode == SpeedTestSelectionMode.PERCENT) 100 else 3
-                        text.toIntOrNull()?.takeIf { value -> value in 1..max }?.let { value ->
-                            persistSettings { settings -> settings.copy(bandwidthTestConcurrency = value) }
-                        }
-                    }
-                )
+                RangeInput("并发", settings.bandwidthTestConcurrency, 1..3) { value ->
+                    persistSettings { it.copy(bandwidthTestConcurrency = value) }
+                }
                 OutlinedTextField(
                     value = bandwidthUrl,
                     onValueChange = { text ->
@@ -357,33 +300,11 @@ internal fun SpeedTestSettingsEditorContent(
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    ConcurrencyInput(
-                        label = "节点并发",
-                        mode = unlockTestConcurrencyMode,
-                        value = unlockTestConcurrency,
-                        onModeChange = { mode ->
-                            unlockTestConcurrencyMode = mode
-                            persistSettings { it.copy(unlockTestConcurrencyMode = mode) }
-                        },
-                        onValueChange = { text ->
-                            unlockTestConcurrency = text
-                            val max = if (unlockTestConcurrencyMode == SpeedTestSelectionMode.PERCENT) {
-                                100
-                            } else {
-                                SpeedTestSettings.MAX_PRE_VPN_TEST_CONCURRENCY
-                            }
-                            text.toIntOrNull()?.takeIf { it in 1..max }?.let { value ->
-                                persistSettings { it.copy(unlockTestConcurrency = value) }
-                            }
-                        }
-                    )
-                    NumberInput("服务请求并发", unlockTestRequestConcurrency) { text ->
-                        unlockTestRequestConcurrency = text
-                        text.toIntOrNull()
-                            ?.takeIf { it in 1..SpeedTestSettings.MAX_PRE_VPN_TEST_CONCURRENCY }
-                            ?.let { value ->
-                                persistSettings { it.copy(unlockTestRequestConcurrency = value) }
-                            }
+                    RangeInput("节点并发", settings.unlockTestConcurrency, 1..SpeedTestSettings.MAX_PRE_VPN_TEST_CONCURRENCY) { value ->
+                        persistSettings { it.copy(unlockTestConcurrency = value) }
+                    }
+                    RangeInput("服务请求并发", settings.unlockTestRequestConcurrency, 1..SpeedTestSettings.MAX_PRE_VPN_TEST_CONCURRENCY) { value ->
+                        persistSettings { it.copy(unlockTestRequestConcurrency = value) }
                     }
                     UnlockTestCategory.entries.forEach { category ->
                     Text(
@@ -484,7 +405,7 @@ internal fun AutoSelectionRules(settings: SpeedTestSettings, onSave: (SpeedTestS
                 if (enabled) {
                     when (stage) {
                         SpeedTestStage.PACKET_LOSS -> {
-                            LossInput("丢包率上限 (%)", draft.packetLossMaxPercent, 0..100) { value ->
+                            RangeInput("丢包率上限 (%)", draft.packetLossMaxPercent, 0..100) { value ->
                                 save(draft.copy(packetLossMaxPercent = value))
                             }
                             Text("超出上限的线路不参与本轮优选。无响应或检测失败的线路保留并排在后面。")
@@ -567,28 +488,6 @@ private fun SpeedTestStageCard(
 }
 
 @Composable
-private fun ConcurrencyInput(
-    label: String = "并发",
-    mode: SpeedTestSelectionMode,
-    value: String,
-    onModeChange: (SpeedTestSelectionMode) -> Unit,
-    onValueChange: (String) -> Unit
-) {
-    ResultRetentionInput(
-        label = label,
-        mode = mode,
-        value = value,
-        onModeChange = onModeChange,
-        onValueChange = onValueChange
-    )
-    Text(
-        text = "百分比按本项待测试节点数计算",
-        fontSize = 12.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-}
-
-@Composable
 private fun ResultRetentionInput(
     label: String,
     mode: SpeedTestSelectionMode,
@@ -640,7 +539,7 @@ private fun ResultRetentionInput(
 }
 
 @Composable
-private fun LossInput(label: String, value: Int, range: IntRange, onChange: (Int) -> Unit) {
+private fun RangeInput(label: String, value: Int, range: IntRange, onChange: (Int) -> Unit) {
     var text by remember(value) { mutableStateOf(value.toString()) }
     NumberInput("$label（${range.first}–${range.last}）", text) {
         text = it

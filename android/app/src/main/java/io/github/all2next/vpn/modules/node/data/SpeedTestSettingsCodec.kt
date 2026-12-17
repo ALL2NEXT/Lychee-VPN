@@ -55,11 +55,6 @@ internal object SpeedTestSettingsCodec {
                         }
                     }
                 } ?: defaults.unlockTestIds,
-                unlockTestConcurrencyMode = readSelectionMode(
-                    item,
-                    "unlockTestConcurrencyMode",
-                    defaults.unlockTestConcurrencyMode
-                ),
                 unlockTestConcurrency = item.optInt(
                     "unlockTestConcurrency",
                     defaults.unlockTestConcurrency
@@ -133,28 +128,13 @@ internal object SpeedTestSettingsCodec {
                     "bandwidthTestUrl",
                     defaults.bandwidthTestUrl
                 ),
-                tcpingConcurrencyMode = readSelectionMode(
-                    item,
-                    "tcpingConcurrencyMode",
-                    defaults.tcpingConcurrencyMode
-                ),
                 tcpingConcurrency = item.optInt(
                     "tcpingConcurrency",
                     defaults.tcpingConcurrency
                 ),
-                urlTestConcurrencyMode = readSelectionMode(
-                    item,
-                    "urlTestConcurrencyMode",
-                    defaults.urlTestConcurrencyMode
-                ),
                 urlTestConcurrency = item.optInt(
                     "urlTestConcurrency",
                     defaults.urlTestConcurrency
-                ),
-                bandwidthTestConcurrencyMode = readSelectionMode(
-                    item,
-                    "bandwidthTestConcurrencyMode",
-                    defaults.bandwidthTestConcurrencyMode
                 ),
                 bandwidthTestConcurrency = item.optInt(
                     "bandwidthTestConcurrency",
@@ -180,7 +160,6 @@ internal object SpeedTestSettingsCodec {
             put("bandwidthEnabled", normalized.bandwidthEnabled)
             put("unlockTestsEnabled", normalized.unlockTestsEnabled)
             put("unlockTestIds", JSONArray(normalized.unlockTestIds.sorted()))
-            put("unlockTestConcurrencyMode", normalized.unlockTestConcurrencyMode.name)
             put("unlockTestConcurrency", normalized.unlockTestConcurrency)
             put("unlockTestRequestConcurrency", normalized.unlockTestRequestConcurrency)
             put("tcpingSelectionMode", normalized.tcpingSelectionMode.name)
@@ -200,11 +179,8 @@ internal object SpeedTestSettingsCodec {
             put("urlTestBackupUrl", normalized.urlTestBackupUrl)
             put("bandwidthTestDurationMs", normalized.bandwidthTestDurationMs)
             put("bandwidthTestUrl", normalized.bandwidthTestUrl)
-            put("tcpingConcurrencyMode", normalized.tcpingConcurrencyMode.name)
             put("tcpingConcurrency", normalized.tcpingConcurrency)
-            put("urlTestConcurrencyMode", normalized.urlTestConcurrencyMode.name)
             put("urlTestConcurrency", normalized.urlTestConcurrency)
-            put("bandwidthTestConcurrencyMode", normalized.bandwidthTestConcurrencyMode.name)
             put("bandwidthTestConcurrency", normalized.bandwidthTestConcurrency)
         }.toString()
     }
@@ -253,16 +229,7 @@ internal object SpeedTestSettingsCodec {
             bandwidthSelectionMode,
             bandwidthSelectionValue
         ),
-        unlockTestConcurrency = normalizeSelectionValue(
-            unlockTestConcurrencyMode,
-            unlockTestConcurrency
-        ).coerceAtMost(
-            if (unlockTestConcurrencyMode == SpeedTestSelectionMode.COUNT) {
-                SpeedTestSettings.MAX_PRE_VPN_TEST_CONCURRENCY
-            } else {
-                100
-            }
-        ),
+        unlockTestConcurrency = unlockTestConcurrency.coerceIn(1, SpeedTestSettings.MAX_PRE_VPN_TEST_CONCURRENCY),
         unlockTestRequestConcurrency = unlockTestRequestConcurrency.coerceIn(
             1,
             SpeedTestSettings.MAX_PRE_VPN_TEST_CONCURRENCY
@@ -276,17 +243,8 @@ internal object SpeedTestSettingsCodec {
         bandwidthTestDurationMs = bandwidthTestDurationMs.coerceAtLeast(1_000L),
         bandwidthTestUrl = BandwidthTestTargets.normalize(bandwidthTestUrl)
             ?: BandwidthTestTargets.DEFAULT_URL,
-        tcpingConcurrency = normalizeSelectionValue(
-            tcpingConcurrencyMode,
-            tcpingConcurrency
-        ).coerceAtMost(if (tcpingConcurrencyMode == SpeedTestSelectionMode.COUNT) 512 else 100),
-        urlTestConcurrency = normalizeSelectionValue(
-            urlTestConcurrencyMode,
-            urlTestConcurrency
-        ).coerceAtMost(if (urlTestConcurrencyMode == SpeedTestSelectionMode.COUNT) 128 else 100),
-        bandwidthTestConcurrency = normalizeSelectionValue(
-            bandwidthTestConcurrencyMode,
-            bandwidthTestConcurrency
-        ).coerceAtMost(if (bandwidthTestConcurrencyMode == SpeedTestSelectionMode.COUNT) 3 else 100)
+        tcpingConcurrency = tcpingConcurrency.coerceIn(1, 512),
+        urlTestConcurrency = urlTestConcurrency.coerceIn(1, 128),
+        bandwidthTestConcurrency = bandwidthTestConcurrency.coerceIn(1, 3)
     )
 }
