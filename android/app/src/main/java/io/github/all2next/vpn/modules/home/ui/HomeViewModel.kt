@@ -141,7 +141,7 @@ internal class HomeViewModel(
             it == SpeedTestStage.IP_QUALITY && tests.speedTestSettings.value.unlockTestIds.isEmpty()
         }
         if (runnable.isEmpty()) {
-            if (!includeExit && !includeEntry) _selectionMessage.value = "请先在节点测试中选择解锁服务"
+            if (!includeExit && !includeEntry) _selectionMessage.value = "请先在测试设置中选择解锁服务"
             return
         }
         tests.startCurrentNodeDataTest(runnable)

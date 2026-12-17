@@ -59,7 +59,7 @@ private fun SpeedTestSettingsPage(
     // 每个子页单独持有导航栏的返回状态，列表滚动状态留在外层。
     key(detailTitle) {
         AppScreenScaffold(
-            title = detailTitle ?: "节点测试",
+            title = detailTitle ?: "测试设置",
             contentPadding = PaddingValues(0.dp),
             onBack = {
                 when {
@@ -92,20 +92,29 @@ private fun SpeedTestSettingsPage(
                     SettingsListRow(
                         icon = Icons.Outlined.Tune,
                         title = "自动优选规则",
-                        subtitle = "参与优选的测试项、保留数量和解锁条件",
+                        subtitle = "",
                         onClick = { editingRules = true }
                     )
                     SpeedTestCategory.entries.forEach { category ->
                         SettingsListSectionHeader(category.title)
                         if (category == SpeedTestCategory.IP_QUALITY) {
                             AddressTest.entries.forEach { test ->
-                                IpAddressTestSettingsSummaryRow(test, ipAddressTestSettings) {
-                                    addressEditor = test
-                                }
+                                SettingsListRow(
+                                    icon = if (test == AddressTest.ENTRY) Icons.AutoMirrored.Outlined.Login
+                                        else Icons.AutoMirrored.Outlined.Logout,
+                                    title = test.title,
+                                    subtitle = "",
+                                    onClick = { addressEditor = test }
+                                )
                             }
                         }
                         SpeedTestStage.entries.filter { it.category == category }.forEach { stage ->
-                            SpeedTestStageSummaryRow(stage, settings) { editingStage = stage }
+                            SettingsListRow(
+                                icon = stage.settingsIcon(),
+                                title = stage.title,
+                                subtitle = "",
+                                onClick = { editingStage = stage }
+                            )
                         }
                     }
                 }
@@ -116,54 +125,4 @@ private fun SpeedTestSettingsPage(
 
 private enum class AddressTest(val title: String) {
     ENTRY("入口检测"), EXIT("出口检测")
-}
-
-@Composable
-private fun IpAddressTestSettingsSummaryRow(
-    test: AddressTest,
-    settings: IpAddressTestSettings,
-    onClick: () -> Unit
-) {
-    val enabledFamilies = buildList {
-        if (settings.ipv4Enabled) add("IPv4")
-        if (settings.ipv6Enabled) add("IPv6")
-    }.joinToString("/")
-    val enabledProbeCount = settings.enabledProbeSources.size *
-        (if (settings.ipv4Enabled) 1 else 0) +
-        settings.enabledProbeSources.size * (if (settings.ipv6Enabled) 1 else 0)
-    val summary = buildList {
-        add(if (test == AddressTest.ENTRY) "服务器 IP · 地区 · CDN" else "IP · 地区 · CDN")
-        add(enabledFamilies)
-        if (test == AddressTest.EXIT) add("$enabledProbeCount 个探针")
-        add("${settings.timeoutSeconds} 秒超时")
-    }.filter(String::isNotBlank).joinToString(" · ")
-
-    SettingsListRow(
-        icon = if (test == AddressTest.ENTRY) Icons.AutoMirrored.Outlined.Login else Icons.AutoMirrored.Outlined.Logout,
-        title = test.title,
-        subtitle = summary,
-        onClick = onClick
-    )
-}
-
-@Composable
-private fun SpeedTestStageSummaryRow(
-    stage: SpeedTestStage,
-    settings: SpeedTestSettings,
-    onClick: () -> Unit
-) {
-    val summary = when (stage) {
-        SpeedTestStage.TCPING -> "连接可达性 · ${settings.tcpingTimeoutMs} ms 超时"
-        SpeedTestStage.URL_TEST -> "204 URL 连通性 · ${settings.urlTestUrl}"
-        SpeedTestStage.PACKET_LOSS -> "入口 ICMP · ${settings.packetLossCount} 次 · 间隔 ${settings.packetLossIntervalMs} ms"
-        SpeedTestStage.BANDWIDTH -> "下载测速 · ${settings.bandwidthTestDurationMs / 1_000f} 秒"
-        SpeedTestStage.IP_QUALITY -> "已选择 ${settings.unlockTestIds.size} 项服务"
-    }
-    SettingsListRow(
-        icon = stage.settingsIcon(),
-        title = stage.title,
-        subtitle = summary,
-        subtitleMaxLines = 1,
-        onClick = onClick
-    )
 }

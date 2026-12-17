@@ -52,7 +52,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.painterResource
 import io.github.all2next.vpn.shared.model.BandwidthTestTargets
 import io.github.all2next.vpn.shared.model.SpeedTestSelectionMode
@@ -101,7 +100,6 @@ internal fun SpeedTestSettingsEditorContent(
                 SliderInput("延迟测量超时", settings.urlTestMeasurementTimeoutMs, 500L..60_000L, 100L) { value ->
                     persistSettings { it.copy(urlTestMeasurementTimeoutMs = value) }
                 }
-                TestNote("预热超时限制首次请求的建连和响应，测量超时只限制第二次暖连接请求。")
                 ConcurrencyInput("并发", settings.urlTestConcurrency, 128) { value ->
                     persistSettings { it.copy(urlTestConcurrency = value) }
                 }
@@ -112,7 +110,6 @@ internal fun SpeedTestSettingsEditorContent(
                 TestValueRow("备用 204 URL（可留空）", settings.urlTestBackupUrl, UrlTestTargets::normalizeOptional) { value ->
                     persistSettings { it.copy(urlTestBackupUrl = value) }
                 }
-                TestNote("主地址超时或遇到临时连接错误时尝试备用地址。留空则不使用备用地址。")
                 DeleteTimeoutRow(settings.urlTestAutoDeleteTimeoutNodes) { checked ->
                     persistSettings { it.copy(urlTestAutoDeleteTimeoutNodes = checked) }
                 }
@@ -133,7 +130,6 @@ internal fun SpeedTestSettingsEditorContent(
                 ConcurrencyInput("并发服务器数", settings.packetLossConcurrency, 32) { value ->
                     persistSettings { it.copy(packetLossConcurrency = value) }
                 }
-                TestNote("通过物理网络向线路服务器发送 ICMP 请求。无响应可能是服务器禁用 ICMP，不能据此判断线路不可用。")
             }
             SpeedTestStage.BANDWIDTH -> {
                 SliderInput("测速时长", settings.bandwidthTestDurationMs, 1_000L..Long.MAX_VALUE, 500L) { value ->
@@ -146,11 +142,10 @@ internal fun SpeedTestSettingsEditorContent(
                 TestValueRow("带宽下载地址", settings.bandwidthTestUrl, BandwidthTestTargets::normalize) { value ->
                     persistSettings { it.copy(bandwidthTestUrl = value) }
                 }
-                TestNote("带宽地址应指向可下载内容。")
                 SettingsListSectionHeader("节点清理")
                 SettingsListSwitchRow(
                     icon = Icons.Outlined.DeleteOutline, title = "自动删除低带宽节点",
-                    subtitle = "测试后删除低于阈值的节点，保留当前连接的节点。",
+                    subtitle = "",
                     checked = settings.bandwidthAutoDeleteLowSpeedNodes,
                     onCheckedChange = { checked ->
                         persistSettings { it.copy(bandwidthAutoDeleteLowSpeedNodes = checked) }
@@ -167,7 +162,6 @@ internal fun SpeedTestSettingsEditorContent(
                 ConcurrencyInput("服务请求并发", settings.unlockTestRequestConcurrency, SpeedTestSettings.MAX_PRE_VPN_TEST_CONCURRENCY) { value ->
                     persistSettings { it.copy(unlockTestRequestConcurrency = value) }
                 }
-                TestNote("已选 ${settings.unlockTestIds.size} 项服务。手动测试和自动优选使用相同的服务列表。")
                 UnlockTestCatalog.definitions.forEach { definition ->
                     val checked = definition.id in settings.unlockTestIds
                     SettingsListRow(
@@ -198,19 +192,11 @@ internal fun SpeedTestStage.settingsIcon(): ImageVector = when (this) {
 }
 
 @Composable
-private fun TestNote(text: String) {
-    Text(
-        text, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-}
-
-@Composable
 private fun DeleteTimeoutRow(checked: Boolean, onChange: (Boolean) -> Unit) {
     SettingsListSectionHeader("节点清理")
     SettingsListSwitchRow(
         icon = Icons.Outlined.DeleteOutline, title = "自动删除超时节点",
-        subtitle = "仅删除本项测试中超时的节点，保留当前连接的节点。",
+        subtitle = "",
         checked = checked, onCheckedChange = onChange
     )
 }
@@ -224,7 +210,6 @@ internal fun AutoSelectionRules(settings: SpeedTestSettings, onSave: (SpeedTestS
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-        TestNote("仅在点击优选连接或重新优选时生效。按以下顺序筛选当前分组，关闭的项目仍可手动测试。")
         SpeedTestStage.entries.forEachIndexed { index, stage ->
             if (SpeedTestStage.entries.getOrNull(index - 1)?.category != stage.category) {
                 SettingsListSectionHeader(stage.category.title)
@@ -233,7 +218,7 @@ internal fun AutoSelectionRules(settings: SpeedTestSettings, onSave: (SpeedTestS
             SettingsListSwitchRow(
                 icon = stage.settingsIcon(),
                 title = "${stage.number}. ${stage.title}",
-                subtitle = if (enabled) "参与自动优选" else "仅手动测试",
+                subtitle = "",
                 checked = enabled,
                 onCheckedChange = { checked ->
                     save(when (stage) {
@@ -251,12 +236,8 @@ internal fun AutoSelectionRules(settings: SpeedTestSettings, onSave: (SpeedTestS
                         RangeInput("丢包率上限 (%)", draft.packetLossMaxPercent, 0..100) { value ->
                             save(draft.copy(packetLossMaxPercent = value))
                         }
-                        TestNote("超出上限的线路不参与本轮优选。无响应或检测失败的线路保留并排在后面。")
                     }
-                    SpeedTestStage.IP_QUALITY -> TestNote(
-                        if (draft.unlockTestIds.isEmpty()) "尚未选择服务，请在节点测试中选择。未选择时跳过此项。"
-                        else "仅保留全部支持所选 ${draft.unlockTestIds.size} 项服务的线路。"
-                    )
+                    SpeedTestStage.IP_QUALITY -> Unit
                     else -> {
                         val selection = draft.selectionFor(stage)
                         var input by remember(stage, selection) { mutableStateOf(selection.value.toString()) }

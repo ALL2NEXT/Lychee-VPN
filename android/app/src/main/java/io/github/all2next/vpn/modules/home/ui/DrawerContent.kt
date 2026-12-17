@@ -78,7 +78,7 @@ fun DrawerContent(
             )
             DrawerMenuItem(
                 icon = Icons.Outlined.FlashOn,
-                title = "节点测试",
+                title = "测试设置",
                 onClick = onOpenNodeTests
             )
             DrawerMenuItem(
