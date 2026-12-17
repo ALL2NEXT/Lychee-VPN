@@ -246,7 +246,6 @@ internal fun MainScreen(
                     HomeTestsCard(
                         viewModel = viewModel,
                         displayStages = stages,
-                        stacked = stackCards,
                         showExit = showIp,
                         showEntry = homeModuleSettings.showEntryTest,
                         vpnState = vpnState,
