@@ -20,21 +20,32 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import io.github.all2next.vpn.shared.ui.AppDropdownMenu
+import io.github.all2next.vpn.shared.ui.AppAlertDialog
+import io.github.all2next.vpn.shared.ui.DialogAction
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -52,6 +63,7 @@ import io.github.all2next.vpn.shared.model.UrlTestTargets
 import io.github.all2next.vpn.shared.model.UnlockTestCatalog
 import io.github.all2next.vpn.shared.model.UnlockTestCategory
 import io.github.all2next.vpn.modules.node.api.ui.unlockTestIconResource
+import kotlin.math.roundToLong
 
 @Composable
 internal fun SpeedTestSettingsEditorContent(
@@ -83,14 +95,6 @@ internal fun SpeedTestSettingsEditorContent(
     var bandwidthAutoDeleteThreshold by remember(settings.bandwidthAutoDeleteThresholdMbps) {
         mutableStateOf(settings.bandwidthAutoDeleteThresholdMbps.toString())
     }
-    var tcpingTimeout by remember(settings.tcpingTimeoutMs) { mutableStateOf(settings.tcpingTimeoutMs.toString()) }
-    var urlWarmupTimeout by remember(settings.urlTestWarmupTimeoutMs) {
-        mutableStateOf(settings.urlTestWarmupTimeoutMs.toString())
-    }
-    var urlMeasurementTimeout by remember(settings.urlTestMeasurementTimeoutMs) {
-        mutableStateOf(settings.urlTestMeasurementTimeoutMs.toString())
-    }
-    var bandwidthDuration by remember(settings.bandwidthTestDurationMs) { mutableStateOf(settings.bandwidthTestDurationMs.toString()) }
     var urlTestUrl by remember(settings.urlTestUrl) { mutableStateOf(settings.urlTestUrl) }
     var urlTestBackupUrl by remember(settings.urlTestBackupUrl) {
         mutableStateOf(settings.urlTestBackupUrl)
@@ -105,13 +109,10 @@ internal fun SpeedTestSettingsEditorContent(
             SpeedTestStageCard(
                 title = SpeedTestStage.TCPING.title
             ) {
-                NumberInput("超时 (ms)", tcpingTimeout) {
-                    tcpingTimeout = it
-                    it.toLongOrNull()?.takeIf { value -> value >= 500L }?.let { value ->
-                        persistSettings { settings -> settings.copy(tcpingTimeoutMs = value) }
-                    }
+                SliderInput("超时", settings.tcpingTimeoutMs, 500L..Long.MAX_VALUE, 100L) { value ->
+                    persistSettings { it.copy(tcpingTimeoutMs = value) }
                 }
-                RangeInput("并发", settings.tcpingConcurrency, 1..512) { value ->
+                ConcurrencyInput("并发", settings.tcpingConcurrency, 512) { value ->
                     persistSettings { it.copy(tcpingConcurrency = value) }
                 }
                 AutoDeleteSwitchRow(
@@ -134,24 +135,18 @@ internal fun SpeedTestSettingsEditorContent(
             SpeedTestStageCard(
                 title = SpeedTestStage.URL_TEST.title
             ) {
-                NumberInput("预热建连超时 (ms)", urlWarmupTimeout) {
-                    urlWarmupTimeout = it
-                    it.toLongOrNull()?.takeIf { value -> value in 500L..60_000L }?.let { value ->
-                        persistSettings { settings -> settings.copy(urlTestWarmupTimeoutMs = value) }
-                    }
+                SliderInput("预热建连超时", settings.urlTestWarmupTimeoutMs, 500L..60_000L, 100L) { value ->
+                    persistSettings { it.copy(urlTestWarmupTimeoutMs = value) }
                 }
-                NumberInput("延迟测量超时 (ms)", urlMeasurementTimeout) {
-                    urlMeasurementTimeout = it
-                    it.toLongOrNull()?.takeIf { value -> value in 500L..60_000L }?.let { value ->
-                        persistSettings { settings -> settings.copy(urlTestMeasurementTimeoutMs = value) }
-                    }
+                SliderInput("延迟测量超时", settings.urlTestMeasurementTimeoutMs, 500L..60_000L, 100L) { value ->
+                    persistSettings { it.copy(urlTestMeasurementTimeoutMs = value) }
                 }
                 Text(
                     "预热超时限制首次请求的建连和响应；测量超时只限制第二次暖连接请求。",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                RangeInput("并发", settings.urlTestConcurrency, 1..128) { value ->
+                ConcurrencyInput("并发", settings.urlTestConcurrency, 128) { value ->
                     persistSettings { it.copy(urlTestConcurrency = value) }
                 }
                 OutlinedTextField(
@@ -212,13 +207,13 @@ internal fun SpeedTestSettingsEditorContent(
                 RangeInput("发包间隔 (ms)", settings.packetLossIntervalMs, 100..2000) { value ->
                     persistSettings { it.copy(packetLossIntervalMs = value) }
                 }
-                RangeInput("单包超时 (ms)", settings.packetLossTimeoutMs, 200..5000) { value ->
-                    persistSettings { it.copy(packetLossTimeoutMs = value) }
+                SliderInput("单包超时", settings.packetLossTimeoutMs.toLong(), 200L..5_000L, 100L) { value ->
+                    persistSettings { it.copy(packetLossTimeoutMs = value.toInt()) }
                 }
                 RangeInput("数据大小 (字节)", settings.packetLossPayloadBytes, 8..1200) { value ->
                     persistSettings { it.copy(packetLossPayloadBytes = value) }
                 }
-                RangeInput("并发服务器数", settings.packetLossConcurrency, 1..32) { value ->
+                ConcurrencyInput("并发服务器数", settings.packetLossConcurrency, 32) { value ->
                     persistSettings { it.copy(packetLossConcurrency = value) }
                 }
             }
@@ -228,13 +223,10 @@ internal fun SpeedTestSettingsEditorContent(
             SpeedTestStageCard(
                 title = SpeedTestStage.BANDWIDTH.title
             ) {
-                NumberInput("测速时长 (ms)", bandwidthDuration) {
-                    bandwidthDuration = it
-                    it.toLongOrNull()?.takeIf { value -> value >= 1_000L }?.let { value ->
-                        persistSettings { settings -> settings.copy(bandwidthTestDurationMs = value) }
-                    }
+                SliderInput("测速时长", settings.bandwidthTestDurationMs, 1_000L..Long.MAX_VALUE, 500L) { value ->
+                    persistSettings { it.copy(bandwidthTestDurationMs = value) }
                 }
-                RangeInput("并发", settings.bandwidthTestConcurrency, 1..3) { value ->
+                ConcurrencyInput("并发", settings.bandwidthTestConcurrency, 3) { value ->
                     persistSettings { it.copy(bandwidthTestConcurrency = value) }
                 }
                 OutlinedTextField(
@@ -300,10 +292,10 @@ internal fun SpeedTestSettingsEditorContent(
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    RangeInput("节点并发", settings.unlockTestConcurrency, 1..SpeedTestSettings.MAX_PRE_VPN_TEST_CONCURRENCY) { value ->
+                    ConcurrencyInput("节点并发", settings.unlockTestConcurrency, SpeedTestSettings.MAX_PRE_VPN_TEST_CONCURRENCY) { value ->
                         persistSettings { it.copy(unlockTestConcurrency = value) }
                     }
-                    RangeInput("服务请求并发", settings.unlockTestRequestConcurrency, 1..SpeedTestSettings.MAX_PRE_VPN_TEST_CONCURRENCY) { value ->
+                    ConcurrencyInput("服务请求并发", settings.unlockTestRequestConcurrency, SpeedTestSettings.MAX_PRE_VPN_TEST_CONCURRENCY) { value ->
                         persistSettings { it.copy(unlockTestRequestConcurrency = value) }
                     }
                     UnlockTestCategory.entries.forEach { category ->
@@ -536,6 +528,81 @@ private fun ResultRetentionInput(
         },
         modifier = Modifier.fillMaxWidth()
     )
+}
+
+@Composable
+private fun ConcurrencyInput(label: String, value: Int, max: Int, onChange: (Int) -> Unit) {
+    SliderInput(label, value.toLong(), 1L..max.toLong(), 1L, unit = "") { onChange(it.toInt()) }
+}
+
+@Composable
+private fun SliderInput(
+    label: String,
+    value: Long,
+    range: LongRange,
+    step: Long,
+    unit: String = " ms",
+    onChange: (Long) -> Unit
+) {
+    // TCPing 和测速时长允许手输超过滑动条上限的值。
+    val sliderMax = range.last.coerceAtMost(60_000L)
+    val hint = if (range.last == Long.MAX_VALUE) "≥ ${range.first}" else "${range.first}–${range.last}"
+    var editing by remember { mutableStateOf(false) }
+    var preview by remember { mutableStateOf<Long?>(null) }
+    Column {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, modifier = Modifier.weight(1f))
+            TextButton(onClick = { editing = true }) {
+                Text("${preview ?: value}$unit", fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Slider(
+            value = (preview ?: value).coerceIn(range.first, sliderMax).toFloat(),
+            valueRange = range.first.toFloat()..sliderMax.toFloat(),
+            steps = if (sliderMax <= 32) sliderMax.toInt() - 2 else 0,
+            onValueChange = { raw -> preview = (raw / step).roundToLong() * step },
+            onValueChangeFinished = {
+                preview?.let {
+                    if (it != value) onChange(it)
+                }
+                preview = null
+            },
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = label }
+        )
+    }
+    if (editing) {
+        val focus = remember { FocusRequester() }
+        var input by remember {
+            val digits = value.toString()
+            mutableStateOf(TextFieldValue(digits, TextRange(0, digits.length)))
+        }
+        val number = input.text.toLongOrNull()?.takeIf { it in range }
+        AppAlertDialog(
+            onDismissRequest = { editing = false },
+            title = { Text(label) },
+            text = {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { if (it.text.all(Char::isDigit)) input = it },
+                    label = { Text("$hint$unit") },
+                    isError = number == null,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus)
+                )
+                LaunchedEffect(focus) { focus.requestFocus() }
+            },
+            dismissButton = {
+                DialogAction(onClick = { editing = false }) { Text("取消") }
+            },
+            confirmButton = {
+                DialogAction(enabled = number != null, onClick = {
+                    if (number != null && number != value) onChange(number)
+                    editing = false
+                }) { Text("确定") }
+            }
+        )
+    }
 }
 
 @Composable
