@@ -7,6 +7,14 @@ import org.junit.Test
 class CdnRangesTest {
     private fun match(ip: String) = CdnRanges.result("probe", ip, InetAddress.getByName(ip).address).cdnProvider
 
+    @Test fun disabledMatchingKeepsOnlyTheAddress() {
+        val ip = "173.245.48.0"
+        val result = CdnRanges.result("probe", ip, InetAddress.getByName(ip).address, enabled = false)
+        assertEquals(ip, result.normalizedAddress)
+        assertEquals(null, result.cdnProvider)
+        assertEquals(false, result.cdnRangesAvailable)
+    }
+
     @Test fun ipv4Boundaries() {
         assertEquals(null, match("173.245.47.255"))
         assertEquals("Cloudflare", match("173.245.48.0"))

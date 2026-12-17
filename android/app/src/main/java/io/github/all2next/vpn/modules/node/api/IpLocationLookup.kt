@@ -1,5 +1,6 @@
 package io.github.all2next.vpn.modules.node.api
 
+import io.github.all2next.vpn.shared.model.IpLookupSettings
 import kotlinx.coroutines.flow.Flow
 
 internal enum class NetworkKind(val label: String) {
@@ -37,6 +38,7 @@ internal interface IpLocationLookup {
     fun metadata(
         address: String,
         cdnProvider: String?,
-        allowRemote: Boolean
+        allowRemote: Boolean,
+        fields: IpLookupSettings
     ): Flow<IpMetadata>
 }

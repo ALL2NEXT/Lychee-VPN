@@ -1,5 +1,6 @@
 package io.github.all2next.vpn.modules.home.data
 
+import io.github.all2next.vpn.shared.model.IpLookupSettings
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
@@ -74,7 +75,17 @@ internal class HomePreferences(
                 }
             }
         } ?: defaults.enabledProbeSources
+        fun lookup(key: String): IpLookupSettings {
+            val fields = json.optJSONObject(key) ?: return IpLookupSettings()
+            return IpLookupSettings(
+                region = fields.optBoolean("region", true),
+                cdn = fields.optBoolean("cdn", true),
+                asn = fields.optBoolean("asn", true)
+            )
+        }
         return IpAddressTestSettings(
+            entry = lookup("entry"),
+            exit = lookup("exit"),
             ipv4Enabled = json.optBoolean("ipv4Enabled", defaults.ipv4Enabled),
             ipv6Enabled = json.optBoolean("ipv6Enabled", defaults.ipv6Enabled),
             enabledProbeSources = enabledSources,
@@ -92,6 +103,12 @@ internal class HomePreferences(
                     .forEach { put(it.name) }
             })
             put("timeoutSeconds", settings.timeoutSeconds)
+            fun encode(fields: IpLookupSettings) = JSONObject()
+                .put("region", fields.region)
+                .put("cdn", fields.cdn)
+                .put("asn", fields.asn)
+            put("entry", encode(settings.entry))
+            put("exit", encode(settings.exit))
         }.toString()
 
     private fun decodeHomeModuleSettings(preferences: Preferences): HomeModuleSettings {

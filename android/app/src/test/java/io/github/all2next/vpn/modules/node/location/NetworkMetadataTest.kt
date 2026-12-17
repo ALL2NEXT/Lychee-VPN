@@ -1,5 +1,6 @@
 package io.github.all2next.vpn.modules.node.location
 
+import io.github.all2next.vpn.shared.model.IpLookupSettings
 import io.github.all2next.vpn.modules.node.api.NetworkService
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
@@ -18,6 +19,27 @@ import java.util.concurrent.TimeUnit
 import kotlin.io.path.createTempDirectory
 
 class NetworkMetadataTest {
+    @Test fun disabledLookupsSkipTheirSourcesAndIgnoreUnrequestedRemoteFields() = runBlocking {
+        var geoCalls = 0
+        var networkCalls = 0
+        var remoteCalls = 0
+        val resolver = IpMetadataResolver({ geoCalls++; "US" }, { networkCalls++; null }, IpWhoLookup {
+            remoteCalls++
+            RemoteNetwork("HK", 123L, "Example")
+        })
+        val region = resolver.lookup("8.8.8.8", null, true, IpLookupSettings(asn = false)).last()
+        assertEquals("US", region.countryCode)
+        assertNull(region.asn)
+        assertEquals(0, networkCalls)
+        assertEquals(0, remoteCalls)
+        val provider = resolver.lookup("8.8.8.8", null, true, IpLookupSettings(region = false)).last()
+        assertNull(provider.countryCode)
+        assertEquals(123L, provider.asn)
+        assertEquals(1, geoCalls)
+        assertEquals(1, networkCalls)
+        assertEquals(1, remoteCalls)
+    }
+
     @Test fun nodeNameTakesPriorityOverLocalGeoIp() = runBlocking {
         val geo = File.createTempFile("test-geoip", ".dat")
         try {

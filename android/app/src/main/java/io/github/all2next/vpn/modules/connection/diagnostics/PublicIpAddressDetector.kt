@@ -83,7 +83,7 @@ internal object PublicIpAddressDetector {
             .build()
         val results = endpoints.map { probe ->
             async(Dispatchers.IO) {
-                probe to withTimeoutOrNull(timeoutMs) { queryAddress(probe, socksEndpoint, client, timeoutMs) }
+                probe to withTimeoutOrNull(timeoutMs) { queryAddress(probe, socksEndpoint, client, timeoutMs, normalized.exit.cdn) }
             }
         }.awaitAll()
         val completed = results.map { (probe, result) ->
@@ -118,7 +118,8 @@ internal object PublicIpAddressDetector {
         probe: ProbeEndpoint,
         endpoint: LocalSocksEndpoint?,
         client: OkHttpClient,
-        timeoutMs: Long
+        timeoutMs: Long,
+        detectCdn: Boolean
     ): IpAddressProbeResult {
         return try {
             val value = if (endpoint != null) {
@@ -136,7 +137,7 @@ internal object PublicIpAddressDetector {
             }
             val parsed = value?.trim()?.let { parseAddress(it, probe.isIpv6) }
                 ?: return IpAddressProbeResult(probe.source.displayName, null)
-            CdnRanges.result(probe.source.displayName, parsed.display, parsed.bytes)
+            CdnRanges.result(probe.source.displayName, parsed.display, parsed.bytes, detectCdn)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

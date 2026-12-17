@@ -1,5 +1,7 @@
 package io.github.all2next.vpn.modules.home.application
 
+import io.github.all2next.vpn.shared.model.IpAddressTestSettings
+import io.github.all2next.vpn.shared.model.IpLookupSettings
 import io.github.all2next.vpn.modules.connection.api.IpAddressDetectionState
 import io.github.all2next.vpn.modules.connection.api.IpAddressProbeResult
 import io.github.all2next.vpn.modules.connection.api.IpAddressSnapshot
@@ -25,14 +27,15 @@ class HomeIpMetadataTest {
         val stopped = mutableSetOf<String>()
         val lookup = object : IpLocationLookup {
             override fun metadata(address: String, cdnProvider: String?,
-                                  allowRemote: Boolean) = flow {
+                                  allowRemote: Boolean, fields: IpLookupSettings) = flow {
                 calls.add(address to allowRemote)
                 emit(IpMetadata("9.9.9.9"))
                 emit(IpMetadata(address))
                 try { awaitCancellation() } finally { stopped.add(address) }
             }
         }
-        val task = launch { collectHomeMetadata(state, entry, lookup, output) }
+        val settings = MutableStateFlow(IpAddressTestSettings())
+        val task = launch { collectHomeMetadata(state, entry, settings, lookup, output) }
         withTimeout(5000) {
             output.first { it.size == 2 }
             entry.value = snapshot("8.8.4.4")
@@ -42,6 +45,13 @@ class HomeIpMetadataTest {
         }
         assertEquals(setOf("8.8.8.8"), stopped)
         assertEquals(listOf("1.1.1.1" to false, "8.8.8.8" to true, "8.8.4.4" to true), calls)
+        val disabled = IpLookupSettings(region = false, asn = false)
+        withTimeout(5000) {
+            settings.value = settings.value.copy(entry = disabled)
+            output.first { it.keys == setOf("1.1.1.1") }
+            settings.value = settings.value.copy(exit = disabled)
+            output.first { it.isEmpty() }
+        }
         task.cancelAndJoin()
     }
 }

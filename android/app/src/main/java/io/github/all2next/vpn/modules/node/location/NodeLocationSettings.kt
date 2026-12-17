@@ -1,5 +1,6 @@
 package io.github.all2next.vpn.modules.node.location
 
+import io.github.all2next.vpn.shared.model.IpLookupSettings
 import android.content.Context
 import io.github.all2next.vpn.core.engine.assets.RoutingAssetsRepository
 import io.github.all2next.vpn.modules.node.api.IpLocationLookup
@@ -41,6 +42,7 @@ internal class NodeLocationSettings(
     override fun metadata(
         address: String,
         cdnProvider: String?,
-        allowRemote: Boolean
-    ) = metadataResolver.lookup(address, cdnProvider, allowRemote)
+        allowRemote: Boolean,
+        fields: IpLookupSettings
+    ) = metadataResolver.lookup(address, cdnProvider, allowRemote, fields)
 }

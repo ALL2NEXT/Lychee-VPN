@@ -1,5 +1,6 @@
 package io.github.all2next.vpn.modules.node.location
 
+import io.github.all2next.vpn.shared.model.IpLookupSettings
 import io.github.all2next.vpn.modules.node.api.IpMetadata
 import io.github.all2next.vpn.modules.node.api.NetworkService
 import kotlinx.coroutines.CancellationException
@@ -17,11 +18,12 @@ internal class IpMetadataResolver(
     fun lookup(
         address: String,
         cdnProvider: String?,
-        allowRemote: Boolean
+        allowRemote: Boolean,
+        fields: IpLookupSettings = IpLookupSettings()
     ): Flow<IpMetadata> = flow {
         val ip = parseNumericAddress(address) ?: return@flow
         val canonical = ip.hostAddress ?: return@flow
-        val country = safeLookup { geoIp(ip) }
+        val country = if (fields.region) safeLookup { geoIp(ip) } else null
         val initial = IpMetadata(
             address = canonical,
             countryCode = country,
@@ -30,8 +32,8 @@ internal class IpMetadataResolver(
             services = if (cdnProvider != null) setOf(NetworkService.CDN) else emptySet()
         )
         // Present geography and existing CDN evidence even on a cold ASN installation.
-        emit(initial.withBrand(null))
-        val local = safeLookup { network(ip) }
+        emit(if (fields.asn) initial.withBrand(null) else initial)
+        val local = if (fields.asn) safeLookup { network(ip) } else null
         val record = local?.record
         val localSource = local?.let { "DB-IP.com ASN Lite ${it.version}" }
         val cloud = local?.cloud
@@ -50,13 +52,13 @@ internal class IpMetadataResolver(
         if (record != null || cloud != null) emit(base.withBrand(cloud))
 
         if (!allowRemote) return@flow
-        val queryRegion = country == null
-        if (!queryRegion && record?.organization != null) return@flow
+        val queryRegion = fields.region && country == null
+        if (!queryRegion && (!fields.asn || record?.organization != null)) return@flow
         val extra = remote.get(ip) ?: return@flow
         val useCountry = queryRegion && extra.country != null
-        val useNumber = record == null && extra.number != null
+        val useNumber = fields.asn && record == null && extra.number != null
         // Never combine one AS number with the organization of a different AS.
-        val useOrg = base.organization == null && extra.organization != null &&
+        val useOrg = fields.asn && base.organization == null && extra.organization != null &&
             (record == null || extra.number == record.number)
         if (useCountry || useNumber || useOrg) {
             emit(base.copy(
@@ -66,7 +68,7 @@ internal class IpMetadataResolver(
                 asnSource = if (useNumber) "ipwho.is" else base.asnSource,
                 organization = if (useOrg) extra.organization else base.organization,
                 organizationSource = if (useOrg) "ipwho.is" else base.organizationSource
-            ).withBrand(cloud))
+            ).let { if (fields.asn) it.withBrand(cloud) else it })
         }
     }.flowOn(Dispatchers.IO)
 

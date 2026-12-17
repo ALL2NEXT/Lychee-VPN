@@ -1,5 +1,6 @@
 package io.github.all2next.vpn.modules.node.testing.ui
 
+import io.github.all2next.vpn.shared.model.IpLookupSettings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,10 +39,10 @@ internal fun IpAddressTestSettingsEditorContent(
         modifier = modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        SettingsListSectionHeader("地址类型（入口和出口共用）")
+        SettingsListSectionHeader("IP 地址检测")
         SettingsListSwitchRow(
             icon = Icons.Outlined.Public,
-            title = "检测 IPv4",
+            title = "IPv4（入口和出口共用）",
             subtitle = "",
             checked = settings.ipv4Enabled,
             onCheckedChange = { enabled ->
@@ -50,7 +51,7 @@ internal fun IpAddressTestSettingsEditorContent(
         )
         SettingsListSwitchRow(
             icon = Icons.Outlined.Public,
-            title = "检测 IPv6",
+            title = "IPv6（入口和出口共用）",
             subtitle = "",
             checked = settings.ipv6Enabled,
             onCheckedChange = { enabled ->
@@ -59,7 +60,6 @@ internal fun IpAddressTestSettingsEditorContent(
         )
 
         if (!entry) {
-            SettingsListSectionHeader("检测来源")
             IpAddressProbeSource.entries.forEach { source ->
                 SettingsListSwitchRow(
                     icon = Icons.Outlined.Public,
@@ -73,12 +73,11 @@ internal fun IpAddressTestSettingsEditorContent(
             }
         }
 
-        SettingsListSectionHeader("超时（入口和出口共用）")
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Text("单个探针超时：${timeoutSeconds.roundToInt()} 秒")
+            Text("超时（入口和出口共用）：${timeoutSeconds.roundToInt()} 秒")
             Slider(
                 value = timeoutSeconds,
                 onValueChange = { timeoutSeconds = it },
@@ -92,6 +91,23 @@ internal fun IpAddressTestSettingsEditorContent(
                     )
                 }
             )
+        }
+
+        val fields = if (entry) settings.entry else settings.exit
+        fun update(value: IpLookupSettings) {
+            onSettingsChange(if (entry) settings.copy(entry = value) else settings.copy(exit = value))
+        }
+        SettingsListSectionHeader("地区检测")
+        SettingsListSwitchRow(Icons.Outlined.Public, "识别国家或地区", "", fields.region) {
+            update(fields.copy(region = it))
+        }
+        SettingsListSectionHeader("CDN 检测")
+        SettingsListSwitchRow(Icons.Outlined.Public, "匹配本地 CDN 网段", "", fields.cdn) {
+            update(fields.copy(cdn = it))
+        }
+        SettingsListSectionHeader("ASN 及厂商检测")
+        SettingsListSwitchRow(Icons.Outlined.Public, "识别 ASN、组织及网络厂商", "", fields.asn) {
+            update(fields.copy(asn = it))
         }
     }
 }

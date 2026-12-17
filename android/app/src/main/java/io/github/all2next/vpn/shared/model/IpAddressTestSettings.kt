@@ -6,12 +6,20 @@ enum class IpAddressProbeSource(val displayName: String) {
     ICANHAZIP("icanhazip")
 }
 
+data class IpLookupSettings(
+    val region: Boolean = true,
+    val cdn: Boolean = true,
+    val asn: Boolean = true
+)
+
 /** 入口和出口共用地址类型和超时，探针来源仅用于出口检测。 */
 data class IpAddressTestSettings(
     val ipv4Enabled: Boolean = true,
     val ipv6Enabled: Boolean = true,
     val enabledProbeSources: Set<IpAddressProbeSource> = IpAddressProbeSource.entries.toSet(),
-    val timeoutSeconds: Int = 8
+    val timeoutSeconds: Int = 8,
+    val entry: IpLookupSettings = IpLookupSettings(),
+    val exit: IpLookupSettings = IpLookupSettings()
 ) {
     fun normalized(): IpAddressTestSettings = copy(
         ipv4Enabled = ipv4Enabled || !ipv6Enabled,

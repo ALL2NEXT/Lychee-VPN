@@ -1,5 +1,6 @@
 package io.github.all2next.vpn.modules.home.ui
 
+import io.github.all2next.vpn.shared.model.IpLookupSettings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,7 +53,7 @@ internal fun HomeAddressRows(
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         if (state != null) AddressRow("原始", state.before, settings, metadata)
-        if (entry != null) AddressRow("入口", entry, settings, metadata)
+        if (entry != null) AddressRow("入口", entry, settings, metadata, fields = settings.entry)
         if (state != null) {
             AddressRow("出口", state.after, settings, metadata, disconnected = !connected,
                 isExit = true, trailingAction = exitAction)
@@ -60,22 +61,29 @@ internal fun HomeAddressRows(
     }
 }
 
+// 同一个 IP 可同时出现在入口和出口，隐藏仅由另一侧 CDN 网段推断的品牌。
+private fun IpMetadata.forDisplay(fields: IpLookupSettings): IpMetadata =
+    if (!fields.cdn && brandSource == "CDN 网段") copy(brand = null, brandSource = null) else this
+
 @Composable
 private fun AddressRow(
     label: String,
     snapshot: IpAddressSnapshot,
     settings: IpAddressTestSettings,
     metadata: Map<String, IpMetadata>,
+    fields: IpLookupSettings = settings.exit,
     disconnected: Boolean = false,
     isExit: Boolean = false,
     trailingAction: @Composable () -> Unit = {}
 ) {
     var showDetails by remember { mutableStateOf(false) }
-    val results = remember(snapshot, settings, disconnected) {
+    val results = remember(snapshot, settings, fields, disconnected) {
         buildList {
             if (!disconnected && settings.ipv4Enabled) addAll(snapshot.ipv4Results)
             if (!disconnected && settings.ipv6Enabled) addAll(snapshot.ipv6Results)
-        }.filter { it.address != null }.distinctBy { it.normalizedAddress }
+        }.filter { it.address != null }.distinctBy { it.normalizedAddress }.map {
+            if (fields.cdn) it else it.copy(cdnProvider = null, cdnRangesAvailable = false)
+        }
     }
     // 多地址时优先展示命中 CDN 的地址，旗帜与网段始终对应同一个 IP。
     val result = results.firstOrNull { it.cdnProvider != null } ?: results.firstOrNull()
@@ -101,6 +109,7 @@ private fun AddressRow(
         ) {
             Text(label, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
             Column(Modifier.weight(1f)) {
+                val addressOnly = result != null && !fields.region && !fields.asn && result.cdnProvider == null
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -108,16 +117,19 @@ private fun AddressRow(
                 ) {
                     if (result == null) {
                         Text(status, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    } else if (addressOnly) {
+                        Text(result.address.orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     } else {
-                        val info = result.normalizedAddress?.let(metadata::get)
-                        val country = info?.countryCode
-                        Text(CountryCodeResolver.flagEmoji(country) ?: "🌐", fontSize = 17.sp)
+                        val info = result.normalizedAddress?.let(metadata::get)?.forDisplay(fields)
+                        val country = info?.countryCode.takeIf { fields.region }
+                        if (fields.region) Text(CountryCodeResolver.flagEmoji(country) ?: "🌐", fontSize = 17.sp)
                         if (country != null) Text(country, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                        if (info?.brand?.logo != null || (info == null && result.cdnProvider != null)) {
-                            NetworkProviderIcon(info, result.cdnProvider)
+                        val provider = info.takeIf { fields.asn }
+                        if (provider?.brand?.logo != null || (provider == null && result.cdnProvider != null)) {
+                            NetworkProviderIcon(provider, result.cdnProvider)
                         }
                         Text(
-                            info?.brand?.name ?: info?.organization ?: result.cdnProvider.orEmpty(),
+                            provider?.brand?.name ?: provider?.organization ?: result.cdnProvider.orEmpty(),
                             Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -125,7 +137,7 @@ private fun AddressRow(
                     }
                     trailingAction()
                 }
-                if (result != null) {
+                if (result != null && !addressOnly) {
                     Text(result.address.orEmpty(), style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant)
                 }
@@ -133,7 +145,7 @@ private fun AddressRow(
         }
     }
     if (showDetails) {
-        IpAddressDetailsDialog(label, results, status, metadata) { showDetails = false }
+        IpAddressDetailsDialog(label, results, status, metadata, fields) { showDetails = false }
     }
 }
 
@@ -143,6 +155,7 @@ private fun IpAddressDetailsDialog(
     results: List<IpAddressProbeResult>,
     status: String,
     metadata: Map<String, IpMetadata>,
+    fields: IpLookupSettings,
     onDismiss: () -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
@@ -159,33 +172,35 @@ private fun IpAddressDetailsDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (results.isEmpty()) Text("没有可显示的 IP 地址。", style = MaterialTheme.typography.bodyMedium)
                 results.forEach { result ->
-                    val info = result.normalizedAddress?.let(metadata::get)
-                    val country = info?.countryCode
+                    val info = result.normalizedAddress?.let(metadata::get)?.forDisplay(fields)
+                    val country = info?.countryCode.takeIf { fields.region }
                     val region = CountryCodeResolver.displayName(country) ?: "地区未知"
                     val flag = CountryCodeResolver.flagEmoji(country)
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
-                            listOfNotNull(if (result.address?.contains(':') == true) "IPv6" else "IPv4", flag, region, result.source).joinToString("  "),
+                            listOfNotNull(if (result.address?.contains(':') == true) "IPv6" else "IPv4", flag, region.takeIf { fields.region }, result.source).joinToString("  "),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text("IP：${result.address.orEmpty()}", style = MaterialTheme.typography.bodyMedium)
                         val detailStyle = MaterialTheme.typography.bodyMedium
-                        Text("ASN：${info?.asn?.let { "AS$it" } ?: "未知"}", style = detailStyle)
-                        Text("所属组织：${info?.organization ?: "未知"}", style = detailStyle)
-                        Row(verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            NetworkProviderIcon(info, result.cdnProvider)
-                            Text("网络品牌：${info?.brand?.name ?: "未收录"}", style = detailStyle)
+                        if (fields.asn) {
+                            Text("ASN：${info?.asn?.let { "AS$it" } ?: "未知"}", style = detailStyle)
+                            Text("所属组织：${info?.organization ?: "未知"}", style = detailStyle)
+                            Row(verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                NetworkProviderIcon(info, result.cdnProvider)
+                                Text("网络品牌：${info?.brand?.name ?: "未收录"}", style = detailStyle)
+                            }
+                            Text("组织类型：${info?.brand?.kind?.label ?: "未知"}", style = detailStyle)
+                            info?.cloudSource?.let { Text("云服务网段：$it", style = detailStyle) }
                         }
-                        Text("组织类型：${info?.brand?.kind?.label ?: "未知"}", style = detailStyle)
-                        info?.cloudSource?.let { Text("云服务网段：$it", style = detailStyle) }
-                        Text("CDN：${result.cdnLabel()}", style = detailStyle)
+                        if (fields.cdn) Text("CDN：${result.cdnLabel()}", style = detailStyle)
                         val sources = listOfNotNull(
-                            info?.countrySource?.let { "地区 $it" },
-                            info?.asnSource?.let { "ASN $it" },
-                            info?.organizationSource?.takeIf { it != info.asnSource }?.let { "组织 $it" },
-                            info?.brandSource?.let { "品牌 $it" },
+                            info?.countrySource?.takeIf { fields.region }?.let { "地区 $it" },
+                            info?.asnSource?.takeIf { fields.asn }?.let { "ASN $it" },
+                            info?.organizationSource?.takeIf { fields.asn && it != info.asnSource }?.let { "组织 $it" },
+                            info?.brandSource?.takeIf { fields.asn }?.let { "品牌 $it" },
                             "本地 CDN 网段库".takeIf { result.cdnRangesAvailable }
                         )
                         if (sources.isNotEmpty()) Text("数据来源：${sources.joinToString(" · ")}",

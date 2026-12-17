@@ -204,13 +204,19 @@ internal class OriginalIpDetection<K : Any>(
     private var job: Job? = null
     private var completedAt = 0L
 
+    // 原始地址只依赖出口探针和 CDN 匹配，地区与 ASN 使用已有地址单独查询。
+    private fun IpAddressTestSettings.probeKey() = copy(
+        entry = IpAddressTestSettings.DEFAULT.entry,
+        exit = IpAddressTestSettings.DEFAULT.exit.copy(cdn = exit.cdn)
+    )
+
     fun invalidateIfChanged(settings: IpAddressTestSettings) {
         val (network, config) = key ?: return
-        if (settings != config || !isCurrent(network)) clear()
+        if (settings.probeKey() != config || !isCurrent(network)) clear()
     }
 
     fun refresh(network: K, settings: IpAddressTestSettings, retryFailed: Boolean = false): Job? {
-        val requested = network to settings
+        val requested = network to settings.probeKey()
         if (key == requested) {
             job?.takeIf(Job::isActive)?.let { return it }
             val complete = snapshot.value.status == IpAddressDetectionStatus.COMPLETE

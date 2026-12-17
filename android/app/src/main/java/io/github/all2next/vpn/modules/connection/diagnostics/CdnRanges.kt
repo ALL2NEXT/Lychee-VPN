@@ -38,12 +38,14 @@ internal object CdnRanges {
         }.getOrNull()
     }
 
-    fun result(source: String, address: String, bytes: ByteArray) =
-        IpAddressProbeResult(
+    fun result(source: String, address: String, bytes: ByteArray, enabled: Boolean = true): IpAddressProbeResult {
+        val activeRanges = if (enabled) ranges else null
+        return IpAddressProbeResult(
             source = source,
             address = address,
             normalizedAddress = InetAddress.getByAddress(bytes).hostAddress,
-            cdnProvider = ranges?.firstOrNull { it.matches(bytes) }?.provider,
-            cdnRangesAvailable = ranges != null
+            cdnProvider = activeRanges?.firstOrNull { it.matches(bytes) }?.provider,
+            cdnRangesAvailable = activeRanges != null
         )
+    }
 }

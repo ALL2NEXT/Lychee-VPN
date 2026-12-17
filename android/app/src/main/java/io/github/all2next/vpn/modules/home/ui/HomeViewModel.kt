@@ -78,7 +78,7 @@ internal class HomeViewModel(
             }
         }
         viewModelScope.launch {
-            collectHomeMetadata(ipAddressDetectionState, entrySnapshot, ipLocationLookup, _ipMetadata)
+            collectHomeMetadata(ipAddressDetectionState, entrySnapshot, ipAddressTestSettings, ipLocationLookup, _ipMetadata)
         }
     }
 
