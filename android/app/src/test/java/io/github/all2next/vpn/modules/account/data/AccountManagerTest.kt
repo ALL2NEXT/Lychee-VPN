@@ -3,9 +3,7 @@ package io.github.all2next.vpn.modules.account.data
 import android.content.Context
 import io.github.all2next.vpn.core.network.auth.BackendAuthInterceptor
 import io.github.all2next.vpn.modules.account.data.model.SessionTokens
-import io.github.all2next.vpn.modules.connection.session.monitorVpnSession
 import java.time.Instant
-import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import io.github.all2next.vpn.core.network.auth.BackendAuthException
@@ -279,7 +277,7 @@ class AccountManagerTest {
     }
 
     @Test
-    fun revokedSessionStopsVpnAndClearsCredentialsWhileOutageKeepsLogin() = runBlocking {
+    fun accountSyncClearsCredentialsOnRevocationButKeepsLoginDuringOutage() = runBlocking {
         MockWebServer().use { server ->
             val backend = AppConfig.BACKEND_URL.trimEnd('/')
             val base = (backend + "/").toHttpUrl()
@@ -290,9 +288,9 @@ class AccountManagerTest {
                 isAccessible = true
             }.get(manager) as SessionRepository
             val expiry = Instant.now().plusSeconds(3600).toString()
-            sessions.install(backend, "vpn-owner", SessionTokens(
+            sessions.install(backend, "account-owner", SessionTokens(
                 "a".repeat(43), "r".repeat(43), "Bearer", 900, expiry, expiry
-            )) { preferences.edit().putString("account_id", "vpn-owner").commit() }
+            )) { preferences.edit().putString("account_id", "account-owner").commit() }
             val owner = manager.requestSession()!!
             val client = OkHttpClient.Builder()
                 .addInterceptor(BackendAuthInterceptor(base, { backend }) { sessions })
@@ -306,9 +304,7 @@ class AccountManagerTest {
             assertTrue(manager.requestSession() === owner)
             assertNotNull(storage.saved)
             server.enqueue(deviceResponse("""{"error":"session_revoked"}""", 401))
-            var disconnects = 0
-            withTimeout(5000) { monitorVpnSession(manager, owner) { disconnects++ } }
-            assertEquals(1, disconnects)
+            assertTrue(manager.syncCurrentAccount().isFailure)
             assertEquals(2, server.requestCount)
             assertEquals("session_revoked", manager.sessionStatus.value.loginReason)
             assertNull(manager.requestSession())

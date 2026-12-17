@@ -4,7 +4,6 @@ import io.github.all2next.vpn.shared.model.BackendSessionRef
 
 /** Identifies the login that owns a request or a background task. */
 internal interface AccountAccess {
-    val activeSession: kotlinx.coroutines.flow.Flow<BackendSessionRef?>
     fun currentAccount(): AccountInfo?
     fun isOfflineMode(): Boolean
     fun deviceId(): String

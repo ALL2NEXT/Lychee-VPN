@@ -67,7 +67,7 @@ internal class AccountManager(
         }, refresh = ::refreshTokens
     )
     val sessionStatus = sessions.state
-    override val activeSession = sessionStatus.map { it.ref }.distinctUntilChanged()
+    val activeSession = sessionStatus.map { it.ref }.distinctUntilChanged()
     val accountInfo = _accountInfo.asStateFlow()
     val accountDevices = _accountDevices.asStateFlow()
     override fun requestSession(): BackendSessionRef? = sessionStatus.value.ref?.takeIf { it.backendUrl == backendUrl() }
