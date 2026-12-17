@@ -3,7 +3,7 @@ package io.github.all2next.vpn.modules.node.api
 import io.github.all2next.vpn.modules.node.api.UnlockTestResult
 import io.github.all2next.vpn.modules.node.api.UnlockTestState
 
-/** 保存解锁检测结果及当前运行状态，供首页测试卡片展示。 */
+/** 保存解锁测试结果及当前运行状态，供首页测试卡片展示。 */
 internal data class UnlockTestUiState(
     val items: List<UnlockTestResult> = emptyList(),
     val isRunning: Boolean = false,

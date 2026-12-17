@@ -190,7 +190,7 @@ fun SkinSettingsScreen(
             )
             SettingsListSwitchRow(
                 icon = Icons.Outlined.VpnKey,
-                title = "解锁检测",
+                title = "解锁测试",
                 subtitle = "",
                 checked = SpeedTestStage.IP_QUALITY in settings.homeTestDisplayStages,
                 onCheckedChange = { enabled ->

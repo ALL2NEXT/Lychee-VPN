@@ -127,7 +127,7 @@ internal fun HomeTestsCard(
             if (SpeedTestStage.IP_QUALITY in ipStages) {
                 Row(Modifier.clickable { showUnlockDetails = true }.padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text("解锁 " + if (isUnlockTesting) "检测中" else unlockSummary,
+                    Text("解锁测试 " + if (isUnlockTesting) "进行中" else unlockSummary,
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     Icon(Icons.Outlined.ChevronRight, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                 }
@@ -162,10 +162,10 @@ internal fun HomeTestsCard(
             confirmButton = {
                 DialogAction(onClick = { showUnlockDetails = false }) { Text("关闭") }
             },
-            title = { Text("解锁检测详情") },
+            title = { Text("解锁测试详情") },
             text = {
                 if (ipTestState.items.isEmpty()) {
-                    Text(if (isUnlockTesting) "正在检测流媒体与 AI 服务…" else "当前线路暂无解锁检测结果。")
+                    Text(if (isUnlockTesting) "正在进行解锁测试…" else "当前线路暂无解锁测试结果。")
                 } else {
                     HomeUnlockTestDetails(
                         items = ipTestState.items,
@@ -311,11 +311,10 @@ private fun HomeUnlockTestDetails(
                     }
                     Text(result.description, style = MaterialTheme.typography.bodySmall)
                     val metadata = listOfNotNull(
-                        result.definition.category.title,
                         result.region.takeIf { it.isNotBlank() }?.let { "地区：$it" },
                         result.delayMs?.let { "延迟：${it} ms" }
                     ).joinToString(" · ")
-                    Text(
+                    if (metadata.isNotEmpty()) Text(
                         text = metadata,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

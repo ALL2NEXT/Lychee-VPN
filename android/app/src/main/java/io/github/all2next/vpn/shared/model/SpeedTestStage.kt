@@ -11,7 +11,7 @@ enum class SpeedTestStage(val number: Int, val title: String, val category: Spee
     URL_TEST(2, "204 URL（连通性）", SpeedTestCategory.LINK_QUALITY),
     PACKET_LOSS(3, "丢包率（ICMP）", SpeedTestCategory.LINK_QUALITY),
     BANDWIDTH(4, "带宽测速", SpeedTestCategory.LINK_QUALITY),
-    IP_QUALITY(5, "流媒体与 AI 解锁检测", SpeedTestCategory.IP_QUALITY);
+    IP_QUALITY(5, "解锁测试", SpeedTestCategory.IP_QUALITY);
 
     val shortTitle: String
         get() = when (this) {

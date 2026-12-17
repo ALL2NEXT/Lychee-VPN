@@ -400,5 +400,5 @@ private fun ManualGroupTestStage.displayName(): String = when (this) {
     ManualGroupTestStage.URL_TEST -> "URL Test"
     ManualGroupTestStage.PACKET_LOSS -> "丢包率"
     ManualGroupTestStage.BANDWIDTH -> "带宽测速"
-    ManualGroupTestStage.IP_QUALITY -> "流媒体与 AI 解锁"
+    ManualGroupTestStage.IP_QUALITY -> "解锁测试"
 }

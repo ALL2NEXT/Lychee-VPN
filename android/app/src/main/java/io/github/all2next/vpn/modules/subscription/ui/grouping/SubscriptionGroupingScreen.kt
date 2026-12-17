@@ -201,7 +201,7 @@ internal fun SubscriptionGroupingScreen(
                         enabled = !isTesting
                     )
                     DropdownMenuItem(
-                        text = { Text("流媒体与 AI 解锁") },
+                        text = { Text("解锁测试") },
                         onClick = {
                             manualTestMenuExpanded = false
                             onRunManualGroupTest(ManualGroupTestStage.IP_QUALITY)

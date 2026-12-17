@@ -62,7 +62,6 @@ import io.github.all2next.vpn.shared.model.isStageEnabled
 import io.github.all2next.vpn.shared.model.selectionFor
 import io.github.all2next.vpn.shared.model.UrlTestTargets
 import io.github.all2next.vpn.shared.model.UnlockTestCatalog
-import io.github.all2next.vpn.shared.model.UnlockTestCategory
 import io.github.all2next.vpn.modules.node.api.ui.unlockTestIconResource
 import kotlin.math.roundToLong
 
@@ -169,24 +168,21 @@ internal fun SpeedTestSettingsEditorContent(
                     persistSettings { it.copy(unlockTestRequestConcurrency = value) }
                 }
                 TestNote("已选 ${settings.unlockTestIds.size} 项服务。手动测试和自动优选使用相同的服务列表。")
-                UnlockTestCategory.entries.forEach { category ->
-                    SettingsListSectionHeader(category.title)
-                    UnlockTestCatalog.definitions.filter { it.category == category }.forEach { definition ->
-                        val checked = definition.id in settings.unlockTestIds
-                        SettingsListRow(
-                            title = definition.name, subtitle = "",
-                            leadingContent = {
-                                Image(painterResource(unlockTestIconResource(definition.id)), contentDescription = null)
-                            },
-                            onClick = {
-                                persistSettings {
-                                    it.copy(unlockTestIds = if (checked) it.unlockTestIds - definition.id
-                                        else it.unlockTestIds + definition.id)
-                                }
-                            },
-                            trailingContent = { Checkbox(checked = checked, onCheckedChange = null) }
-                        )
-                    }
+                UnlockTestCatalog.definitions.forEach { definition ->
+                    val checked = definition.id in settings.unlockTestIds
+                    SettingsListRow(
+                        title = definition.name, subtitle = "",
+                        leadingContent = {
+                            Image(painterResource(unlockTestIconResource(definition.id)), contentDescription = null)
+                        },
+                        onClick = {
+                            persistSettings {
+                                it.copy(unlockTestIds = if (checked) it.unlockTestIds - definition.id
+                                    else it.unlockTestIds + definition.id)
+                            }
+                        },
+                        trailingContent = { Checkbox(checked = checked, onCheckedChange = null) }
+                    )
                 }
             }
         }
