@@ -1,5 +1,7 @@
 package io.github.all2next.vpn.modules.node.testing.ui
 
+import io.github.all2next.vpn.shared.model.snap
+import io.github.all2next.vpn.shared.model.TestLimits
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
@@ -83,10 +85,10 @@ internal fun SpeedTestSettingsEditorContent(
         SettingsListSectionHeader("测试参数")
         when (stage) {
             SpeedTestStage.TCPING -> {
-                SliderInput("超时", settings.tcpingTimeoutMs, 500L..Long.MAX_VALUE, 100L) { value ->
+                SliderInput("超时", settings.tcpingTimeoutMs, TestLimits.tcpingTimeout) { value ->
                     persistSettings { it.copy(tcpingTimeoutMs = value) }
                 }
-                ConcurrencyInput("并发", settings.tcpingConcurrency, 512) { value ->
+                ConcurrencyInput("并发", settings.tcpingConcurrency, TestLimits.tcpingConcurrency) { value ->
                     persistSettings { it.copy(tcpingConcurrency = value) }
                 }
                 DeleteTimeoutRow(settings.tcpingAutoDeleteTimeoutNodes) { checked ->
@@ -94,13 +96,13 @@ internal fun SpeedTestSettingsEditorContent(
                 }
             }
             SpeedTestStage.URL_TEST -> {
-                SliderInput("预热建连超时", settings.urlTestWarmupTimeoutMs, 500L..60_000L, 100L) { value ->
+                SliderInput("预热建连超时", settings.urlTestWarmupTimeoutMs, TestLimits.urlWarmup) { value ->
                     persistSettings { it.copy(urlTestWarmupTimeoutMs = value) }
                 }
-                SliderInput("延迟测量超时", settings.urlTestMeasurementTimeoutMs, 500L..60_000L, 100L) { value ->
+                SliderInput("延迟测量超时", settings.urlTestMeasurementTimeoutMs, TestLimits.urlMeasurement) { value ->
                     persistSettings { it.copy(urlTestMeasurementTimeoutMs = value) }
                 }
-                ConcurrencyInput("并发", settings.urlTestConcurrency, 128) { value ->
+                ConcurrencyInput("并发", settings.urlTestConcurrency, TestLimits.urlTestConcurrency) { value ->
                     persistSettings { it.copy(urlTestConcurrency = value) }
                 }
                 SettingsListSectionHeader("测试地址")
@@ -115,27 +117,27 @@ internal fun SpeedTestSettingsEditorContent(
                 }
             }
             SpeedTestStage.PACKET_LOSS -> {
-                RangeInput("检测次数", settings.packetLossCount, 5..100) { value ->
+                RangeInput("检测次数", settings.packetLossCount, TestLimits.packetLossCount) { value ->
                     persistSettings { it.copy(packetLossCount = value) }
                 }
-                RangeInput("发包间隔 (ms)", settings.packetLossIntervalMs, 100..2000) { value ->
-                    persistSettings { it.copy(packetLossIntervalMs = value) }
+                SliderInput("发包间隔", settings.packetLossIntervalMs.toLong(), TestLimits.lossInterval) { value ->
+                    persistSettings { it.copy(packetLossIntervalMs = value.toInt()) }
                 }
-                SliderInput("单包超时", settings.packetLossTimeoutMs.toLong(), 200L..5_000L, 100L) { value ->
+                SliderInput("单包超时", settings.packetLossTimeoutMs.toLong(), TestLimits.lossTimeout) { value ->
                     persistSettings { it.copy(packetLossTimeoutMs = value.toInt()) }
                 }
-                RangeInput("数据大小 (字节)", settings.packetLossPayloadBytes, 8..1200) { value ->
+                RangeInput("数据包大小 (B)", settings.packetLossPayloadBytes, TestLimits.packetLossPayloadBytes) { value ->
                     persistSettings { it.copy(packetLossPayloadBytes = value) }
                 }
-                ConcurrencyInput("并发服务器数", settings.packetLossConcurrency, 32) { value ->
+                ConcurrencyInput("并发服务器数", settings.packetLossConcurrency, TestLimits.packetLossConcurrency) { value ->
                     persistSettings { it.copy(packetLossConcurrency = value) }
                 }
             }
             SpeedTestStage.BANDWIDTH -> {
-                SliderInput("测速时长", settings.bandwidthTestDurationMs, 1_000L..Long.MAX_VALUE, 500L) { value ->
+                SliderInput("测速时长", settings.bandwidthTestDurationMs, TestLimits.bandwidthDuration) { value ->
                     persistSettings { it.copy(bandwidthTestDurationMs = value) }
                 }
-                ConcurrencyInput("并发", settings.bandwidthTestConcurrency, 3) { value ->
+                ConcurrencyInput("并发", settings.bandwidthTestConcurrency, TestLimits.bandwidthTestConcurrency) { value ->
                     persistSettings { it.copy(bandwidthTestConcurrency = value) }
                 }
                 SettingsListSectionHeader("测试地址")
@@ -151,15 +153,15 @@ internal fun SpeedTestSettingsEditorContent(
                         persistSettings { it.copy(bandwidthAutoDeleteLowSpeedNodes = checked) }
                     }
                 )
-                RangeInput("自动删除阈值 (Mbps)", settings.bandwidthAutoDeleteThresholdMbps, 0..100_000) { value ->
+                RangeInput("自动删除阈值 (Mbps)", settings.bandwidthAutoDeleteThresholdMbps, TestLimits.bandwidthAutoDeleteThresholdMbps) { value ->
                     persistSettings { it.copy(bandwidthAutoDeleteThresholdMbps = value) }
                 }
             }
             SpeedTestStage.IP_QUALITY -> {
-                ConcurrencyInput("节点并发", settings.unlockTestConcurrency, SpeedTestSettings.MAX_PRE_VPN_TEST_CONCURRENCY) { value ->
+                ConcurrencyInput("节点并发", settings.unlockTestConcurrency, TestLimits.unlockTestConcurrency) { value ->
                     persistSettings { it.copy(unlockTestConcurrency = value) }
                 }
-                ConcurrencyInput("服务请求并发", settings.unlockTestRequestConcurrency, SpeedTestSettings.MAX_PRE_VPN_TEST_CONCURRENCY) { value ->
+                ConcurrencyInput("服务请求并发", settings.unlockTestRequestConcurrency, TestLimits.unlockTestRequestConcurrency) { value ->
                     persistSettings { it.copy(unlockTestRequestConcurrency = value) }
                 }
                 UnlockTestCatalog.definitions.forEach { definition ->
@@ -233,7 +235,7 @@ internal fun AutoSelectionRules(settings: SpeedTestSettings, onSave: (SpeedTestS
             if (enabled) {
                 when (stage) {
                     SpeedTestStage.PACKET_LOSS -> {
-                        RangeInput("丢包率上限 (%)", draft.packetLossMaxPercent, 0..100) { value ->
+                        RangeInput("丢包率上限 (%)", draft.packetLossMaxPercent, TestLimits.packetLossMaxPercent) { value ->
                             save(draft.copy(packetLossMaxPercent = value))
                         }
                     }
@@ -253,8 +255,11 @@ internal fun AutoSelectionRules(settings: SpeedTestSettings, onSave: (SpeedTestS
                             mode = selection.mode,
                             value = input,
                             onModeChange = { mode ->
-                                val count = if (mode == SpeedTestSelectionMode.PERCENT) selection.value.coerceAtMost(100) else selection.value
-                                retain(mode, count)
+                                if (mode != selection.mode) {
+                                    val value = if (mode == SpeedTestSelectionMode.COUNT) SpeedTestSettings.DEFAULT_COUNT
+                                        else SpeedTestSettings().selectionFor(stage).value
+                                    retain(mode, value)
+                                }
                             },
                             onValueChange = { text ->
                                 val max = if (selection.mode == SpeedTestSelectionMode.PERCENT) 100 else Int.MAX_VALUE
@@ -324,22 +329,19 @@ private fun ResultRetentionInput(
 }
 
 @Composable
-private fun ConcurrencyInput(label: String, value: Int, max: Int, onChange: (Int) -> Unit) {
-    SliderInput(label, value.toLong(), 1L..max.toLong(), 1L, unit = "") { onChange(it.toInt()) }
+private fun ConcurrencyInput(label: String, value: Int, range: IntRange, onChange: (Int) -> Unit) {
+    SliderInput(label, value.toLong(), range.first.toLong()..range.last.toLong(), unit = "") { onChange(it.toInt()) }
 }
 
 @Composable
-private fun SliderInput(
+internal fun SliderInput(
     label: String,
     value: Long,
-    range: LongRange,
-    step: Long,
+    range: LongProgression,
     unit: String = " ms",
     onChange: (Long) -> Unit
 ) {
-    // TCPing 和测速时长允许手输超过滑动条上限的值。
-    val sliderMax = range.last.coerceAtMost(60_000L)
-    val hint = if (range.last == Long.MAX_VALUE) "≥ ${range.first}" else "${range.first}–${range.last}"
+    val hint = "${range.first}–${range.last}"
     var editing by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<Long?>(null) }
     Column(Modifier.padding(horizontal = 24.dp)) {
@@ -350,10 +352,10 @@ private fun SliderInput(
             }
         }
         Slider(
-            value = (preview ?: value).coerceIn(range.first, sliderMax).toFloat(),
-            valueRange = range.first.toFloat()..sliderMax.toFloat(),
-            steps = if (sliderMax <= 32) sliderMax.toInt() - 2 else 0,
-            onValueChange = { raw -> preview = (raw / step).roundToLong() * step },
+            value = (preview ?: value).coerceIn(range.first, range.last).toFloat(),
+            valueRange = range.first.toFloat()..range.last.toFloat(),
+            steps = if (range.last <= 32) range.last.toInt() - 2 else 0,
+            onValueChange = { raw -> preview = range.snap(raw.roundToLong()) },
             onValueChangeFinished = {
                 preview?.let {
                     if (it != value) onChange(it)
@@ -369,7 +371,7 @@ private fun SliderInput(
             val digits = value.toString()
             mutableStateOf(TextFieldValue(digits, TextRange(0, digits.length)))
         }
-        val number = input.text.toLongOrNull()?.takeIf { it in range }
+        val number = input.text.toLongOrNull()?.takeIf { it == range.snap(it) }
         AppAlertDialog(
             onDismissRequest = { editing = false },
             title = { Text(label) },
@@ -378,6 +380,9 @@ private fun SliderInput(
                     value = input,
                     onValueChange = { if (it.text.all(Char::isDigit)) input = it },
                     label = { Text("$hint$unit") },
+                    supportingText = if (number == null && range.step > 1) {
+                        { Text("步长 ${range.step}$unit") }
+                    } else null,
                     isError = number == null,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),

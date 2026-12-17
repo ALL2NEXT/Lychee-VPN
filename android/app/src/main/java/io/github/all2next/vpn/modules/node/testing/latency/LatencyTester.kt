@@ -1,5 +1,7 @@
 package io.github.all2next.vpn.modules.node.testing.latency
 
+import io.github.all2next.vpn.shared.model.snap
+import io.github.all2next.vpn.shared.model.TestLimits
 import android.util.Log
 import kotlinx.coroutines.*
 import io.github.all2next.vpn.BuildConfig
@@ -129,7 +131,7 @@ class LatencyTester {
         val results = parallelMapOrdered(nodes, concurrency) { node ->
             onNodeTestingChanged?.invoke(node.id, true)
             try {
-                val result = testNodeSimple(node, timeoutMs.coerceAtLeast(500L))
+                val result = testNodeSimple(node, TestLimits.tcpingTimeout.snap(timeoutMs))
                 onNodeResult?.invoke(result)
                 val current = completedCount.incrementAndGet()
                 reportProgress(current, totalCount, lastProgressAt, onProgress)

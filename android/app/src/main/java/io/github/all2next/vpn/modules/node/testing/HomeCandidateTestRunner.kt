@@ -1,5 +1,6 @@
 package io.github.all2next.vpn.modules.node.testing
 
+import io.github.all2next.vpn.shared.model.TestLimits
 import io.github.all2next.vpn.modules.node.testing.data.NodeTestResultsStore
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 
@@ -67,13 +68,10 @@ internal class HomeCandidateTestRunner(
         val definitions = UnlockTestCatalog.definitions.filter { it.id in settings.unlockTestIds }
         if (definitions.isEmpty()) return@coroutineScope emptyList()
         val nodeSemaphore = Semaphore(
-            settings.unlockTestConcurrency.coerceIn(1, SpeedTestSettings.MAX_PRE_VPN_TEST_CONCURRENCY)
+            settings.unlockTestConcurrency.coerceIn(TestLimits.unlockTestConcurrency)
         )
         val unlockRequestSemaphore = Semaphore(
-            settings.unlockTestRequestConcurrency.coerceIn(
-                1,
-                SpeedTestSettings.MAX_PRE_VPN_TEST_CONCURRENCY
-            )
+            settings.unlockTestRequestConcurrency.coerceIn(TestLimits.unlockTestRequestConcurrency)
         )
         val progressMutex = Mutex()
         var completed = 0

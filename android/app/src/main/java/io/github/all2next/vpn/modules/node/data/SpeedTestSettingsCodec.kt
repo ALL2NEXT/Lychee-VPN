@@ -1,5 +1,7 @@
 package io.github.all2next.vpn.modules.node.data
 
+import io.github.all2next.vpn.shared.model.snap
+import io.github.all2next.vpn.shared.model.TestLimits
 import androidx.datastore.preferences.core.Preferences
 import org.json.JSONArray
 import org.json.JSONObject
@@ -195,12 +197,12 @@ internal object SpeedTestSettingsCodec {
     }
 
     private fun SpeedTestSettings.normalized(): SpeedTestSettings = copy(
-        packetLossCount = packetLossCount.coerceIn(5..100),
-        packetLossIntervalMs = packetLossIntervalMs.coerceIn(100..2000),
-        packetLossTimeoutMs = packetLossTimeoutMs.coerceIn(200..5000),
-        packetLossPayloadBytes = packetLossPayloadBytes.coerceIn(8..1200),
-        packetLossMaxPercent = packetLossMaxPercent.coerceIn(0..100),
-        packetLossConcurrency = packetLossConcurrency.coerceIn(1..32),
+        packetLossCount = packetLossCount.coerceIn(TestLimits.packetLossCount),
+        packetLossIntervalMs = TestLimits.lossInterval.snap(packetLossIntervalMs.toLong()).toInt(),
+        packetLossTimeoutMs = TestLimits.lossTimeout.snap(packetLossTimeoutMs.toLong()).toInt(),
+        packetLossPayloadBytes = packetLossPayloadBytes.coerceIn(TestLimits.packetLossPayloadBytes),
+        packetLossMaxPercent = packetLossMaxPercent.coerceIn(TestLimits.packetLossMaxPercent),
+        packetLossConcurrency = packetLossConcurrency.coerceIn(TestLimits.packetLossConcurrency),
         unlockTestIds = unlockTestIds.map(::canonicalUnlockTestId).toSet().intersect(
             UnlockTestCatalog.definitions.mapTo(mutableSetOf()) { it.id }
         ),
@@ -216,22 +218,19 @@ internal object SpeedTestSettingsCodec {
             bandwidthSelectionMode,
             bandwidthSelectionValue
         ),
-        unlockTestConcurrency = unlockTestConcurrency.coerceIn(1, SpeedTestSettings.MAX_PRE_VPN_TEST_CONCURRENCY),
-        unlockTestRequestConcurrency = unlockTestRequestConcurrency.coerceIn(
-            1,
-            SpeedTestSettings.MAX_PRE_VPN_TEST_CONCURRENCY
-        ),
-        bandwidthAutoDeleteThresholdMbps = bandwidthAutoDeleteThresholdMbps.coerceIn(0, 100_000),
-        tcpingTimeoutMs = tcpingTimeoutMs.coerceAtLeast(500L),
-        urlTestWarmupTimeoutMs = urlTestWarmupTimeoutMs.coerceIn(500L, 60_000L),
-        urlTestMeasurementTimeoutMs = urlTestMeasurementTimeoutMs.coerceIn(500L, 60_000L),
+        unlockTestConcurrency = unlockTestConcurrency.coerceIn(TestLimits.unlockTestConcurrency),
+        unlockTestRequestConcurrency = unlockTestRequestConcurrency.coerceIn(TestLimits.unlockTestRequestConcurrency),
+        bandwidthAutoDeleteThresholdMbps = bandwidthAutoDeleteThresholdMbps.coerceIn(TestLimits.bandwidthAutoDeleteThresholdMbps),
+        tcpingTimeoutMs = TestLimits.tcpingTimeout.snap(tcpingTimeoutMs),
+        urlTestWarmupTimeoutMs = TestLimits.urlWarmup.snap(urlTestWarmupTimeoutMs),
+        urlTestMeasurementTimeoutMs = TestLimits.urlMeasurement.snap(urlTestMeasurementTimeoutMs),
         urlTestUrl = UrlTestTargets.normalize(urlTestUrl) ?: UrlTestTargets.DEFAULT_URL,
         urlTestBackupUrl = UrlTestTargets.normalizeOptional(urlTestBackupUrl) ?: "",
-        bandwidthTestDurationMs = bandwidthTestDurationMs.coerceAtLeast(1_000L),
+        bandwidthTestDurationMs = TestLimits.bandwidthDuration.snap(bandwidthTestDurationMs),
         bandwidthTestUrl = BandwidthTestTargets.normalize(bandwidthTestUrl)
             ?: BandwidthTestTargets.DEFAULT_URL,
-        tcpingConcurrency = tcpingConcurrency.coerceIn(1, 512),
-        urlTestConcurrency = urlTestConcurrency.coerceIn(1, 128),
-        bandwidthTestConcurrency = bandwidthTestConcurrency.coerceIn(1, 3)
+        tcpingConcurrency = tcpingConcurrency.coerceIn(TestLimits.tcpingConcurrency),
+        urlTestConcurrency = urlTestConcurrency.coerceIn(TestLimits.urlTestConcurrency),
+        bandwidthTestConcurrency = bandwidthTestConcurrency.coerceIn(TestLimits.bandwidthTestConcurrency)
     )
 }

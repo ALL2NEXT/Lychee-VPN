@@ -3,26 +3,17 @@ package io.github.all2next.vpn.modules.node.testing.ui
 import io.github.all2next.vpn.shared.model.IpLookupSettings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.all2next.vpn.shared.model.IpAddressProbeSource
 import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import io.github.all2next.vpn.shared.ui.components.SettingsListSectionHeader
 import io.github.all2next.vpn.shared.ui.components.SettingsListSwitchRow
-import kotlin.math.roundToInt
 
 @Composable
 internal fun IpAddressTestSettingsEditorContent(
@@ -31,10 +22,6 @@ internal fun IpAddressTestSettingsEditorContent(
     modifier: Modifier = Modifier,
     onSettingsChange: (IpAddressTestSettings) -> Unit
 ) {
-    var timeoutSeconds by remember(settings.timeoutSeconds) {
-        mutableFloatStateOf(settings.timeoutSeconds.toFloat())
-    }
-
     Column(
         modifier = modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -73,24 +60,13 @@ internal fun IpAddressTestSettingsEditorContent(
             }
         }
 
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text("超时（入口和出口共用）：${timeoutSeconds.roundToInt()} 秒")
-            Slider(
-                value = timeoutSeconds,
-                onValueChange = { timeoutSeconds = it },
-                valueRange = IpAddressTestSettings.MIN_TIMEOUT_SECONDS.toFloat()..
-                    IpAddressTestSettings.MAX_TIMEOUT_SECONDS.toFloat(),
-                steps = IpAddressTestSettings.MAX_TIMEOUT_SECONDS -
-                    IpAddressTestSettings.MIN_TIMEOUT_SECONDS - 1,
-                onValueChangeFinished = {
-                    onSettingsChange(
-                        settings.copy(timeoutSeconds = timeoutSeconds.roundToInt()).normalized()
-                    )
-                }
-            )
+        SliderInput(
+            "超时（入口和出口共用）",
+            settings.timeoutSeconds * 1_000L,
+            IpAddressTestSettings.MIN_TIMEOUT_SECONDS * 1_000L..
+                IpAddressTestSettings.MAX_TIMEOUT_SECONDS * 1_000L step 1_000L
+        ) { value ->
+            onSettingsChange(settings.copy(timeoutSeconds = (value / 1_000L).toInt()))
         }
 
         val fields = if (entry) settings.entry else settings.exit

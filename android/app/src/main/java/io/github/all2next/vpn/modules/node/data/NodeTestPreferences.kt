@@ -1,5 +1,7 @@
 package io.github.all2next.vpn.modules.node.data
 
+import io.github.all2next.vpn.shared.model.snap
+import io.github.all2next.vpn.shared.model.TestLimits
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
@@ -69,12 +71,12 @@ internal class NodeTestPreferences(
     }
 
     val tcpingTestTimeoutMs: Flow<Long> = store.data.map { preferences ->
-        (preferences[TCPING_TEST_TIMEOUT_MS] ?: io.github.all2next.vpn.core.platform.configuration.AppConfig.TCPING_TEST_TIMEOUT).coerceAtLeast(500L)
+        TestLimits.tcpingTimeout.snap(preferences[TCPING_TEST_TIMEOUT_MS] ?: io.github.all2next.vpn.core.platform.configuration.AppConfig.TCPING_TEST_TIMEOUT)
     }
 
     suspend fun setTcpingTestTimeoutMs(value: Long) {
         store.edit { preferences ->
-            preferences[TCPING_TEST_TIMEOUT_MS] = value.coerceAtLeast(500L)
+            preferences[TCPING_TEST_TIMEOUT_MS] = TestLimits.tcpingTimeout.snap(value)
         }
     }
 
@@ -91,35 +93,34 @@ internal class NodeTestPreferences(
     }
 
     val speedTestDurationMs: Flow<Long> = store.data.map { preferences ->
-        (preferences[SPEED_TEST_DURATION_MS]
+        TestLimits.bandwidthDuration.snap(preferences[SPEED_TEST_DURATION_MS]
             ?: io.github.all2next.vpn.core.platform.configuration.AppConfig.AUTO_TEST_BANDWIDTH_DURATION_MS)
-            .coerceAtLeast(1_000L)
     }
 
     suspend fun setSpeedTestDurationMs(value: Long) {
         store.edit { preferences ->
-            preferences[SPEED_TEST_DURATION_MS] = value.coerceAtLeast(1_000L)
+            preferences[SPEED_TEST_DURATION_MS] = TestLimits.bandwidthDuration.snap(value)
         }
     }
 
     val tcpingConcurrency: Flow<Int> = store.data.map { preferences ->
-        (preferences[TCPING_CONCURRENCY] ?: io.github.all2next.vpn.core.platform.configuration.AppConfig.TCPING_CONCURRENCY).coerceIn(1, 128)
+        (preferences[TCPING_CONCURRENCY] ?: io.github.all2next.vpn.core.platform.configuration.AppConfig.TCPING_CONCURRENCY).coerceIn(TestLimits.tcpingConcurrency)
     }
 
     suspend fun setTcpingConcurrency(value: Int) {
         store.edit { preferences ->
-            preferences[TCPING_CONCURRENCY] = value.coerceIn(1, 128)
+            preferences[TCPING_CONCURRENCY] = value.coerceIn(TestLimits.tcpingConcurrency)
         }
     }
 
     val bandwidthTestConcurrency: Flow<Int> = store.data.map { preferences ->
         (preferences[BANDWIDTH_TEST_CONCURRENCY]
-            ?: io.github.all2next.vpn.core.platform.configuration.AppConfig.BANDWIDTH_TEST_CONCURRENCY).coerceIn(1, 3)
+            ?: io.github.all2next.vpn.core.platform.configuration.AppConfig.BANDWIDTH_TEST_CONCURRENCY).coerceIn(TestLimits.bandwidthTestConcurrency)
     }
 
     suspend fun setBandwidthTestConcurrency(value: Int) {
         store.edit { preferences ->
-            preferences[BANDWIDTH_TEST_CONCURRENCY] = value.coerceIn(1, 3)
+            preferences[BANDWIDTH_TEST_CONCURRENCY] = value.coerceIn(TestLimits.bandwidthTestConcurrency)
         }
     }
 }

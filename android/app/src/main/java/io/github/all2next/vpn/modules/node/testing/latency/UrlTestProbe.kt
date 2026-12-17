@@ -1,5 +1,7 @@
 package io.github.all2next.vpn.modules.node.testing.latency
 
+import io.github.all2next.vpn.shared.model.snap
+import io.github.all2next.vpn.shared.model.TestLimits
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 import io.github.all2next.vpn.core.network.socks.Socks5HttpProbe
 
@@ -15,8 +17,8 @@ internal fun probeEndpoint(
     val result = Socks5HttpProbe.measureLatency(
         endpoint,
         url,
-        warmupTimeoutMs.coerceIn(500L, 60_000L),
-        measurementTimeoutMs.coerceIn(500L, 60_000L)
+        TestLimits.urlWarmup.snap(warmupTimeoutMs),
+        TestLimits.urlMeasurement.snap(measurementTimeoutMs)
     )
     if (result.statusCode in 200..399) UrlProbeResult(result.delayMs, false)
     else UrlProbeResult(-2, result.statusCode == 503 || result.statusCode == 504)

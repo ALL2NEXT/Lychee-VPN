@@ -27,10 +27,34 @@ class NodeTestPreferencesTest {
             bandwidthTestConcurrency = 30, unlockTestConcurrency = 0
         ))
         val saved = NodeTestPreferences(context, store).speedTestSettings.first()
-        assertEquals(300, saved.tcpingConcurrency)
-        assertEquals(128, saved.urlTestConcurrency)
+        assertEquals(256, saved.tcpingConcurrency)
+        assertEquals(64, saved.urlTestConcurrency)
         assertEquals(3, saved.bandwidthTestConcurrency)
         assertEquals(1, saved.unlockTestConcurrency)
+    }
+
+    @Test
+    fun limitsAndStepsSurviveSaving() = runBlocking {
+        val prefs = NodeTestPreferences(RuntimeEnvironment.getApplication(), MemoryPreferences())
+        prefs.setSpeedTestSettings(SpeedTestSettings.default().copy(
+            tcpingTimeoutMs = Long.MAX_VALUE, urlTestWarmupTimeoutMs = 500,
+            urlTestMeasurementTimeoutMs = 2050, bandwidthTestDurationMs = 32000,
+            packetLossCount = 5, packetLossTimeoutMs = 200, packetLossIntervalMs = 249,
+            unlockTestConcurrency = 32, unlockTestRequestConcurrency = 32,
+            bandwidthAutoDeleteThresholdMbps = 100000, tcpingSelectionValue = 100000
+        ))
+        val saved = prefs.speedTestSettings.first()
+        assertEquals(10000L, saved.tcpingTimeoutMs)
+        assertEquals(1000L, saved.urlTestWarmupTimeoutMs)
+        assertEquals(2100L, saved.urlTestMeasurementTimeoutMs)
+        assertEquals(30000L, saved.bandwidthTestDurationMs)
+        assertEquals(10, saved.packetLossCount)
+        assertEquals(500, saved.packetLossTimeoutMs)
+        assertEquals(200, saved.packetLossIntervalMs)
+        assertEquals(8, saved.unlockTestConcurrency)
+        assertEquals(16, saved.unlockTestRequestConcurrency)
+        assertEquals(10000, saved.bandwidthAutoDeleteThresholdMbps)
+        assertEquals(100000, saved.tcpingSelectionValue)
     }
 
     @Test

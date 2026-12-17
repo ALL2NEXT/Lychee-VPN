@@ -26,37 +26,26 @@ data class SpeedTestSettings(
     val urlTestAutoDeleteTimeoutNodes: Boolean = false,
     val bandwidthAutoDeleteLowSpeedNodes: Boolean = false,
     val bandwidthAutoDeleteThresholdMbps: Int = 10,
-    val tcpingTimeoutMs: Long = 1_000L,
+    val tcpingTimeoutMs: Long = 2_000L,
     val urlTestWarmupTimeoutMs: Long = 4_000L,
-    val urlTestMeasurementTimeoutMs: Long = 1_000L,
+    val urlTestMeasurementTimeoutMs: Long = 2_000L,
     val urlTestUrl: String = UrlTestTargets.DEFAULT_URL,
     val urlTestBackupUrl: String = UrlTestTargets.DEFAULT_BACKUP_URL,
-    val bandwidthTestDurationMs: Long = 3_000L,
+    val bandwidthTestDurationMs: Long = 5_000L,
     val bandwidthTestUrl: String = BandwidthTestTargets.DEFAULT_URL,
-    val tcpingConcurrency: Int = 30,
-    val urlTestConcurrency: Int = 30,
-    val bandwidthTestConcurrency: Int = 3
+    val tcpingConcurrency: Int = 64,
+    val urlTestConcurrency: Int = 16,
+    val bandwidthTestConcurrency: Int = 1
 ) {
     companion object {
-        const val MAX_PRE_VPN_TEST_CONCURRENCY = 32
-
         fun default() = SpeedTestSettings(
-            tcpingEnabled = true,
-            urlTestEnabled = true,
-            bandwidthEnabled = false,
             tcpingSelectionMode = SpeedTestSelectionMode.COUNT,
-            tcpingSelectionValue = 10,
+            tcpingSelectionValue = DEFAULT_COUNT,
             urlTestSelectionMode = SpeedTestSelectionMode.COUNT,
-            urlTestSelectionValue = 10,
-            tcpingTimeoutMs = 1_000L,
-            urlTestWarmupTimeoutMs = 4_000L,
-            urlTestMeasurementTimeoutMs = 1_000L,
-            urlTestUrl = UrlTestTargets.DEFAULT_URL,
-            urlTestBackupUrl = UrlTestTargets.DEFAULT_BACKUP_URL,
-            tcpingConcurrency = 30,
-            urlTestConcurrency = 30,
-            bandwidthTestConcurrency = 3
+            urlTestSelectionValue = DEFAULT_COUNT
         )
+
+        const val DEFAULT_COUNT = 10
     }
 }
 
@@ -95,4 +84,29 @@ fun SpeedTestSettings.inputScopeLabel(stage: SpeedTestStage): String = when (val
     SpeedTestStageScope.CurrentGroup -> "当前组"
     is SpeedTestStageScope.PreviousResult -> "${input.stage.number}. ${input.stage.shortTitle} 的可用结果"
     SpeedTestStageScope.ConnectedNode -> "连接后的当前节点（1 个）"
+}
+
+
+internal object TestLimits {
+    val tcpingConcurrency = 1..256
+    val urlTestConcurrency = 1..64
+    val packetLossConcurrency = 1..32
+    val bandwidthTestConcurrency = 1..3
+    val unlockTestConcurrency = 1..8
+    val unlockTestRequestConcurrency = 1..16
+    val packetLossCount = 10..100
+    val packetLossPayloadBytes = 8..1_200
+    val packetLossMaxPercent = 0..100
+    val bandwidthAutoDeleteThresholdMbps = 0..10_000
+    val tcpingTimeout = 500L..10_000L step 100L
+    val urlWarmup = 1_000L..15_000L step 100L
+    val urlMeasurement = 500L..10_000L step 100L
+    val lossInterval = 100L..2_000L step 100L
+    val lossTimeout = 500L..5_000L step 100L
+    val bandwidthDuration = 1_000L..30_000L step 500L
+}
+
+internal fun LongProgression.snap(value: Long): Long {
+    val offset = value.coerceIn(first, last) - first
+    return first + (offset + step / 2) / step * step
 }

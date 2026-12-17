@@ -79,11 +79,11 @@ object AppConfig {
     // Contact
 
     // Latency Test
-    const val TCPING_TEST_TIMEOUT = 1000L // TCPing 超时（毫秒）
+    const val TCPING_TEST_TIMEOUT = 2000L // TCPing 超时（毫秒）
     
     const val URL_TEST_URL = UrlTestTargets.DEFAULT_URL // URL Test 默认测试 URL
     const val URL_TEST_WARMUP_TIMEOUT = 4000L // URL Test 首次建连与预热请求超时（毫秒）
-    const val URL_TEST_MEASUREMENT_TIMEOUT = 1000L // URL Test 暖连接延迟测量超时（毫秒）
+    const val URL_TEST_MEASUREMENT_TIMEOUT = 2000L // URL Test 暖连接延迟测量超时（毫秒）
     const val URL_TEST_RETRY_COUNT = 1 // URL Test 自动重试次数，仅对503/504或异常生效
     const val URL_TEST_RECHECK_TOP_COUNT = 5 // 首轮最快节点进入稳态复测的数量
     const val URL_TEST_RECHECK_ATTEMPTS = 2 // 每个优胜节点额外执行暖连接复测的次数
@@ -94,8 +94,8 @@ object AppConfig {
     const val HYSTERIA_DOWN_MBPS = 1000
 
     // Concurrency
-    const val TCPING_CONCURRENCY = 16 // TCPing并发数
-    const val URL_TEST_CONCURRENCY = 10 // URL Test并发数
+    const val TCPING_CONCURRENCY = 64 // TCPing并发数
+    const val URL_TEST_CONCURRENCY = 16 // URL Test并发数
     const val BANDWIDTH_TEST_CONCURRENCY = 1 // 带宽测速并发数
     
     // VPN
@@ -110,5 +110,5 @@ object AppConfig {
     // Bandwidth test
     const val SPEED_TEST_DOWNLOAD_URL = BandwidthTestTargets.DEFAULT_URL
     const val SPEED_TEST_UPLOAD_URL = "https://speed.cloudflare.com/__up"
-    const val AUTO_TEST_BANDWIDTH_DURATION_MS = 3000L // 单次带宽测试时长（毫秒）
+    const val AUTO_TEST_BANDWIDTH_DURATION_MS = 5000L // 单次带宽测试时长（毫秒）
 }
