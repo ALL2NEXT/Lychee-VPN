@@ -7,7 +7,6 @@ import { isAdminUserBatchBusy, resetAdminDeviceLoginPolicy, resetAdminUsers } fr
 import { loadDashboard } from "../modules/dashboard/index.client.js";
 import { isAdminDeviceBatchBusy, resetAdminDevices } from "../modules/device/index.client.js";
 import { resetAdminNotifications } from "../modules/notification/index.client.js";
-import { resetActivity } from "../modules/activity/index.client.js";
 import { activateTab } from "./navigation.client.js";
 import { stopAdminPanelAutoRefresh } from "./panel-refresh.client.js";
 import { clearSavedSettings, fillState, hasUnsavedAdminChanges, isSettingsSaveInFlight } from "./settings.client.js";
@@ -96,7 +95,6 @@ export function initializeAdminSession() {
     resetAdminDevices();
     resetAdminNotifications();
     stopAdminPanelAutoRefresh();
-    resetActivity();
     show('');
     el('dashboard').hidden = true;
     loginGate.hidden = false;

@@ -1,6 +1,5 @@
 import type { Env } from "../infrastructure/runtime/env.ts";
 import { json } from "../infrastructure/http/responses.ts";
-import { handleActivity } from "../modules/activity/routes.ts";
 import { handleAdminSecurity } from "../modules/security/routes.ts";
 import { handleAdminNotifications } from "../modules/notification/routes.ts";
 import { handleAdminAnalytics } from "../modules/analytics/routes.ts";
@@ -13,7 +12,6 @@ import { handleAdminCdnProxySync, handleAdminManagedApks } from "../modules/conf
 import { handleAdminState } from "./admin-state.ts";
 
 const handlers = [
-  handleActivity,
   handleAdminSecurity,
   handleAdminDevices,
   handleAdminNotifications,

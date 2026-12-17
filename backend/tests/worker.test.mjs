@@ -23,7 +23,7 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     bindings: { ADMIN_PATH: "local-admin", ADMIN_TOKEN: "local-test-token" },
   }));
   t.after(() => mf.dispose());
-  const { ACTIVITY_DB: logsDb } = await initializeWorkerDatabases(mf);
+  await initializeWorkerDatabases(mf);
 
   async function call(path, { method = "GET", body, admin = false, accessToken, extraHeaders = {}, status = 200 } = {}) {
     const response = await mf.dispatchFetch("https://worker.test" + path, {
@@ -55,6 +55,7 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
   await t.test("健康检查读取当前 schema，CORS 和管理资源可用", async () => {
     const { data } = await call("/health");
     assert.equal(data.service, "vpn-backend");
+    assert.deepEqual(data.bindings, { usersDb: true, subscriptionsDb: true, adminToken: true });
     assert.equal(data.database.initialized, true);
     assert.equal(data.database.schemaVersion, USER_SCHEMA_VERSION);
     const { response } = await call("/api/client", { method: "OPTIONS", status: 204 });
@@ -64,8 +65,12 @@ test("本地 Worker 的账号、订阅和管理接口", async (t) => {
     assert.equal(html.includes("__ADMIN_BASE_PATH__"), false);
     assert.match(html, /<script type="module">/);
     assert.match(html, /id="vipCodesTable"/);
-    assert.match(html, /data-panel="activity"/);
+    assert.match(html, /data-panel="environment-anomalies"/);
+    assert.doesNotMatch(html, /data-panel="(?:activity|incidents|rules)"|data-nav-group="activity"/);
     assert.doesNotMatch(html, /\son(?:click|input|change)="/);
+    await call("/local-admin/api/activity", { admin: true, status: 404 });
+    await call("/local-admin/api/incidents", { admin: true, status: 404 });
+    await call("/local-admin/api/rules", { admin: true, status: 404 });
     await call("/missing", { status: 404 });
   });
 

@@ -7,7 +7,6 @@ import { loadVipCodes } from "../modules/membership/index.client.js";
 import { loadAdminNotifications } from "../modules/notification/index.client.js";
 import { loadClientSecurityReports } from "../modules/security/index.client.js";
 import { isSubscriptionRefreshInFlight } from "../modules/subscription/index.client.js";
-import { loadActivity } from "../modules/activity/index.client.js";
 import { isSettingsRefreshBlocked, refreshAdminSettingsPanel } from "./settings.client.js";
 
 const ADMIN_PANEL_AUTO_REFRESH_INTERVAL_MS = 30000;
@@ -67,10 +66,7 @@ export async function refreshCurrentAdminPanel(automatic) {
     'about-page': function() { return refreshAdminSettingsPanel('about-page'); },
     'update-management': function() { return refreshAdminSettingsPanel('update-management'); },
     'notifications': function() { return loadAdminNotifications(); },
-    'environment-anomalies': function() { return loadClientSecurityReports(true); },
-    activity: () => loadActivity('activity'),
-    incidents: () => loadActivity('incidents'),
-    rules: () => loadActivity('rules')
+    'environment-anomalies': function() { return loadClientSecurityReports(true); }
   };
   if (!hasAdminSession() || adminPanelRefreshInFlight) return false;
   const refresh = refreshers[panelName];

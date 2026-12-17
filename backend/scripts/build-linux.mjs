@@ -22,7 +22,7 @@ export async function buildLinux(outputDirectory = "dist/linux") {
 
   const migrationsOutput = `${outputDirectory}/migrations`;
   mkdirSync(migrationsOutput, { recursive: true });
-  for (const database of ["subscriptions", "activity"]) {
+  for (const database of ["subscriptions"]) {
     cpSync(`migrations/${database}`, `${migrationsOutput}/${database}`, { recursive: true });
   }
 }

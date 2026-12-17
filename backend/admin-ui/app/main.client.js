@@ -5,7 +5,6 @@ import { initializeVipCodes } from "../modules/membership/index.client.js";
 import { initializeNotifications } from "../modules/notification/index.client.js";
 import { initializeRegistrationCodes } from "../modules/registration/index.client.js";
 import { initializeSubscriptionManager } from "../modules/subscription/index.client.js";
-import { initializeActivity } from "../modules/activity/index.client.js";
 import { initializeAppUpdateSettings } from "../modules/configuration/index.client.js";
 import { initializeNavigation } from "./navigation.client.js";
 import { initializeAdminSession } from "./session.client.js";
@@ -14,7 +13,6 @@ import { initializeSettingsDrafts, initializeSubscriptionTab, markSettingsDirty 
 initializeAdminSession();
 initializeNavigation();
 initializeNotifications();
-initializeActivity();
 initializeAdminUsers();
 initializeAdminDeviceLoginPolicy();
 initializeAdminDevices();

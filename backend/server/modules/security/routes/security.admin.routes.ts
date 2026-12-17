@@ -5,7 +5,7 @@ import { cleanText } from "../../../shared/values.ts";
 import { normalizeDeviceId } from "../../device/index.ts";
 import {
   changeManagedDeviceBans, getSubscriptionSecurityPolicy, listClientReports, listSecurityAccounts,
-  readUserIpLinks, reviewSecurityDevice, reviewSecurityReport, setSubscriptionSecurityPolicy,
+  reviewSecurityDevice, reviewSecurityReport, setSubscriptionSecurityPolicy,
 } from "../application/security.service.ts";
 
 export async function handleAdminSecurity(path: string, request: Request, env: Env) {
@@ -80,27 +80,6 @@ export async function handleAdminSecurity(path: string, request: Request, env: E
     return json(result, result.ok ? 200 : result.error === "security_report_not_found" ? 404 : 409);
   }
 
-  if (path === "/api/ip-relations" && request.method === "GET") {
-    const url = new URL(request.url);
-    try {
-      return json(await readUserIpLinks(env, {
-        ip: url.searchParams.get("ip") || undefined,
-        uid: url.searchParams.get("uid") || undefined,
-        deviceId: url.searchParams.get("deviceId") || undefined,
-        q: url.searchParams.get("q") || undefined,
-        direction: url.searchParams.get("direction") || undefined,
-        limit: url.searchParams.has("limit") ? Number(url.searchParams.get("limit")) : undefined,
-        offset: url.searchParams.has("offset") ? Number(url.searchParams.get("offset")) : undefined,
-      }));
-    } catch (error) {
-      if (error instanceof Error && (
-        error.message === "invalid_ip" || error.message === "invalid_uid" || error.message === "invalid_device_id"
-      )) {
-        return json({ ok: false, error: error.message }, 400);
-      }
-      throw error;
-    }
-  }
   if (path === "/api/devices/batch" && request.method === "PATCH") {
     const body = await readJsonObject(request);
     const rawDeviceIds = body && body.deviceIds;

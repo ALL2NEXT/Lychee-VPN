@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import ts from "typescript";
 
-const databaseNames = { USERS_DB: "users", SUBSCRIPTIONS_DB: "subscriptions", ACTIVITY_DB: "logs" };
+const databaseNames = { USERS_DB: "users", SUBSCRIPTIONS_DB: "subscriptions" };
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 
 export function cloudflareStorage(configPath, namespace) {
@@ -69,9 +69,7 @@ export function cloudflareStorage(configPath, namespace) {
       return [...names, "legacy-config.json"];
     },
     migrateSchemas() {
-      for (const binding of ["SUBSCRIPTIONS_DB", "ACTIVITY_DB"]) {
-        wrangler(["d1", "migrations", "apply", binding, "--remote"]);
-      }
+      wrangler(["d1", "migrations", "apply", "SUBSCRIPTIONS_DB", "--remote"]);
     },
   };
 }

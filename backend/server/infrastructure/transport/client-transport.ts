@@ -226,8 +226,6 @@ export async function handleClientTransport(
       return json({ error: "transport_unavailable" }, 503);
     }
   } catch (error) {
-    env.securitySignal?.(error instanceof Error && error.message === "replayed_request" ? "replay"
-      : error instanceof Error && error.name === "OperationError" ? "integrity" : "malformed");
     return json({ error: "invalid_encrypted_request" }, 400);
   }
   try {

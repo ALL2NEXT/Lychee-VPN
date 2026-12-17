@@ -306,7 +306,6 @@ export function createWorkerEnv(bindings: WorkerBindings) {
     ...(bindings.SUBSCRIPTIONS_DB
       ? { SUBSCRIPTIONS_DB: new CloudflareDatabase(bindings.SUBSCRIPTIONS_DB) }
       : {}),
-    ...(bindings.ACTIVITY_DB ? { ACTIVITY_DB: new CloudflareDatabase(bindings.ACTIVITY_DB) } : {}),
     ADMIN_PATH: bindings.ADMIN_PATH,
     ADMIN_TOKEN: bindings.ADMIN_TOKEN,
     SERVICE_NAME: bindings.SERVICE_NAME,

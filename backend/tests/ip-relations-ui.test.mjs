@@ -33,9 +33,9 @@ test("用户总表仅加载轻量字段，按行加载设备会话和 IP 明细"
 });
 
 test("历史 IP 关联管理 API 保持兼容入口", () => {
-  const adminSecurityRoute = read("../server/modules/security/routes/security.admin.routes.ts");
+  const adminDeviceRoute = read("../server/modules/device/device.admin.routes.ts");
   const apiTests = read("./ip-relations.test.mjs");
-  assert.match(adminSecurityRoute, /path === "\/api\/ip-relations"/);
+  assert.match(adminDeviceRoute, /path === "\/api\/ip-relations"/);
   assert.match(apiTests, /api\/ip-relations/);
 });
 

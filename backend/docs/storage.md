@@ -6,7 +6,7 @@ Worker 使用 Cloudflare D1，Linux 使用 Node.js 内置 SQLite。两端通过 
 
 ### USERS_DB · users.sqlite
 
-用户库 schema 为 v46。下表列出全部运行时表，DDL 包含完整字段、约束、索引及触发器。[用户库 schema.sql](../schema.sql) · [迁移实现](../server/infrastructure/storage/user-schema.ts)
+用户库 schema 为 v47。下表列出全部运行时表，DDL 包含完整字段、约束、索引及触发器。[用户库 schema.sql](../schema.sql) · [迁移实现](../server/infrastructure/storage/user-schema.ts)
 
 | 表 | 主键及职责 |
 | --- | --- |
@@ -26,7 +26,7 @@ Worker 使用 Cloudflare D1，Linux 使用 Node.js 内置 SQLite。两端通过 
 | `registration_codes_mb` | `id`，唯一注册码、次数上限与使用状态 |
 | `registration_code_usages_mb` | `id`，唯一 `(registration_code_id, use_number)`，每次核销关联 UID |
 | `vip_activation_codes_mb` | `id`，唯一卡密、有效天数与兑换记录 |
-| `client_security_reports_mb` | 按设备与发现代码汇总次数和审核状态。具体上报身份见异常事件 |
+| `client_security_reports_mb` | 按设备与发现代码汇总次数和审核状态。 |
 | `user_usage_mb` | `(user_id, session_id)`，必需用户外键，用户删除时级联清理流量及会话用量 |
 | `notifications_mb` | `id`，公告正文、可见时段、状态和发布时间 |
 | `notification_reads_mb` | `(notification_id, user_id)`，公告已读时间 |
@@ -52,17 +52,9 @@ Worker 使用 Cloudflare D1，Linux 使用 Node.js 内置 SQLite。两端通过 
 
 订阅迁移 0013 将有值的历史正文和键存入迁移归档。现有快照的版本、正文分块、缓存、租约和目录不重建。
 
-### ACTIVITY_DB · logs.sqlite
+## 用户库迁移历史
 
-| 表 | 主键及职责 |
-| --- | --- |
-| `activity_events_mb` | 请求 ID 唯一，保存已验证身份、可信 IP、路径模板、行为、结果、状态码、时间 |
-| `security_events_mb` | 唯一聚合键，保留最近写入的请求 ID、规则、风险、次数、处置与审核状态 |
-| `security_rules_mb` | 规则 ID、名称、启用、风险、维度、阈值、窗口、策略、参数与更新时间 |
-
-当前升级流程、归档说明及关系图见 [v46 行为安全](activity.md)。以下为历史迁移背景。
-
-v38 用新的三元主键替代旧 `(user_uid, ip)` 汇总。旧汇总无法可靠拆分到历史设备，因此迁移删除旧汇总并从零开始记录新统计，不从日志猜测设备或回填次数。v39 从 `user_devices_mb` 移除账号归属并将 `created_at` 改为 `first_seen_at`；当前会话由 `user_sessions_mb` 确认，历史绑定由 `device_account_links_mb` 记录。迁移保留设备、会话、绑定、封禁与 IP 统计数据，并为用户及设备删除建立 IP 统计级联清理。迁移前应按维护流程备份 USERS_DB；迁移不会清理 ACTIVITY_DB 或其他业务数据。每个版本的 DDL 与版本号在同一个数据库批处理中应用；失败会回滚该版本的结构和版本标记。
+v38 用新的三元主键替代旧 `(user_uid, ip)` 汇总。旧汇总无法可靠拆分到历史设备，因此迁移删除旧汇总并从零开始记录新统计，不从日志猜测设备或回填次数。v39 从 `user_devices_mb` 移除账号归属并将 `created_at` 改为 `first_seen_at`；当前会话由 `user_sessions_mb` 确认，历史绑定由 `device_account_links_mb` 记录。迁移保留设备、会话、绑定、封禁与 IP 统计数据，并为用户及设备删除建立 IP 统计级联清理。迁移前应按维护流程备份 USERS_DB；迁移不会清理其他业务数据。每个版本的 DDL 与版本号在同一个数据库批处理中应用；失败会回滚该版本的结构和版本标记。
 
 v40 为 `client_security_reports_mb` 增加 `user_uid` 外键，用户删除时级联清理对应上报；迁移尝试从当前会话或最近历史绑定回填旧上报的 UID，新上报始终写入已验证会话的 UID。没有可关联账号的旧上报保留空 UID。设备异常列表按设备分页返回完整 finding 明细；封禁、忽略及解封由管理员人工审批。v41 为物理设备增加最近安检状态和时间，并创建默认 `record_only` 的官方订阅安全策略。官方目录和托管订阅请求提交本次检测；安全结果只更新时间，危险结果记录异常。`require_clean` 模式拦截未通过当前检测的请求，已封禁设备始终无法获取官方配置或订阅。
 
@@ -76,48 +68,48 @@ Wrangler 通过各库的 `d1_migrations` 记录已执行 SQL，Linux 通过 `lin
 
 ## 旧数据迁移过程
 
-已有 v45 用户库及订阅快照的环境优先使用 [v46 升级流程](activity.md)。此场景无需传入旧 KV 命名空间，工具直接校验订阅版本与正文，不导入配置。以下带 KV 的示例供历史环境使用。
+已有 v45 用户库及订阅快照的环境使用下述迁移工具。此场景无需传入旧 KV 命名空间，工具直接校验订阅版本与正文，不导入配置。以下带 KV 的示例供历史环境使用。
 
 预留维护窗口。停止旧服务接收请求和采集任务，暂停 cron 及后台保存，等待进行中的请求结束，再创建备份。Worker 可由运维入口暂时隔离流量并暂停 Cron Trigger，Linux 可停止 systemd 服务。整个备份、试跑、应用及核验阶段使用同一个备份目录。
 
 迁移程序保存旧配置和数据库副本，在 `manifest.json` 记录目标身份和 SHA-256。备份包含原始 HTTP 日志，放在仅限运维账户读写的目录。备份如果在生成清单前中断，保留现有文件并选择另一个空目录重新备份。
 
 - `--dry-run` 在临时 SQLite 副本中执行迁移和核验，输出计划与统计。这是默认模式。
-- `--apply` 更新选定的真实数据库，逐库写入并核对。用户、订阅和行为库的核验各自提交，没有跨库事务。
+- `--apply` 更新选定的真实数据库，逐库写入并核对。用户库和订阅库的核验各自提交，没有跨库事务。
 - `--verify` 根据同一份备份重新核对设置、分组与版本、正文、缓存元数据、订阅分块和版本。
 - 部分失败时继续维持维护窗口，用同一份备份重试。迁移按同一备份幂等写入，已有核验回执的库进入比对阶段。核验失败会给出数据库阶段与错误，避免覆盖切换后的修改。
-- 旧 D1/SQLite 订阅库已导入过目录或包含分组时，使用该目录恢复内容，沿用旧配置保存的版本。对于缺少可核对 URL 的外部正文，备份保留原值，报告列出 `unmatchedCacheIds`。报告的 `missingDisabledSnapshotIds` 由维护者按源确认，必要时执行一次后台手动刷新。历史报文仅保留在备份中，不导入行为库。
+- 旧 D1/SQLite 订阅库已导入过目录或包含分组时，使用该目录恢复内容，沿用旧配置保存的版本。对于缺少可核对 URL 的外部正文，备份保留原值，报告列出 `unmatchedCacheIds`。报告的 `missingDisabledSnapshotIds` 由维护者按源确认，必要时执行一次后台手动刷新。旧日志库保持原样，不参与迁移。
 
 管理接口 `GET/PUT /<ADMIN_PATH>/api/state` 仍接受现有结构。当前后台按页面提交单个订阅或设置区块。旧调用同时提交两个库的内容时，服务先提交订阅，再提交用户库设置。任一步失败时可重试同一内容。订阅库修订冲突时，重新读取页面数据后按最新目录编辑。
 
 ## Cloudflare Worker
 
-使用现有 `USERS_DB`。检查 Cloudflare 账号内是否已经有订阅库和行为库，已有库填写真实 ID。缺少相应库时，由运维创建。
+使用现有 `USERS_DB`。检查 Cloudflare 账号内是否已经有订阅库，已有库填写真实 ID。缺少相应库时，由运维创建。
 
 ```sh
 cd backend
 npm ci
 npx wrangler d1 list --config wrangler.jsonc
 npx wrangler d1 create lychee-backend-subscriptions --config wrangler.jsonc
-npx wrangler d1 create lychee-backend-logs --config wrangler.jsonc
 ```
 
 把数据库名称及 ID 一并填入 `wrangler.jsonc` 和 `wrangler.tiered.jsonc`。已有 `ADMIN_PATH`、`ADMIN_TOKEN`、`CLIENT_TRANSPORT_PRIVATE_KEY` Worker Secrets 继续由部署管理。两份配置沿用现有 Worker 名称及路由。[Wrangler D1 命令](https://developers.cloudflare.com/d1/wrangler-commands/)
 
-现有部署在维护窗口开始时，为三个 D1 库记录 Time Travel bookmark。迁移机器需要 `sqlite3` CLI 和配置账号的 `CLOUDFLARE_API_TOKEN`，令牌应允许旧 KV 读取及目标 D1 读取写入。工具导出 D1 SQL 和旧 KV 内容到备份目录，再从副本读取迁移源。
+现有部署在维护窗口开始时，为两个 D1 库记录 Time Travel bookmark。迁移机器需要 `sqlite3` CLI 和配置账号的 `CLOUDFLARE_API_TOKEN`，令牌应允许旧 KV 读取及目标 D1 读取写入。工具导出 D1 SQL 和旧 KV 内容到备份目录，再从副本读取迁移源。
 
 ```sh
 npx wrangler d1 time-travel info USERS_DB --config wrangler.jsonc
 npx wrangler d1 time-travel info SUBSCRIPTIONS_DB --config wrangler.jsonc
-npx wrangler d1 time-travel info ACTIVITY_DB --config wrangler.jsonc
 ```
 
-现有 Worker 的 USERS_DB 结构升级需在部署依赖新结构的 Worker 之前执行对应用户库 SQL 迁移。确认远端 schema 版本和三个库的 bookmark 后，仅执行尚未应用的对应迁移，再核对版本及外键。v43 环境从 0034 开始；v44 环境只执行 0035。
+现有 Worker 的 USERS_DB 结构升级需在部署依赖新结构的 Worker 之前执行对应用户库 SQL 迁移。确认远端 schema 版本和两个库的 bookmark 后，仅执行尚未应用的对应迁移，再核对版本及外键。v43 环境从 0034 开始；v44 环境从 0035 开始，v45 从 0036 开始，v46 仅执行 0037，清理已停用的行为和信号限流记录。
 
 ```sh
 npx wrangler d1 execute USERS_DB --remote --file migrations/users/0033_app_update_resource_modes.sql --config wrangler.jsonc --yes
 npx wrangler d1 execute USERS_DB --remote --file migrations/users/0034_app_update_release_state.sql --config wrangler.jsonc --yes
 npx wrangler d1 execute USERS_DB --remote --file migrations/users/0035_app_update_resource_source.sql --config wrangler.jsonc --yes
+npx wrangler d1 execute USERS_DB --remote --file migrations/users/0036_relations.sql --config wrangler.jsonc --yes
+npx wrangler d1 execute USERS_DB --remote --file migrations/users/0037_remove_activity_limits.sql --config wrangler.jsonc --yes
 npx wrangler d1 execute USERS_DB --remote --command "SELECT version FROM app_schema_mb WHERE component = 'users'" --config wrangler.jsonc --json
 npx wrangler d1 execute USERS_DB --remote --command "PRAGMA foreign_key_check" --config wrangler.jsonc --json
 ```
@@ -128,15 +120,14 @@ npm run db:migrate -- --cloudflare wrangler.jsonc --legacy-kv-id '<旧 CONFIG �
 npm run db:migrate -- --cloudflare wrangler.jsonc --legacy-kv-id '<旧 CONFIG 命名空间 ID>' --backup-dir /secure/lychee-worker-backup --verify
 ```
 
-全新环境可通过下面三个命令初始化已绑定的空数据库，已有部署使用上面的迁移步骤。Wrangler 会自动为订阅与行为库记录各自 SQL 文件名。
+全新环境可通过下面两个命令初始化已绑定的空数据库，已有部署使用上面的迁移步骤。Wrangler 会自动为订阅库记录 SQL 文件名。
 
 ```sh
 npx wrangler d1 execute USERS_DB --remote --file schema.sql --config wrangler.jsonc
 npx wrangler d1 migrations apply SUBSCRIPTIONS_DB --remote --config wrangler.jsonc
-npx wrangler d1 migrations apply ACTIVITY_DB --remote --config wrangler.jsonc
 ```
 
-备份核对及发布授权完成后，运行 `npm test`、`npm run build:tiered`，再使用已填入真实 ID 的配置执行 `npx wrangler deploy --config wrangler.jsonc`。验证 `/health` 的用户库版本与三个绑定，抽查注册策略、真实 APP 更新信息、订阅下载及日志详情，再恢复线上流量和定时任务。
+备份核对及发布授权完成后，运行 `npm test`、`npm run build:tiered`，再使用已填入真实 ID 的配置执行 `npx wrangler deploy --config wrangler.jsonc`。验证 `/health` 的用户库版本与两个绑定，抽查注册策略、真实 APP 更新信息、订阅下载及 IP 关联，再恢复线上流量和定时任务。
 
 回滚时继续隔离流量。用维护窗口开始时记录的 bookmark 恢复已修改的 D1 数据库，再部署原 Worker 配置及原版本，连接旧 KV。保留 SQL 导出副本，用于超出 Time Travel 保留期时恢复。回滚会覆盖恢复点之后的写入，恢复流量后的回滚应先导出并确认新增数据的处理方式。[Cloudflare D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)
 
@@ -203,7 +194,7 @@ Worker CDN 代理只向上游转发下载所需的 Range 和 If-Range，并逐�
 
 ## Linux
 
-在维护窗口停止 `vpn-backend.service`。迁移脚本运行于源码仓库的 `backend/`，通过 `--linux-data` 指向实际的 `LINUX_DATA_DIR`。工具用 SQLite 备份 API 处理 WAL 中的数据，并在三库中使用同一组结构和迁移。
+在维护窗口停止 `vpn-backend.service`。迁移脚本运行于源码仓库的 `backend/`，通过 `--linux-data` 指向实际的 `LINUX_DATA_DIR`。工具用 SQLite 备份 API 处理 WAL 中的数据，并在两库中使用同一组结构和迁移。
 
 如果服务显式设置了 `LINUX_MIGRATIONS_DIR`，升级后将它指向包含 `subscriptions/` 和 `logs/` 的迁移根目录。默认使用发布包中的 `migrations/`。
 
@@ -216,6 +207,6 @@ npm run db:migrate -- --linux-data /var/lib/vpn-backend --backup-dir /secure/lyc
 npm run db:migrate -- --linux-data /var/lib/vpn-backend --backup-dir /secure/lychee-linux-backup --verify
 ```
 
-通过核验后安装完整的 `dist/linux/`，让服务账户读写 `users.sqlite`、`subscriptions.sqlite`、`logs.sqlite` 及其 WAL，并启动服务。新装可从空数据目录直接启动。已有部署回滚时，停止服务，另存切换后的数据库及 WAL，恢复备份中的 SQLite 文件及旧服务构建，保留原 `config.sqlite` 后重新启动旧版本。恢复后的文件需要原服务账户权限。
+通过核验后安装完整的 `dist/linux/`，让服务账户读写 `users.sqlite`、`subscriptions.sqlite` 及其 WAL，并启动服务。新装可从空数据目录直接启动。已有部署回滚时，停止服务，另存切换后的数据库及 WAL，恢复备份中的 SQLite 文件及旧服务构建，保留原 `config.sqlite` 后重新启动旧版本。恢复后的文件需要原服务账户权限。
 
-旧 KV、数据库快照及旧日志备份需要留到验收及回滚窗口结束。行为库中的旧日志表仅在迁移工具核对备份后移除。由维护者独立确认何时清理旧命名空间、`config.sqlite`、用户库旧日志表、订阅迁移归档及旧导入标记。
+旧 KV、数据库快照及旧日志备份需要留到验收及回滚窗口结束。由维护者独立确认何时清理旧命名空间、`config.sqlite`、用户库旧日志表、订阅迁移归档及旧导入标记。

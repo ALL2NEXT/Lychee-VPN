@@ -32,9 +32,6 @@
       "fallthrough": false
     }
   ],
-  "kv_namespaces": [
-    { "binding": "SUBSCRIPTIONS_KV", "id": "e69b37d6a3ac4e2292bd816b30e96945" }
-  ],
   "d1_databases": [
     {
       "binding": "USERS_DB",
@@ -46,12 +43,6 @@
       "database_name": "lychee-backend-subscriptions",
       "database_id": "1be402a0-9d3c-4894-b65f-4dd9569ab220",
       "migrations_dir": "migrations/subscriptions"
-    },
-    {
-      "binding": "ACTIVITY_DB",
-      "database_name": "lychee-backend-logs",
-      "database_id": "c6b0cc71-0326-4fe4-ae73-d3d6778cc7f9",
-      "migrations_dir": "migrations/activity"
     }
   ],
   "observability": {

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { initializeUserSchemaDatabase } from "../../server/infrastructure/storage/user-schema.ts";
 
-export const workerDatabases = ["USERS_DB", "SUBSCRIPTIONS_DB", "ACTIVITY_DB"];
+export const workerDatabases = ["USERS_DB", "SUBSCRIPTIONS_DB"];
 
 export function migrationFiles(component) {
   const path = fileURLToPath(new URL(`../../migrations/${component}/`, import.meta.url));
@@ -26,14 +26,12 @@ export async function applyD1Migration(db, file) {
 }
 
 export async function initializeWorkerDatabases(mf, { users = true, subscriptions = true } = {}) {
-  const [USERS_DB, SUBSCRIPTIONS_DB, ACTIVITY_DB] = await Promise.all(workerDatabases.map((name) => mf.getD1Database(name)));
+  const [USERS_DB, SUBSCRIPTIONS_DB] = await Promise.all(workerDatabases.map((name) => mf.getD1Database(name)));
   await Promise.all([
     users && initializeUserSchemaDatabase(USERS_DB),
-    ...[[SUBSCRIPTIONS_DB, "subscriptions", subscriptions], [ACTIVITY_DB, "activity", true]].map(
-      async ([db, component, enabled]) => {
-        if (enabled) for (const file of migrationFiles(component)) await applyD1Migration(db, file);
-      },
-    ),
+    subscriptions && (async () => {
+      for (const file of migrationFiles("subscriptions")) await applyD1Migration(SUBSCRIPTIONS_DB, file);
+    })(),
   ]);
-  return { USERS_DB, SUBSCRIPTIONS_DB, ACTIVITY_DB };
+  return { USERS_DB, SUBSCRIPTIONS_DB };
 }

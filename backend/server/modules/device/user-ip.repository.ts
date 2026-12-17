@@ -1,10 +1,10 @@
-import { beijingTimestamp } from "../../../shared/time.ts";
-import type { Env } from "../../../infrastructure/runtime/env.ts";
-import type { RequestUserIdentity } from "../../../shared/observability.ts";
-import { normalizeStoredUid } from "../../../shared/identifiers.ts";
-import { normalizeDeviceId } from "../../device/index.ts";
-import { normalizeClientIp } from "../../../infrastructure/http/client-ip.ts";
-import { usersDb } from "../../../infrastructure/storage/user-schema.ts";
+import { beijingTimestamp } from "../../shared/time.ts";
+import type { Env } from "../../infrastructure/runtime/env.ts";
+import type { RequestUserIdentity } from "../../shared/observability.ts";
+import { normalizeStoredUid } from "../../shared/identifiers.ts";
+import { normalizeDeviceId } from "./device.domain.ts";
+import { normalizeClientIp } from "../../infrastructure/http/client-ip.ts";
+import { usersDb } from "../../infrastructure/storage/user-schema.ts";
 
 interface UserIpRelationRow {
   parent_key: string;
@@ -29,10 +29,10 @@ interface UserIpRelationRow {
   login_count: number;
 }
 
-export async function writeUserIpLink(
+export async function recordUserIpRelation(
   env: Env,
   identity: RequestUserIdentity | null,
-  request: { ip: string; occurredAt: string; path: string; status: number },
+  request: { ip: string; occurredAt: string; isSubscription: boolean; status: number },
 ) {
   // Successful requests with an authenticated account and its currently bound device only.
   if (!env.USERS_DB || !identity || request.status < 200 || request.status >= 300) return;
@@ -59,7 +59,7 @@ export async function writeUserIpLink(
         first_seen_at=MIN(first_seen_at,excluded.first_seen_at),last_seen_at=MAX(last_seen_at,excluded.last_seen_at),
         request_count=request_count+1,login_count=login_count+excluded.login_count,
         subscription_count=subscription_count+excluded.subscription_count`)
-        .bind(time,time,Number(identity.source === "login"),Number(request.path.startsWith("/api/subscription/")),
+        .bind(time,time,Number(identity.source === "login"),Number(request.isSubscription),
           deviceId,ip,identity.userId,uid,identity.sessionId ?? null,identity.sessionId ?? null),
     ]);
   } catch {
@@ -67,7 +67,7 @@ export async function writeUserIpLink(
   }
 }
 
-export async function readUserIpLinks(
+export async function readUserIpRelations(
   env: Env,
   filters: {
     ip?: string;
@@ -257,4 +257,14 @@ export async function readUserIpLinks(
     relations,
     generatedAt: beijingTimestamp(),
   };
+}
+
+export async function pruneUserIpRelations(env: Env, now = Date.now()) {
+  if (!env.USERS_DB) return;
+  const db = usersDb(env);
+  const day = 86_400_000;
+  await db.batch([
+    db.prepare("DELETE FROM account_device_ip_relations_mb WHERE last_seen_at < ?").bind(now - 365 * day),
+    db.prepare("DELETE FROM ip_addresses_mb WHERE NOT EXISTS (SELECT 1 FROM account_device_ip_relations_mb WHERE ip_id=ip_addresses_mb.id)"),
+  ]);
 }

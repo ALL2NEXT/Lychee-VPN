@@ -72,7 +72,7 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
     bindings: { ADMIN_PATH: "local-admin", ADMIN_TOKEN: "sample-admin-key" },
   }));
   t.after(() => worker.dispose());
-  const { ACTIVITY_DB: logsDb } = await initializeWorkerDatabases(worker);
+  await initializeWorkerDatabases(worker);
   const db = await worker.getD1Database("USERS_DB");
   const call = dispatcher((...args) => worker.dispatchFetch(...args));
   const api = accountApi(call);
@@ -262,44 +262,12 @@ test("D1 Worker issues, rotates, revokes and scopes user sessions by account and
     assert.equal(await db.prepare("SELECT uid FROM users_mb WHERE uid = ?").bind(alice.uid).first("uid"), alice.uid);
   });
 
-  await t.test("activity excludes credentials in login, authorization, URL, and refresh data", async () => {
-    const signedIn = (await api.login()).session;
-    const rotated = (await api.refresh(signedIn)).session;
-    await call("/api/account/sync?accessToken=fixture-query-secret", { method: "POST", access: rotated.accessToken,
-      body: { appVersion: "4.0.0", extra: { password: "nested-fixture-secret" } } });
-    await call("/api/account/sync", { method: "POST", access: rotated.accessToken,
-      body: { appVersion: "4.0.0", extra: { password: "nested-fixture-secret" } } });
-    let captured = "";
-    for (let i = 0; i < 100; i++) {
-      const parts = (await logsDb.prepare("SELECT * FROM activity_events_mb").all()).results;
-      captured = JSON.stringify(parts);
-      if (captured.includes("/api/account/refresh")) break;
-      await setTimeout(20);
-    }
-    assert.ok(!captured.includes(password));
-    assert.ok(captured.includes("/api/account/refresh"));
-    for (const fixture of [signedIn.accessToken, signedIn.refreshToken, rotated.accessToken, rotated.refreshToken,
-      "nested-fixture-secret", "fixture-query-secret"]) assert.ok(!captured.includes(fixture), fixture);
-    assert.doesNotMatch(captured, /\["authorization",\s*"Bearer /i);
-  });
-
-  await t.test("password change audits only the result and revokes every session", async () => {
-    const email = "password-change@example.test";
-    const credentials = {email,password,deviceId:hash("password-device")};
-    const current = (await api.register(credentials)).session;
-    const next = password + "-next";
-    const changed = await call("/api/account/password",{method:"POST",access:current.accessToken,
-      body:{password,newPassword:next}});
-    assert.equal(changed.status,200);
-    await expectError(api.sync(current),401,"session_revoked");
-    assert.equal((await api.login({...credentials,password:next})).status,200);
-    assert.ok(!JSON.stringify((await logsDb.prepare("SELECT * FROM activity_events_mb").all()).results).includes(next));
-  });
-
   await t.test("scheduled cleanup cascades expired sessions and preserves rotated hashes for live sessions", async () => {
     await db.prepare("INSERT INTO api_rate_limits_mb VALUES ('old', 1, 1, 2)").run();
+    const active = await api.register({ email: "cleanup@example.test", password, deviceId: "e".repeat(64) });
+    assert.ok((await api.refresh(active.session)).session);
     const live = await db.prepare(`SELECT COUNT(*) AS n FROM user_session_refresh_history_mb h
-      JOIN user_sessions_mb s ON s.id = h.session_id WHERE s.revoked_at IS NULL`).first("n");
+      JOIN user_sessions_mb s ON s.id = h.session_id WHERE s.revoked_at IS NULL AND s.absolute_expires_at > ? AND s.refresh_expires_at > ?`).bind(Date.now(), Date.now()).first("n");
     assert.equal(live, 1);
     await pruneSessionData({ USERS_DB: db });
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM user_sessions_mb WHERE absolute_expires_at <= ?")

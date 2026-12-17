@@ -10,7 +10,7 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { initializeWorkerDatabases, workerDatabases } from "./support/storage.mjs";
 import { normalizeClientIp } from "../server/infrastructure/http/client-ip.ts";
 import { initializeUserSchemaDatabase } from "../server/infrastructure/storage/user-schema.ts";
-import { writeUserIpLink } from "../server/modules/security/repository/user-ip.repository.ts";
+import { recordUserIpRelation, pruneUserIpRelations } from "../server/modules/device/user-ip.repository.ts";
 import { USER_SCHEMA_VERSION } from "../server/infrastructure/storage/user-schema.ts";
 
 test("IP 规范化合并 IPv6 别名，并拒绝无效地址和转发链", () => {
@@ -39,7 +39,7 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     bindings: { ADMIN_PATH: "local-admin", ADMIN_TOKEN: "local-test-token" },
   }));
   t.after(() => mf.dispose());
-  const { ACTIVITY_DB: logsDb } = await initializeWorkerDatabases(mf);
+  await initializeWorkerDatabases(mf);
   const db = await mf.getD1Database("USERS_DB");
   const ip1 = "192.0.2.65";
   const ip2 = "198.51.100.2";
@@ -206,9 +206,6 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     await call("/api/subscription/11", { accessToken: tokenA });
     await call("/api/client", { ip: ip2, accessToken: tokenA });
     await eventually(async () => Number((await row(uidA, deviceA, ip1))?.request_count) === 3 && Boolean(await row(uidA, deviceA, ip2)) && Boolean(await row(uidB, deviceB, ip1)));
-    await eventually(async () => (await logsDb.prepare(
-      "SELECT COUNT(*) AS total FROM activity_events_mb WHERE uid IN (?, ?)",
-    ).bind(uidA, uidB).first()).total === 5);
     await call("/local-admin/api/ip-relations", { status: 401 });
     const byIp = await links("?ip=" + ip1);
     assert.equal(byIp.total, 1);
@@ -238,9 +235,6 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     await call("/local-admin/api/ip-relations?ip=invalid", { admin: true, status: 400 });
     await call("/local-admin/api/ip-relations?uid=invalid", { admin: true, status: 400 });
     await call("/local-admin/api/ip-relations?deviceId=invalid", { admin: true, status: 400 });
-    const audit = await call("/local-admin/api/activity?uid="+uidA, {admin:true});
-    assert.equal(audit.results.length,4);
-    assert.ok(audit.results.every(log => log.uid===uidA && log.device===deviceA));
 
     const userPage = await call(`/local-admin/api/users?limit=1&q=${encodeURIComponent(uidA)}&status=active&identityType=human`, { admin: true });
     assert.equal(userPage.totalCount, 1);
@@ -280,12 +274,10 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     await call("/api/client?deviceId=" + deviceB + "&uid=" + uidB, { ip: spoofIp, accessToken: tokenA });
     await eventually(async () => Boolean(await row(uidA, deviceA, spoofIp)));
     assert.equal(await row(uidB, deviceB, spoofIp), null);
-    const historical = await call("/local-admin/api/activity?uid="+uidB, {admin:true});
-    assert.ok(historical.results.some(log => log.device === deviceB && log.uid === uidB));
 
   });
 
-  await t.test("审计清理独立于三元关系，无效 IP 不使用 XFF", async () => {
+  await t.test("失败请求和无效 IP 不影响三元关系", async () => {
 
     const independentIp = "203.0.113.5";
     await call("/api/client", { ip: independentIp, accessToken: tokenA });
@@ -296,14 +288,12 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     assert.equal((await links("?ip=" + independentIp)).relations[0].requestCount, 2);
     const user = await db.prepare("SELECT id FROM users_mb WHERE uid = ?").bind(uidA).first();
     const noLogsIp = "203.0.113.8";
-    await writeUserIpLink(
+    await recordUserIpRelation(
       { USERS_DB: db },
       { userId: user.id, uid: uidA, deviceId: deviceA, source: "session" },
-      { ip: noLogsIp, path: "/api/client", status: 200, occurredAt: "2026-10-11T12:00:00+08:00" },
+      { ip: noLogsIp, isSubscription: false, status: 200, occurredAt: "2026-10-11T12:00:00+08:00" },
     );
     assert.equal((await row(uidA, deviceA, noLogsIp)).request_count, 1);
-    assert.equal((await logsDb.prepare("SELECT COUNT(*) AS total FROM activity_events_mb WHERE ip = ?").bind(noLogsIp).first()).total, 0);
-    await logsDb.prepare("DELETE FROM activity_events_mb WHERE ip = ?").bind(independentIp).run();
     assert.equal(Number((await row(uidA, deviceA, independentIp)).request_count), 2);
     const before = (await links()).total;
     for (const ip of ["invalid", ""]) {
@@ -311,11 +301,11 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     }
     assert.equal((await links()).total, before);
     assert.equal((await links("?ip=203.0.113.99")).total, 0);
-    await writeUserIpLink({ USERS_DB: db }, { userId: user.id, uid: uidA, deviceId: "c".repeat(64), source: "session" }, {
-      ip: "203.0.113.98", path: "/api/client", status: 200, occurredAt: "2026-10-01T12:00:00+08:00",
+    await recordUserIpRelation({ USERS_DB: db }, { userId: user.id, uid: uidA, deviceId: "c".repeat(64), source: "session" }, {
+      ip: "203.0.113.98", isSubscription: false, status: 200, occurredAt: "2026-10-01T12:00:00+08:00",
     });
-    await writeUserIpLink({ USERS_DB: db }, { userId: user.id, uid: uidB, deviceId: deviceA, source: "session" }, {
-      ip: "203.0.113.97", path: "/api/client", status: 200, occurredAt: "2026-10-01T12:00:00+08:00",
+    await recordUserIpRelation({ USERS_DB: db }, { userId: user.id, uid: uidB, deviceId: deviceA, source: "session" }, {
+      ip: "203.0.113.97", isSubscription: false, status: 200, occurredAt: "2026-10-01T12:00:00+08:00",
     });
     assert.equal((await links("?ip=203.0.113.98")).total, 0);
     assert.equal((await links("?ip=203.0.113.97")).total, 0);
@@ -328,9 +318,6 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     await eventually(async () => Number((await row(uidA, deviceA, ip))?.request_count) === 2);
     await Promise.all(Array.from({ length: 12 }, () => call("/api/client", { ip, accessToken: tokenA })));
     await eventually(async () => Number((await row(uidA, deviceA, ip))?.request_count) === 14);
-    await eventually(async () => (await logsDb.prepare(
-      "SELECT COUNT(*) AS total FROM activity_events_mb WHERE uid = ? AND ip = ?",
-    ).bind(uidA, ip).first()).total === 14);
     const data = await links("?ip=2001:0DB8:0:0:0:0:0:1");
     assert.equal(data.total, 1);
     assert.equal(data.relations[0].ip, ip);
@@ -341,8 +328,8 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     const user = await db.prepare("SELECT id FROM users_mb WHERE uid = ?").bind(uidA).first();
     const identity = { userId: user.id, uid: uidA, deviceId: deviceA, source: "session" };
     const ip = "203.0.113.6";
-    await writeUserIpLink({ USERS_DB: db }, identity, { ip, path: "/api/client", status: 200, occurredAt: "2026-10-01T12:00:00+08:00" });
-    await writeUserIpLink({ USERS_DB: db }, identity, { ip, path: "/api/subscription/11", status: 200, occurredAt: "2026-10-01T11:00:00+08:00" });
+    await recordUserIpRelation({ USERS_DB: db }, identity, { ip, isSubscription: false, status: 200, occurredAt: "2026-10-01T12:00:00+08:00" });
+    await recordUserIpRelation({ USERS_DB: db }, identity, { ip, isSubscription: true, status: 200, occurredAt: "2026-10-01T11:00:00+08:00" });
     const relation = await row(uidA, deviceA, ip);
     assert.equal(relation.first_seen_at, "2026-10-01T03:00:00.000Z");
     assert.equal(relation.last_seen_at, "2026-10-01T04:00:00.000Z");
@@ -350,6 +337,23 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     assert.equal(relation.subscription_count, 1);
   });
 
+  await t.test("定时清理过期三元关系及无引用 IP", async () => {
+    const user = await db.prepare("SELECT id FROM users_mb WHERE uid = ?").bind(uidA).first();
+    const identity = { userId: user.id, uid: uidA, deviceId: deviceA, source: "session" };
+    await recordUserIpRelation({ USERS_DB: db }, identity, {
+      ip: "203.0.113.200", isSubscription: false, status: 200, occurredAt: "2025-01-01T00:00:00Z",
+    });
+    await recordUserIpRelation({ USERS_DB: db }, identity, {
+      ip: "203.0.113.201", isSubscription: false, status: 200, occurredAt: "2026-11-01T00:00:00Z",
+    });
+    await db.prepare(`INSERT INTO ip_addresses_mb(ip, ip_type, first_seen_at, last_seen_at)
+      VALUES ('203.0.113.202', 4, 1, 1)`).run();
+    await pruneUserIpRelations({ USERS_DB: db }, Date.parse("2026-12-01T00:00:00Z"));
+    assert.equal(await row(uidA, deviceA, "203.0.113.200"), null);
+    assert.ok(await row(uidA, deviceA, "203.0.113.201"));
+    assert.equal(await db.prepare("SELECT id FROM ip_addresses_mb WHERE ip = '203.0.113.200'").first(), null);
+    assert.equal(await db.prepare("SELECT id FROM ip_addresses_mb WHERE ip = '203.0.113.202'").first(), null);
+  });
   await t.test("单删和批量删除用户时级联清理账号 IP 统计与绑定", async () => {
     const device = await db.prepare("SELECT id FROM user_devices_mb WHERE device_id = ?").bind(deviceB).first();
     const user = await db.prepare("SELECT id FROM users_mb WHERE uid = ?").bind(uidA).first();
@@ -393,14 +397,15 @@ test("IP 与用户关联按成功请求采集，可双向查询并保留历史",
     assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM device_history WHERE user_uid = ?").bind(batchUid).first()).total, 0);
   });
 
-  await t.test("关联存储异常只记录采集故障，不传播到业务请求", async (t) => {
+  await t.test("关联存储异常不会传播到业务请求", async (t) => {
     const errors = [];
     t.mock.method(console, "error", message => errors.push(JSON.parse(message)));
-    await assert.doesNotReject(writeUserIpLink(
+    await assert.doesNotReject(recordUserIpRelation(
       { USERS_DB: { prepare() { throw new Error("database unavailable"); } } },
       { userId: 1, uid: uidA, deviceId: deviceA, source: "session" },
-      { ip: ip1, path: "/api/client", status: 200, occurredAt: "2026-10-11T12:00:00+08:00" },
+      { ip: ip1, isSubscription: false, status: 200, occurredAt: "2026-10-11T12:00:00+08:00" },
     ));
     assert.deepEqual(errors, [{ message: "user_ip_link_write_failed" }]);
   });
+
 });

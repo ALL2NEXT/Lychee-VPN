@@ -6,7 +6,6 @@ import type { ManagedApkStorage } from "../storage/managed-apk.ts";
 export interface Env {
   USERS_DB?: Database;
   SUBSCRIPTIONS_DB?: Database;
-  ACTIVITY_DB?: Database;
   ADMIN_PATH?: string;
   ADMIN_TOKEN?: string;
   SERVICE_NAME?: string;
@@ -31,7 +30,6 @@ export interface Env {
   /** Base64 PKCS#8 RSA private key; provision as a secret, never in the APK. */
   CLIENT_TRANSPORT_PRIVATE_KEY?: string;
   requestIp?: string;
-  securitySignal?: (code: string, findings?: number[]) => void;
   __requestUserSink?: (identity: RequestUserIdentity) => void;
 }
 

@@ -7,9 +7,9 @@
 | 模块 | 所有权 | 公开入口 |
 | --- | --- | --- |
 | `account` | 账号身份、密码验证、资料、设备同步和管理读模型 | `routes.ts` 提供登录、同步、删除、资料和用户管理。`index.ts` 提供账号投影、密码和注册所用的默认值。`policy.ts` 提供 `normalizeAccountType` |
-| `device` | 设备身份和资料、当前绑定、历史关联、设备读模型 | `routes.ts` 提供设备及关联列表。`index.ts` 提供 `readDeviceStatus`、`bindLoginDevice`、`syncUserDevice` 以及设备字段归一化 |
+| `device` | 设备身份和资料、当前绑定、历史关联、用户 IP 关联、设备读模型 | `routes.ts` 提供设备及关联列表。`index.ts` 提供 `readDeviceStatus`、`bindLoginDevice`、`syncUserDevice`、`recordUserIpRelation`、`pruneUserIpRelations` 以及设备字段归一化 |
 | `session` | Opaque Token、会话、刷新与重放检测、认证端点限流 | `index.ts` 提供发证准备、Access Token 验证、清理、限流及 `AuthContext`。`routes.ts` 提供刷新和退出 |
-| `security` | 官方源环境检测记录、订阅安全策略、人工审核、设备级异常聚合与封禁、用户 IP 关联 | `routes.ts` 提供策略管理、设备异常分页与复核、设备封禁、安全账号和历史 IP 关联。`index.ts` 提供官方源安全评估、策略读写、检测结果解析和 `writeUserIpLink` |
+| `security` | 官方源环境检测记录、订阅安全策略、人工审核、设备级异常聚合与封禁 | `routes.ts` 提供策略管理、设备异常分页与复核、设备封禁、安全账号。`index.ts` 提供官方源安全评估、策略读写、检测结果解析 |
 | `registration` | 注册、注册码发放及核销 | `routes.ts` 提供 `handleRegistration` 和 `handleAdminRegistrationCodes` |
 | `membership` | VIP 兑换、权益有效期、卡密管理 | `routes.ts` 提供 `handleMembershipActivation` 和 `handleAdminVipCodes` |
 | `subscription` | 分组、来源、访问权限、格式转换、正文快照、刷新租约及版本 | `routes.ts` 提供下载、流量查询和刷新。`index.ts` 提供客户端目录、后台目录读写及分组归一化 |
@@ -17,13 +17,12 @@
 | `configuration` | 应用展示、APP 更新、托管 APK 生命周期、注册策略和代理应用包名单 | `index.ts` 提供设置读写和注册策略。`routes.ts` 提供代理应用包名单、受管理员认证的 CDN 代理授权同步和托管 APK 管理路由。`apk-storage/` 负责上传、对象清单、按需校验及显式发布。`policy.ts` 提供设置归一化 |
 | `notification` | 公告创建、更新、可见性和已读 | `routes.ts` 提供 `handleAdminNotifications` 和 `handleClientNotifications` |
 | `analytics` | 用户增长、活跃、流量与设备画像聚合 | `routes.ts` 提供 `handleAdminAnalytics` |
-| `activity` | 结构化行为记录、异常聚合、规则和保留周期 | `routes.ts` 提供管理入口，`index.ts` 对接观测中间件与清理任务 |
 
 `middleware/authenticate.ts` 从 Session 得到用户和设备，并将可信 `AuthContext` 交给路由。登录和注册将 Session 插入附加到设备绑定批处理。注册、卡密和安全复核等操作在发起业务流程的模块仓储中执行跨表批处理。跨表统计使用所属模块内的查询和投影类型。
 
 设备无账户归属。历史关联从三元关系去重，当前登录从会话查询。没有可信 IP 时跳过关系写入，保留会话。
 
-`security` 负责设备环境审核、安全策略、设备封禁和 IP 关系。环境汇总不保存触发账户，`activity` 使用验证过的身份快照记录具体事件。
+`security` 负责设备环境审核、安全策略、设备封禁和 IP 关系。环境汇总不保存触发账户。
 
 ## 源码依赖图
 
@@ -65,8 +64,6 @@ flowchart LR
   subscription --> session
   subscription --> account
   subscription --> security
-  activity --> session
-  activity --> security
   security --> session
   security --> device
   account --> device
@@ -87,7 +84,6 @@ flowchart LR
 | `registration`、`membership` | 注册模式、注册码、VIP 卡密。应用把片段组装到同一面板 |
 | `subscription`、`configuration` | 分组与订阅编辑、应用信息和更新设置 |
 | `notification` | 公告管理 |
-| `activity` | 行为记录、异常事件和安全规则 |
 
 业务模块对应用层暴露命名的 `index.client.js` 动作。`app/` 持有导航、自动刷新、跨模块草稿和初始化。`layout/` 持有文档外壳。`core/network/` 统一管理 API 路径、鉴权请求头和响应解析。`core/session/` 持有管理员令牌。`shared/` 放置共用 DOM 工具、状态提示和样式。
 

@@ -129,7 +129,6 @@ export async function refreshSession(env: Env, token: unknown) {
 async function detectRefreshReplay(db: Database, hash: string, env: Env) {
   const id = await findRefreshHistory(db, hash);
   if (!id) return { error: "invalid_refresh_token" } as const;
-  env.securitySignal?.("replay");
   await revoke(db, id, new Date().toISOString(), "refresh_token_replay");
   return { error: "session_revoked" } as const;
 }

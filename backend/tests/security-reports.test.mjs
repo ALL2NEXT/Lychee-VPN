@@ -193,8 +193,6 @@ test("security reports aggregate all device findings with manual device review",
   assert.equal(filtered.totalCount, 1);
   const device = filtered.devices[0];
   assert.equal(device.deviceId, deviceA);
-  const incidents = await call("/local-admin/api/incidents?kind=environment&device="+deviceA,{admin:true});
-  assert.deepEqual(new Set(incidents.results.map(event=>event.uid)),new Set([aliceUid,bobUid]));
   assert.deepEqual(new Set(device.accounts.map(account => account.uid)), new Set([aliceUid, bobUid]));
   assert.equal(device.totalReportCount, 6);
   assert.equal(device.findings.length, 4);

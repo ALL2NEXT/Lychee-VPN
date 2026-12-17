@@ -1,4 +1,3 @@
-import activityStyles from "../modules/activity/activity.css";
 import layoutStyles from "../shared/styles/layout.css";
 import chartStyles from "../modules/dashboard/charts.css";
 import formStyles from "../shared/styles/forms.css";
@@ -35,5 +34,4 @@ export const adminStyles = [
   notificationStyles,
   themeStyles,
   appUpdateStyles,
-  activityStyles,
 ].join("");

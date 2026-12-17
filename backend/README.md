@@ -36,13 +36,13 @@ Worker 固定从上游获取 Android 代理应用包名列表，业务正文为 
 
 ## Cloudflare 绑定
 
-Worker 绑定 `USERS_DB`、`SUBSCRIPTIONS_DB` 和 `ACTIVITY_DB`。两份 Wrangler 配置沿用同一个 Worker 和用户库。部署时填写实际订阅库和行为库的数据库 ID。管理入口、访问令牌和传输密钥由 `ADMIN_PATH`、`ADMIN_TOKEN`、`CLIENT_TRANSPORT_PRIVATE_KEY` Worker Secrets 提供。
+Worker 绑定 `USERS_DB` 和 `SUBSCRIPTIONS_DB`。两份 Wrangler 配置沿用同一个 Worker 和用户库。部署时填写实际订阅库的数据库 ID。管理入口、访问令牌和传输密钥由 `ADMIN_PATH`、`ADMIN_TOKEN`、`CLIENT_TRANSPORT_PRIVATE_KEY` Worker Secrets 提供。
 
 管理页面位于 `https://<WORKER_HOST>/<ADMIN_PATH>`，管理 API 通过 `Authorization: Bearer <ADMIN_TOKEN>` 鉴权。[Cloudflare 创建绑定、迁移和部署步骤](docs/storage.md#cloudflare-worker)
 
 ## 数据库初始化
 
-Worker 的 `/health` 检查用户库版本与绑定。空用户库通过 `schema.sql` 初始化，当前版本为 v46。Linux 在启动时应用用户、订阅和行为库迁移。已有安装先在维护窗口运行独立迁移工具并验证备份。[数据库表结构、旧数据迁移和回滚](docs/storage.md)
+Worker 的 `/health` 检查用户库版本与绑定。空用户库通过 `schema.sql` 初始化，当前版本为 v47。Linux 在启动时应用用户库和订阅库迁移。已有安装先在维护窗口运行独立迁移工具并验证备份。[数据库表结构、旧数据迁移和回滚](docs/storage.md)
 
 ## APK 下载配置
 
@@ -60,7 +60,7 @@ Worker 部署用 `DOWNLOAD_PROXY_PUBLIC_BASE_URL` 指向当前现有 Worker 公�
 
 用户总表通过 `account_device_ip_relations_mb` 的内部主键查询历史关系。当前设备额度由有效会话决定。
 
-账户删除级联清理会话、三元关系和流量。行为记录与安全事件独立保留。查看 [行为安全及升级说明](docs/activity.md)。
+账户删除级联清理会话、三元关系和流量。
 
 管理 API 支持按 UID、设备 ID 或 IP 分组，并返回三元记录数、去重账户/设备/IP 数、请求/订阅/登录总次数。支持 `deviceId` 精确筛选及稳定分页：
 
@@ -97,22 +97,21 @@ npm run linux:build
 
 `npm test` 验证架构边界、严格类型、主 Worker dry-run 和本地 Worker 与 SQLite 集成。两种 Worker 构建均为 dry-run。Wrangler 将类型生成到 `.wrangler/worker-configuration.d.ts`。Worker 与 Linux 构建共用 `scripts/build-admin-ui.mjs`，将管理页面及浏览器模块打包进服务。
 
-使用空目录启动本地 Worker 时，先将三个 schema 初始化到同一个持久化目录：
+使用空目录启动本地 Worker 时，先将两个 schema 初始化到同一个持久化目录：
 
 ```sh
 npx wrangler d1 execute USERS_DB --local --file schema.sql --persist-to .wrangler/dev-storage
 npx wrangler d1 migrations apply SUBSCRIPTIONS_DB --local --persist-to .wrangler/dev-storage
-npx wrangler d1 migrations apply ACTIVITY_DB --local --persist-to .wrangler/dev-storage
 npm run dev -- --persist-to .wrangler/dev-storage
 ```
 
 ## Worker 部署
 
-`wrangler.jsonc` 与 `wrangler.tiered.jsonc` 指向同一个 `lychee-backend` Worker 和三库资源。维护者按[存储部署手册](docs/storage.md#cloudflare-worker)填写订阅库和行为库 ID，完成初始化或备份迁移，并在获得发布授权后部署。GitHub Actions 验证本地 D1 迁移、两个 Worker dry-run 和 Linux 构建。
+`wrangler.jsonc` 与 `wrangler.tiered.jsonc` 指向同一个 `lychee-backend` Worker 和两库资源。维护者按[存储部署手册](docs/storage.md#cloudflare-worker)填写订阅库 ID，完成初始化或备份迁移，并在获得发布授权后部署。GitHub Actions 验证本地 D1 迁移、两个 Worker dry-run 和 Linux 构建。
 
 ## Linux 独立部署
 
-Linux 版通过 Node.js 与 SQLite 运行共享业务代码。启动会初始化用户库并应用订阅及行为库迁移。已有环境使用维护窗口下的升级命令。[Linux 升级与回滚](docs/storage.md#linux)
+Linux 版通过 Node.js 与 SQLite 运行共享业务代码。启动会初始化用户库并应用订阅库迁移。已有环境使用维护窗口下的升级命令。[Linux 升级与回滚](docs/storage.md#linux)
 
 需要 Linux x64/ARM64 上可用的 Node.js `22.18.0` 或更新版本。Linux 构建会将服务入口和后台页面资源打包为 `dist/linux/server.mjs`：
 
@@ -122,7 +121,7 @@ npm ci
 npm run linux:build
 ```
 
-新装时把完整的 `dist/linux/` 目录复制到服务器的 `/opt/vpn-backend/dist/linux/`。该目录包含运行入口、订阅迁移和行为库迁移 SQL。
+新装时把完整的 `dist/linux/` 目录复制到服务器的 `/opt/vpn-backend/dist/linux/`。该目录包含运行入口、订阅库迁移 SQL。
 
 准备环境变量后可直接启动：
 
@@ -135,10 +134,10 @@ export LINUX_DATA_DIR='/var/lib/vpn-backend'
 npm run linux:start
 ```
 
-`ADMIN_PATH` 只允许 1 到 128 位字母、数字、下划线或连字符；未设置有效后台路径或 `ADMIN_TOKEN` 时服务会拒绝启动。SQLite 数据目录中会生成 `users.sqlite`、`subscriptions.sqlite` 和 `logs.sqlite`。默认开发数据目录为 `backend/data/linux`，正式部署建议设置为专用持久化目录并纳入备份。
+`ADMIN_PATH` 只允许 1 到 128 位字母、数字、下划线或连字符；未设置有效后台路径或 `ADMIN_TOKEN` 时服务会拒绝启动。SQLite 数据目录中会生成 `users.sqlite` 和 `subscriptions.sqlite`。默认开发数据目录为 `backend/data/linux`，正式部署建议设置为专用持久化目录并纳入备份。
 
 新装时将 `vpn-backend.service` 安装到 `/etc/systemd/system/`，创建运行用户和组 `vpn-backend`，并创建权限为 `600` 的 `/etc/vpn-backend/backend.env`。环境文件至少包含 `ADMIN_PATH`、`ADMIN_TOKEN` 和 `CLIENT_TRANSPORT_PRIVATE_KEY`。服务默认将数据存放于 `/var/lib/vpn-backend`。确认数据目录归运行用户所有后，运行 `systemctl enable --now vpn-backend.service`。[systemd 单元模板](deploy/linux/vpn-backend.service)
 
-默认监听地址是 `127.0.0.1:8788`。受信任的本机反向代理应覆盖 `CF-Connecting-IP`。对外部直连请求，Linux 使用 TCP 来源 IP。Linux 和 Worker 每日 `19:00 UTC` 清理行为记录、异常事件、过期关联和过期鉴权数据。[Nginx 模板](deploy/linux/vpn-admin.nginx.conf)
+默认监听地址是 `127.0.0.1:8788`。受信任的本机反向代理应覆盖 `CF-Connecting-IP`。对外部直连请求，Linux 使用 TCP 来源 IP。Linux 和 Worker 每日 `19:00 UTC` 清理过期关联和过期鉴权数据。[Nginx 模板](deploy/linux/vpn-admin.nginx.conf)
 
 Linux 版使用 Node.js 内置的 `node:sqlite`，该 API 在 Node.js 文档中仍标记为实验性；升级 Node.js 前应先在备份数据上验证兼容性，参见 [Node.js SQLite 文档](https://nodejs.org/api/sqlite.html)。Cloudflare Worker 的 `serverless.js`、Wrangler 配置和部署方式继续用于原有 Worker 环境。

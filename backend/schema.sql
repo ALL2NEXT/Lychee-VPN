@@ -374,7 +374,7 @@ CREATE INDEX idx_api_rate_limits_mb_expiry
     ON api_rate_limits_mb(expires_at);
 
 INSERT INTO app_schema_mb (component, version, applied_at)
-VALUES ('users', 46, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+VALUES ('users', 47, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
 
 CREATE TABLE IF NOT EXISTS app_update_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),

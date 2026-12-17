@@ -1,4 +1,4 @@
-import { inspectCurrent, verifyCurrent, retireLogs } from "./activity-cutover.mjs";
+import { inspectCurrent, verifyCurrent } from "./ip-relations-cutover.mjs";
 import { createHash } from "node:crypto";
 import { createReadStream, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
   realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -13,8 +13,9 @@ import { cloudflareStorage } from "./cloudflare.mjs";
 import { buildLegacyPlan, columns } from "./legacy-data.mjs";
 import { migrateStorageData } from "./import-data.mjs";
 
-const databaseFiles = ["users.sqlite", "subscriptions.sqlite", "logs.sqlite"];
-const snapshotFiles = [...databaseFiles, "config.sqlite", "legacy-config.json", "users.sql", "subscriptions.sql", "logs.sql"];
+const targetDatabaseFiles = ["users.sqlite", "subscriptions.sqlite"];
+const backupFiles = [...targetDatabaseFiles, "logs.sqlite"];
+const snapshotFiles = [...backupFiles, "config.sqlite", "legacy-config.json", "users.sql", "subscriptions.sql"];
 const migrations = fileURLToPath(new URL("../../migrations/", import.meta.url));
 
 async function sha256(file) {
@@ -25,7 +26,7 @@ async function sha256(file) {
 
 async function linuxBackup(data, directory) {
   const names = [];
-  for (const file of [...databaseFiles, "config.sqlite"]) {
+  for (const file of [...backupFiles, "config.sqlite"]) {
     const path = join(data, file);
     if (!existsSync(path)) continue;
     const database = new DatabaseSync(path, { readOnly: true });
@@ -92,7 +93,7 @@ function readConfigBackup(directory, manifest) {
 }
 
 function createDryRunCopies(directory, manifest, scratch) {
-  for (const name of databaseFiles) {
+  for (const name of targetDatabaseFiles) {
     if (!Object.hasOwn(manifest.files, name)) continue;
     const file = join(scratch, name);
     copyFileSync(join(directory, name), file);
@@ -114,13 +115,13 @@ function createDryRunCopies(directory, manifest, scratch) {
 function openLinuxForVerification(data) {
   const connections = [];
   try {
-    for (const file of databaseFiles) {
+    for (const file of targetDatabaseFiles) {
       const path = join(data, file);
       if (!existsSync(path)) throw new Error(`storage_database_missing:${file}`);
       connections.push(openSqliteDatabase(path));
     }
-    const [USERS_DB, SUBSCRIPTIONS_DB, ACTIVITY_DB] = connections;
-    return { USERS_DB, SUBSCRIPTIONS_DB, ACTIVITY_DB, close: () => connections.forEach((db) => db.close()) };
+    const [USERS_DB, SUBSCRIPTIONS_DB] = connections;
+    return { USERS_DB, SUBSCRIPTIONS_DB, close: () => connections.forEach((db) => db.close()) };
   } catch (error) {
     for (const db of connections) db.close();
     throw error;
@@ -145,7 +146,6 @@ async function main() {
   const identity = cloud?.identity ?? { platform: "linux", data };
   const manifest = await obtainBackup(directory, identity, cloud?.backup ?? ((path) => linuxBackup(data, path)), mode === "verify");
   const legacyUsers = openBackup(directory, manifest.files, "users.sqlite");
-  const oldLogs = openBackup(directory, manifest.files, "logs.sqlite");
   const legacySubscriptions = openBackup(directory, manifest.files, "subscriptions.sqlite");
   let target;
   let scratch;
@@ -171,18 +171,11 @@ async function main() {
     } else {
       target = mode === "verify" ? openLinuxForVerification(data) : await createLinuxStorage(data, migrations);
     }
-    if (!target.ACTIVITY_DB) throw new Error("activity_database_unavailable");
     const report = current ? await verifyCurrent(current,legacySubscriptions,target) : await migrateStorageData(legacyUsers, target, plan, manifest.digest, mode === "verify",
       (database) => console.error(JSON.stringify({ mode, verifying: database })));
-    if (!await target.ACTIVITY_DB.prepare("SELECT id FROM security_rules_mb WHERE id='frequency'").first()) {
-      throw new Error("activity_schema_missing");
-    }
-    const oldTables = await retireLogs(oldLogs,target.ACTIVITY_DB,mode !== "verify");
-    if (oldTables && mode === "verify") throw new Error("log_cutover_incomplete");
-    console.log(JSON.stringify({ ok: true, oldTables, mode, backup: directory, ...report }, null, 2));
+    console.log(JSON.stringify({ ok: true, mode, backup: directory, ...report }, null, 2));
   } finally {
     target?.close?.();
-    oldLogs?.close();
     legacySubscriptions?.close();
     legacyUsers?.close();
     if (scratch) {

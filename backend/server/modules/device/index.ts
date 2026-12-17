@@ -5,4 +5,5 @@ export {
   revokeOwnOtherDeviceSessions, revokeUserDeviceSessions, revokeUserSessions, saveDeviceLoginPolicy,
   saveUserDeviceLimit, syncUserDevice,
 } from "./device.service.ts";
+export { recordUserIpRelation, readUserIpRelations, pruneUserIpRelations } from "./user-ip.repository.ts";
 export type { AccountDeviceInfo, DeviceLoginPolicy, DeviceLoginQuota, DeviceProfile } from "./device.types.ts";

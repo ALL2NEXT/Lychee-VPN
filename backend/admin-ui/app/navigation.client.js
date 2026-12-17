@@ -4,7 +4,6 @@ import { loadAdminDevices } from "../modules/device/index.client.js";
 import { setAppUpdatePageActive } from "../modules/configuration/index.client.js";
 import { openVipCodes } from "../modules/membership/index.client.js";
 import { loadClientSecurityReports } from "../modules/security/index.client.js";
-import { loadActivity } from "../modules/activity/index.client.js";
 import { refreshCurrentAdminPanel, setAdminPanelAutoRefresh, syncAdminPanelAutoRefresh } from "./panel-refresh.client.js";
 
 const ADMIN_NAV_EXPANDED_KEY = 'admin.navigation-expanded.v1';
@@ -81,7 +80,6 @@ export function activateTab(name) {
   }
   if (name === 'login-policy') openAdminDeviceLoginPolicy();
   if (name === 'vip-codes') openVipCodes();
-  if (['activity','incidents','rules'].includes(name)) void loadActivity(name);
   if (name === 'environment-anomalies') void loadClientSecurityReports();
 }
 

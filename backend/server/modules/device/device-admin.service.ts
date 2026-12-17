@@ -3,6 +3,7 @@ import { usersDb } from "../../infrastructure/storage/user-schema.ts";
 import { beijingTimestamp } from "../../shared/time.ts";
 import { cleanText } from "../../shared/values.ts";
 import { readDeviceInventory, readDeviceRelations } from "./device-admin.repository.ts";
+import { readUserIpRelations } from "./user-ip.repository.ts";
 
 export async function listDeviceInventory(env: Env, limit: number) {
   const records = await readDeviceInventory(usersDb(env), limit);
@@ -29,4 +30,8 @@ export async function listDeviceInventory(env: Env, limit: number) {
 export async function listDeviceRelations(env: Env, limit: number) {
   const relations = await readDeviceRelations(usersDb(env), limit);
   return { ok: true, relations, generatedAt: beijingTimestamp() };
+}
+
+export async function listAccountDeviceIpRelations(env: Env, filters: Parameters<typeof readUserIpRelations>[1]) {
+  return readUserIpRelations(env, filters);
 }

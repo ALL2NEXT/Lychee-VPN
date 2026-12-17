@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
 import { applySqliteMigrations, openSqliteDatabase } from "../server/entry/linux/storage.ts";
 import { USER_SCHEMA_MIGRATIONS, USER_SCHEMA_STATEMENTS } from "../server/infrastructure/storage/user-schema.ts";
 import { readAdminAppSettingsRecord, readAppSettingsRecord } from "../server/modules/configuration/index.ts";
@@ -124,9 +125,8 @@ test("Legacy migration verifies a frozen backup, resumes after failure and prese
   }
   const USERS_DB = openSqliteDatabase(join(data, "users.sqlite"));
   const SUBSCRIPTIONS_DB = openSqliteDatabase(join(data, "subscriptions.sqlite"));
-  const ACTIVITY_DB = openSqliteDatabase(join(data, "logs.sqlite"));
-  opened.push(USERS_DB, SUBSCRIPTIONS_DB, ACTIVITY_DB);
-  const env = { USERS_DB, SUBSCRIPTIONS_DB, ACTIVITY_DB };
+  opened.push(USERS_DB, SUBSCRIPTIONS_DB);
+  const env = { USERS_DB, SUBSCRIPTIONS_DB };
   const { groups, versions } = await readSubscriptionCatalog(env, { includeContent: true });
   const [managed, remote] = groups[0].subscriptions;
   assert.equal(managed.content, localText);
@@ -144,6 +144,67 @@ test("Legacy migration verifies a frozen backup, resumes after failure and prese
   USERS_DB.database.exec("UPDATE app_settings_mb SET website_url = 'https://after-cutover.example/'");
   assert.equal(run("--apply").status, 1);
   assert.equal((await readAppSettingsRecord(env)).settings.websiteUrl, "https://after-cutover.example/");
+});
+
+test("v45 data cutover preserves account-device-IP totals, backs up the legacy log file and leaves it untouched", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "lychee-relations-cutover-"));
+  const opened = [];
+  t.after(() => {
+    for (const db of opened.reverse()) db.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const data = join(root, "data");
+  const backup = join(root, "backup");
+  mkdirSync(data);
+  const users = openSqliteDatabase(join(data, "users.sqlite"));
+  users.database.exec(readFileSync(new URL("./support/users-v45.sql", import.meta.url), "utf8"));
+  users.database.exec(`INSERT INTO users_mb(uid,nickname,email,created_at) VALUES('alice','Alice','a@example.test','2026-01-01');
+    INSERT INTO user_devices_mb(device_id,first_seen_at,last_seen_at) VALUES('dev','2026-01-01','2026-02-01'),('offline','2026-01-01','2026-02-01');
+    INSERT INTO device_account_links_mb VALUES(1,1,1,'alice','2026-01-01','2026-02-01'),(2,2,1,'alice','2026-01-01','2026-02-01');
+    INSERT INTO account_device_ip_stats_mb VALUES('alice','dev','::ffff:192.0.2.1',3,2,1,'2026-01-01','2026-01-02'),
+      ('alice','dev','192.0.2.1',5,1,2,'2026-01-03','2026-02-01');
+    UPDATE registration_settings SET registration_enabled=0;
+    UPDATE device_login_policy_mb SET vip_max_devices=8;
+    INSERT INTO api_rate_limits_mb VALUES ('activity:frequency:60000:/api/client:old', 1, 1, 2);
+    INSERT INTO api_rate_limits_mb VALUES ('signal:login_failure:60000:old', 1, 1, 2);
+    INSERT INTO api_rate_limits_mb VALUES ('login:base-limit', 1, 1, 2);`);
+  users.close();
+  const subscriptions = openSqliteDatabase(join(data, "subscriptions.sqlite"));
+  applySqliteMigrations(subscriptions.database, "migrations/subscriptions");
+  subscriptions.close();
+  const logs = new DatabaseSync(join(data, "logs.sqlite"));
+  logs.exec("CREATE TABLE system_logs_mb(id INTEGER PRIMARY KEY,message TEXT); INSERT INTO system_logs_mb VALUES(1,'legacy')");
+  logs.close();
+
+  function run(mode) {
+    return spawnSync(process.execPath, ["scripts/storage/migrate.mjs", "--linux-data", data,
+      "--backup-dir", backup, mode], { cwd: backend, encoding: "utf8", windowsHide: true });
+  }
+  const rehearsal = run("--dry-run");
+  assert.equal(rehearsal.status, 0, rehearsal.stderr);
+  for (const mode of ["--apply", "--apply", "--verify"]) {
+    const result = run(mode);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).unlocated, 1);
+  }
+
+  const after = new DatabaseSync(join(data, "users.sqlite"));
+  opened.push(after);
+  const relation = after.prepare("SELECT * FROM account_device_ip_relations_mb").get();
+  assert.deepEqual([relation.request_count, relation.login_count, relation.subscription_count], [8, 3, 3]);
+  assert.deepEqual([relation.first_seen_at, relation.last_seen_at], [Date.parse("2026-01-01"), Date.parse("2026-02-01")]);
+  assert.equal(after.prepare("SELECT ip FROM ip_addresses_mb").get().ip, "192.0.2.1");
+  assert.equal(after.prepare("SELECT vip_max_devices FROM app_settings_mb WHERE registration_enabled=0").get().vip_max_devices, 8);
+  assert.equal(after.prepare("SELECT COUNT(*) n FROM api_rate_limits_mb WHERE bucket_key LIKE 'activity:%' OR bucket_key LIKE 'signal:%'").get().n, 0);
+  assert.equal(after.prepare("SELECT COUNT(*) n FROM api_rate_limits_mb WHERE bucket_key = 'login:base-limit'").get().n, 1);
+  assert.equal(after.prepare("SELECT version FROM app_schema_mb WHERE component='users'").get().version, 47);
+
+  const logsAfter = new DatabaseSync(join(data, "logs.sqlite"));
+  opened.push(logsAfter);
+  assert.equal(logsAfter.prepare("SELECT message FROM system_logs_mb").get().message, "legacy");
+  const logsBackup = new DatabaseSync(join(backup, "logs.sqlite"), { readOnly: true });
+  opened.push(logsBackup);
+  assert.equal(logsBackup.prepare("SELECT message FROM system_logs_mb").get().message, "legacy");
 });
 
 test("Legacy KV-only installations preserve inline subscriptions and do not link unidentified cache bodies", async () => {

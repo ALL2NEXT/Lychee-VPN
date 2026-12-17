@@ -179,7 +179,7 @@ const USER_EMAIL_REQUIRED_TRIGGERS = [
    BEGIN SELECT RAISE(ABORT, 'user_email_required'); END`,
 ];
 
-export const USER_SCHEMA_VERSION = 46;
+export const USER_SCHEMA_VERSION = 47;
 const LEGACY_APP_UPDATE_SETTINGS_SCHEMA = `CREATE TABLE IF NOT EXISTS app_update_settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   latest_app_version TEXT NOT NULL DEFAULT '',
@@ -673,7 +673,7 @@ ON user_usage_mb(usage_day, user_id)`,
   `CREATE INDEX idx_api_rate_limits_mb_expiry
     ON api_rate_limits_mb(expires_at)`,
   `INSERT INTO app_schema_mb (component, version, applied_at)
-VALUES ('users', 46, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`,
+VALUES ('users', 47, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`,
   `CREATE TABLE IF NOT EXISTS app_update_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     latest_app_version TEXT NOT NULL DEFAULT '',
@@ -1551,6 +1551,9 @@ ON user_usage_mb(usage_day, user_id)`,
     "ALTER TABLE download_proxy_authorizations ADD COLUMN source_etag TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE download_proxy_authorizations ADD COLUMN source_last_modified TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE download_proxy_authorizations ADD COLUMN source_size INTEGER NOT NULL DEFAULT 0",
+  ],
+  47: [
+    "DELETE FROM api_rate_limits_mb WHERE bucket_key LIKE 'activity:%' OR bucket_key LIKE 'signal:%'",
   ],
 };
 

@@ -1,11 +1,5 @@
 import { deepStrictEqual } from "node:assert/strict";
 
-const archivedTables = [
-  ["system_log_payload_parts_mb","log_id,part_index"], ["system_logs_mb","id"],
-  ["system_log_endpoint_rules_mb","rule_key"], ["system_log_categories_mb","category"],
-  ["system_log_settings_mb","id"],
-];
-
 export function inspectCurrent(users, subscriptions) {
   if (!users?.prepare("SELECT 1 FROM sqlite_schema WHERE name='account_device_ip_stats_mb'").get()) return null;
   if (users.prepare("SELECT version FROM app_schema_mb WHERE component='users'").get()?.version < 38) return null;
@@ -26,7 +20,7 @@ export async function verifyCurrent(before, subscriptions, target) {
     SUM(subscription_count) subscriptions FROM account_device_ip_relations_mb`).first();
   deepStrictEqual({...totals},{...before.totals});
   deepStrictEqual(await users.prepare("SELECT COUNT(*) n FROM migration_unlocated_v45").first("n"),before.unlocated);
-  for (const db of [users,target.SUBSCRIPTIONS_DB,target.ACTIVITY_DB]) {
+  for (const db of [users,target.SUBSCRIPTIONS_DB]) {
     if ((await db.prepare("PRAGMA foreign_key_check").all()).results.length) throw new Error("foreign_key_check_failed");
   }
   for (const [table,order] of [["subscription_catalog","id"],["subscription_versions","source_id"],
@@ -47,18 +41,4 @@ async function compareTable(snapshot, db, table, order) {
     catch { throw new Error(`snapshot_mismatch:${table}:${offset}`); }
     if (expected.length<size) return;
   }
-}
-
-export async function retireLogs(snapshot, db, apply) {
-  const tables = [];
-  for (const [name,order] of archivedTables) {
-    if (!await db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name=?").bind(name).first()) continue;
-    if (!snapshot?.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name=?").get(name)) {
-      throw new Error("missing_log_backup:"+name);
-    }
-    await compareTable(snapshot,db,name,order);
-    tables.push(name);
-  }
-  if (apply && tables.length) await db.batch(tables.map(name=>db.prepare("DROP TABLE "+name)));
-  return tables.length;
 }

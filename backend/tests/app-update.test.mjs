@@ -180,7 +180,7 @@ test("schema v45 migrates reliable legacy source markers and leaves unknown mana
     await USERS_DB.prepare("UPDATE app_schema_mb SET version = 44 WHERE component = 'users'").run();
     await initializeUserSchemaDatabase(USERS_DB);
     const row = await readAppUpdateRecord({ USERS_DB });
-    assert.equal(await readUserSchemaVersion(USERS_DB), 46);
+    assert.equal(await readUserSchemaVersion(USERS_DB), 47);
     assert.equal(row.resourceSource, expectedSource);
     assert.equal(row.distributionStrategy, expectedStrategy);
     assert.equal(row.migrationStatus, expectedStatus);
