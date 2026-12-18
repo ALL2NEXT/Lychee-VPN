@@ -59,4 +59,40 @@ class LocalRegionMigrationTest {
             context.deleteDatabase(name)
         }
     }
+
+    @Test fun partialWritesDoNotRestartSlowHostOrOverwriteNewerResults() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val job = Job()
+        try {
+            val repo = NodeRepository { db.nodeDao() }
+            val host = "${UUID.randomUUID()}.test"
+            val slow = Node("slow", "slow", NodeType.VLESS, host, 443, "")
+            val fast = slow.copy(id = "fast", server = "8.8.8.8")
+            val calls = java.util.concurrent.atomic.AtomicInteger()
+            val release = CompletableDeferred<Unit>()
+            db.nodeDao().insertNodes(listOf(fast, slow, slow.copy(id = "alias", port = 80)))
+            NodeLocationSettings(context, CoroutineScope(job), repo) {
+                if (it == host) {
+                    calls.incrementAndGet()
+                    release.await()
+                }
+                listOf(java.net.InetAddress.getByName("8.8.8.8"))
+            }.observeChanges()
+            withTimeout(60000) {
+                val partial = repo.all.first { rows -> rows.any { it.id == "fast" && it.country != null } }
+                assertNull(partial.single { it.id == "slow" }.country)
+                repo.updateLocations(listOf(slow.copy(country = "JP")))
+                db.nodeDao().insertNode(fast.copy(id = "added"))
+                delay(350)
+                release.complete(Unit)
+                val done = repo.all.first { rows -> rows.size == 4 && rows.all { it.country != null } }
+                assertEquals("JP", done.single { it.id == "slow" }.country)
+                assertEquals(1, calls.get())
+            }
+        } finally {
+            job.cancelAndJoin()
+            db.close()
+        }
+    }
 }

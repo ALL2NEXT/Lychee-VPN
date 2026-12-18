@@ -391,7 +391,7 @@ internal interface NodeDao {
         }
     }
 
-    @Query("UPDATE nodes SET country = :country, countryName = :countryName WHERE id = :nodeId AND server = :server")
+    @Query("UPDATE nodes SET country = :country, countryName = :countryName WHERE id = :nodeId AND server = :server AND country IS NULL")
     suspend fun updateNodeLocation(nodeId: String, server: String, country: String?, countryName: String?): Int
 
     @Transaction

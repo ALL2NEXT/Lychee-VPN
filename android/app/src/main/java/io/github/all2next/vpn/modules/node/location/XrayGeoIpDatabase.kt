@@ -35,7 +35,7 @@ internal object XrayGeoIpDatabase {
                 }
             }
         }
-        return database?.lookup(address)
+        return database?.countries?.get(address)
     }
 
     private fun readDatabase(file: File): Database = Database().also { database ->
@@ -104,7 +104,21 @@ internal object XrayGeoIpDatabase {
         return address to prefixBits
     }
 
+    internal class CountryCache(private val lookup: (InetAddress) -> String?) {
+        // 缓存随数据库实例一起替换，旧查询不会写入新版缓存。
+        private val countries = object : LinkedHashMap<InetAddress, String?>(128, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<InetAddress, String?>) = size > 8192
+        }
+
+        @Synchronized
+        fun get(address: InetAddress): String? {
+            if (countries.containsKey(address)) return countries[address]
+            return lookup(address).also { countries[address] = it }
+        }
+    }
+
     private class Database {
+        val countries = CountryCache(::lookup)
         private val ipv4 = PrefixIndex(32)
         private val ipv6 = PrefixIndex(128)
 

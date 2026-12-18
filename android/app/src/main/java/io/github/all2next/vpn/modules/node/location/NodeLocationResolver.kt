@@ -2,52 +2,73 @@ package io.github.all2next.vpn.modules.node.location
 
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.util.CountryCodeResolver
-import java.io.File
 import java.net.InetAddress
-import java.net.UnknownHostException
-import java.util.concurrent.ConcurrentHashMap
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import java.util.concurrent.ConcurrentLinkedQueue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+internal class LocationDnsCache(private val now: () -> Long) {
+    private data class Entry(val ips: List<InetAddress>, val time: Long)
+    private val entries = object : LinkedHashMap<String, Entry>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry>) = size > 4096
+    }
+
+    suspend fun resolve(host: String, query: suspend (String) -> List<InetAddress>): List<InetAddress> {
+        synchronized(entries) {
+            entries[host]?.let { if (now() - it.time < 300_000L) return it.ips }
+        }
+        val ips = withTimeoutOrNull(3_000L) { query(host) }.orEmpty()
+        currentCoroutineContext().ensureActive()
+        if (ips.isNotEmpty()) synchronized(entries) { entries[host] = Entry(ips, now()) }
+        return ips
+    }
+}
 
 internal object NodeLocationResolver {
-    private const val MAX_CONCURRENCY = 8
+    private const val MAX_CONCURRENCY = 32
+    private val dns = LocationDnsCache { android.os.SystemClock.elapsedRealtime() }
 
-    suspend fun enrichNodes(nodes: List<Node>, geoIpDatabase: File): List<Node> =
-        classify(nodes, InetAddress::getAllByName) { XrayGeoIpDatabase.lookup(geoIpDatabase, it) }
-
-    internal suspend fun classify(
+    suspend fun classify(
         nodes: List<Node>,
-        resolve: (String) -> Array<InetAddress>,
-        lookup: (InetAddress) -> String?
-    ): List<Node> = coroutineScope {
-        fun host(node: Node) = node.server.trim().removeSurrounding("[", "]").lowercase()
-        val countries = mutableMapOf<String, String>()
-        // 同批次域名共享解析结果，不同域名解析到相同 IP 时也只查一次，包括未命中。
-        val addresses = ConcurrentHashMap<InetAddress, String>()
-        nodes.map(::host).distinct().chunked(MAX_CONCURRENCY).forEach { batch ->
-            batch.map { server ->
-                async(Dispatchers.IO) {
-                    val ips = try {
-                        if (server.isBlank()) emptyArray() else runInterruptible { resolve(server) }
-                    } catch (_: UnknownHostException) {
-                        emptyArray()
-                    } catch (_: SecurityException) {
-                        emptyArray()
+        resolve: suspend (String) -> List<InetAddress>,
+        lookup: (InetAddress) -> String?,
+        cache: LocationDnsCache = dns,
+        write: suspend (List<Node>) -> Unit
+    ) = coroutineScope {
+        val groups = nodes.groupBy { it.server.trim().removeSurrounding("[", "]").lowercase() }
+        val pending = ConcurrentLinkedQueue(groups.entries)
+        val completed = ConcurrentLinkedQueue<List<Node>>()
+        val workers = launch {
+            repeat(minOf(MAX_CONCURRENCY, groups.size)) {
+                launch {
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val (host, group) = pending.poll() ?: break
+                        val ips = try {
+                            if (host.isBlank()) emptyList() else cache.resolve(host, resolve)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            // 系统解析器异常或响应损坏只影响当前域名。
+                            currentCoroutineContext().ensureActive()
+                            emptyList()
+                        }
+                        val code = ips.firstNotNullOfOrNull(lookup) ?: Node.UNKNOWN_COUNTRY
+                        val name = CountryCodeResolver.displayName(code) ?: "未知地区"
+                        completed.add(group.map { it.copy(country = code, countryName = name) })
                     }
-                    val country = ips.firstNotNullOfOrNull { ip ->
-                        addresses.computeIfAbsent(ip) { lookup(it) ?: Node.UNKNOWN_COUNTRY }
-                            .takeUnless { it == Node.UNKNOWN_COUNTRY }
-                    }
-                    server to (country ?: Node.UNKNOWN_COUNTRY)
                 }
-            }.awaitAll().toMap(countries)
+            }
         }
-        nodes.map { node ->
-            val code = countries.getValue(host(node))
-            node.copy(country = code, countryName = CountryCodeResolver.displayName(code) ?: "未知地区")
-        }
+        do {
+            val finished = withTimeoutOrNull(200L) { workers.join() } != null
+            val batch = buildList { while (true) addAll(completed.poll() ?: break) }
+            currentCoroutineContext().ensureActive()
+            if (batch.isNotEmpty()) write(batch)
+        } while (!finished)
     }
 }
