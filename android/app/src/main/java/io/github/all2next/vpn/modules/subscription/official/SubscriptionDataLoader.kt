@@ -380,9 +380,6 @@ internal class SubscriptionDataLoader(
         subscriptionVersionsToApply: Map<String, Long>,
         subscriptionVersionsScope: String,
     ): Boolean {
-        if (GlobalTestExecution.mutex.isLocked) {
-            return false
-        }
         if (GlobalTestExecution.isFetching()) {
             return false
         }

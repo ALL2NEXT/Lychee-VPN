@@ -39,7 +39,7 @@ internal class PersonalSources(
     private val store: PersonalSourceStore,
     private val subscriptionImportService: SubscriptionImportService,
     private val nodeCompatibilityCheck: suspend (Node) -> Boolean,
-    private val isTesting: StateFlow<Boolean>,
+    private val isAutoSelecting: StateFlow<Boolean>,
     private val activeConnectionNode: StateFlow<Node?>,
     preferences: SubscriptionPreferences
 ) : PersonalSourceActions {
@@ -524,11 +524,7 @@ internal class PersonalSources(
         updatePersonalSourceRefreshCount(groupId, increment = true)
         scope.launch {
             try {
-                if (
-                    GlobalTestExecution.isFetching() ||
-                    isTesting.value ||
-                    GlobalTestExecution.mutex.isLocked
-                ) {
+                if (GlobalTestExecution.isFetching() || isAutoSelecting.value) {
                     onResult(SubscriptionGroupRefreshResult.BUSY)
                     return@launch
                 }

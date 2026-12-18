@@ -152,6 +152,7 @@ internal fun SubscriptionGroupingDestination(
         testingNodeIds = testingNodeIds,
         nodeDisplaySettings = nodeDisplaySettings,
         protocolCoreSettings = protocolCoreSettings,
+        onStopTest = { screenState.cancelTests {} },
         onRunManualGroupTest = { stage ->
             screenState.runManualGroupTest(sourceNodes, stage)
         },

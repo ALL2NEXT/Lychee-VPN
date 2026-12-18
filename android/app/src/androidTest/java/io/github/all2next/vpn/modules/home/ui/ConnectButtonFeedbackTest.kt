@@ -12,6 +12,8 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -31,6 +33,27 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ConnectButtonFeedbackTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun nodeTestAllowsSelectionAndDirectConnection() {
+        val actions = mutableListOf<String>()
+        compose.setContent {
+            MaterialTheme {
+                HomeSelectionCard(
+                    name = "测试分组", groupType = "地区组",
+                    node = Node("test", "测试线路", NodeType.UNKNOWN, "192.0.2.1", 443, ""),
+                    vpnState = VpnState.DISCONNECTED, autoSelecting = false, running = true,
+                    onPreferred = {}, onCancelSelection = {}, onCancelConnection = {},
+                    onDisconnect = {}, onGroupSwitchClick = { actions.add("group") },
+                    onNodeClick = { actions.add("node") }, onDirect = { actions.add("direct") }
+                )
+            }
+        }
+        compose.onNodeWithText("优选连接").assertIsNotEnabled()
+        compose.onNodeWithText("分组").assertIsEnabled().performClick()
+        compose.onNodeWithText("线路").assertIsEnabled().performClick()
+        compose.onNodeWithText("直接连接").assertIsEnabled().performClick()
+        compose.runOnIdle { org.junit.Assert.assertEquals(listOf("group", "node", "direct"), actions) }
+    }
 
     @Test fun touchDrawsPreparingOnTheFirstFramesWithConnectionStillPending() {
         lateinit var connection: ConnectionLifecycle

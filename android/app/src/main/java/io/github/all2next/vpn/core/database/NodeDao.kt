@@ -353,6 +353,7 @@ internal interface NodeDao {
                 update.isAvailable,
                 testedAt
             )
+            if (updatedRows == 0) return@sumOf 0
             val stored = getHomeNodeTestResults(update.nodeId)
                 ?: HomeNodeTestResultsEntity(nodeId = update.nodeId)
             saveHomeNodeTestResults(
@@ -378,6 +379,7 @@ internal interface NodeDao {
                 update.isAvailable,
                 testedAt
             )
+            if (updatedRows == 0) return@sumOf 0
             val stored = getHomeNodeTestResults(update.nodeId)
                 ?: HomeNodeTestResultsEntity(nodeId = update.nodeId)
             saveHomeNodeTestResults(
@@ -464,6 +466,7 @@ internal interface NodeDao {
 
     @Transaction
     suspend fun saveUnlockTestResult(nodeId: String, resultJson: String) {
+        if (getNodeById(nodeId) == null) return
         val stored = getHomeNodeTestResults(nodeId) ?: HomeNodeTestResultsEntity(nodeId = nodeId)
         saveHomeNodeTestResults(
             stored.copy(
@@ -480,6 +483,7 @@ internal interface NodeDao {
     @Transaction
     suspend fun updateDownloadMbps(nodeId: String, downloadMbps: Float): Int {
         val updatedRows = updateNodeDownloadMbps(nodeId, downloadMbps)
+        if (updatedRows == 0) return 0
         val stored = getHomeNodeTestResults(nodeId) ?: HomeNodeTestResultsEntity(nodeId = nodeId)
         saveHomeNodeTestResults(
             stored.copy(

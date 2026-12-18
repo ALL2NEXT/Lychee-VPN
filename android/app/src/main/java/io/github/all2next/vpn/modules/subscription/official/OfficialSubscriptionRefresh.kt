@@ -11,7 +11,7 @@ internal class OfficialSubscriptionRefresh(
     private val scope: CoroutineScope,
     private val subscriptionDataLoader: SubscriptionDataLoader,
     private val requestSession: () -> BackendSessionRef?,
-    private val isTesting: () -> Boolean
+    private val isAutoSelecting: () -> Boolean
 ) {
     private val _pendingSourceRefreshCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
     val pendingSourceRefreshCounts = _pendingSourceRefreshCounts.asStateFlow()
@@ -33,7 +33,7 @@ internal class OfficialSubscriptionRefresh(
                     onResult?.invoke(OfficialSubscriptionRefreshResult.BUSY)
                     return@launch
                 }
-                if (isTesting() || GlobalTestExecution.mutex.isLocked) {
+                if (isAutoSelecting()) {
                     onResult?.invoke(OfficialSubscriptionRefreshResult.BUSY)
                     return@launch
                 }

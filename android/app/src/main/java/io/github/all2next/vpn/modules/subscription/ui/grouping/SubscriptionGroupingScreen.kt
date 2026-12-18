@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,7 +51,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeDisplaySettings
 import io.github.all2next.vpn.shared.model.ManualGroupTestStage
@@ -72,6 +72,7 @@ internal fun SubscriptionGroupingScreen(
     testingNodeIds: Set<String>,
     nodeDisplaySettings: NodeDisplaySettings,
     protocolCoreSettings: ProtocolCoreSettings,
+    onStopTest: () -> Unit,
     onRunManualGroupTest: (ManualGroupTestStage) -> Unit,
     onRunManualNodeTest: (Node, ManualGroupTestStage) -> Unit,
     onSortByTestResults: () -> Unit,
@@ -98,7 +99,6 @@ internal fun SubscriptionGroupingScreen(
     var isManagingNodes by rememberSaveable { mutableStateOf(false) }
     val canDeleteNodes = onDeleteNode != null
     var manualTestMenuExpanded by rememberSaveable { mutableStateOf(false) }
-    var manualTestDialogHidden by rememberSaveable { mutableStateOf(false) }
     var clearTestDataDialogVisible by rememberSaveable { mutableStateOf(false) }
     var isClearingTestData by rememberSaveable { mutableStateOf(false) }
     var unqualifiedDeleteDialogVisible by rememberSaveable { mutableStateOf(false) }
@@ -111,12 +111,6 @@ internal fun SubscriptionGroupingScreen(
                 result = testResults[node.id],
                 fallbackStage = displayedTestStage
             )
-        }
-    }
-
-    LaunchedEffect(testProgress?.isManualGroupTest) {
-        if (testProgress?.isManualGroupTest == true) {
-            manualTestDialogHidden = false
         }
     }
 
@@ -146,7 +140,7 @@ internal fun SubscriptionGroupingScreen(
             Box {
                 IconButton(
                     onClick = { manualTestMenuExpanded = true },
-                    enabled = !isTesting && (nodes.isNotEmpty() || canManageNodes)
+                    enabled = nodes.isNotEmpty() || canManageNodes
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.MoreVert,
@@ -235,7 +229,7 @@ internal fun SubscriptionGroupingScreen(
                             pendingUnqualifiedNodes = unqualifiedNodes
                             unqualifiedDeleteDialogVisible = true
                         },
-                        enabled = !isTesting && !isDeletingUnqualifiedNodes &&
+                        enabled = !isDeletingUnqualifiedNodes &&
                             onDeleteNodes != null && unqualifiedNodes.isNotEmpty()
                     )
                     Divider()
@@ -245,7 +239,7 @@ internal fun SubscriptionGroupingScreen(
                             manualTestMenuExpanded = false
                             onSortByTestResults()
                         },
-                        enabled = !isTesting && nodes.isNotEmpty()
+                        enabled = nodes.isNotEmpty()
                     )
                 }
             }
@@ -255,6 +249,13 @@ internal fun SubscriptionGroupingScreen(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             GroupSearchField(searchQuery, "搜索节点名称或服务器地址") { searchQuery = it }
+            testProgress?.takeIf { it.isManualGroupTest }?.let { progress ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    val count = if (progress.total > 0) "  ${progress.completed} / ${progress.total}" else ""
+                    Text("${progress.stage}$count", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = onStopTest) { Text("停止测试") }
+                }
+            }
             Spacer(Modifier.height(14.dp))
             NodeListContent(
                 nodes = nodes,
@@ -297,56 +298,6 @@ internal fun SubscriptionGroupingScreen(
                 }
             )
         }
-    }
-
-    val manualProgress = testProgress?.takeIf {
-        it.isManualGroupTest && !manualTestDialogHidden
-    }
-    if (manualProgress != null) {
-        val progressValue = if (manualProgress.total > 0) {
-            (manualProgress.completed.toFloat() / manualProgress.total).coerceIn(0f, 1f)
-        } else {
-            null
-        }
-        AppAlertDialog(
-            onDismissRequest = { manualTestDialogHidden = true },
-            title = { Text(manualProgress.title) },
-            text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    if (progressValue == null) {
-                        CircularProgressIndicator()
-                    } else {
-                        CircularProgressIndicator(progress = progressValue)
-                    }
-                    Text(
-                        text = manualProgress.stage,
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        text = if (manualProgress.total > 0) {
-                            "${manualProgress.completed} / ${manualProgress.total}"
-                        } else {
-                            "准备测试..."
-                        },
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            },
-            properties = DialogProperties(
-                dismissOnBackPress = false,
-                dismissOnClickOutside = false
-            ),
-            dismissButton = {
-                DialogAction(onClick = { manualTestDialogHidden = true }) {
-                    Text("隐藏")
-                }
-            },
-            confirmButton = {}
-        )
     }
 
     if (clearTestDataDialogVisible) {
@@ -631,38 +582,17 @@ private fun NodeListContent(
     onEditNode: (Node) -> Unit,
     onDeleteNode: (Node) -> Unit
 ) {
-    var frozenNodeOrderIds by remember { mutableStateOf<List<String>?>(null) }
     val listState = rememberLazyListState()
     LaunchedEffect(reselectEvents) {
         reselectEvents.collect { listState.animateScrollToItem(0) }
     }
 
-    LaunchedEffect(isTesting) {
-        if (isTesting) {
-            if (frozenNodeOrderIds == null) {
-                frozenNodeOrderIds = nodes.map { it.id }
-            }
-        } else {
-            frozenNodeOrderIds = null
-        }
-    }
-
-    val displayNodes = remember(nodes, isTesting, frozenNodeOrderIds) {
-        if (!isTesting || frozenNodeOrderIds == null) {
+    val normalizedSearchQuery = searchQuery.trim()
+    val visibleNodes = remember(nodes, normalizedSearchQuery) {
+        if (normalizedSearchQuery.isEmpty()) {
             nodes
         } else {
-            val nodeMap = nodes.associateBy { it.id }
-            val frozenNodes = frozenNodeOrderIds.orEmpty().mapNotNull(nodeMap::get)
-            val newNodes = nodes.filterNot { it.id in frozenNodeOrderIds.orEmpty() }
-            frozenNodes + newNodes
-        }
-    }
-    val normalizedSearchQuery = searchQuery.trim()
-    val visibleNodes = remember(displayNodes, normalizedSearchQuery) {
-        if (normalizedSearchQuery.isEmpty()) {
-            displayNodes
-        } else {
-            displayNodes.filter { node ->
+            nodes.filter { node ->
                 node.name.contains(normalizedSearchQuery, ignoreCase = true) ||
                     node.getDisplayName().contains(normalizedSearchQuery, ignoreCase = true) ||
                     node.server.contains(normalizedSearchQuery, ignoreCase = true) ||

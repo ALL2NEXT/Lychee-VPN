@@ -90,7 +90,7 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
         store = PersonalSourceStore(nodeDao),
         subscriptionImportService = SubscriptionImportService(),
         nodeCompatibilityCheck = connectionControl::isNodeCoreConfigCompatible,
-        isTesting = nodeTests.isTesting,
+        isAutoSelecting = nodeTests.isAutoSelecting,
         activeConnectionNode = session.activeConnectionNode,
         preferences = subscriptionPreferences
     )
@@ -103,7 +103,7 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
         inventory = nodeRepository,
         selection = catalog,
         activeConnectionNode = session.activeConnectionNode,
-        isTesting = nodeTests.isTesting,
+        isAutoSelecting = nodeTests.isAutoSelecting,
         personal = personalSources,
     )
     val subscriptions: SubscriptionSources = subscriptionRefresh

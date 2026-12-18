@@ -128,7 +128,7 @@ internal class HomeViewModel(
     fun clearSelectionMessage() { _selectionMessage.value = null }
 
     fun connectDirect() {
-        if (isNetworkTesting.value || isAutoSelecting.value) return
+        if (isAutoSelecting.value) return
         val node = currentNode.value ?: return
         connection.connectDirect(node)
     }

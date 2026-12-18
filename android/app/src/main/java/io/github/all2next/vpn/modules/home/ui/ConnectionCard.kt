@@ -63,7 +63,7 @@ internal fun HomeSelectionCard(
 ) {
     val connected = vpnState == VpnState.CONNECTED
     val connecting = vpnState == VpnState.PREPARING || vpnState == VpnState.CONNECTING
-    val idle = (connected || vpnState == VpnState.DISCONNECTED) && !autoSelecting && !running
+    val idle = (connected || vpnState == VpnState.DISCONNECTED) && !autoSelecting
     val status = when {
         connecting -> if (vpnState == VpnState.PREPARING) "准备连接" else "连接中"
         vpnState == VpnState.DISCONNECTING -> "断开中"
@@ -81,7 +81,7 @@ internal fun HomeSelectionCard(
     val actionButton: @Composable (Boolean) -> Unit = { group ->
         val action = sharedAction ?: if (group) "优选连接" to onPreferred else "直接连接" to onDirect
         val enabled = if (sharedAction != null) vpnState != VpnState.DISCONNECTING
-            else idle && (if (group) groupType != null else node != null)
+            else idle && (if (group) groupType != null && !running else node != null)
         val colors = MaterialTheme.colorScheme
         Button(
             onClick = action.second,
