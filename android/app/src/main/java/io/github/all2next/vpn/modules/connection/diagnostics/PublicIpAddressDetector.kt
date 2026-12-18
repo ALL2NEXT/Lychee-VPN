@@ -35,23 +35,18 @@ internal data class PublicIpAddressLookup(
     val timedOut: Boolean
 )
 
-/** 同时请求所有启用的探针，合并相同地址并保留来源。 */
 internal suspend fun probeAddresses(
     settings: IpAddressTestSettings,
+    isExit: Boolean,
     query: suspend (IpAddressProbeSource, Boolean) -> IpAddressProbeResult?
 ): PublicIpAddressLookup = coroutineScope {
     val families = listOf(false, true).filter { if (it) settings.ipv6Enabled else settings.ipv4Enabled }
-    val replies = settings.enabledProbeSources.flatMap { source ->
-        // ipwho.is 只有一个自动识别地址族的入口，双栈时也只请求一次。
-        val targets = if (source == IpAddressProbeSource.IPWHOIS) families.take(1) else families
-        targets.map { ipv6 -> async { query(source, ipv6) } }
-    }.awaitAll()
+    val source = if (isExit) IpAddressProbeSource.IPLARK else IpAddressProbeSource.IPWHOIS
+    // ipwho.is 自动识别地址族，双栈只请求一次。
+    val targets = if (isExit) families else families.take(1)
+    val replies = targets.map { ipv6 -> async { query(source, ipv6) } }.awaitAll()
     fun addresses(ipv6: Boolean) = replies.filterNotNull()
         .filter { ipv6 in families && it.address?.contains(':') == ipv6 }
-        .groupBy { it.normalizedAddress ?: it.address }
-        .values.map { matches ->
-            matches.first().copy(source = matches.joinToString("、") { it.source })
-        }
     val v4 = addresses(false)
     val v6 = addresses(true)
     PublicIpAddressLookup(v4, v6, v4.isEmpty() && v6.isEmpty() && replies.any { it == null })
@@ -103,7 +98,7 @@ internal object PublicIpAddressDetector {
                 }
             }
             .build()
-        probeAddresses(normalized) { source, ipv6 ->
+        probeAddresses(normalized, isExit = socksEndpoint != null) { source, ipv6 ->
             val probe = ProbeEndpoint(source, endpointUrl(source, ipv6), ipv6)
             withTimeoutOrNull(timeoutMs) {
                 queryAddress(probe, socksEndpoint, client, timeoutMs)

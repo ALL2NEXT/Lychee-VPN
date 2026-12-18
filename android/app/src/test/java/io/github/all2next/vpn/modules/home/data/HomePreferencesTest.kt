@@ -1,6 +1,5 @@
 package io.github.all2next.vpn.modules.home.data
 
-import io.github.all2next.vpn.shared.model.IpAddressProbeSource
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.edit
 import android.app.Application
@@ -22,45 +21,28 @@ class HomePreferencesTest {
         val store = MemoryPreferences()
         val app = RuntimeEnvironment.getApplication()
         val defaults = IpAddressTestSettings()
-        val settings = defaults.copy(
-            ipWhoIsEnabled = false, preferIpv6 = true, ipLarkEnabled = false
-        )
+        val settings = defaults.copy(preferIpv6 = true)
         HomePreferences(app, store).setIpAddressTestSettings(settings)
         assertEquals(settings, HomePreferences(app, store).ipAddressTestSettings.first())
     }
 
-    @Test fun serviceSwitchesAreIndependent() = runBlocking {
-        val prefs = HomePreferences(RuntimeEnvironment.getApplication(), MemoryPreferences())
-        val onlyLark = IpAddressTestSettings(ipLarkEnabled = true,
-            ipWhoIsEnabled = false)
-        prefs.setIpAddressTestSettings(onlyLark)
-        assertEquals(onlyLark, prefs.ipAddressTestSettings.first())
-        val noProbes = onlyLark.withProbeSourceEnabled(IpAddressProbeSource.IPLARK, false)
-        prefs.setIpAddressTestSettings(noProbes.copy(ipWhoIsEnabled = true))
-        val restored = prefs.ipAddressTestSettings.first()
-        assertEquals(setOf(IpAddressProbeSource.IPWHOIS), restored.enabledProbeSources)
-        assertEquals(true, restored.ipWhoIsEnabled)
-    }
-
-    @Test fun migratesRemoteSwitchesAndKeepsProbeOptions() = runBlocking {
+    @Test fun ignoresOldApiSwitchesAndKeepsProbeOptions() = runBlocking {
         val store = MemoryPreferences()
         val key = stringPreferencesKey("ip_address_test_settings_json")
         store.edit {
             it[key] = """{"ipv4Enabled":false,"timeoutSeconds":11,
-                "probeOrder":["IPLARK","IPIFY"],"enabledProbeSources":["IPLARK"],
+                "ipWhoIsEnabled":false,"probeOrder":["IPLARK","IPIFY"],"enabledProbeSources":["IPLARK"],
                 "entry":{"regionSources":["LOCAL"],"asnRemote":false,"preferIpv6":true},
                 "exit":{"regionSources":["LOCAL","REMOTE"],"asn":true,"cdn":true}}"""
         }
         val prefs = HomePreferences(RuntimeEnvironment.getApplication(), store)
         val saved = prefs.ipAddressTestSettings.first()
-        assertEquals(false, saved.ipWhoIsEnabled)
         assertEquals(true, saved.preferIpv6)
         assertEquals(false, saved.ipv4Enabled)
         assertEquals(11, saved.timeoutSeconds)
-        assertEquals(setOf(IpAddressProbeSource.IPLARK), saved.enabledProbeSources)
         prefs.setIpAddressTestSettings(saved)
         val json = store.data.first()[key]!!
-        assertEquals(false, listOf("cdn", "regionSources", "asnRemote", "probeOrder").any { it in json })
+        assertEquals(false, listOf("ipWhoIsEnabled", "enabledProbeSources", "cdn", "regionSources", "asnRemote", "probeOrder").any { it in json })
         assertEquals(saved, prefs.ipAddressTestSettings.first())
     }
 }

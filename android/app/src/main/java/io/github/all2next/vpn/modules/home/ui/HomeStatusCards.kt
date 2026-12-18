@@ -145,11 +145,12 @@ internal fun HomeTestsCard(
             if (showExit || showEntry) {
                 val entry by viewModel.entrySnapshot.collectAsStateWithLifecycle()
                 val state by viewModel.ipAddressDetectionState.collectAsStateWithLifecycle()
-                val metadata by viewModel.ipMetadata.collectAsStateWithLifecycle()
+                val metadata by viewModel.originalAndEntryMetadata.collectAsStateWithLifecycle()
+                val exitMetadata by viewModel.exitMetadata.collectAsStateWithLifecycle()
                 val settings by viewModel.ipAddressTestSettings.collectAsStateWithLifecycle()
                 HomeAddressRows(
                     state.takeIf { showExit }, entry.takeIf { showEntry },
-                    settings, metadata, vpnState == VpnState.CONNECTED,
+                    settings, metadata, exitMetadata, vpnState == VpnState.CONNECTED,
                     exitAction = unlockAction
                 )
             }

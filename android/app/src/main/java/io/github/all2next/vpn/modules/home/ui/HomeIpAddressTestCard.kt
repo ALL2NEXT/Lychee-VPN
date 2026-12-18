@@ -44,6 +44,7 @@ internal fun HomeAddressRows(
     entry: IpAddressSnapshot?,
     settings: IpAddressTestSettings,
     metadata: Map<String, IpMetadata>,
+    exitMetadata: Map<String, IpMetadata>,
     connected: Boolean,
     exitAction: @Composable () -> Unit
 ) {
@@ -51,11 +52,10 @@ internal fun HomeAddressRows(
         Modifier.fillMaxWidth().padding(horizontal = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        val probesOff = settings.enabledProbeSources.isEmpty()
-        if (state != null) AddressRow("原始", state.before, settings, metadata, probesOff = probesOff)
+        if (state != null) AddressRow("原始", state.before, settings, metadata)
         if (entry != null) AddressRow("入口", entry, settings, metadata)
         if (state != null) {
-            AddressRow("出口", state.after, settings, metadata, disconnected = !connected, probesOff = probesOff,
+            AddressRow("出口", state.after, settings, exitMetadata, disconnected = !connected,
                 isExit = true, trailingAction = exitAction)
         }
     }
@@ -68,15 +68,13 @@ private fun AddressRow(
     settings: IpAddressTestSettings,
     metadata: Map<String, IpMetadata>,
     disconnected: Boolean = false,
-    probesOff: Boolean = false,
     isExit: Boolean = false,
     trailingAction: @Composable () -> Unit = {}
 ) {
     var showDetails by remember { mutableStateOf(false) }
-    val showMetadata = settings.ipWhoIsEnabled || settings.ipLarkEnabled
-    val results = remember(snapshot, settings, disconnected, probesOff) {
+    val results = remember(snapshot, settings, disconnected) {
         buildList {
-            if (!disconnected && !probesOff) {
+            if (!disconnected) {
                 if (settings.preferIpv6 && settings.ipv6Enabled) addAll(snapshot.ipv6Results)
                 if (settings.ipv4Enabled) addAll(snapshot.ipv4Results)
                 if (!settings.preferIpv6 && settings.ipv6Enabled) addAll(snapshot.ipv6Results)
@@ -84,7 +82,6 @@ private fun AddressRow(
         }.filter { it.address != null }.distinctBy { it.normalizedAddress }
     }
     val status = when {
-        probesOff -> "未启用 IP 探针"
         disconnected -> "未连接"
         snapshot.status == IpAddressDetectionStatus.CHECKING -> "检测中"
         snapshot.status == IpAddressDetectionStatus.NOT_CHECKED -> "未检测"
@@ -110,7 +107,7 @@ private fun AddressRow(
                 results.forEachIndexed { index, result ->
                     val info = result.normalizedAddress?.let { metadata[it] }
                     val previous = results.getOrNull(index - 1)?.normalizedAddress?.let { metadata[it] }
-                    if (showMetadata && (index == 0 || info != previous)) {
+                    if (index == 0 || info != previous) {
                         Row(
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -134,7 +131,7 @@ private fun AddressRow(
                     }
                     Text(
                         result.address.orEmpty(),
-                        style = if (showMetadata) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant
                     )
                 }
@@ -143,8 +140,8 @@ private fun AddressRow(
         }
     }
     if (showDetails) {
-        IpAddressDetailsDialog(label, results, status, metadata, showMetadata,
-            showIpLark = settings.ipLarkEnabled
+        IpAddressDetailsDialog(label, results, status, metadata,
+            showIpLark = isExit
         ) { showDetails = false }
     }
 }
@@ -155,7 +152,6 @@ private fun IpAddressDetailsDialog(
     results: List<IpAddressProbeResult>,
     status: String,
     metadata: Map<String, IpMetadata>,
-    showMetadata: Boolean,
     showIpLark: Boolean,
     onDismiss: () -> Unit
 ) {
@@ -174,21 +170,19 @@ private fun IpAddressDetailsDialog(
                 if (results.isEmpty()) Text("没有可显示的 IP 地址。", style = MaterialTheme.typography.bodyMedium)
                 results.forEach { result ->
                     val info = result.normalizedAddress?.let { metadata[it] }
-                    val country = info?.country.takeIf { showMetadata }
+                    val country = info?.country
                     val region = CountryCodeResolver.displayName(country) ?: "地区未知"
                     val flag = CountryCodeResolver.flagEmoji(country)
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
-                            listOfNotNull(if (result.address?.contains(':') == true) "IPv6" else "IPv4", flag, region.takeIf { showMetadata }, result.source).joinToString("  "),
+                            listOfNotNull(if (result.address?.contains(':') == true) "IPv6" else "IPv4", flag, region, result.source).joinToString("  "),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text("IP：${result.address.orEmpty()}", style = MaterialTheme.typography.bodyMedium)
                         val detailStyle = MaterialTheme.typography.bodyMedium
-                        if (showMetadata) {
-                            Text("ASN：${info?.asn?.let { "AS$it" } ?: "未知"}", style = detailStyle)
-                            Text("所属组织：${info?.organization ?: "未知"}", style = detailStyle)
-                        }
+                        Text("ASN：${info?.asn?.let { "AS$it" } ?: "未知"}", style = detailStyle)
+                        Text("所属组织：${info?.organization ?: "未知"}", style = detailStyle)
                         if (showIpLark) {
                             Text("IPLark", style = MaterialTheme.typography.labelSmall)
                             val fields = info?.ipLarkFields.orEmpty()

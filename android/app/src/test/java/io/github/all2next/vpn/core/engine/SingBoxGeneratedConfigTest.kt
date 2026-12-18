@@ -77,7 +77,7 @@ class SingBoxGeneratedConfigTest {
         val config = JsonParser.parseString(smartConfig(node)).asJsonObject
         val rules = config.getAsJsonObject("route").getAsJsonArray("rules").map { it.asJsonObject }
         val index = rules.indexOfFirst { candidate ->
-            candidate.getAsJsonArray("domain")?.any { it.asString == "ipwho.is" } == true
+            candidate.getAsJsonArray("domain")?.any { it.asString == "iplark.com" } == true
         }
         assertTrue(index >= 0)
         assertEquals("proxy", rules[index].get("outbound").asString)

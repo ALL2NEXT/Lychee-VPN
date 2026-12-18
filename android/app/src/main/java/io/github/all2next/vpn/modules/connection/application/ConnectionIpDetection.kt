@@ -72,7 +72,7 @@ internal class ConnectionIpDetection(
                 ServiceManager.networkRevision
             ) { state, _, _, _ -> state }.collect { state ->
                 refreshBeforeConnection()
-                if (state != VpnState.CONNECTED || settings.value.enabledProbeSources.isEmpty()) {
+                if (state != VpnState.CONNECTED) {
                     afterJob?.cancel()
                     after.value = IpAddressSnapshot()
                 }
@@ -92,13 +92,13 @@ internal class ConnectionIpDetection(
     fun refreshBeforeConnection(manual: Boolean = false) {
         val config = settings.value.normalized()
         before.invalidateIfChanged(config)
-        if (!manual || config.enabledProbeSources.isEmpty()) return
+        if (!manual) return
         val link = physicalLink(connectivity.activeNetwork) ?: return
         if (canProbeDirectly()) before.refresh(link, config)
     }
 
     suspend fun awaitBeforeConnection() {
-        if (!autoExitTest() || settings.value.enabledProbeSources.isEmpty()) return
+        if (!autoExitTest()) return
         val link = physicalLink(connectivity.activeNetwork) ?: return
         if (canProbeDirectly()) before.await(link, settings.value.normalized())
     }
@@ -127,10 +127,6 @@ internal class ConnectionIpDetection(
 
     private fun startAfterDetection() {
         afterJob?.cancel()
-        if (settings.value.enabledProbeSources.isEmpty()) {
-            after.value = IpAddressSnapshot()
-            return
-        }
         val endpoint = BoxVpnService.activeSocksEndpoint()
         if (endpoint == null) {
             after.value = IpAddressSnapshot(status = IpAddressDetectionStatus.FAILED)

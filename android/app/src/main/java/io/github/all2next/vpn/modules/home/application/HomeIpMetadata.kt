@@ -23,6 +23,7 @@ private fun requests(
     state: IpAddressDetectionState,
     entry: IpAddressSnapshot,
     settings: IpAddressTestSettings,
+    source: IpAddressProbeSource
 ): Set<String> = buildSet {
     fun addSnapshot(snapshot: IpAddressSnapshot) {
         val probes = snapshot.ipv4Results.filter { settings.ipv4Enabled } +
@@ -33,9 +34,13 @@ private fun requests(
             add(ip)
         }
     }
-    addSnapshot(state.before)
-    addSnapshot(entry)
-    addSnapshot(state.after)
+    when (source) {
+        IpAddressProbeSource.IPWHOIS -> {
+            addSnapshot(state.before)
+            addSnapshot(entry)
+        }
+        IpAddressProbeSource.IPLARK -> addSnapshot(state.after)
+    }
 }
 
 internal suspend fun collectHomeMetadata(
@@ -49,9 +54,9 @@ internal suspend fun collectHomeMetadata(
     val concurrency = Semaphore(4)
     val jobs = mutableMapOf<String, Job>()
     combine(state, entry, settings) { current, node, options ->
-        if (source in options.enabledProbeSources) requests(current, node, options) else emptySet()
+        requests(current, node, options, source)
     }.flowOn(Dispatchers.Default).distinctUntilChanged().collect { addresses ->
-        // 只取消消失的地址，原始、入口和出口共享相同 IP 的任务。
+        // 只取消消失的地址，同一来源共享相同 IP 的任务。
         val stale = jobs.keys - addresses
         val cancelled = stale.mapNotNull { jobs.remove(it) }
         cancelled.forEach { it.cancel() }
@@ -67,18 +72,4 @@ internal suspend fun collectHomeMetadata(
             }
         }
     }
-}
-
-internal fun mergeIpMetadata(
-    who: Map<String, IpMetadata>,
-    lark: Map<String, IpMetadata>
-): Map<String, IpMetadata> = (who.keys + lark.keys).associateWith { ip ->
-    val primary = who[ip]
-    val extra = lark[ip]
-    IpMetadata(
-        primary?.country ?: extra?.country,
-        primary?.asn ?: extra?.asn,
-        primary?.organization ?: extra?.organization,
-        extra?.ipLarkFields.orEmpty()
-    )
 }

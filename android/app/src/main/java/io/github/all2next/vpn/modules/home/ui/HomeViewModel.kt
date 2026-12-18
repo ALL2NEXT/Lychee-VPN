@@ -1,7 +1,6 @@
 package io.github.all2next.vpn.modules.home.ui
 
 import android.app.Application
-import io.github.all2next.vpn.modules.home.application.mergeIpMetadata
 import io.github.all2next.vpn.modules.home.data.IpLarkLookup
 import io.github.all2next.vpn.shared.model.IpAddressProbeSource
 import androidx.lifecycle.ViewModel
@@ -51,8 +50,8 @@ internal class HomeViewModel(
     val ipAddressDetectionState = connection.ipAddressDetectionState
     private val whoMetadata = MutableStateFlow<Map<String, IpMetadata>>(emptyMap())
     private val larkMetadata = MutableStateFlow<Map<String, IpMetadata>>(emptyMap())
-    val ipMetadata = combine(whoMetadata, larkMetadata, ::mergeIpMetadata)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+    val originalAndEntryMetadata = whoMetadata.asStateFlow()
+    val exitMetadata = larkMetadata.asStateFlow()
     val isHysteriaBandwidthAdapting = connection.isHysteriaBandwidthAdapting
     val currentNode = nodes.currentNode
     val selectedNodeGroupId = nodes.selectedNodeGroupId

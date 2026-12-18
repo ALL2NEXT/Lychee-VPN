@@ -9,14 +9,12 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import io.github.all2next.vpn.shared.model.IpAddressProbeSource
 import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import io.github.all2next.vpn.shared.ui.components.SettingsListSectionHeader
 import io.github.all2next.vpn.shared.ui.components.SettingsListSwitchRow
 
 @Composable
 internal fun IpAddressTestSettingsEditorContent(
-    editingProbes: Boolean,
     settings: IpAddressTestSettings,
     modifier: Modifier = Modifier,
     onSettingsChange: (IpAddressTestSettings) -> Unit
@@ -25,20 +23,10 @@ internal fun IpAddressTestSettingsEditorContent(
         modifier = modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        if (editingProbes) {
-            AddressProbeSettings(settings, onSettingsChange)
-            SettingsListSectionHeader("首页展示")
-            SettingsListSwitchRow(Icons.Outlined.Public, "优先展示 IPv6", "", settings.preferIpv6) {
-                onSettingsChange(settings.copy(preferIpv6 = it))
-            }
-        } else {
-            IpAddressProbeSource.entries.forEach { source ->
-                SettingsListSwitchRow(
-                    Icons.Outlined.Public, source.displayName, "", source in settings.enabledProbeSources
-                ) { enabled ->
-                    onSettingsChange(settings.withProbeSourceEnabled(source, enabled))
-                }
-            }
+        AddressProbeSettings(settings, onSettingsChange)
+        SettingsListSectionHeader("首页展示")
+        SettingsListSwitchRow(Icons.Outlined.Public, "优先展示 IPv6", "", settings.preferIpv6) {
+            onSettingsChange(settings.copy(preferIpv6 = it))
         }
     }
 }

@@ -8,9 +8,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,13 +51,11 @@ private fun SpeedTestSettingsPage(
     var editingRules by rememberSaveable { mutableStateOf(false) }
     var editingStage by rememberSaveable { mutableStateOf<SpeedTestStage?>(null) }
     var editingIp by rememberSaveable { mutableStateOf(false) }
-    var editingProbes by rememberSaveable { mutableStateOf(false) }
     val scrollState = rememberScrollState()
     val stageEditor = editingStage
     val detailTitle = when {
         editingRules -> "自动优选规则"
-        editingProbes -> "地址类型与超时"
-        editingIp -> "IP检测API设置"
+        editingIp -> "地址类型与超时"
         else -> stageEditor?.title
     }
     // 每个子页单独持有导航栏的返回状态，列表滚动状态留在外层。
@@ -68,18 +63,10 @@ private fun SpeedTestSettingsPage(
         AppScreenScaffold(
             title = detailTitle ?: "测试设置",
             contentPadding = PaddingValues(0.dp),
-            actions = {
-                if (editingIp && !editingProbes) {
-                    IconButton(onClick = { editingProbes = true }) {
-                        Icon(Icons.Outlined.Settings, contentDescription = "地址类型与超时")
-                    }
-                }
-            },
             onBack = {
                 when {
                     editingRules -> editingRules = false
                     stageEditor != null -> editingStage = null
-                    editingProbes -> editingProbes = false
                     editingIp -> editingIp = false
                     else -> onBack()
                 }
@@ -89,7 +76,6 @@ private fun SpeedTestSettingsPage(
                 AutoSelectionRules(settings, onSave)
             } else if (editingIp) {
                 IpAddressTestSettingsEditorContent(
-                    editingProbes = editingProbes,
                     settings = ipAddressTestSettings,
                     modifier = Modifier.fillMaxSize(),
                     onSettingsChange = onIpAddressTestSettingsChange
@@ -115,7 +101,7 @@ private fun SpeedTestSettingsPage(
                         if (category == SpeedTestCategory.IP_QUALITY) {
                             SettingsListRow(
                                 icon = Icons.Outlined.Public,
-                                title = "IP检测API设置",
+                                title = "地址类型与超时",
                                 subtitle = "",
                                 onClick = { editingIp = true }
                             )

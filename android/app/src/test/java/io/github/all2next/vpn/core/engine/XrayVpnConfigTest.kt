@@ -100,7 +100,7 @@ class XrayVpnConfigTest {
         val result = JsonParser.parseString(XrayVpnConfig.compose(base(), configured)).asJsonObject
         val rules = result.getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }
         val index = rules.indexOfFirst { candidate ->
-            candidate.getAsJsonArray("domain")?.any { it.asString == "full:ipwho.is" } == true
+            candidate.getAsJsonArray("domain")?.any { it.asString == "full:iplark.com" } == true
         }
         assertTrue(index >= 0)
         assertEquals("proxy", rules[index].get("outboundTag").asString)
