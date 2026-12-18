@@ -2,6 +2,8 @@ package io.github.all2next.vpn.modules.home.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.Column
@@ -106,6 +108,13 @@ private fun AddressRow(
                 if (results.isEmpty()) Text(status, style = MaterialTheme.typography.bodyMedium)
                 results.forEachIndexed { index, result ->
                     val info = result.normalizedAddress?.let { metadata[it] }
+                    if (isExit) {
+                        if (index > 0) HorizontalDivider(
+                            Modifier.padding(vertical = 4.dp), color = colors.outlineVariant
+                        )
+                        ExitAddress(result.address.orEmpty(), info)
+                        return@forEachIndexed
+                    }
                     val previous = results.getOrNull(index - 1)?.normalizedAddress?.let { metadata[it] }
                     if (index == 0 || info != previous) {
                         Row(
@@ -117,7 +126,6 @@ private fun AddressRow(
                             Text(CountryCodeResolver.flagEmoji(country) ?: "🌐", fontSize = 17.sp)
                             Text(country ?: "未知", style = MaterialTheme.typography.titleSmall, maxLines = 1)
                             val provider = listOfNotNull(
-                                info?.ipLarkFields?.get("IP评分")?.let { "评分 $it" },
                                 info?.asn?.let { "AS$it" } ?: "ASN 未知",
                                 info?.organization ?: "组织未知"
                             ).joinToString(" · ")
@@ -143,6 +151,73 @@ private fun AddressRow(
         IpAddressDetailsDialog(label, results, status, metadata,
             showIpLark = isExit
         ) { showDetails = false }
+    }
+}
+
+internal data class ExitAttributes(
+    val type: String?,
+    val origin: String?,
+    val proxy: String?,
+    val score: Int?
+)
+
+private val exitType = Regex("""(?:家庭宽带|家庭住宅|住宅|家宽|数据中心|机房|商宽|商业宽带|移动网络|移动数据|蜂窝网络|企业专线|教育网|托管|IDC|ISP)(?:型)?(?:\s*IP)?""", RegexOption.IGNORE_CASE)
+private val exitOrigin = Regex("""(?:非原生|原生|广播|非广播)(?:\s*IP)?""", RegexOption.IGNORE_CASE)
+private val exitScore = Regex("""(\d{1,3})(?:\s*/\s*100)?""")
+
+internal fun exitAttributes(fields: Map<String, String>): ExitAttributes {
+    fun value(key: String) = fields[key]?.trim()?.takeUnless {
+        it.isBlank() || it in setOf("-", "--", "未知", "暂无", "未检测", "检测中", "N/A")
+    }
+    val labels = listOfNotNull(value("标签"), value("使用场景"))
+        .flatMap { it.split('·', '，', ',', '|', '、', '\n') }.map(String::trim)
+    val type = labels.firstNotNullOfOrNull { exitType.matchEntire(it)?.value }
+    val origin = labels.firstNotNullOfOrNull { exitOrigin.matchEntire(it)?.value }
+    val proxy = when (val raw = value("代理检测")) {
+        "是" -> "是代理"
+        "否" -> "非代理"
+        else -> raw
+    }
+    val score = value("IP评分")?.let { exitScore.matchEntire(it) }
+        ?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it <= 100 }
+    return ExitAttributes(type, origin, proxy, score)
+}
+
+@Composable
+private fun ExitAddress(address: String, info: IpMetadata?) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val attributes = remember(info) { exitAttributes(info?.ipLarkFields.orEmpty()) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(CountryCodeResolver.flagEmoji(info?.country) ?: "🌐", fontSize = 17.sp)
+        Text(info?.country ?: "未知", Modifier.weight(1f), style = typography.titleSmall, maxLines = 1)
+        attributes.score?.let { score ->
+            Surface(shape = RoundedCornerShape(8.dp), color = colors.primary, contentColor = colors.onPrimary) {
+                Text("IP 评分 $score/100", Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    style = typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+    Text(address, style = typography.bodyMedium, color = colors.onSurface)
+    val tags = listOfNotNull(attributes.type, attributes.origin, attributes.proxy).distinct()
+    if (tags.isNotEmpty()) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            tags.forEach { tag ->
+                Surface(shape = RoundedCornerShape(5.dp), color = colors.surfaceContainerHigh,
+                    contentColor = colors.onSurfaceVariant) {
+                    Text(tag, Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        style = typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+    val provider = listOfNotNull(info?.asn?.let { "AS$it" }, info?.organization?.trim()?.ifBlank { null })
+        .joinToString(" · ")
+    if (provider.isNotEmpty()) {
+        Text(provider, style = typography.labelMedium, color = colors.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
