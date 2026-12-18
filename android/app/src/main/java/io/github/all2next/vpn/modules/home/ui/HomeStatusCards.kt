@@ -2,6 +2,7 @@ package io.github.all2next.vpn.modules.home.ui
 
 import io.github.all2next.vpn.modules.node.api.ui.unlockTestIconResource
 import androidx.compose.foundation.Image
+import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.contentDescription
@@ -147,10 +148,9 @@ internal fun HomeTestsCard(
                 val state by viewModel.ipAddressDetectionState.collectAsStateWithLifecycle()
                 val metadata by viewModel.originalAndEntryMetadata.collectAsStateWithLifecycle()
                 val exitMetadata by viewModel.exitMetadata.collectAsStateWithLifecycle()
-                val settings by viewModel.ipAddressTestSettings.collectAsStateWithLifecycle()
                 HomeAddressRows(
                     state.takeIf { showExit }, entry.takeIf { showEntry },
-                    settings, metadata, exitMetadata, vpnState == VpnState.CONNECTED,
+                    IpAddressTestSettings.DEFAULT, metadata, exitMetadata, vpnState == VpnState.CONNECTED,
                     exitAction = unlockAction
                 )
             }

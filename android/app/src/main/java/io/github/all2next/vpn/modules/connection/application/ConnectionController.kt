@@ -45,7 +45,6 @@ internal class ConnectionController(
     nodes: NodeSelection,
     bandwidthDuration: StateFlow<Long>,
     bandwidthUrl: StateFlow<String>,
-    ipAddressTestSettings: StateFlow<IpAddressTestSettings>,
     autoExitTest: () -> Boolean
 ) : ConnectionActions {
     private val tag = "ConnectionController"
@@ -101,7 +100,7 @@ internal class ConnectionController(
             emit(IpAddressSnapshot())
             return@transformLatest
         }
-        val settings = ipAddressTestSettings.value
+        val settings = IpAddressTestSettings.DEFAULT
         emit(IpAddressSnapshot(IpAddressDetectionStatus.CHECKING))
         emit(EntryDetector.detect(server, settings) { host ->
             val network = BoxVpnService.activePhysicalNetwork() ?: NetworkUtils.physicalNetwork(context)
@@ -109,7 +108,7 @@ internal class ConnectionController(
         })
     }
 
-    private val ipDetection = ConnectionIpDetection(context, scope, ipAddressTestSettings, autoExitTest)
+    private val ipDetection = ConnectionIpDetection(context, scope, autoExitTest)
     override val ipAddressDetectionState = ipDetection.state
     private val requests = ConnectionRequests(
         scope, lifecycle, nodes,

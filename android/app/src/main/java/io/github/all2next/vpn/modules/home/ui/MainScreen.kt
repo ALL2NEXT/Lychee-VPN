@@ -122,7 +122,6 @@ internal fun MainScreen(
     val windowWidth = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
     val stackCards = windowWidth < 340.dp || density.fontScale > 1.3f
     var vpnState by rememberConnectionButtonState(viewModel.vpnState)
-    val ipAddressTestSettings by viewModel.ipAddressTestSettings.collectAsStateWithLifecycle()
     val homeModuleSettings by viewModel.homeModuleSettings.collectAsStateWithLifecycle()
     val currentNode by viewModel.currentNode.collectAsStateWithLifecycle()
     val selectedNodeGroupId by viewModel.selectedNodeGroupId.collectAsStateWithLifecycle()
@@ -132,8 +131,7 @@ internal fun MainScreen(
     val skin by viewModel.skinSettings.collectAsStateWithLifecycle()
     val stages = skin.homeTestDisplayStages
     val running by viewModel.isNetworkTesting.collectAsStateWithLifecycle()
-    val showIp = homeModuleSettings.showIpAddressTest &&
-        (ipAddressTestSettings.ipv4Enabled || ipAddressTestSettings.ipv6Enabled)
+    val showIp = homeModuleSettings.showIpAddressTest
     val isAutoSelecting by viewModel.isAutoSelecting.collectAsStateWithLifecycle()
     val selectionMessage by viewModel.selectionMessage.collectAsStateWithLifecycle()
     LaunchedEffect(selectionMessage) {

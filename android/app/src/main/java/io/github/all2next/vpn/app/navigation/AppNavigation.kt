@@ -579,9 +579,7 @@ internal fun AppNavigation(
                     composable(AppRoute.SPEED_TEST_SETTINGS) {
                         SpeedTestSettingsScreen(
                             settingsFlow = client.nodeTests.speedTestSettings,
-                            ipAddressSettingsFlow = client.homeSettings.ipAddressTestSettings,
                             onSettingsChanged = client.nodeTests::setSpeedTestSettings,
-                            onIpAddressSettingsChanged = client.homeSettings::setIpAddressTestSettings,
                             onBack = { navController.popBackStack() }
                         )
                     }

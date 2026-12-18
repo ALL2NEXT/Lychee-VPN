@@ -3,6 +3,7 @@ package io.github.all2next.vpn.modules.home.ui
 import android.app.Application
 import io.github.all2next.vpn.modules.home.data.IpLarkLookup
 import io.github.all2next.vpn.shared.model.IpAddressProbeSource
+import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.all2next.vpn.modules.connection.api.ConnectionActions
@@ -69,7 +70,6 @@ internal class HomeViewModel(
         testing, adapting, unlock ->
         testing || adapting || unlock.isRunning
     }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-    val ipAddressTestSettings = homeSettings.ipAddressTestSettings
     val homeModuleSettings = homeSettings.homeModuleSettings
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -85,14 +85,14 @@ internal class HomeViewModel(
         }
         viewModelScope.launch {
             collectHomeMetadata(
-                ipAddressDetectionState, entrySnapshot, ipAddressTestSettings,
+                ipAddressDetectionState, entrySnapshot, flowOf(IpAddressTestSettings.DEFAULT),
                 ipLocationLookup::lookup, whoMetadata
             )
         }
         viewModelScope.launch {
             val lark = IpWhoLookup(fetch = IpLarkLookup(application)::request)
             collectHomeMetadata(
-                ipAddressDetectionState, entrySnapshot, ipAddressTestSettings,
+                ipAddressDetectionState, entrySnapshot, flowOf(IpAddressTestSettings.DEFAULT),
                 lark::lookup, larkMetadata, IpAddressProbeSource.IPLARK
             )
         }
@@ -104,8 +104,7 @@ internal class HomeViewModel(
         val options = homeModuleSettings.value
         if (options.autoIpTest) {
             if (options.showEntryTest) connection.refreshEntry()
-            val ip = ipAddressTestSettings.value
-            if (options.showIpAddressTest && (ip.ipv4Enabled || ip.ipv6Enabled)) connection.refreshExit()
+            if (options.showIpAddressTest) connection.refreshExit()
         }
         val stages = options.automaticStages(
             skinSettings.value.homeTestDisplayStages,

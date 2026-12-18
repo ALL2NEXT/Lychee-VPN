@@ -24,7 +24,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -37,7 +36,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal class ConnectionIpDetection(
     context: Context,
     private val scope: CoroutineScope,
-    private val settings: StateFlow<IpAddressTestSettings>,
     private val autoExitTest: () -> Boolean
 ) {
     private data class PhysicalLink(val network: Network, val properties: LinkProperties?, val validated: Boolean)
@@ -68,9 +66,8 @@ internal class ConnectionIpDetection(
             combine(
                 connection.vpnState,
                 connection.currentNode.map { it?.id }.distinctUntilChanged(),
-                settings.map { it.normalized() }.distinctUntilChanged(),
                 ServiceManager.networkRevision
-            ) { state, _, _, _ -> state }.collect { state ->
+            ) { state, _, _ -> state }.collect { state ->
                 refreshBeforeConnection()
                 if (state != VpnState.CONNECTED) {
                     afterJob?.cancel()
@@ -90,7 +87,7 @@ internal class ConnectionIpDetection(
     }
 
     fun refreshBeforeConnection(manual: Boolean = false) {
-        val config = settings.value.normalized()
+        val config = IpAddressTestSettings.DEFAULT
         before.invalidateIfChanged(config)
         if (!manual) return
         val link = physicalLink(connectivity.activeNetwork) ?: return
@@ -100,7 +97,7 @@ internal class ConnectionIpDetection(
     suspend fun awaitBeforeConnection() {
         if (!autoExitTest()) return
         val link = physicalLink(connectivity.activeNetwork) ?: return
-        if (canProbeDirectly()) before.await(link, settings.value.normalized())
+        if (canProbeDirectly()) before.await(link, IpAddressTestSettings.DEFAULT)
     }
 
     private fun canProbeDirectly(): Boolean = !BoxVpnService.isRunning &&
@@ -132,7 +129,7 @@ internal class ConnectionIpDetection(
             after.value = IpAddressSnapshot(status = IpAddressDetectionStatus.FAILED)
             return
         }
-        val config = settings.value.normalized()
+        val config = IpAddressTestSettings.DEFAULT
         after.value = IpAddressSnapshot(status = IpAddressDetectionStatus.CHECKING)
         afterJob = scope.launch {
             try {

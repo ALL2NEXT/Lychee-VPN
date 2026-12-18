@@ -4,7 +4,6 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.edit
 import android.app.Application
 import io.github.all2next.vpn.core.datastore.MemoryPreferences
-import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -17,32 +16,17 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], manifest = Config.NONE, application = Application::class)
 class HomePreferencesTest {
-    @Test fun sharedDisplayOptionsSurviveReload() = runBlocking {
-        val store = MemoryPreferences()
-        val app = RuntimeEnvironment.getApplication()
-        val defaults = IpAddressTestSettings()
-        val settings = defaults.copy(preferIpv6 = true)
-        HomePreferences(app, store).setIpAddressTestSettings(settings)
-        assertEquals(settings, HomePreferences(app, store).ipAddressTestSettings.first())
-    }
-
-    @Test fun ignoresOldApiSwitchesAndKeepsProbeOptions() = runBlocking {
+    @Test fun preservesLegacyPanelVisibilityWhenSavingAutoTest() = runBlocking {
         val store = MemoryPreferences()
         val key = stringPreferencesKey("ip_address_test_settings_json")
         store.edit {
-            it[key] = """{"ipv4Enabled":false,"timeoutSeconds":11,
-                "ipWhoIsEnabled":false,"probeOrder":["IPLARK","IPIFY"],"enabledProbeSources":["IPLARK"],
-                "entry":{"regionSources":["LOCAL"],"asnRemote":false,"preferIpv6":true},
-                "exit":{"regionSources":["LOCAL","REMOTE"],"asn":true,"cdn":true}}"""
+            it[key] = """{"showOnHome":false,"ipv4Enabled":false,"timeoutSeconds":11}"""
         }
         val prefs = HomePreferences(RuntimeEnvironment.getApplication(), store)
-        val saved = prefs.ipAddressTestSettings.first()
-        assertEquals(true, saved.preferIpv6)
-        assertEquals(false, saved.ipv4Enabled)
-        assertEquals(11, saved.timeoutSeconds)
-        prefs.setIpAddressTestSettings(saved)
-        val json = store.data.first()[key]!!
-        assertEquals(false, listOf("ipWhoIsEnabled", "enabledProbeSources", "cdn", "regionSources", "asnRemote", "probeOrder").any { it in json })
-        assertEquals(saved, prefs.ipAddressTestSettings.first())
+        assertEquals(false, prefs.homeModuleSettings.first().showIpAddressTest)
+        prefs.setAutoTest(link = false, enabled = true)
+        val saved = prefs.homeModuleSettings.first()
+        assertEquals(false, saved.showIpAddressTest)
+        assertEquals(true, saved.autoIpTest)
     }
 }

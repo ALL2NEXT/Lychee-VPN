@@ -5,7 +5,6 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import io.github.all2next.vpn.core.datastore.settingsDataStore
 import io.github.all2next.vpn.modules.home.api.HomeModuleSettings
-import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONObject
@@ -23,21 +22,7 @@ internal class HomePreferences(
             stringPreferencesKey("home_module_settings_json")
     }
 
-    val ipAddressTestSettings: Flow<IpAddressTestSettings> = store.data.map(::decodeIpAddressTestSettings)
     val homeModuleSettings: Flow<HomeModuleSettings> = store.data.map(::decodeHomeModuleSettings)
-
-    suspend fun setIpAddressTestSettings(settings: IpAddressTestSettings) {
-        store.edit { preferences ->
-            // 写入新版检测设置前，先把旧版面板开关迁移到首页模块配置。
-            if (HOME_MODULE_SETTINGS_JSON !in preferences) {
-                preferences[HOME_MODULE_SETTINGS_JSON] =
-                    encodeHomeModuleSettings(decodeHomeModuleSettings(preferences))
-            }
-            val normalized = settings.normalized()
-            preferences[IP_ADDRESS_TEST_SETTINGS_JSON] = encodeIpAddressTestSettings(normalized)
-            preferences.remove(LEGACY_MANUAL_IP_ADDRESS_TEST_PANEL_ENABLED)
-        }
-    }
 
     suspend fun setAutoTest(link: Boolean, enabled: Boolean) {
         store.edit { preferences ->
@@ -57,31 +42,6 @@ internal class HomePreferences(
             preferences.remove(LEGACY_MANUAL_IP_ADDRESS_TEST_PANEL_ENABLED)
         }
     }
-
-    private fun decodeIpAddressTestSettings(preferences: Preferences): IpAddressTestSettings {
-        val defaults = IpAddressTestSettings.DEFAULT
-        val json = runCatching {
-            JSONObject(preferences[IP_ADDRESS_TEST_SETTINGS_JSON].orEmpty())
-        }.getOrNull() ?: return defaults
-        val shared = json.optJSONObject("lookup")
-        val entry = json.optJSONObject("entry")
-        val exit = json.optJSONObject("exit")
-        return IpAddressTestSettings(
-            preferIpv6 = json.optBoolean("preferIpv6", shared?.optBoolean("preferIpv6")
-                ?: (entry?.optBoolean("preferIpv6") == true || exit?.optBoolean("preferIpv6") == true)),
-            ipv4Enabled = json.optBoolean("ipv4Enabled", defaults.ipv4Enabled),
-            ipv6Enabled = json.optBoolean("ipv6Enabled", defaults.ipv6Enabled),
-            timeoutSeconds = json.optInt("timeoutSeconds", defaults.timeoutSeconds)
-        ).normalized()
-    }
-
-    private fun encodeIpAddressTestSettings(settings: IpAddressTestSettings): String =
-        JSONObject().apply {
-            put("ipv4Enabled", settings.ipv4Enabled)
-            put("ipv6Enabled", settings.ipv6Enabled)
-            put("timeoutSeconds", settings.timeoutSeconds)
-            put("preferIpv6", settings.preferIpv6)
-        }.toString()
 
     private fun decodeHomeModuleSettings(preferences: Preferences): HomeModuleSettings {
         val legacyIpPanelVisible = runCatching {

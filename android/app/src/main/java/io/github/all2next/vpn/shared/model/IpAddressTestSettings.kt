@@ -17,12 +17,6 @@ data class IpAddressTestSettings(
         timeoutSeconds = timeoutSeconds.coerceIn(MIN_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS)
     )
 
-    fun withIpv4Enabled(enabled: Boolean): IpAddressTestSettings =
-        if (!enabled && !ipv6Enabled) this else copy(ipv4Enabled = enabled).normalized()
-
-    fun withIpv6Enabled(enabled: Boolean): IpAddressTestSettings =
-        if (!enabled && !ipv4Enabled) this else copy(ipv6Enabled = enabled).normalized()
-
     companion object {
         const val MIN_TIMEOUT_SECONDS = 3
         const val MAX_TIMEOUT_SECONDS = 15
