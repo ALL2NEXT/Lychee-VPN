@@ -28,16 +28,16 @@ class NetworkMetadataTest {
             if (requests == 1) RemoteNetwork("US", 123L, "Example") else null
         })
         val fields = IpLookupSettings(
-            regionOrder = listOf(RegionSource.REMOTE, RegionSource.NAME, RegionSource.LOCAL),
+            regionOrder = listOf(RegionSource.REMOTE, RegionSource.LOCAL),
             regionSources = RegionSource.entries.toSet(),
             asnOrder = AsnSource.entries.reversed(), cloudRanges = false
         )
-        val first = resolver.lookup("8.8.8.8", null, true, fields) { error("unexpected name lookup") }.last()
+        val first = resolver.lookup("8.8.8.8", null, true, fields).last()
         assertEquals("US", first.countryCode)
         assertEquals(123L, first.asn)
         assertEquals(1, requests)
-        val fallback = resolver.lookup("1.1.1.1", null, true, fields.copy(asn = false)) { "HK" }.last()
-        assertEquals("HK", fallback.countryCode)
+        val fallback = resolver.lookup("1.1.1.1", null, true, fields.copy(asn = false)).last()
+        assertEquals("JP", fallback.countryCode)
         assertEquals(2, requests)
         val original = resolver.lookup("8.8.4.4", null, false, fields.copy(asn = false)).last()
         assertEquals("JP", original.countryCode)
@@ -63,14 +63,11 @@ class NetworkMetadataTest {
         })
         val fields = IpLookupSettings(regionSources = RegionSource.entries.toSet(), asnRemote = false)
         val ip = "8.8.8.8"
-        val named = resolver.lookup(ip, null, true, fields) { "JP" }.last()
-        assertEquals("JP", named.countryCode)
-        assertEquals("节点字串", named.countrySource)
-        assertEquals(0, geoCalls)
-        assertEquals("US", resolver.lookup(ip, null, true, fields).last().countryCode)
-        val local = fields.copy(regionOrder = listOf(RegionSource.LOCAL, RegionSource.NAME, RegionSource.REMOTE))
-        assertEquals("US", resolver.lookup(ip, null, true, local) { error("unexpected name lookup") }.last().countryCode)
-        val offline = fields.copy(regionSources = setOf(RegionSource.NAME))
+        val local = resolver.lookup(ip, null, true, fields).last()
+        assertEquals("US", local.countryCode)
+        assertEquals("GeoIP · geoip.dat", local.countrySource)
+        assertEquals(1, geoCalls)
+        val offline = fields.copy(regionSources = emptySet())
         assertNull(resolver.lookup(ip, null, true, offline).last().countryCode)
         assertEquals(0, onlineCalls)
         val online = resolver.lookup(ip, null, true, offline.copy(regionSources = setOf(RegionSource.REMOTE))).last()
@@ -113,14 +110,15 @@ class NetworkMetadataTest {
         assertEquals(1, remoteCalls)
     }
 
-    @Test fun nodeNameTakesPriorityOverLocalGeoIp() = runBlocking {
+    @Test fun nodeNamesAndFlagsDoNotOverrideGeoIp() = runBlocking {
         val geo = File.createTempFile("test-geoip", ".dat")
         try {
             // 测试用 GeoIP 条目，将保留网段 192.0.2.0/24 标记为 US。
             geo.writeBytes(byteArrayOf(10, 14, 10, 2, 85, 83, 18, 8, 10, 4, -64, 0, 2, 0, 16, 24))
             val node = Node("1", "中国香港", NodeType.VLESS, "192.0.2.1", 443, "")
-            val nodes = listOf(node, node.copy(id = "2", name = "节点 62ms"))
-            assertEquals(listOf("HK", "US"), NodeLocationResolver.enrichNodes(nodes, geo).map { it.country })
+            assertEquals("🌐", node.getRegionMarker())
+            val nodes = listOf(node, node.copy(id = "2", name = "🇯🇵 JP 62ms"))
+            assertEquals(listOf("US", "US"), NodeLocationResolver.enrichNodes(nodes, geo).map { it.country })
         } finally {
             geo.delete()
         }

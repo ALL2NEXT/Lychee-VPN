@@ -13,7 +13,6 @@ enum class AsnSource(val title: String) {
 }
 
 enum class RegionSource(val title: String) {
-    NAME("节点字串匹配"),
     LOCAL("本地 GeoIP 查询"),
     REMOTE("远程 API 查询")
 }

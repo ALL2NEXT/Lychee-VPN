@@ -85,9 +85,7 @@ internal class HomePreferences(
         }.distinct()
         fun lookup(key: String): IpLookupSettings {
             val fields = json.optJSONObject(key) ?: return IpLookupSettings()
-            val regionOrder = if (!fields.has("regionOrder") && fields.optString("regionStrategy") == "LOCAL_FIRST") {
-                listOf(RegionSource.LOCAL, RegionSource.NAME, RegionSource.REMOTE)
-            } else order(fields.optJSONArray("regionOrder"), RegionSource.entries)
+            val regionOrder = order(fields.optJSONArray("regionOrder"), RegionSource.entries)
             val enabled = fields.optJSONArray("regionSources")?.let { ids ->
                 RegionSource.entries.filterTo(mutableSetOf()) { source ->
                     (0 until ids.length()).any { ids.optString(it) == source.name }
@@ -96,7 +94,6 @@ internal class HomePreferences(
                 // 保留已安装版本中手动关闭的地区来源。
                 if (fields.optBoolean("region", true)) {
                     val mode = fields.optString("regionStrategy", "LOCAL")
-                    if (mode != "LOCAL") add(RegionSource.NAME)
                     if (mode != "NAME") add(RegionSource.LOCAL)
                     if (fields.optBoolean("regionRemote", true)) add(RegionSource.REMOTE)
                 }

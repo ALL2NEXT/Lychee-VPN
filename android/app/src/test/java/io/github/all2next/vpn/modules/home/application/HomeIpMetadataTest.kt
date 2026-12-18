@@ -18,7 +18,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HomeIpMetadataTest {
-    @Test fun sameAddressKeepsSeparateRouteNamesAndProtectsOriginal() = runBlocking {
+    @Test fun sameAddressSharesLookupAndProtectsOriginal() = runBlocking {
         val ip = "1.1.1.1"
         val snapshot = IpAddressSnapshot(ipv4Results = listOf(IpAddressProbeResult("test", ip)))
         val fields = IpLookupSettings(regionSources = RegionSource.entries.toSet())
@@ -27,22 +27,20 @@ class HomeIpMetadataTest {
         val lookup = object : IpLocationLookup {
             override fun metadata(
                 address: String, cdnProvider: String?, allowRemote: Boolean,
-                fields: IpLookupSettings, nameCountry: () -> String?
+                fields: IpLookupSettings
             ): Flow<IpMetadata> {
                 assertFalse(allowRemote)
-                return flowOf(IpMetadata(address, countryCode = nameCountry()))
+                return flowOf(IpMetadata(address, countryCode = "US"))
             }
         }
         val task = launch {
             collectHomeMetadata(
                 flowOf(IpAddressDetectionState(snapshot, snapshot)), flowOf(snapshot), flowOf(settings),
-                flowOf("香港 → 日本"), lookup, output
+                lookup, output
             )
         }
-        val results = withTimeout(5000) { output.first { it.size == 3 } }
-        assertEquals("HK", results.getValue(fields.metadataKey(ip, true)).countryCode)
-        assertEquals("JP", results.getValue(fields.metadataKey(ip, false)).countryCode)
-        assertNull(results.getValue(fields.originalFields().metadataKey(ip, false)).countryCode)
+        val results = withTimeout(5000) { output.first { it.size == 1 } }
+        assertEquals("US", results.getValue(fields.metadataKey(ip)).countryCode)
         task.cancelAndJoin()
     }
 
@@ -56,7 +54,7 @@ class HomeIpMetadataTest {
         val stopped = mutableSetOf<String>()
         val lookup = object : IpLocationLookup {
             override fun metadata(address: String, cdnProvider: String?,
-                                  allowRemote: Boolean, fields: IpLookupSettings, nameCountry: () -> String?) = flow {
+                                  allowRemote: Boolean, fields: IpLookupSettings) = flow {
                 calls.add(address to allowRemote)
                 emit(IpMetadata("9.9.9.9"))
                 emit(IpMetadata(address))
@@ -64,7 +62,7 @@ class HomeIpMetadataTest {
             }
         }
         val settings = MutableStateFlow(IpAddressTestSettings())
-        val task = launch { collectHomeMetadata(state, entry, settings, flowOf(""), lookup, output) }
+        val task = launch { collectHomeMetadata(state, entry, settings, lookup, output) }
         withTimeout(5000) {
             output.first { it.size == 2 }
             entry.value = snapshot("8.8.4.4")

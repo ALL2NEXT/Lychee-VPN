@@ -2,16 +2,10 @@ package io.github.all2next.vpn.shared.util
 
 import java.util.Locale
 
-/** Resolves country names and ISO 3166-1 alpha-2 codes found in node names. */
+/** 规范化地区字段并生成显示名称和旗帜。 */
 object CountryCodeResolver {
     private val whitespacePattern = Regex("\\s+")
-    private val relayArrows = listOf("→", "->", "=>")
-    private val measurementPattern = Regex(
-        """(?<![0-9])[0-9]+(?:\.[0-9]+)?(?:ms|s|[kmg]?bps|[kmgt]b|g?hz)(?![a-z])""",
-        RegexOption.IGNORE_CASE
-    )
     private const val FIRST_REGION_INDICATOR = 0x1F1E6
-    private const val LAST_REGION_INDICATOR = 0x1F1FF
 
     private val isoCountryCodes by lazy {
         Locale.getISOCountries().map { it.uppercase(Locale.ROOT) }.toSet()
@@ -109,28 +103,6 @@ object CountryCodeResolver {
         "紐西蘭" to "NZ"
     ).mapKeys { (name, _) -> normalizeText(name) }
 
-    private val countryNames by lazy {
-        val names = LinkedHashMap<String, String>()
-        Locale.getISOCountries().forEach { rawCode ->
-            val code = rawCode.uppercase(Locale.ROOT)
-            val locale = Locale("", code)
-            listOf(
-                locale.getDisplayCountry(Locale.SIMPLIFIED_CHINESE),
-                locale.getDisplayCountry(Locale.TRADITIONAL_CHINESE),
-                locale.getDisplayCountry(Locale.ENGLISH)
-            ).forEach { displayName ->
-                val normalized = normalizeText(displayName)
-                if (normalized.isNotBlank() && normalized != code.lowercase(Locale.ROOT)) {
-                    names[normalized] = code
-                }
-            }
-        }
-        names.putAll(aliases)
-        names.entries.sortedByDescending { it.key.length }
-    }
-
-    private val codePattern = Regex("(?<![A-Za-z])([A-Za-z]{2})(?![A-Za-z])")
-
     /** 规范化地区代码；除国家代码外，也保留 EU 等可用旗帜表示的地区代码。 */
     fun normalizeRegionCode(value: String?): String? {
         val normalized = value?.trim()?.uppercase(Locale.ROOT) ?: return null
@@ -148,36 +120,6 @@ object CountryCodeResolver {
         return aliases[normalized]
     }
 
-    /** 只识别最后一跳，出口为空时也不回退到入口。 */
-    private fun exitSegment(value: String): String {
-        val (index, arrow) = value.findLastAnyOf(relayArrows) ?: return value
-        return value.substring(index + arrow.length)
-    }
-
-    /** 从出口片段中的第一面旗帜提取两位地区代码。 */
-    fun fromFlagEmoji(value: String?): String? {
-        val text = exitSegment(value ?: return null)
-        var index = 0
-        while (index < text.length) {
-            val first = text.codePointAt(index)
-            val firstLength = Character.charCount(first)
-            if (first in FIRST_REGION_INDICATOR..LAST_REGION_INDICATOR) {
-                val secondIndex = index + firstLength
-                if (secondIndex < text.length) {
-                    val second = text.codePointAt(secondIndex)
-                    if (second in FIRST_REGION_INDICATOR..LAST_REGION_INDICATOR) {
-                        return buildString(2) {
-                            append(('A'.code + first - FIRST_REGION_INDICATOR).toChar())
-                            append(('A'.code + second - FIRST_REGION_INDICATOR).toChar())
-                        }
-                    }
-                }
-            }
-            index += firstLength
-        }
-        return null
-    }
-
     /** 将两位地区代码转换为旗帜 Emoji。 */
     fun flagEmoji(code: String?): String? {
         val normalized = normalizeRegionCode(code) ?: return null
@@ -186,43 +128,6 @@ object CountryCodeResolver {
                 appendCodePoint(FIRST_REGION_INDICATOR + character.code - 'A'.code)
             }
         }
-    }
-
-    fun fromRouteName(name: String, entry: Boolean): String? {
-        val segment = if (entry) name.findAnyOf(relayArrows)?.let { name.substring(0, it.first) } ?: name
-            else exitSegment(name)
-        return fromFlagEmoji(segment) ?: fromNodeName(segment)
-    }
-
-    fun fromNodeName(name: String?): String? {
-        val exit = exitSegment(name ?: return null)
-        val normalizedName = normalizeText(exit.replace(measurementPattern, " "))
-        if (normalizedName.isBlank()) return null
-
-        var bestStart = Int.MAX_VALUE
-        var bestLength = 0
-        var bestCode: String? = null
-
-        countryNames.forEach { (countryName, code) ->
-            val start = normalizedName.indexOf(countryName)
-            if (start >= 0 && (start < bestStart || (start == bestStart && countryName.length > bestLength))) {
-                bestStart = start
-                bestLength = countryName.length
-                bestCode = code
-            }
-        }
-
-        codePattern.findAll(normalizedName).forEach { match ->
-            val code = normalizeCountryCode(match.groupValues[1]) ?: return@forEach
-            val start = match.range.first
-            if (start < bestStart || (start == bestStart && match.value.length > bestLength)) {
-                bestStart = start
-                bestLength = match.value.length
-                bestCode = code
-            }
-        }
-
-        return bestCode
     }
 
     fun displayName(code: String?): String? {

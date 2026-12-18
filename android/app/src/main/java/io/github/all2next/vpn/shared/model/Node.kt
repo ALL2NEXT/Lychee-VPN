@@ -47,11 +47,9 @@ data class Node(
     /** 获取按地区组查询规则写入的地区代码。 */
     fun getCountryCode(): String? = CountryCodeResolver.normalizeCountryCode(country)
 
-    /** 获取地区标记；未完成规则查询时仍尝试从名称显示标记。 */
+    /** 未知地区显示通用标记。 */
     fun getRegionMarker(): String {
         val code = getCountryCode()
-            ?: CountryCodeResolver.fromNodeName(name)
-            ?: CountryCodeResolver.fromFlagEmoji(name)
             ?: return "🌐"
         return if (code == "TW") "TW" else CountryCodeResolver.flagEmoji(code) ?: "🌐"
     }

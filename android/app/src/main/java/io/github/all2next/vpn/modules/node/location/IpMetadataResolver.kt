@@ -22,7 +22,6 @@ internal class IpMetadataResolver(
         cdnProvider: String?,
         allowRemote: Boolean,
         fields: IpLookupSettings = IpLookupSettings(),
-        nameCountry: () -> String? = { null }
     ): Flow<IpMetadata> = flow {
         val ip = parseNumericAddress(address) ?: return@flow
         val canonical = ip.hostAddress ?: return@flow
@@ -40,13 +39,11 @@ internal class IpMetadataResolver(
         for (method in fields.regionOrder) {
             if (method !in fields.regionSources) continue
             country = when (method) {
-                RegionSource.NAME -> nameCountry()
                 RegionSource.LOCAL -> safeLookup { geoIp(ip) }
                 RegionSource.REMOTE -> onlineData()?.country
             }
             if (!country.isNullOrBlank()) {
                 source = when (method) {
-                    RegionSource.NAME -> "节点字串"
                     RegionSource.LOCAL -> "GeoIP · geoip.dat"
                     RegionSource.REMOTE -> "ipwho.is"
                 }

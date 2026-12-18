@@ -37,7 +37,6 @@ import io.github.all2next.vpn.modules.connection.api.IpAddressProbeResult
 import io.github.all2next.vpn.modules.connection.api.IpAddressSnapshot
 import io.github.all2next.vpn.modules.home.application.MetadataKey
 import io.github.all2next.vpn.modules.home.application.metadataKey
-import io.github.all2next.vpn.modules.home.application.originalFields
 import io.github.all2next.vpn.modules.node.api.IpMetadata
 import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import io.github.all2next.vpn.shared.util.CountryCodeResolver
@@ -55,8 +54,8 @@ internal fun HomeAddressRows(
         Modifier.fillMaxWidth().padding(horizontal = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        if (state != null) AddressRow("原始", state.before, settings, metadata, fields = settings.exit.originalFields())
-        if (entry != null) AddressRow("入口", entry, settings, metadata, fields = settings.entry, isEntry = true)
+        if (state != null) AddressRow("原始", state.before, settings, metadata)
+        if (entry != null) AddressRow("入口", entry, settings, metadata, fields = settings.entry)
         if (state != null) {
             AddressRow("出口", state.after, settings, metadata, disconnected = !connected,
                 isExit = true, trailingAction = exitAction)
@@ -72,7 +71,6 @@ private fun AddressRow(
     metadata: Map<MetadataKey, IpMetadata>,
     fields: IpLookupSettings = settings.exit,
     disconnected: Boolean = false,
-    isEntry: Boolean = false,
     isExit: Boolean = false,
     trailingAction: @Composable () -> Unit = {}
 ) {
@@ -123,7 +121,7 @@ private fun AddressRow(
                     } else if (addressOnly) {
                         Text(result.address.orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     } else {
-                        val info = result.normalizedAddress?.let { metadata[fields.metadataKey(it, isEntry)] }
+                        val info = result.normalizedAddress?.let { metadata[fields.metadataKey(it)] }
                         val country = info?.countryCode.takeIf { fields.region }
                         if (fields.region) Text(CountryCodeResolver.flagEmoji(country) ?: "🌐", fontSize = 17.sp)
                         if (country != null) Text(country, style = MaterialTheme.typography.titleSmall, maxLines = 1)
@@ -148,7 +146,7 @@ private fun AddressRow(
         }
     }
     if (showDetails) {
-        IpAddressDetailsDialog(label, results, status, metadata, fields, isEntry) { showDetails = false }
+        IpAddressDetailsDialog(label, results, status, metadata, fields) { showDetails = false }
     }
 }
 
@@ -159,7 +157,6 @@ private fun IpAddressDetailsDialog(
     status: String,
     metadata: Map<MetadataKey, IpMetadata>,
     fields: IpLookupSettings,
-    isEntry: Boolean,
     onDismiss: () -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
@@ -176,7 +173,7 @@ private fun IpAddressDetailsDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (results.isEmpty()) Text("没有可显示的 IP 地址。", style = MaterialTheme.typography.bodyMedium)
                 results.forEach { result ->
-                    val info = result.normalizedAddress?.let { metadata[fields.metadataKey(it, isEntry)] }
+                    val info = result.normalizedAddress?.let { metadata[fields.metadataKey(it)] }
                     val country = info?.countryCode.takeIf { fields.region }
                     val region = CountryCodeResolver.displayName(country) ?: "地区未知"
                     val flag = CountryCodeResolver.flagEmoji(country)

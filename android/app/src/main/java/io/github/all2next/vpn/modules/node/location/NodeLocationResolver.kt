@@ -10,7 +10,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.InetAddress
 
-/** 依次通过节点名称、本地 GeoIP 和远程查询补充节点地区代码。 */
+/** 先查询本地 GeoIP，未命中时再远程查询节点地区。 */
 object NodeLocationResolver {
     private const val MAX_CONCURRENCY = 8
     internal val remote = IpWhoLookup()
@@ -46,12 +46,6 @@ object NodeLocationResolver {
         node: Node,
         geoIpDatabase: File
     ): String? {
-        val named = CountryCodeResolver.fromNodeName(node.name)
-            ?: CountryCodeResolver.fromFlagEmoji(node.name)
-            ?: CountryCodeResolver.fromNodeName(node.countryName)
-            ?: CountryCodeResolver.fromFlagEmoji(node.countryName)
-        if (named != null) return named
-
         val addresses = resolvePublicAddresses(node.server)
         val local = addresses.firstNotNullOfOrNull { XrayGeoIpDatabase.lookup(geoIpDatabase, it) }
         if (local != null) return local

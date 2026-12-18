@@ -40,6 +40,5 @@ internal interface IpLocationLookup {
         cdnProvider: String?,
         allowRemote: Boolean,
         fields: IpLookupSettings,
-        nameCountry: () -> String?
     ): Flow<IpMetadata>
 }

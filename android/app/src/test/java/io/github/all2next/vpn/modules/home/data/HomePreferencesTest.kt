@@ -26,10 +26,10 @@ class HomePreferencesTest {
             probeOrder = IpAddressProbeSource.entries.reversed(),
             entry = defaults.entry.copy(
                 regionSources = RegionSource.entries.toSet(), preferIpv6 = true,
-                regionOrder = listOf(RegionSource.REMOTE, RegionSource.NAME, RegionSource.LOCAL), cdnFirst = false, cdnBrand = false
+                regionOrder = listOf(RegionSource.REMOTE, RegionSource.LOCAL), cdnFirst = false, cdnBrand = false
             ),
             exit = defaults.exit.copy(
-                regionOrder = listOf(RegionSource.LOCAL, RegionSource.NAME, RegionSource.REMOTE), asnLocal = false,
+                regionOrder = listOf(RegionSource.LOCAL, RegionSource.REMOTE), asnLocal = false,
                 asnOrder = AsnSource.entries.reversed(), regionSources = emptySet(),
                 cloudRanges = false, asnRemote = false
             )

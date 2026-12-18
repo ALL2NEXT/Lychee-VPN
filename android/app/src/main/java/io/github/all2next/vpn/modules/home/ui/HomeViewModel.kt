@@ -81,7 +81,7 @@ internal class HomeViewModel(
         viewModelScope.launch {
             collectHomeMetadata(
                 ipAddressDetectionState, entrySnapshot, ipAddressTestSettings,
-                currentNode.map { it?.name.orEmpty() }.distinctUntilChanged(), ipLocationLookup, _ipMetadata
+                ipLocationLookup, _ipMetadata
             )
         }
     }
