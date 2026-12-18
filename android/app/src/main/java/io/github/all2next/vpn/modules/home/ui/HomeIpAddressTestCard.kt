@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -36,6 +37,7 @@ import io.github.all2next.vpn.modules.connection.api.IpAddressProbeResult
 import io.github.all2next.vpn.modules.connection.api.IpAddressSnapshot
 import io.github.all2next.vpn.modules.home.data.IpMetadata
 import io.github.all2next.vpn.shared.model.IpAddressTestSettings
+import io.github.all2next.vpn.shared.model.IpAddressProbeSource
 import io.github.all2next.vpn.shared.util.CountryCodeResolver
 
 @Composable
@@ -142,7 +144,9 @@ private fun AddressRow(
         }
     }
     if (showDetails) {
-        IpAddressDetailsDialog(label, results, status, metadata, showMetadata) { showDetails = false }
+        IpAddressDetailsDialog(label, results, status, metadata, showMetadata,
+            showIpLark = IpAddressProbeSource.IPLARK in settings.enabledProbeSources
+        ) { showDetails = false }
     }
 }
 
@@ -153,6 +157,7 @@ private fun IpAddressDetailsDialog(
     status: String,
     metadata: Map<String, IpMetadata>,
     showMetadata: Boolean,
+    showIpLark: Boolean,
     onDismiss: () -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
@@ -186,6 +191,11 @@ private fun IpAddressDetailsDialog(
                             Text("所属组织：${info?.organization ?: "未知"}", style = detailStyle)
                             Text("数据来源：ipwho.is",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (showIpLark && IpAddressProbeSource.IPLARK.displayName in result.source.split("、")) {
+                            result.normalizedAddress?.let { address ->
+                                key(address) { IpLarkDetails(address) }
+                            }
                         }
                         TextButton(onClick = { clipboard.setText(AnnotatedString(result.address.orEmpty())) }) {
                             Text("复制地址")
