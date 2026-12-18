@@ -21,7 +21,6 @@ internal interface NodeGroups : NodeSelection {
     val countryGroupingNodes: StateFlow<List<Node>>
     val countryGroupingSourceIds: StateFlow<Set<String>?>
     val countryOptions: StateFlow<List<CountryOption>>
-    val warehouseGroupingCountryCodes: StateFlow<Set<String>?>
     val subscriptionGroups: StateFlow<List<SubscriptionGroup>>
 
     fun observeNodeGroupNodes(groupId: String): Flow<List<Node>>
@@ -29,7 +28,6 @@ internal interface NodeGroups : NodeSelection {
     fun selectNodeGroup(group: NodeGroupKey)
     fun setSubscriptionSource(sourceId: String)
     fun setCountryGroupingSourceIds(sourceIds: Set<String>, personalGroupIds: Set<String>)
-    fun setWarehouseGroupingCountryCodes(countryCodes: Set<String>?)
     fun sortNodesByTestResults(
         nodes: List<Node>,
         mode: NodeTestResultSortMode,

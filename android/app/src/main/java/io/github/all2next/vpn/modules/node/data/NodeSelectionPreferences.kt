@@ -21,8 +21,6 @@ internal class NodeSelectionPreferences(
         private val SELECTED_COUNTRY_CODE = stringPreferencesKey("selected_country_code")
         private val COUNTRY_GROUPING_SOURCE_IDS =
             stringSetPreferencesKey("country_grouping_source_ids")
-        private val WAREHOUSE_GROUPING_COUNTRY_CODES =
-            stringSetPreferencesKey("warehouse_grouping_country_codes")
         private val NODE_GROUPING_MODE = stringPreferencesKey("node_grouping_mode")
         private val SELECTED_NODE_GROUP_ID = stringPreferencesKey("selected_node_group_id")
     }
@@ -45,7 +43,7 @@ internal class NodeSelectionPreferences(
         CountryCodeResolver.normalizeCountryCode(preferences[SELECTED_COUNTRY_CODE])
     }
 
-    /** 仓库源地区筛选；null 表示默认包含全部仓库源。 */
+    /** 地区组的仓库源筛选；null 表示默认包含全部仓库源。 */
     val countryGroupingSourceIds: Flow<Set<String>?> =
         store.data.map { preferences ->
             preferences[COUNTRY_GROUPING_SOURCE_IDS]?.toSet()
@@ -57,27 +55,6 @@ internal class NodeSelectionPreferences(
                 preferences.remove(COUNTRY_GROUPING_SOURCE_IDS)
             } else {
                 preferences[COUNTRY_GROUPING_SOURCE_IDS] = sourceIds.toSet()
-            }
-        }
-    }
-
-    /** 仓库源地区筛选；null 表示默认包含全部地区。 */
-    val warehouseGroupingCountryCodes: Flow<Set<String>?> =
-        store.data.map { preferences ->
-            preferences[WAREHOUSE_GROUPING_COUNTRY_CODES]
-                ?.mapNotNull(CountryCodeResolver::normalizeCountryCode)
-                ?.toSet()
-        }
-
-    suspend fun setWarehouseGroupingCountryCodes(countryCodes: Set<String>?) {
-        val normalizedCodes = countryCodes
-            ?.mapNotNull(CountryCodeResolver::normalizeCountryCode)
-            ?.toSet()
-        store.edit { preferences ->
-            if (normalizedCodes == null) {
-                preferences.remove(WAREHOUSE_GROUPING_COUNTRY_CODES)
-            } else {
-                preferences[WAREHOUSE_GROUPING_COUNTRY_CODES] = normalizedCodes
             }
         }
     }

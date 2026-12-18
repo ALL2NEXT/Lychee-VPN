@@ -9,7 +9,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
@@ -30,7 +29,6 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.rounded.InsertDriveFile
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
 import io.github.all2next.vpn.shared.ui.DialogAction
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -47,10 +45,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,8 +58,6 @@ import io.github.all2next.vpn.shared.model.NodeSource
 import io.github.all2next.vpn.shared.model.PersonalSourceIconMode
 import io.github.all2next.vpn.shared.model.PersonalSourceUserAgentMode
 import io.github.all2next.vpn.shared.model.SubscriptionGroup
-import io.github.all2next.vpn.modules.node.api.CountryGroupingStrategy
-import io.github.all2next.vpn.modules.node.api.CountryOption
 import io.github.all2next.vpn.modules.subscription.data.icon.SubscriptionFaviconLoader
 import io.github.all2next.vpn.modules.subscription.data.icon.PersonalSourceIconStore
 import kotlinx.coroutines.Dispatchers
@@ -98,26 +92,17 @@ internal fun SubscriptionGroupSelectionDestination(
     val subscriptionGroups by screenState.subscriptionGroups.collectAsStateWithLifecycle()
     val userGroups by screenState.userSubscriptionGroups.collectAsStateWithLifecycle()
     val allWarehouseNodes by screenState.allWarehouseNodes.collectAsStateWithLifecycle()
-    val selectedCountryCodes by screenState.warehouseGroupingCountryCodes
-        .collectAsStateWithLifecycle()
     val selectedNodeGroupId by screenState.selectedNodeGroupId.collectAsStateWithLifecycle()
     val isLoading by screenState.isLoading.collectAsStateWithLifecycle()
     val refreshingSourceIds by screenState.refreshingWarehouseGroupIds
         .collectAsStateWithLifecycle()
-    val countryOptions = remember(allWarehouseNodes) {
-        CountryGroupingStrategy.groups(allWarehouseNodes)
-    }
-    val filteredWarehouseNodes = allWarehouseNodes.filter { node ->
-        selectedCountryCodes == null ||
-            selectedCountryCodes?.contains(node.getCountryCode()) == true
-    }
-    val nodeCounts = filteredWarehouseNodes
+    val nodeCounts = allWarehouseNodes
         .asSequence()
         .filter { it.source == NodeSource.SUBSCRIPTION }
         .mapNotNull(Node::subscriptionSourceId)
         .groupingBy { it }
         .eachCount()
-    val personalNodeCounts = filteredWarehouseNodes
+    val personalNodeCounts = allWarehouseNodes
         .asSequence()
         .filter { it.source == NodeSource.LOCAL_GROUP }
         .mapNotNull(Node::subscriptionSourceId)
@@ -131,8 +116,6 @@ internal fun SubscriptionGroupSelectionDestination(
         selectedNodeGroupId = selectedNodeGroupId,
         nodeCounts = nodeCounts,
         personalNodeCounts = personalNodeCounts,
-        countryOptions = countryOptions,
-        selectedCountryCodes = selectedCountryCodes,
         isLoading = isLoading,
         onSubscriptionSelected = onSubscriptionSelected,
         onViewSubscriptionDetails = onViewSubscriptionDetails,
@@ -152,7 +135,6 @@ internal fun SubscriptionGroupSelectionDestination(
         onDeleteOfficialSubscription = { sourceId, onResult ->
             screenState.deleteOfficialSubscription(sourceId, onResult)
         },
-        onSaveCountryCodes = screenState::setWarehouseGroupingCountryCodes,
         onScanQrCode = onScanQrCode,
         scannedSubscriptionText = scannedSubscriptionText,
         onScannedSubscriptionTextConsumed = onScannedSubscriptionTextConsumed,
@@ -170,8 +152,6 @@ private fun SubscriptionGroupSelectionScreen(
     selectedNodeGroupId: String?,
     nodeCounts: Map<String, Int>,
     personalNodeCounts: Map<String, Int>,
-    countryOptions: List<CountryOption>,
-    selectedCountryCodes: Set<String>?,
     isLoading: Boolean,
     reselectEvents: Flow<Unit>,
     onSubscriptionSelected: (SubscriptionGroup) -> Unit,
@@ -193,7 +173,6 @@ private fun SubscriptionGroupSelectionScreen(
     onRefreshOfficialSubscription: (String, (OfficialSubscriptionRefreshResult) -> Unit) -> Unit,
     onRefreshUserGroup: (String, (SubscriptionGroupRefreshResult) -> Unit) -> Unit,
     onDeleteOfficialSubscription: (String, (Boolean) -> Unit) -> Unit,
-    onSaveCountryCodes: (Set<String>?) -> Unit,
     onScanQrCode: () -> Unit,
     scannedSubscriptionText: String?,
     onScannedSubscriptionTextConsumed: () -> Unit,
@@ -214,7 +193,6 @@ private fun SubscriptionGroupSelectionScreen(
     var editingGroupId by rememberSaveable { mutableStateOf("") }
     var deletingOfficialSubscription by rememberSaveable { mutableStateOf(false) }
     var importStatus by rememberSaveable { mutableStateOf<String?>(null) }
-    var countryDialogVisible by rememberSaveable { mutableStateOf(false) }
     var officialGroupsExpanded by rememberSaveable { mutableStateOf(true) }
     var personalGroupsExpanded by rememberSaveable { mutableStateOf(true) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -231,7 +209,6 @@ private fun SubscriptionGroupSelectionScreen(
                 group.id.contains(normalizedSearchQuery, ignoreCase = true)
         }
     }
-    var draftCountryCodes by remember { mutableStateOf(emptySet<String>()) }
     var editingUserGroup by remember { mutableStateOf<NodeGroupSummary?>(null) }
     var editingAutoRefreshOnStartup by rememberSaveable { mutableStateOf(false) }
     var editingIconMode by rememberSaveable { mutableStateOf(PersonalSourceIconMode.AUTO_REMOTE.name) }
@@ -246,14 +223,6 @@ private fun SubscriptionGroupSelectionScreen(
     var isImportingLocalIcon by remember { mutableStateOf(false) }
     var actionGroupId by rememberSaveable { mutableStateOf<String?>(null) }
     val importScope = rememberCoroutineScope()
-    val availableCountryCodes = remember(countryOptions) {
-        countryOptions.mapTo(mutableSetOf()) { it.code }
-    }
-    val selectedCodes = selectedCountryCodes
-    val isAllCountriesSelected = selectedCodes == null ||
-        (availableCountryCodes.isNotEmpty() &&
-            selectedCodes.containsAll(availableCountryCodes))
-
     fun discardStagedLocalIcon() {
         val group = editingUserGroup
         stagedLocalIconFile
@@ -448,14 +417,6 @@ private fun SubscriptionGroupSelectionScreen(
         placeholder = "搜索仓库源名称",
         onQueryChange = { searchQuery = it },
         onBack = onBack,
-        filterLabel = "选择仓库源显示的地区",
-        filtered = !isAllCountriesSelected,
-        onFilter = {
-            draftCountryCodes = selectedCountryCodes
-                ?.intersect(availableCountryCodes)
-                ?: availableCountryCodes
-            countryDialogVisible = true
-        },
         onImport = {
             subscriptionInput = ""
             importStatus = null
@@ -619,101 +580,6 @@ private fun SubscriptionGroupSelectionScreen(
         }
 
         else -> Unit
-    }
-
-    if (countryDialogVisible) {
-        AppAlertDialog(
-            contentScrolls = true,
-            onDismissRequest = { countryDialogVisible = false },
-            title = { Text("选择仓库源地区") },
-            text = {
-                Column {
-                    Text(
-                        text = "仓库源中的节点只显示所选地区。",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        TextButton(onClick = { draftCountryCodes = availableCountryCodes }) {
-                            Text("全选")
-                        }
-                        TextButton(onClick = { draftCountryCodes = emptySet() }) {
-                            Text("清空")
-                        }
-                    }
-                    if (countryOptions.isEmpty()) {
-                        Text(
-                            text = "暂无可识别的地区",
-                            modifier = Modifier.padding(vertical = 12.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.heightIn(max = 360.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            items(countryOptions, key = CountryOption::code) { option ->
-                                val checked = option.code in draftCountryCodes
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .toggleable(value = checked, role = Role.Checkbox) {
-                                            draftCountryCodes = if (checked) {
-                                                draftCountryCodes - option.code
-                                            } else {
-                                                draftCountryCodes + option.code
-                                            }
-                                        }
-                                        .padding(vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "${option.marker} ${option.name}",
-                                        modifier = Modifier.weight(1f),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${option.nodeCount} 个节点",
-                                        modifier = Modifier.padding(horizontal = 8.dp),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Checkbox(checked = checked, onCheckedChange = null)
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            dismissButton = {
-                DialogAction(onClick = { countryDialogVisible = false }) {
-                    Text("取消")
-                }
-            },
-            confirmButton = {
-                DialogAction(
-                    onClick = {
-                        val savedCodes = if (
-                            availableCountryCodes.isNotEmpty() &&
-                            draftCountryCodes.containsAll(availableCountryCodes)
-                        ) {
-                            null
-                        } else {
-                            draftCountryCodes
-                        }
-                        onSaveCountryCodes(savedCodes)
-                        countryDialogVisible = false
-                    }
-                ) {
-                    Text("应用")
-                }
-            }
-        )
     }
 
     if (addDialogVisible) {

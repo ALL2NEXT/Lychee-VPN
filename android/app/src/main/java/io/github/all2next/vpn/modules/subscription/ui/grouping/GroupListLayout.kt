@@ -41,9 +41,9 @@ internal fun GroupListLayout(
     placeholder: String,
     onQueryChange: (String) -> Unit,
     onBack: () -> Unit,
-    filterLabel: String,
-    filtered: Boolean,
-    onFilter: () -> Unit,
+    filterLabel: String? = null,
+    filtered: Boolean = false,
+    onFilter: (() -> Unit)? = null,
     onImport: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
@@ -56,9 +56,11 @@ internal fun GroupListLayout(
         contentPadding = PaddingValues(horizontal = 16.dp),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         actions = {
-            IconButton(onClick = onFilter) {
-                Icon(if (filtered) Icons.Rounded.FilterAlt else Icons.Rounded.FilterList,
-                    if (filtered) "$filterLabel，已筛选" else filterLabel, tint = groupAccent)
+            if (onFilter != null && filterLabel != null) {
+                IconButton(onClick = onFilter) {
+                    Icon(if (filtered) Icons.Rounded.FilterAlt else Icons.Rounded.FilterList,
+                        if (filtered) "$filterLabel，已筛选" else filterLabel, tint = groupAccent)
+                }
             }
             if (onImport != null) {
                 IconButton(onClick = onImport) {

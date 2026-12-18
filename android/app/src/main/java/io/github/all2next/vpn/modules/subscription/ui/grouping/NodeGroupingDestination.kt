@@ -110,8 +110,6 @@ internal fun NodeGroupingDestination(
 ) {
     val allSubscriptionNodes by screenState.allSubscriptionNodes.collectAsStateWithLifecycle()
     val countryGroupingNodes by screenState.countryGroupingNodes.collectAsStateWithLifecycle()
-    val warehouseGroupingCountryCodes by screenState.warehouseGroupingCountryCodes
-        .collectAsStateWithLifecycle()
     var detail by rememberSaveable(
         groupingMode,
         stateSaver = NodeGroupingDetailSaver
@@ -158,15 +156,10 @@ internal fun NodeGroupingDestination(
         is NodeGroupingDetail.Subscription -> {
             val subscriptionNodes = remember(
                 allSubscriptionNodes,
-                warehouseGroupingCountryCodes,
                 currentDetail.sourceId
             ) {
                 allSubscriptionNodes
                     .filter { it.subscriptionSourceId == currentDetail.sourceId }
-                    .filter { node ->
-                        warehouseGroupingCountryCodes == null ||
-                            warehouseGroupingCountryCodes?.contains(node.getCountryCode()) == true
-                    }
             }
             SubscriptionGroupingDestination(
                 screenState = screenState,

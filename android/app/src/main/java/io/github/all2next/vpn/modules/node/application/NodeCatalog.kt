@@ -12,7 +12,6 @@ import io.github.all2next.vpn.modules.node.grouping.domain.SubscriptionGroupingS
 import io.github.all2next.vpn.modules.node.grouping.domain.CountryGroupingSourceResolver
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeGroupKey
-import io.github.all2next.vpn.modules.node.grouping.domain.WarehouseGroupingCountryResolver
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -60,10 +59,6 @@ internal class NodeCatalog(
     override val countryGroupingSourceIds = preferences.countryGroupingSourceIds
         .stateIn(scope, SharingStarted.Eagerly, null)
 
-    /** 仓库源页面的地区筛选；首次使用时包含全部地区。 */
-    override val warehouseGroupingCountryCodes = preferences.warehouseGroupingCountryCodes
-        .stateIn(scope, SharingStarted.Eagerly, null)
-
     private val countryGroupingSources = countryGroupingSourceIds
         .map(CountryGroupingSourceResolver::resolve)
 
@@ -99,16 +94,10 @@ internal class NodeCatalog(
         .flatMapLatest { sourceId ->
             if (sourceId.isNullOrBlank()) repository.official else repository.forOfficialSource(sourceId)
         }
-        .combine(warehouseGroupingCountryCodes) { nodes, countryCodes ->
-            WarehouseGroupingCountryResolver.filter(nodes, countryCodes)
-        }
 
     /** 仓库源详情页使用的私人源节点流。 */
     override fun observeNodeGroupNodes(groupId: String): Flow<List<Node>> =
         repository.forPersonalGroup(groupId)
-            .combine(warehouseGroupingCountryCodes) { nodes, countryCodes ->
-                WarehouseGroupingCountryResolver.filter(nodes, countryCodes)
-            }
 
     /** 按故障转移指定组加载组内节点，避免在线路选择入口展示全部节点。 */
     override fun observeFailoverTargetGroupNodes(groupId: String): Flow<List<Node>> =
@@ -262,12 +251,6 @@ internal class NodeCatalog(
         selectNodeGroup(NodeGroupKey.Subscription(sourceId))
     }
 
-    override fun setWarehouseGroupingCountryCodes(countryCodes: Set<String>?) {
-        scope.launch {
-            preferences.setWarehouseGroupingCountryCodes(countryCodes)
-        }
-    }
-
     override fun setCountryGroupingSourceIds(sourceIds: Set<String>, personalGroupIds: Set<String>) {
         scope.launch {
             val allSourceIds = buildSet {
@@ -302,14 +285,7 @@ internal class NodeCatalog(
             is NodeGroupKey.Imported -> repository.forPersonalGroup(selectedGroup.groupId).first()
             null -> if (includePersonalWhenUngrouped) repository.all.first() else repository.official.first()
         }
-        sortNodesForList(
-            WarehouseGroupingCountryResolver.filter(
-                snapshot,
-                warehouseGroupingCountryCodes.value.takeIf {
-                    selectedGroup !is NodeGroupKey.Country
-                }
-            )
-        )
+        sortNodesForList(snapshot)
     }
 
     fun markInitialized() {

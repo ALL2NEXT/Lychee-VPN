@@ -8,7 +8,6 @@ import io.github.all2next.vpn.modules.node.grouping.domain.CountryGroupingSource
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.NodeType
-import io.github.all2next.vpn.modules.node.grouping.domain.WarehouseGroupingCountryResolver
 import kotlinx.coroutines.flow.first
 
 internal class RoomConnectionNodeInventory(private val context: Context) : ConnectionNodeInventory {
@@ -22,7 +21,6 @@ internal class RoomConnectionNodeInventory(private val context: Context) : Conne
         }
         val selectedId = settings.selectedNodeId.first()
         val selectedGroup = NodeGroupKey.parse(settings.selectedNodeGroupId.first())
-        val warehouseCountryCodes = settings.warehouseGroupingCountryCodes.first()
         if (selectedGroup is NodeGroupKey.Country) {
             val regionNodes = countryGroupingNodes(
                 dao = dao,
@@ -38,7 +36,7 @@ internal class RoomConnectionNodeInventory(private val context: Context) : Conne
                 it.type != NodeType.UNKNOWN && it.server.isNotBlank() && it.port in 1..65535
             } ?: error("没有可用节点")
         }
-        WarehouseGroupingCountryResolver.filter(all, warehouseCountryCodes)
+        all
             .firstOrNull { it.id == selectedId && it.type != NodeType.UNKNOWN }
             ?.let { return it }
         val candidates = when (selectedGroup) {
@@ -50,8 +48,7 @@ internal class RoomConnectionNodeInventory(private val context: Context) : Conne
             is NodeGroupKey.Imported -> dao.getNodesByGroup(selectedGroup.groupId).first()
             null -> dao.getSubscriptionNodes().first()
         }
-        return WarehouseGroupingCountryResolver
-            .filter(candidates, warehouseCountryCodes)
+        return candidates
             .firstOrNull { it.type != NodeType.UNKNOWN && it.server.isNotBlank() && it.port in 1..65535 }
             ?: error("没有可用节点")
     }
