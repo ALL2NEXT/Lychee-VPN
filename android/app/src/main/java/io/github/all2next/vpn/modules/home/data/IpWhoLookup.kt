@@ -18,7 +18,12 @@ import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 
-internal data class IpMetadata(val country: String?, val asn: Long?, val organization: String?)
+internal data class IpMetadata(
+    val country: String?,
+    val asn: Long?,
+    val organization: String?,
+    val ipLarkFields: Map<String, String> = emptyMap()
+)
 
 /** 首页按 IP 共享查询结果，失败时短暂缓存。 */
 internal class IpWhoLookup(

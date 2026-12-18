@@ -1,6 +1,7 @@
 package io.github.all2next.vpn.modules.home.application
 
 import io.github.all2next.vpn.shared.model.IpAddressTestSettings
+import io.github.all2next.vpn.shared.model.IpAddressProbeSource
 import io.github.all2next.vpn.modules.connection.api.IpAddressDetectionState
 import io.github.all2next.vpn.modules.connection.api.IpAddressProbeResult
 import io.github.all2next.vpn.modules.connection.api.IpAddressSnapshot
@@ -15,6 +16,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HomeIpMetadataTest {
+    @Test fun automaticLarkLookupWorksAloneAndStopsWhenDisabled() = runBlocking {
+        val ip = "1.1.1.1"
+        val entry = IpAddressSnapshot(ipv4Results = listOf(IpAddressProbeResult("node", ip)))
+        val settings = MutableStateFlow(IpAddressTestSettings(ipWhoIsEnabled = false))
+        val output = MutableStateFlow(emptyMap<String, IpMetadata>())
+        val detail = IpMetadata("US", 123L, "Lark", mapOf("IP评分" to "72/100"))
+        val job = launch {
+            collectHomeMetadata(flowOf(IpAddressDetectionState(entry, entry)), flowOf(entry), settings,
+                { detail }, output, IpAddressProbeSource.IPLARK)
+        }
+        withTimeout(5000) {
+            val result = output.first { ip in it }
+            assertEquals(detail, mergeIpMetadata(emptyMap(), result)[ip])
+            val who = mapOf(ip to IpMetadata("JP", null, "Who"))
+            assertEquals(detail.copy(country = "JP", organization = "Who"), mergeIpMetadata(who, result)[ip])
+            settings.value = settings.value.copy(ipLarkEnabled = false)
+            output.first { it.isEmpty() }
+        }
+        job.cancelAndJoin()
+    }
+
     @Test fun originalEntryAndExitUseOneRemoteLookupPerAddress() = runBlocking {
         fun snapshot(ip: String) = IpAddressSnapshot(ipv4Results = listOf(IpAddressProbeResult("test", ip)))
         val output = MutableStateFlow(emptyMap<String, IpMetadata>())

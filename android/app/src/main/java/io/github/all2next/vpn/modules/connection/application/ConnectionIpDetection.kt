@@ -210,7 +210,7 @@ internal class OriginalIpDetection<K : Any>(
 
     // 展示和元数据设置改变时，复用已有的公网地址。
     private fun IpAddressTestSettings.probeKey() = copy(
-        ipWhoIsEnabled = true, preferIpv6 = false
+        preferIpv6 = false
     )
 
     fun invalidateIfChanged(settings: IpAddressTestSettings) {

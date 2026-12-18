@@ -1,6 +1,7 @@
 package io.github.all2next.vpn.modules.connection.diagnostics
 
 import android.net.Network
+import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -40,20 +41,28 @@ internal suspend fun probeAddresses(
     query: suspend (IpAddressProbeSource, Boolean) -> IpAddressProbeResult?
 ): PublicIpAddressLookup = coroutineScope {
     val families = listOf(false, true).filter { if (it) settings.ipv6Enabled else settings.ipv4Enabled }
-    val replies = families.flatMap { ipv6 ->
-        settings.enabledProbeSources.map { source ->
-            async { ipv6 to query(source, ipv6) }
-        }
+    val replies = settings.enabledProbeSources.flatMap { source ->
+        // ipwho.is 只有一个自动识别地址族的入口，双栈时也只请求一次。
+        val targets = if (source == IpAddressProbeSource.IPWHOIS) families.take(1) else families
+        targets.map { ipv6 -> async { query(source, ipv6) } }
     }.awaitAll()
-    fun addresses(ipv6: Boolean) = replies.filter { it.first == ipv6 }
-        .mapNotNull { it.second?.takeIf { result -> result.address != null } }
+    fun addresses(ipv6: Boolean) = replies.filterNotNull()
+        .filter { ipv6 in families && it.address?.contains(':') == ipv6 }
         .groupBy { it.normalizedAddress ?: it.address }
         .values.map { matches ->
             matches.first().copy(source = matches.joinToString("、") { it.source })
         }
     val v4 = addresses(false)
     val v6 = addresses(true)
-    PublicIpAddressLookup(v4, v6, v4.isEmpty() && v6.isEmpty() && replies.any { it.second == null })
+    PublicIpAddressLookup(v4, v6, v4.isEmpty() && v6.isEmpty() && replies.any { it == null })
+}
+
+internal fun probeAddressText(source: IpAddressProbeSource, body: String): String? = when (source) {
+    IpAddressProbeSource.IPLARK -> body.trim()
+    IpAddressProbeSource.IPWHOIS -> runCatching {
+        val json = JsonParser.parseString(body).asJsonObject
+        json["ip"]?.asString?.takeIf { json["success"]?.asBoolean == true }
+    }.getOrNull()
 }
 
 internal object PublicIpAddressDetector {
@@ -103,20 +112,11 @@ internal object PublicIpAddressDetector {
     }
 
     private fun endpointUrl(source: IpAddressProbeSource, isIpv6: Boolean): String = when (source) {
-        IpAddressProbeSource.IPIFY -> if (isIpv6) {
-            "https://api6.ipify.org"
-        } else {
-            "https://api.ipify.org"
-        }
+        IpAddressProbeSource.IPWHOIS -> "https://ipwho.is/?fields=ip,success"
         IpAddressProbeSource.IPLARK -> if (isIpv6) {
             "https://6.iplark.com/ip"
         } else {
             "https://iplark.com/ipapi/public/ip"
-        }
-        IpAddressProbeSource.ICANHAZIP -> if (isIpv6) {
-            "https://ipv6.icanhazip.com"
-        } else {
-            "https://ipv4.icanhazip.com"
         }
     }
 
@@ -140,7 +140,7 @@ internal object PublicIpAddressDetector {
                 val request = Request.Builder().url(probe.url).get().build()
                 client.newCall(request).readAddress()
             }
-            val parsed = value?.trim()?.let { parseAddress(it, probe.isIpv6) }
+            val parsed = value?.let { probeAddressText(probe.source, it) }?.let { parseAddress(it, if (probe.source == IpAddressProbeSource.IPWHOIS) ':' in it else probe.isIpv6) }
                 ?: return IpAddressProbeResult(probe.source.displayName, null)
             IpAddressProbeResult(
                 probe.source.displayName, parsed.display, InetAddress.getByAddress(parsed.bytes).hostAddress

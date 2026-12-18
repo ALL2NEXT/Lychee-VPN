@@ -18,7 +18,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,7 +36,6 @@ import io.github.all2next.vpn.modules.connection.api.IpAddressProbeResult
 import io.github.all2next.vpn.modules.connection.api.IpAddressSnapshot
 import io.github.all2next.vpn.modules.home.data.IpMetadata
 import io.github.all2next.vpn.shared.model.IpAddressTestSettings
-import io.github.all2next.vpn.shared.model.IpAddressProbeSource
 import io.github.all2next.vpn.shared.util.CountryCodeResolver
 
 @Composable
@@ -75,7 +73,7 @@ private fun AddressRow(
     trailingAction: @Composable () -> Unit = {}
 ) {
     var showDetails by remember { mutableStateOf(false) }
-    val showMetadata = settings.ipWhoIsEnabled
+    val showMetadata = settings.ipWhoIsEnabled || settings.ipLarkEnabled
     val results = remember(snapshot, settings, disconnected, probesOff) {
         buildList {
             if (!disconnected && !probesOff) {
@@ -121,7 +119,8 @@ private fun AddressRow(
                             val country = info?.country
                             Text(CountryCodeResolver.flagEmoji(country) ?: "🌐", fontSize = 17.sp)
                             Text(country ?: "未知", style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                            val provider = listOf(
+                            val provider = listOfNotNull(
+                                info?.ipLarkFields?.get("IP评分")?.let { "评分 $it" },
                                 info?.asn?.let { "AS$it" } ?: "ASN 未知",
                                 info?.organization ?: "组织未知"
                             ).joinToString(" · ")
@@ -145,7 +144,7 @@ private fun AddressRow(
     }
     if (showDetails) {
         IpAddressDetailsDialog(label, results, status, metadata, showMetadata,
-            showIpLark = IpAddressProbeSource.IPLARK in settings.enabledProbeSources
+            showIpLark = settings.ipLarkEnabled
         ) { showDetails = false }
     }
 }
@@ -189,13 +188,12 @@ private fun IpAddressDetailsDialog(
                         if (showMetadata) {
                             Text("ASN：${info?.asn?.let { "AS$it" } ?: "未知"}", style = detailStyle)
                             Text("所属组织：${info?.organization ?: "未知"}", style = detailStyle)
-                            Text("数据来源：ipwho.is",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (showIpLark && IpAddressProbeSource.IPLARK.displayName in result.source.split("、")) {
-                            result.normalizedAddress?.let { address ->
-                                key(address) { IpLarkDetails(address) }
-                            }
+                        if (showIpLark) {
+                            Text("IPLark", style = MaterialTheme.typography.labelSmall)
+                            val fields = info?.ipLarkFields.orEmpty()
+                            if (fields.isEmpty()) Text("暂无网页数据", style = detailStyle)
+                            fields.forEach { (name, value) -> Text("$name：$value", style = detailStyle) }
                         }
                         TextButton(onClick = { clipboard.setText(AnnotatedString(result.address.orEmpty())) }) {
                             Text("复制地址")

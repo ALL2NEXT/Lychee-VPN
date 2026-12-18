@@ -16,34 +16,40 @@ class PublicIpAddressDetectorTest {
         val result = withTimeout(3000) {
             probeAddresses(IpAddressTestSettings()) { source, ipv6 ->
                 started.add(source to ipv6)
-                if (started.size == 6) ready.complete(Unit)
+                if (started.size == 3) ready.complete(Unit)
                 ready.await()
                 when {
-                    ipv6 -> IpAddressProbeResult(source.displayName,
-                        if (source == IpAddressProbeSource.IPIFY) "2001:db8::1" else "2001:db8:0:0:0:0:0:1",
+                    ipv6 || source == IpAddressProbeSource.IPWHOIS -> IpAddressProbeResult(source.displayName,
+                        if (source == IpAddressProbeSource.IPWHOIS) "2001:db8::1" else "2001:db8:0:0:0:0:0:1",
                         "2001:db8:0:0:0:0:0:1")
                     source == IpAddressProbeSource.IPLARK -> IpAddressProbeResult(source.displayName, "8.8.8.8")
                     else -> IpAddressProbeResult(source.displayName, "1.1.1.1")
                 }
             }
         }
-        assertEquals(2, result.ipv4Results.size)
-        assertEquals(setOf("8.8.8.8", "1.1.1.1"), result.ipv4Results.map { it.address }.toSet())
-        assertEquals(3, result.ipv6Results.single().source.split("、").size)
+        assertEquals(3, started.size)
+        assertEquals(setOf("8.8.8.8"), result.ipv4Results.map { it.address }.toSet())
+        assertEquals(2, result.ipv6Results.single().source.split("、").size)
+    }
+
+    @Test fun parsesOnlySuccessfulIpWhoReplies() {
+        val who = IpAddressProbeSource.IPWHOIS
+        assertEquals("8.8.8.8", probeAddressText(who, """{"success":true,"ip":"8.8.8.8"}"""))
+        assertEquals(null, probeAddressText(who, """{"success":false,"ip":"8.8.8.8"}"""))
+        assertEquals(null, probeAddressText(who, "invalid"))
     }
 
     @Test fun disabledSourcesAreSkippedAndTimeoutDoesNotHideSuccess() = runBlocking {
-        val settings = IpAddressTestSettings(ipv6Enabled = false,
-            enabledProbeSources = setOf(IpAddressProbeSource.IPIFY, IpAddressProbeSource.IPLARK))
+        val settings = IpAddressTestSettings(ipv6Enabled = false)
         val result = probeAddresses(settings) { source, ipv6 ->
             check(!ipv6 && source in settings.enabledProbeSources)
-            if (source == IpAddressProbeSource.IPIFY) null else IpAddressProbeResult(source.displayName, "1.1.1.1")
+            if (source == IpAddressProbeSource.IPWHOIS) null else IpAddressProbeResult(source.displayName, "1.1.1.1")
         }
         assertEquals("1.1.1.1", result.ipv4Results.single().address)
         assertEquals(false, result.timedOut)
         assertEquals(true, probeAddresses(settings) { _, _ -> null }.timedOut)
         assertEquals(false, probeAddresses(settings) { source, _ -> IpAddressProbeResult(source.displayName, null) }.timedOut)
-        probeAddresses(settings.copy(enabledProbeSources = emptySet())) { _, _ -> error("disabled") }
+        probeAddresses(settings.copy(ipWhoIsEnabled = false, ipLarkEnabled = false)) { _, _ -> error("disabled") }
         Unit
     }
 }

@@ -23,7 +23,7 @@ class HomePreferencesTest {
         val app = RuntimeEnvironment.getApplication()
         val defaults = IpAddressTestSettings()
         val settings = defaults.copy(
-            ipWhoIsEnabled = false, preferIpv6 = true, enabledProbeSources = emptySet()
+            ipWhoIsEnabled = false, preferIpv6 = true, ipLarkEnabled = false
         )
         HomePreferences(app, store).setIpAddressTestSettings(settings)
         assertEquals(settings, HomePreferences(app, store).ipAddressTestSettings.first())
@@ -31,14 +31,14 @@ class HomePreferencesTest {
 
     @Test fun serviceSwitchesAreIndependent() = runBlocking {
         val prefs = HomePreferences(RuntimeEnvironment.getApplication(), MemoryPreferences())
-        val onlyLark = IpAddressTestSettings(enabledProbeSources = setOf(IpAddressProbeSource.IPLARK),
+        val onlyLark = IpAddressTestSettings(ipLarkEnabled = true,
             ipWhoIsEnabled = false)
         prefs.setIpAddressTestSettings(onlyLark)
         assertEquals(onlyLark, prefs.ipAddressTestSettings.first())
         val noProbes = onlyLark.withProbeSourceEnabled(IpAddressProbeSource.IPLARK, false)
         prefs.setIpAddressTestSettings(noProbes.copy(ipWhoIsEnabled = true))
         val restored = prefs.ipAddressTestSettings.first()
-        assertEquals(emptySet<IpAddressProbeSource>(), restored.enabledProbeSources)
+        assertEquals(setOf(IpAddressProbeSource.IPWHOIS), restored.enabledProbeSources)
         assertEquals(true, restored.ipWhoIsEnabled)
     }
 

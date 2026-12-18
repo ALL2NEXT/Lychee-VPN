@@ -6,7 +6,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -39,9 +38,6 @@ internal fun IpAddressTestSettingsEditorContent(
                 ) { enabled ->
                     onSettingsChange(settings.withProbeSourceEnabled(source, enabled))
                 }
-            }
-            SettingsListSwitchRow(Icons.Outlined.Dns, "ipwho.is", "", settings.ipWhoIsEnabled) {
-                onSettingsChange(settings.copy(ipWhoIsEnabled = it))
             }
         }
     }

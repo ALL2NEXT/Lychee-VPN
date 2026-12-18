@@ -1,5 +1,9 @@
 package io.github.all2next.vpn.modules.home.ui
 
+import android.app.Application
+import io.github.all2next.vpn.modules.home.application.mergeIpMetadata
+import io.github.all2next.vpn.modules.home.data.IpLarkLookup
+import io.github.all2next.vpn.shared.model.IpAddressProbeSource
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.all2next.vpn.modules.connection.api.ConnectionActions
@@ -37,6 +41,7 @@ internal class HomeViewModel(
     subscriptions: SubscriptionSources,
     private val homeSettings: HomeDisplaySettings,
     val skinSettings: StateFlow<SkinSettings>,
+    application: Application,
     private val ipLocationLookup: IpWhoLookup = IpWhoLookup()
 ) : ViewModel() {
     val proxyMode = connection.proxyMode
@@ -44,8 +49,10 @@ internal class HomeViewModel(
     val cellularWarning = connection.cellularWarning
     val vpnState = connection.vpnState
     val ipAddressDetectionState = connection.ipAddressDetectionState
-    private val _ipMetadata = MutableStateFlow<Map<String, IpMetadata>>(emptyMap())
-    val ipMetadata = _ipMetadata.asStateFlow()
+    private val whoMetadata = MutableStateFlow<Map<String, IpMetadata>>(emptyMap())
+    private val larkMetadata = MutableStateFlow<Map<String, IpMetadata>>(emptyMap())
+    val ipMetadata = combine(whoMetadata, larkMetadata, ::mergeIpMetadata)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
     val isHysteriaBandwidthAdapting = connection.isHysteriaBandwidthAdapting
     val currentNode = nodes.currentNode
     val selectedNodeGroupId = nodes.selectedNodeGroupId
@@ -80,7 +87,14 @@ internal class HomeViewModel(
         viewModelScope.launch {
             collectHomeMetadata(
                 ipAddressDetectionState, entrySnapshot, ipAddressTestSettings,
-                ipLocationLookup::lookup, _ipMetadata
+                ipLocationLookup::lookup, whoMetadata
+            )
+        }
+        viewModelScope.launch {
+            val lark = IpWhoLookup(fetch = IpLarkLookup(application)::request)
+            collectHomeMetadata(
+                ipAddressDetectionState, entrySnapshot, ipAddressTestSettings,
+                lark::lookup, larkMetadata, IpAddressProbeSource.IPLARK
             )
         }
     }

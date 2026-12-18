@@ -142,7 +142,7 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun createHomeViewModel() = HomeViewModel(
-        connection, nodes, nodeTests, subscriptions, homeSettings, settings.skinSettings
+        connection, nodes, nodeTests, subscriptions, homeSettings, settings.skinSettings, getApplication<Application>()
     )
 
     fun createPerAppInboundViewModel() = PerAppInboundViewModel(

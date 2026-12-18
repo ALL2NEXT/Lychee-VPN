@@ -2,5 +2,5 @@ package io.github.all2next.vpn.shared.model
 
 /** Exit checks must use the selected proxy even when smart routing is enabled. */
 internal object ExitIpTestTargets {
-    val hosts = listOf("api.ipify.org", "api64.ipify.org", "api6.ipify.org")
+    val hosts = listOf("ipwho.is", "iplark.com", "6.iplark.com")
 }

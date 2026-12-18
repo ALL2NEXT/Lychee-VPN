@@ -65,15 +65,9 @@ internal class HomePreferences(
         val json = runCatching {
             JSONObject(preferences[IP_ADDRESS_TEST_SETTINGS_JSON].orEmpty())
         }.getOrNull() ?: return defaults
-        val enabledSources = json.optJSONArray("enabledProbeSources")?.let { array ->
-            buildSet {
-                for (index in 0 until array.length()) {
-                    runCatching { IpAddressProbeSource.valueOf(array.optString(index)) }
-                        .getOrNull()
-                        ?.let(::add)
-                }
-            }
-        } ?: defaults.enabledProbeSources
+        val larkEnabled = json.optJSONArray("enabledProbeSources")?.let { sources ->
+            (0 until sources.length()).any { sources.optString(it) == IpAddressProbeSource.IPLARK.name }
+        } ?: defaults.ipLarkEnabled
         val shared = json.optJSONObject("lookup")
         val entry = json.optJSONObject("entry")
         val exit = json.optJSONObject("exit")
@@ -95,7 +89,7 @@ internal class HomePreferences(
                 ?: (entry?.optBoolean("preferIpv6") == true || exit?.optBoolean("preferIpv6") == true)),
             ipv4Enabled = json.optBoolean("ipv4Enabled", defaults.ipv4Enabled),
             ipv6Enabled = json.optBoolean("ipv6Enabled", defaults.ipv6Enabled),
-            enabledProbeSources = enabledSources,
+            ipLarkEnabled = larkEnabled,
             timeoutSeconds = json.optInt("timeoutSeconds", defaults.timeoutSeconds)
         ).normalized()
     }
@@ -105,9 +99,7 @@ internal class HomePreferences(
             put("ipv4Enabled", settings.ipv4Enabled)
             put("ipv6Enabled", settings.ipv6Enabled)
             put("enabledProbeSources", JSONArray().apply {
-                IpAddressProbeSource.entries
-                    .filter(settings.enabledProbeSources::contains)
-                    .forEach { put(it.name) }
+                if (settings.ipLarkEnabled) put(IpAddressProbeSource.IPLARK.name)
             })
             put("timeoutSeconds", settings.timeoutSeconds)
             put("ipWhoIsEnabled", settings.ipWhoIsEnabled)
