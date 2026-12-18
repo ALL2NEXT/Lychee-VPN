@@ -20,7 +20,6 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.SignalCellularAlt
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -93,9 +92,6 @@ internal fun SpeedTestSettingsEditorContent(
                 ConcurrencyInput("并发", settings.tcpingConcurrency, TestLimits.tcpingConcurrency) { value ->
                     persistSettings { it.copy(tcpingConcurrency = value) }
                 }
-                DeleteTimeoutRow(settings.tcpingAutoDeleteTimeoutNodes) { checked ->
-                    persistSettings { it.copy(tcpingAutoDeleteTimeoutNodes = checked) }
-                }
             }
             SpeedTestStage.URL_TEST -> {
                 SliderInput("预热建连超时", settings.urlTestWarmupTimeoutMs, TestLimits.urlWarmup) { value ->
@@ -113,9 +109,6 @@ internal fun SpeedTestSettingsEditorContent(
                 }
                 TestValueRow("备用 204 URL（可留空）", settings.urlTestBackupUrl, UrlTestTargets::normalizeOptional) { value ->
                     persistSettings { it.copy(urlTestBackupUrl = value) }
-                }
-                DeleteTimeoutRow(settings.urlTestAutoDeleteTimeoutNodes) { checked ->
-                    persistSettings { it.copy(urlTestAutoDeleteTimeoutNodes = checked) }
                 }
             }
             SpeedTestStage.PACKET_LOSS -> {
@@ -145,18 +138,6 @@ internal fun SpeedTestSettingsEditorContent(
                 SettingsListSectionHeader("测试地址")
                 TestValueRow("带宽下载地址", settings.bandwidthTestUrl, BandwidthTestTargets::normalize) { value ->
                     persistSettings { it.copy(bandwidthTestUrl = value) }
-                }
-                SettingsListSectionHeader("节点清理")
-                SettingsListSwitchRow(
-                    icon = Icons.Outlined.DeleteOutline, title = "自动删除低带宽节点",
-                    subtitle = "",
-                    checked = settings.bandwidthAutoDeleteLowSpeedNodes,
-                    onCheckedChange = { checked ->
-                        persistSettings { it.copy(bandwidthAutoDeleteLowSpeedNodes = checked) }
-                    }
-                )
-                RangeInput("自动删除阈值 (Mbps)", settings.bandwidthAutoDeleteThresholdMbps, TestLimits.bandwidthAutoDeleteThresholdMbps) { value ->
-                    persistSettings { it.copy(bandwidthAutoDeleteThresholdMbps = value) }
                 }
             }
             SpeedTestStage.IP_QUALITY -> {
@@ -193,16 +174,6 @@ internal fun SpeedTestStage.settingsIcon(): ImageVector = when (this) {
     SpeedTestStage.PACKET_LOSS -> Icons.Outlined.SignalCellularAlt
     SpeedTestStage.BANDWIDTH -> Icons.Outlined.Speed
     SpeedTestStage.IP_QUALITY -> Icons.Outlined.PlayArrow
-}
-
-@Composable
-private fun DeleteTimeoutRow(checked: Boolean, onChange: (Boolean) -> Unit) {
-    SettingsListSectionHeader("节点清理")
-    SettingsListSwitchRow(
-        icon = Icons.Outlined.DeleteOutline, title = "自动删除超时节点",
-        subtitle = "",
-        checked = checked, onCheckedChange = onChange
-    )
 }
 
 @Composable

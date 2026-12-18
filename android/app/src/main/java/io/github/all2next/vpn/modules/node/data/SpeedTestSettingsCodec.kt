@@ -77,22 +77,6 @@ internal object SpeedTestSettingsCodec {
                     "bandwidthSelectionValue",
                     defaults.bandwidthSelectionValue
                 ),
-                tcpingAutoDeleteTimeoutNodes = item.optBoolean(
-                    "tcpingAutoDeleteTimeoutNodes",
-                    defaults.tcpingAutoDeleteTimeoutNodes
-                ),
-                urlTestAutoDeleteTimeoutNodes = item.optBoolean(
-                    "urlTestAutoDeleteTimeoutNodes",
-                    defaults.urlTestAutoDeleteTimeoutNodes
-                ),
-                bandwidthAutoDeleteLowSpeedNodes = item.optBoolean(
-                    "bandwidthAutoDeleteLowSpeedNodes",
-                    defaults.bandwidthAutoDeleteLowSpeedNodes
-                ),
-                bandwidthAutoDeleteThresholdMbps = item.optInt(
-                    "bandwidthAutoDeleteThresholdMbps",
-                    defaults.bandwidthAutoDeleteThresholdMbps
-                ),
                 tcpingTimeoutMs = item.optLong("tcpingTimeoutMs", defaults.tcpingTimeoutMs),
                 urlTestWarmupTimeoutMs = item.optLong(
                     "urlTestWarmupTimeoutMs",
@@ -153,10 +137,6 @@ internal object SpeedTestSettingsCodec {
             put("urlTestSelectionValue", normalized.urlTestSelectionValue)
             put("bandwidthSelectionMode", normalized.bandwidthSelectionMode.name)
             put("bandwidthSelectionValue", normalized.bandwidthSelectionValue)
-            put("tcpingAutoDeleteTimeoutNodes", normalized.tcpingAutoDeleteTimeoutNodes)
-            put("urlTestAutoDeleteTimeoutNodes", normalized.urlTestAutoDeleteTimeoutNodes)
-            put("bandwidthAutoDeleteLowSpeedNodes", normalized.bandwidthAutoDeleteLowSpeedNodes)
-            put("bandwidthAutoDeleteThresholdMbps", normalized.bandwidthAutoDeleteThresholdMbps)
             put("tcpingTimeoutMs", normalized.tcpingTimeoutMs)
             put("urlTestWarmupTimeoutMs", normalized.urlTestWarmupTimeoutMs)
             put("urlTestMeasurementTimeoutMs", normalized.urlTestMeasurementTimeoutMs)
@@ -215,7 +195,6 @@ internal object SpeedTestSettingsCodec {
         ),
         unlockTestConcurrency = unlockTestConcurrency.coerceIn(TestLimits.unlockTestConcurrency),
         unlockTestRequestConcurrency = unlockTestRequestConcurrency.coerceIn(TestLimits.unlockTestRequestConcurrency),
-        bandwidthAutoDeleteThresholdMbps = bandwidthAutoDeleteThresholdMbps.coerceIn(TestLimits.bandwidthAutoDeleteThresholdMbps),
         tcpingTimeoutMs = TestLimits.tcpingTimeout.snap(tcpingTimeoutMs),
         urlTestWarmupTimeoutMs = TestLimits.urlWarmup.snap(urlTestWarmupTimeoutMs),
         urlTestMeasurementTimeoutMs = TestLimits.urlMeasurement.snap(urlTestMeasurementTimeoutMs),

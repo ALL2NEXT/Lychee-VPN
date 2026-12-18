@@ -43,7 +43,6 @@ internal class NodeRepository(private val openDao: suspend () -> NodeDao) : Offi
         openDao().replaceSubscriptionNodes(nodes)
     }
 
-    suspend fun deleteNodes(nodeIds: List<String>) = openDao().deleteNodesByIds(nodeIds)
 
     suspend fun packetLossResults() = openDao().observeAllHomeNodeTestResults().first()
         .associate { it.nodeId to it.packetLossPercent }

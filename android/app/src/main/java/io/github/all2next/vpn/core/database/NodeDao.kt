@@ -328,9 +328,6 @@ internal interface NodeDao {
     @Query("DELETE FROM nodes WHERE id = :nodeId")
     suspend fun deleteNodeById(nodeId: String)
 
-    @Query("DELETE FROM nodes WHERE id IN (:nodeIds)")
-    suspend fun deleteNodesByIds(nodeIds: List<String>): Int
-
     @Transaction
     suspend fun replaceSubscriptionNodes(nodes: List<Node>) {
         deleteSubscriptionNodes()

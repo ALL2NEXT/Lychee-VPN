@@ -175,7 +175,6 @@ internal class NodeTestCoordinator(
                                 currentNodes = listOf(node),
                                 concurrency = 1,
                                 timeoutMs = settings.tcpingTimeoutMs,
-                                autoDeleteTimeoutNodes = false,
                                 rememberLastTestResultMode = false,
                                 onProgress = { completed, total ->
                                     updateSpeedTestProgress(
@@ -189,7 +188,7 @@ internal class NodeTestCoordinator(
                         }
 
                         SpeedTestStage.URL_TEST -> {
-                            val results = executor.runUrlTestNodes(
+                            executor.runUrlTestNodes(
                                 nodes = listOf(node),
                                 concurrency = 1,
                                 warmupTimeoutMs = settings.urlTestWarmupTimeoutMs,
@@ -204,11 +203,6 @@ internal class NodeTestCoordinator(
                                         total
                                     )
                                 }
-                            )
-                            executor.finishUrlTestResults(
-                                results,
-                                autoDeleteTimeoutNodes = false,
-                                rememberLastTestResultMode = false
                             )
                         }
 
@@ -308,8 +302,6 @@ internal class NodeTestCoordinator(
                         currentNodes = tcpingNodes,
                         concurrency = settings.tcpingConcurrency,
                         timeoutMs = settings.tcpingTimeoutMs,
-                        protectSelection = true,
-                        autoDeleteTimeoutNodes = settings.tcpingAutoDeleteTimeoutNodes,
                         onProgress = { completed, total ->
                             updateSpeedTestProgress(
                                 title = progressTitle,
@@ -355,11 +347,7 @@ internal class NodeTestCoordinator(
                             )
                         }
                     )
-                    executor.finishUrlTestResults(
-                        urlTestResults,
-                        protectSelection = true,
-                        autoDeleteTimeoutNodes = settings.urlTestAutoDeleteTimeoutNodes
-                    )
+                    _lastTestResultSortMode.value = NodeTestResultSortMode.URL_TEST_LATENCY
                     val candidates = urlTestResults
                         .filter { it.isAvailable && it.latency > 0 }
                         .sortedBy { it.latency }
@@ -417,20 +405,7 @@ internal class NodeTestCoordinator(
                         }
                     _lastTestResultSortMode.value =
                         NodeTestResultSortMode.DOWNLOAD_BANDWIDTH
-                    val deleteLowBandwidth = settings.bandwidthAutoDeleteLowSpeedNodes
-                    val bandwidthThreshold = settings.bandwidthAutoDeleteThresholdMbps
-                    if (deleteLowBandwidth) {
-                        executor.deleteNodes(
-                            protectSelection = true,
-                            nodeIds = speedResults
-                                .filter { (_, speedMbps) -> speedMbps < bandwidthThreshold.toFloat() }
-                                .map { (node, _) -> node.id }
-                        )
-                    }
                     val orderedSpeedResults = speedResults
-                        .filter { (_, speedMbps) ->
-                            !deleteLowBandwidth || speedMbps >= bandwidthThreshold.toFloat()
-                        }
                         .sortedWith(
                             compareByDescending<Pair<Node, Float>> { it.second }
                                 .thenBy { it.first.latency }
@@ -544,7 +519,6 @@ internal class NodeTestCoordinator(
                             currentNodes = candidates,
                             concurrency = settings.tcpingConcurrency,
                             timeoutMs = settings.tcpingTimeoutMs,
-                            autoDeleteTimeoutNodes = settings.tcpingAutoDeleteTimeoutNodes,
                             onProgress = { completed, total ->
                                 updateSpeedTestProgress(
                                     title = progressTitle,
@@ -585,10 +559,7 @@ internal class NodeTestCoordinator(
                         if (results.isEmpty()) {
                             return@launch
                         }
-                        executor.finishUrlTestResults(
-                            results,
-                            autoDeleteTimeoutNodes = settings.urlTestAutoDeleteTimeoutNodes
-                        )
+                        _lastTestResultSortMode.value = NodeTestResultSortMode.URL_TEST_LATENCY
                     }
 
                     ManualGroupTestStage.PACKET_LOSS ->
@@ -603,20 +574,19 @@ internal class NodeTestCoordinator(
                             isManualGroupTest = true
                         )
                         var completedBandwidthNodes = 0
-                        val speedResults = candidates
+                        candidates
                             .chunked(
                                 settings.bandwidthTestConcurrency
                             )
-                            .flatMap { batch ->
-                                val results = coroutineScope {
+                            .forEach { batch ->
+                                coroutineScope {
                                     batch.map { node ->
                                         async {
-                                            val speedMbps = testNodeDownloadBandwidthMbps(
+                                            testNodeDownloadBandwidthMbps(
                                                 node = node,
                                                 durationMs = settings.bandwidthTestDurationMs,
                                                 downloadUrl = settings.bandwidthTestUrl
                                             )
-                                            node to speedMbps
                                         }
                                     }.awaitAll()
                                 }
@@ -628,16 +598,7 @@ internal class NodeTestCoordinator(
                                     total = candidates.size,
                                     isManualGroupTest = true
                                 )
-                                results
                             }
-                        if (settings.bandwidthAutoDeleteLowSpeedNodes) {
-                            val threshold = settings.bandwidthAutoDeleteThresholdMbps
-                            executor.deleteNodes(
-                                nodeIds = speedResults
-                                    .filter { (_, speedMbps) -> speedMbps < threshold.toFloat() }
-                                    .map { (node, _) -> node.id }
-                            )
-                        }
                         _lastTestResultSortMode.value =
                             NodeTestResultSortMode.DOWNLOAD_BANDWIDTH
                     }

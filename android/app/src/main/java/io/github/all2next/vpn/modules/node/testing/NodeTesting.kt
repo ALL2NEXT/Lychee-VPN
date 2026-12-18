@@ -94,9 +94,6 @@ internal class NodeTesting(
     private val nodeTestExecutor = NodeTestExecutor(
         applicationContext = application.applicationContext,
         resultsStore = resultsStore,
-        repository = repository,
-        selection = selection,
-        activeConnectionNode = activeConnectionNode,
         latencyTester = latencyTester,
         onNodeTestingChanged = ::updateNodeTestingState,
         tcpingConcurrency = tcpingConcurrency,

@@ -21,10 +21,6 @@ data class SpeedTestSettings(
     val urlTestSelectionValue: Int = 50,
     val bandwidthSelectionMode: SpeedTestSelectionMode = SpeedTestSelectionMode.PERCENT,
     val bandwidthSelectionValue: Int = 50,
-    val tcpingAutoDeleteTimeoutNodes: Boolean = false,
-    val urlTestAutoDeleteTimeoutNodes: Boolean = false,
-    val bandwidthAutoDeleteLowSpeedNodes: Boolean = false,
-    val bandwidthAutoDeleteThresholdMbps: Int = 10,
     val tcpingTimeoutMs: Long = 2_000L,
     val urlTestWarmupTimeoutMs: Long = 4_000L,
     val urlTestMeasurementTimeoutMs: Long = 2_000L,
@@ -95,7 +91,6 @@ internal object TestLimits {
     val packetLossCount = 10..100
     val packetLossPayloadBytes = 8..1_200
     val packetLossMaxPercent = 0..100
-    val bandwidthAutoDeleteThresholdMbps = 0..10_000
     val tcpingTimeout = 500L..10_000L step 100L
     val urlWarmup = 1_000L..15_000L step 100L
     val urlMeasurement = 500L..10_000L step 100L

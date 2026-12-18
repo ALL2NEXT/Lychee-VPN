@@ -41,7 +41,7 @@ class NodeTestPreferencesTest {
             urlTestMeasurementTimeoutMs = 2050, bandwidthTestDurationMs = 32000,
             packetLossCount = 5, packetLossTimeoutMs = 200, packetLossIntervalMs = 249,
             unlockTestConcurrency = 32, unlockTestRequestConcurrency = 32,
-            bandwidthAutoDeleteThresholdMbps = 100000, tcpingSelectionValue = 100000
+            tcpingSelectionValue = 100000
         ))
         val saved = prefs.speedTestSettings.first()
         assertEquals(10000L, saved.tcpingTimeoutMs)
@@ -53,7 +53,6 @@ class NodeTestPreferencesTest {
         assertEquals(200, saved.packetLossIntervalMs)
         assertEquals(8, saved.unlockTestConcurrency)
         assertEquals(16, saved.unlockTestRequestConcurrency)
-        assertEquals(10000, saved.bandwidthAutoDeleteThresholdMbps)
         assertEquals(100000, saved.tcpingSelectionValue)
     }
 
@@ -120,6 +119,28 @@ class NodeTestPreferencesTest {
         val restored = preferences.speedTestSettings.first()
         assertEquals(3200L, restored.tcpingTimeoutMs)
         assertEquals(35, restored.urlTestSelectionValue)
+    }
+
+    @Test
+    fun obsoleteCleanupOptionsAreDiscardedWithoutChangingTestParameters() = runBlocking {
+        val store = MemoryPreferences()
+        val key = stringPreferencesKey("home_speed_test_settings_json")
+        store.updateData {
+            it.toMutablePreferences().apply {
+                this[key] = """{
+                    "tcpingAutoDeleteTimeoutNodes":true,
+                    "urlTestAutoDeleteTimeoutNodes":true,
+                    "bandwidthAutoDeleteLowSpeedNodes":true,
+                    "bandwidthAutoDeleteThresholdMbps":200,
+                    "tcpingTimeoutMs":3200
+                }"""
+            }
+        }
+        val preferences = NodeTestPreferences(RuntimeEnvironment.getApplication(), store)
+        val restored = preferences.speedTestSettings.first()
+        assertEquals(3200L, restored.tcpingTimeoutMs)
+        preferences.setSpeedTestSettings(restored)
+        assertEquals(false, store.data.first()[key]!!.contains("AutoDelete"))
     }
 
     @Test
