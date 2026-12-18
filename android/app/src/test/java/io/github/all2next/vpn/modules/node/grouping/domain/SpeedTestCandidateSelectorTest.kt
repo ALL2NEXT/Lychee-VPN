@@ -8,6 +8,20 @@ import org.junit.Test
 
 class SpeedTestCandidateSelectorTest {
     @Test
+    fun defaultRulesNarrowCandidatesAtEachStage() {
+        val settings = SpeedTestSettings.default()
+        val selector = SpeedTestCandidateSelector
+        val tcp = selector.retainResultsForStage(settings, SpeedTestStage.TCPING, (1..21).toList())
+        val url = selector.retainResultsForStage(settings, SpeedTestStage.URL_TEST, tcp)
+        val loss = selector.retainPacketLoss(url.map { it to (20 - it).toFloat() }, settings)
+        val fastest = selector.retainResultsForStage(settings, SpeedTestStage.BANDWIDTH, loss.sorted())
+        assertEquals(11, tcp.size)
+        assertEquals(6, url.size)
+        assertEquals(listOf(6, 5, 4), loss)
+        assertEquals(listOf(4), fastest)
+    }
+
+    @Test
     fun `percentage retains top previous test results for the next stage`() {
         val initial = (1..100).toList()
         val tcpingResults = (81..100).toList()
@@ -27,7 +41,7 @@ class SpeedTestCandidateSelectorTest {
     @Test
     fun `skipped URL stage lets bandwidth retain from TCPing results`() {
         val scheme = SpeedTestSettings.default().copy(
-            urlTestEnabled = false, bandwidthEnabled = true,
+            urlTestEnabled = false, packetLossEnabled = false, bandwidthEnabled = true,
             bandwidthSelectionMode = SpeedTestSelectionMode.COUNT, bandwidthSelectionValue = 2
         )
         val candidates = SpeedTestCandidateSelector.candidatesForStage(

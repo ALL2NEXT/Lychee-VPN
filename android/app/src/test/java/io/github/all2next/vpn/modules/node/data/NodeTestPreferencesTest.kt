@@ -41,7 +41,7 @@ class NodeTestPreferencesTest {
             urlTestMeasurementTimeoutMs = 2050, bandwidthTestDurationMs = 32000,
             packetLossCount = 5, packetLossTimeoutMs = 200, packetLossIntervalMs = 249,
             unlockTestConcurrency = 32, unlockTestRequestConcurrency = 32,
-            tcpingSelectionValue = 100000
+            tcpingSelectionMode = SpeedTestSelectionMode.COUNT, tcpingSelectionValue = 100000
         ))
         val saved = prefs.speedTestSettings.first()
         assertEquals(10000L, saved.tcpingTimeoutMs)
@@ -62,12 +62,12 @@ class NodeTestPreferencesTest {
         val context = RuntimeEnvironment.getApplication()
         val prefs = NodeTestPreferences(context, store)
         val defaults = prefs.speedTestSettings.first()
-        assertEquals(false, defaults.packetLossEnabled)
+        assertEquals(true, defaults.packetLossEnabled)
         assertEquals(20, defaults.packetLossCount)
         prefs.setSpeedTestSettings(defaults.copy(
             packetLossEnabled = true, packetLossCount = 50, packetLossIntervalMs = 0,
             packetLossTimeoutMs = 1500, packetLossPayloadBytes = 0,
-            packetLossMaxPercent = 0, packetLossConcurrency = 99
+            packetLossSelectionMode = SpeedTestSelectionMode.PERCENT, packetLossSelectionValue = 110, packetLossConcurrency = 99
         ))
         val saved = NodeTestPreferences(context, store).speedTestSettings.first()
         assertEquals(true, saved.packetLossEnabled)
@@ -75,8 +75,29 @@ class NodeTestPreferencesTest {
         assertEquals(100, saved.packetLossIntervalMs)
         assertEquals(1500, saved.packetLossTimeoutMs)
         assertEquals(8, saved.packetLossPayloadBytes)
-        assertEquals(0, saved.packetLossMaxPercent)
+        assertEquals(SpeedTestSelectionMode.PERCENT, saved.packetLossSelectionMode)
+        assertEquals(100, saved.packetLossSelectionValue)
         assertEquals(32, saved.packetLossConcurrency)
+    }
+
+    @Test
+    fun legacyLossThresholdIsNotUsedAsARank() = runBlocking {
+        val store = MemoryPreferences()
+        val key = stringPreferencesKey("home_speed_test_settings_json")
+        store.updateData {
+            it.toMutablePreferences().apply {
+                this[key] = """{"packetLossMaxPercent":15,"bandwidthEnabled":false,"tcpingSelectionValue":35}"""
+            }
+        }
+        val prefs = NodeTestPreferences(RuntimeEnvironment.getApplication(), store)
+        val settings = prefs.speedTestSettings.first()
+        assertEquals(SpeedTestSelectionMode.COUNT, settings.packetLossSelectionMode)
+        assertEquals(3, settings.packetLossSelectionValue)
+        assertEquals(false, settings.bandwidthEnabled)
+        assertEquals(35, settings.tcpingSelectionValue)
+        prefs.setSpeedTestSettings(settings.copy(packetLossSelectionValue = 7))
+        assertEquals(7, prefs.speedTestSettings.first().packetLossSelectionValue)
+        assertEquals(false, store.data.first()[key]!!.contains("packetLossMaxPercent"))
     }
 
     @Test

@@ -38,11 +38,11 @@ internal object SpeedTestCandidateSelector {
         return takeTop(orderedResults, selection.mode, selection.value)
     }
 
-    /** 有效结果按丢包率升序，同分保留上一轮顺序。未知结果只排后，不淘汰。 */
-    fun <T> retainPacketLoss(results: List<Pair<T, Float>>, limit: Int): List<T> =
-        results.filter { it.second <= limit }
-            .sortedBy { it.second.takeIf { loss -> loss >= 0f } ?: Float.POSITIVE_INFINITY }
-            .map { it.first }
+    /** 丢包率越低越好，同分按上一轮顺序，未响应和失败排在有效结果之后。 */
+    fun <T> retainPacketLoss(results: List<Pair<T, Float>>, settings: SpeedTestSettings): List<T> {
+        val ranked = results.sortedBy { (_, loss) -> loss.takeIf { it in 0f..100f } ?: Float.POSITIVE_INFINITY }
+        return retainResultsForStage(settings, SpeedTestStage.PACKET_LOSS, ranked).map { it.first }
+    }
 
     fun <T> takeTop(
         items: List<T>,

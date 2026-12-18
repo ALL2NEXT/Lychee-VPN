@@ -204,45 +204,41 @@ internal fun AutoSelectionRules(settings: SpeedTestSettings, onSave: (SpeedTestS
                 }
             )
             if (enabled) {
-                when (stage) {
-                    SpeedTestStage.PACKET_LOSS -> {
-                        RangeInput("丢包率上限 (%)", draft.packetLossMaxPercent, TestLimits.packetLossMaxPercent) { value ->
-                            save(draft.copy(packetLossMaxPercent = value))
-                        }
-                    }
-                    SpeedTestStage.IP_QUALITY -> Unit
-                    else -> {
-                        val selection = draft.selectionFor(stage)
-                        var input by remember(stage, selection) { mutableStateOf(selection.value.toString()) }
-                        fun retain(mode: SpeedTestSelectionMode, value: Int) {
-                            save(when (stage) {
-                                SpeedTestStage.TCPING -> draft.copy(tcpingSelectionMode = mode, tcpingSelectionValue = value)
-                                SpeedTestStage.URL_TEST -> draft.copy(urlTestSelectionMode = mode, urlTestSelectionValue = value)
-                                SpeedTestStage.BANDWIDTH -> draft.copy(bandwidthSelectionMode = mode, bandwidthSelectionValue = value)
-                            })
-                        }
-                        ResultRetentionInput(
-                            label = "保留排名靠前的线路",
-                            mode = selection.mode,
-                            value = input,
-                            onModeChange = { mode ->
-                                if (mode != selection.mode) {
-                                    val value = if (mode == SpeedTestSelectionMode.COUNT) SpeedTestSettings.DEFAULT_COUNT
-                                        else SpeedTestSettings().selectionFor(stage).value
-                                    retain(mode, value)
-                                }
-                            },
-                            onValueChange = { text ->
-                                val max = if (selection.mode == SpeedTestSelectionMode.PERCENT) 100 else Int.MAX_VALUE
-                                if (text.isEmpty()) input = text
-                                text.toIntOrNull()?.takeIf { it in 1..max }?.let {
-                                    input = it.toString()
-                                    retain(selection.mode, it)
-                                }
-                            }
-                        )
-                    }
+                val selection = draft.selectionFor(stage)
+                var input by remember(stage, selection) { mutableStateOf(selection.value.toString()) }
+                fun retain(mode: SpeedTestSelectionMode, value: Int) {
+                    save(when (stage) {
+                        SpeedTestStage.TCPING -> draft.copy(tcpingSelectionMode = mode, tcpingSelectionValue = value)
+                        SpeedTestStage.URL_TEST -> draft.copy(urlTestSelectionMode = mode, urlTestSelectionValue = value)
+                        SpeedTestStage.PACKET_LOSS -> draft.copy(packetLossSelectionMode = mode, packetLossSelectionValue = value)
+                        SpeedTestStage.IP_QUALITY -> error("解锁测试不参与自动优选")
+                        SpeedTestStage.BANDWIDTH -> draft.copy(bandwidthSelectionMode = mode, bandwidthSelectionValue = value)
+                    })
                 }
+                ResultRetentionInput(
+                    label = "保留排名靠前的线路",
+                    mode = selection.mode,
+                    value = input,
+                    onModeChange = { mode ->
+                        if (mode != selection.mode) {
+                            val defaults = SpeedTestSettings.default().selectionFor(stage)
+                            val value = when {
+                                mode == defaults.mode -> defaults.value
+                                mode == SpeedTestSelectionMode.COUNT -> SpeedTestSettings.DEFAULT_COUNT
+                                else -> 50
+                            }
+                            retain(mode, value)
+                        }
+                    },
+                    onValueChange = { text ->
+                        val max = if (selection.mode == SpeedTestSelectionMode.PERCENT) 100 else Int.MAX_VALUE
+                        if (text.isEmpty()) input = text
+                        text.toIntOrNull()?.takeIf { it in 1..max }?.let {
+                            input = it.toString()
+                            retain(selection.mode, it)
+                        }
+                    }
+                )
             }
         }
     }

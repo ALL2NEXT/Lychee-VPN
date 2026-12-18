@@ -364,7 +364,7 @@ internal class NodeTestCoordinator(
                 if (settings.packetLossEnabled) {
                     val stage = SpeedTestStage.PACKET_LOSS
                     val measured = testPacketLoss(stageCandidates(stage), settings, progressTitle)
-                    val retained = SpeedTestCandidateSelector.retainPacketLoss(measured, settings.packetLossMaxPercent)
+                    val retained = SpeedTestCandidateSelector.retainPacketLoss(measured, settings)
                     if (retained.isEmpty()) return@launch noMatch()
                     stageResults[stage] = retained
                 }

@@ -4,23 +4,24 @@ package io.github.all2next.vpn.shared.model
 data class SpeedTestSettings(
     val tcpingEnabled: Boolean = true,
     val urlTestEnabled: Boolean = true,
-    val packetLossEnabled: Boolean = false,
+    val packetLossEnabled: Boolean = true,
     val packetLossCount: Int = 20,
     val packetLossIntervalMs: Int = 200,
     val packetLossTimeoutMs: Int = 1000,
     val packetLossPayloadBytes: Int = 32,
-    val packetLossMaxPercent: Int = 5,
     val packetLossConcurrency: Int = 8,
-    val bandwidthEnabled: Boolean = false,
+    val bandwidthEnabled: Boolean = true,
     val unlockTestIds: Set<String> = emptySet(),
     val unlockTestConcurrency: Int = 3,
     val unlockTestRequestConcurrency: Int = 4,
     val tcpingSelectionMode: SpeedTestSelectionMode = SpeedTestSelectionMode.PERCENT,
-    val tcpingSelectionValue: Int = 100,
+    val tcpingSelectionValue: Int = 50,
     val urlTestSelectionMode: SpeedTestSelectionMode = SpeedTestSelectionMode.PERCENT,
     val urlTestSelectionValue: Int = 50,
-    val bandwidthSelectionMode: SpeedTestSelectionMode = SpeedTestSelectionMode.PERCENT,
-    val bandwidthSelectionValue: Int = 50,
+    val packetLossSelectionMode: SpeedTestSelectionMode = SpeedTestSelectionMode.COUNT,
+    val packetLossSelectionValue: Int = 3,
+    val bandwidthSelectionMode: SpeedTestSelectionMode = SpeedTestSelectionMode.COUNT,
+    val bandwidthSelectionValue: Int = 1,
     val tcpingTimeoutMs: Long = 2_000L,
     val urlTestWarmupTimeoutMs: Long = 4_000L,
     val urlTestMeasurementTimeoutMs: Long = 2_000L,
@@ -33,12 +34,7 @@ data class SpeedTestSettings(
     val bandwidthTestConcurrency: Int = 1
 ) {
     companion object {
-        fun default() = SpeedTestSettings(
-            tcpingSelectionMode = SpeedTestSelectionMode.COUNT,
-            tcpingSelectionValue = DEFAULT_COUNT,
-            urlTestSelectionMode = SpeedTestSelectionMode.COUNT,
-            urlTestSelectionValue = DEFAULT_COUNT
-        )
+        fun default() = SpeedTestSettings()
 
         const val DEFAULT_COUNT = 10
     }
@@ -70,6 +66,7 @@ fun SpeedTestSettings.inputScopeFor(stage: SpeedTestStage): SpeedTestStageScope 
 fun SpeedTestSettings.selectionFor(stage: SpeedTestStage): SpeedTestStageSelection = when (stage) {
     SpeedTestStage.TCPING -> SpeedTestStageSelection(tcpingSelectionMode, tcpingSelectionValue)
     SpeedTestStage.URL_TEST -> SpeedTestStageSelection(urlTestSelectionMode, urlTestSelectionValue)
+    SpeedTestStage.PACKET_LOSS -> SpeedTestStageSelection(packetLossSelectionMode, packetLossSelectionValue)
     SpeedTestStage.BANDWIDTH -> SpeedTestStageSelection(bandwidthSelectionMode, bandwidthSelectionValue)
     else -> error("线路筛选阶段使用检测条件，不使用前 N 个保留数")
 }
@@ -90,7 +87,6 @@ internal object TestLimits {
     val unlockTestRequestConcurrency = 1..16
     val packetLossCount = 10..100
     val packetLossPayloadBytes = 8..1_200
-    val packetLossMaxPercent = 0..100
     val tcpingTimeout = 500L..10_000L step 100L
     val urlWarmup = 1_000L..15_000L step 100L
     val urlMeasurement = 500L..10_000L step 100L
