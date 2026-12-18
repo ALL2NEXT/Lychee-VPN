@@ -88,7 +88,7 @@ internal fun NodeGroupingDestination(
     groupingMode: NodeGroupingMode,
     screenState: NodeGroupingScreenState,
     reselectEvents: Flow<Unit>,
-    onCountrySelected: (String) -> Unit,
+    onGroupSelected: (NodeGroupKey) -> Unit,
     onNodeSelected: (Node, NodeGroupKey) -> Unit,
     onCreateSubscriptionGroup: (String?, (Boolean) -> Unit) -> Unit,
     onUpdateSubscriptionGroup: (
@@ -193,7 +193,7 @@ internal fun NodeGroupingDestination(
         null -> when (groupingMode) {
             NodeGroupingMode.REGION -> CountryGroupingDestination(
                 screenState = screenState,
-                onCountrySelected = onCountrySelected,
+                onCountrySelected = { onGroupSelected(NodeGroupKey.Country(it)) },
                 onViewCountryDetails = { country ->
                     detail = NodeGroupingDetail.Country(country.code, country.name)
                 },
@@ -206,13 +206,13 @@ internal fun NodeGroupingDestination(
                 screenState = screenState,
                 // 点按更新主页筛选范围，长按弹窗中的「详情」进入订阅线路列表。
                 onSubscriptionSelected = { group ->
-                    screenState.setSubscriptionSource(group.sourceId)
+                    onGroupSelected(NodeGroupKey.Subscription(group.sourceId))
                 },
                 onViewSubscriptionDetails = { group ->
                     detail = NodeGroupingDetail.Subscription(group.sourceId, group.name)
                 },
                 onUserGroupSelected = { group ->
-                    screenState.selectNodeGroup(NodeGroupKey.Imported(group.id.removePrefix("imported:")))
+                    onGroupSelected(NodeGroupKey.Imported(group.id.removePrefix("imported:")))
                 },
                 onViewUserGroupDetails = { group ->
                     detail = NodeGroupingDetail.UserGroup(

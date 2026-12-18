@@ -247,10 +247,6 @@ internal class NodeCatalog(
         }
     }
 
-    override fun setSubscriptionSource(sourceId: String) {
-        selectNodeGroup(NodeGroupKey.Subscription(sourceId))
-    }
-
     override fun setCountryGroupingSourceIds(sourceIds: Set<String>, personalGroupIds: Set<String>) {
         scope.launch {
             val allSourceIds = buildSet {

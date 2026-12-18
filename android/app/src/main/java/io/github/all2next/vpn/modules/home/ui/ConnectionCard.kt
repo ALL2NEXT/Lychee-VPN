@@ -101,7 +101,7 @@ internal fun HomeSelectionCard(
         ) { Text(action.first) }
     }
     val cards: @Composable (Modifier) -> Unit = { card ->
-        SelectionTile(card, Icons.Outlined.Layers, "分组", name, groupType ?: "选择分组后优选", idle, onGroupSwitchClick, true) {
+        SelectionTile(card, Icons.Outlined.Layers, "分组", name, groupType ?: "选择分组后优选", onGroupSwitchClick, true) {
             Row(Modifier.heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (connecting || autoSelecting || vpnState == VpnState.DISCONNECTING) {
                     CircularProgressIndicator(Modifier.size(12.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
@@ -117,7 +117,7 @@ internal fun HomeSelectionCard(
         SelectionTile(
             card, Icons.Outlined.Link, if (connected) "当前线路" else "线路",
             node?.let { "${it.getRegionMarker()} ${it.getDisplayName()}".trim() } ?: "未选择线路",
-            node?.type?.name ?: "选择线路后直连", idle, onNodeClick, false
+            node?.type?.name ?: "选择线路后直连", onNodeClick, false
         ) {
             actionButton(false)
         }
@@ -140,7 +140,6 @@ private fun SelectionTile(
     label: String,
     value: String,
     detail: String,
-    enabled: Boolean,
     onSelect: () -> Unit,
     emphasized: Boolean,
     actions: @Composable () -> Unit
@@ -150,7 +149,7 @@ private fun SelectionTile(
         color = if (emphasized) colors.primary else colors.surface,
         contentColor = if (emphasized) colors.onPrimary else colors.onSurface) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Column(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onSelect)
+            Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onSelect)
                 .padding(vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(icon, null, Modifier.size(18.dp), tint = if (emphasized) colors.onPrimary else colors.primary)

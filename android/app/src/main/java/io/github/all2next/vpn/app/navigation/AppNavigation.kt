@@ -360,10 +360,14 @@ internal fun AppNavigation(
                                             groupingMode = groupingMode,
                                             screenState = grouping,
                                             reselectEvents = selectedTabReselectEvents,
-                                            onCountrySelected = { countryCode ->
-                                                client.nodes.selectNodeGroup(NodeGroupKey.Country(countryCode))
+                                            onGroupSelected = { group ->
+                                                if (group.value != home.selectedNodeGroupId.value) {
+                                                    home.cancelAutoSelection()
+                                                }
+                                                client.nodes.selectNodeGroup(group)
                                             },
                                             onNodeSelected = { node, group ->
+                                                home.cancelAutoSelection()
                                                 selectedDestination = HomeDestination.HOME
                                                 client.connection.selectAndConnectNode(node, group)
                                             },

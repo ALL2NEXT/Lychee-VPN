@@ -34,6 +34,32 @@ import org.junit.runner.RunWith
 class ConnectButtonFeedbackTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun navigationRemainsAvailableDuringSelectionAndConnectionChanges() {
+        val actions = mutableListOf<String>()
+        val state = androidx.compose.runtime.mutableStateOf(VpnState.DISCONNECTED)
+        compose.setContent {
+            MaterialTheme {
+                HomeSelectionCard(
+                    name = "测试分组", groupType = "地区组", node = null,
+                    vpnState = state.value, autoSelecting = state.value == VpnState.DISCONNECTED, running = true,
+                    onPreferred = {}, onCancelSelection = { actions.add("cancel") }, onCancelConnection = {},
+                    onDisconnect = {}, onGroupSwitchClick = { actions.add("group") },
+                    onNodeClick = { actions.add("node") }, onDirect = {}
+                )
+            }
+        }
+        for (vpn in VpnState.entries) {
+            compose.runOnIdle { state.value = vpn }
+            compose.onNodeWithText("分组").assertIsEnabled().performClick()
+            compose.onNodeWithText(if (vpn == VpnState.CONNECTED) "当前线路" else "线路")
+                .assertIsEnabled().performClick()
+            compose.runOnIdle {
+                org.junit.Assert.assertEquals(listOf("group", "node"), actions)
+                actions.clear()
+            }
+        }
+    }
+
     @Test fun nodeTestAllowsSelectionAndDirectConnection() {
         val actions = mutableListOf<String>()
         compose.setContent {
