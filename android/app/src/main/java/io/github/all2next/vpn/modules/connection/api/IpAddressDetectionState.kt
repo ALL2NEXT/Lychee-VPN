@@ -5,8 +5,6 @@ data class IpAddressProbeResult(
     val source: String,
     val address: String?,
     val normalizedAddress: String? = address,
-    val cdnProvider: String? = null,
-    val cdnRangesAvailable: Boolean = false
 )
 
 enum class IpAddressDetectionStatus {

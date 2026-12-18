@@ -20,7 +20,7 @@ import java.io.File
         NodeGroupMemberEntity::class,
         HomeNodeTestResultsEntity::class
     ],
-    version = 19,
+    version = 20,
     exportSchema = false
 )
 @TypeConverters(NodeTypeConverter::class)
@@ -31,6 +31,13 @@ internal abstract class AppDatabase : RoomDatabase() {
         private const val TAG = "AppDatabase"
         private const val DB_NAME = "vpn.db"
         private val DB_SIDECAR_SUFFIXES = listOf("-wal", "-shm", "-journal")
+
+        internal val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // 旧缓存无法区分名称、远程和本地来源。由节点观察器统一重新分类。
+                db.execSQL("UPDATE nodes SET country = NULL, countryName = NULL")
+            }
+        }
 
         private val MIGRATION_14_15 = object : Migration(14, 15) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -141,7 +148,7 @@ internal abstract class AppDatabase : RoomDatabase() {
                 DB_NAME
             )
                 .openHelperFactory(factory)
-                .addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19)
+                .addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20)
                 .build()
         }
 

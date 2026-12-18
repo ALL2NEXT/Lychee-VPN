@@ -1,4 +1,4 @@
-package io.github.all2next.vpn.modules.node.location
+package io.github.all2next.vpn.modules.home.data
 
 import com.google.gson.JsonParser
 import io.github.all2next.vpn.core.network.NetworkClient
@@ -18,20 +18,23 @@ import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 
-internal data class RemoteNetwork(val country: String?, val number: Long?, val organization: String?)
+internal data class IpMetadata(val country: String?, val asn: Long?, val organization: String?)
 
-/** Node enrichment and home lookups share one request per address, including short negative caching. */
+/** 首页按 IP 共享查询结果，失败时短暂缓存。 */
 internal class IpWhoLookup(
     private val clock: () -> Long = System::nanoTime,
-    private val fetch: suspend (InetAddress) -> RemoteNetwork? = { request(it) }
+    private val fetch: suspend (InetAddress) -> IpMetadata? = { request(it) }
 ) {
-    private data class CachedLookup(val result: RemoteNetwork?, val expires: Long)
+    private data class CachedLookup(val result: IpMetadata?, val expires: Long)
     private val cache = object : LinkedHashMap<InetAddress, CachedLookup>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<InetAddress, CachedLookup>) = size > 1024
     }
     private val locks = Array(64) { Mutex() }
 
-    suspend fun get(address: InetAddress): RemoteNetwork? {
+    suspend fun lookup(address: String): IpMetadata =
+        parseNumericAddress(address)?.let { get(it) } ?: IpMetadata(null, null, null)
+
+    suspend fun get(address: InetAddress): IpMetadata? {
         if (!canQueryRemote(address)) return null
         return locks[(address.hashCode() and Int.MAX_VALUE) % locks.size].withLock {
             synchronized(cache) { cache[address] }?.takeIf { it.expires > clock() }?.let { return@withLock it.result }
@@ -59,7 +62,7 @@ internal class IpWhoLookup(
                 .build()
         }
 
-        internal fun parse(address: InetAddress, body: String): RemoteNetwork? = runCatching {
+        internal fun parse(address: InetAddress, body: String): IpMetadata? = runCatching {
             val json = JsonParser.parseString(body).asJsonObject
             if (json["success"]?.asBoolean != true) return null
             val ip = json["ip"]?.asString ?: return null
@@ -71,10 +74,10 @@ internal class IpWhoLookup(
                 ?.toLongOrNull()?.takeIf { it in 1L..0xffff_ffffL }
             val org = connection?.get("org")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
                 ?.asString?.trim()?.takeIf { it.isNotEmpty() && it.length <= 512 }
-            RemoteNetwork(country, number, org).takeIf { country != null || number != null || org != null }
+            IpMetadata(country, number, org).takeIf { country != null || number != null || org != null }
         }.getOrNull()
 
-        private suspend fun request(address: InetAddress): RemoteNetwork? {
+        private suspend fun request(address: InetAddress): IpMetadata? {
             val ip = address.hostAddress ?: return null
             val url = HttpUrl.Builder().scheme("https").host("ipwho.is").addPathSegment(ip).build()
             val call = client.newCall(Request.Builder().url(url).build())

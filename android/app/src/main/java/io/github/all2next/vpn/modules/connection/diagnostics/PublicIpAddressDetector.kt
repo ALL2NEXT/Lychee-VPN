@@ -89,7 +89,7 @@ internal object PublicIpAddressDetector {
         suspend fun probeFamily(ipv6: Boolean) = firstAddress(sources) { source ->
             val probe = ProbeEndpoint(source, endpointUrl(source, ipv6), ipv6)
             withTimeoutOrNull(timeoutMs) {
-                queryAddress(probe, socksEndpoint, client, timeoutMs, normalized.exit.cdn)
+                queryAddress(probe, socksEndpoint, client, timeoutMs)
             }
         }
         val v4 = if (normalized.ipv4Enabled) async(Dispatchers.IO) { probeFamily(false) } else null
@@ -126,7 +126,6 @@ internal object PublicIpAddressDetector {
         endpoint: LocalSocksEndpoint?,
         client: OkHttpClient,
         timeoutMs: Long,
-        detectCdn: Boolean
     ): IpAddressProbeResult {
         return try {
             val value = if (endpoint != null) {
@@ -144,7 +143,9 @@ internal object PublicIpAddressDetector {
             }
             val parsed = value?.trim()?.let { parseAddress(it, probe.isIpv6) }
                 ?: return IpAddressProbeResult(probe.source.displayName, null)
-            CdnRanges.result(probe.source.displayName, parsed.display, parsed.bytes, detectCdn)
+            IpAddressProbeResult(
+                probe.source.displayName, parsed.display, InetAddress.getByAddress(parsed.bytes).hostAddress
+            )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

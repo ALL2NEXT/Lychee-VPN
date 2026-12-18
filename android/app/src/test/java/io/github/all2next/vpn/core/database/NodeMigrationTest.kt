@@ -33,6 +33,14 @@ class NodeMigrationTest {
         FrameworkSQLiteOpenHelperFactory().create(config).use { helper ->
             val db = helper.writableDatabase
             AppDatabase.MIGRATION_18_19.migrate(db)
+            db.execSQL("ALTER TABLE nodes ADD COLUMN country TEXT")
+            db.execSQL("ALTER TABLE nodes ADD COLUMN countryName TEXT")
+            db.execSQL("UPDATE nodes SET country='HK', countryName='香港'")
+            AppDatabase.MIGRATION_19_20.migrate(db)
+            db.query("SELECT count(*) FROM nodes WHERE country IS NULL AND countryName IS NULL").use {
+                assertTrue(it.moveToFirst())
+                assertEquals(130, it.getInt(0))
+            }
             db.query("SELECT count(*),count(nodeSpecJson) FROM nodes").use {
                 assertTrue(it.moveToFirst())
                 assertEquals(130, it.getInt(0))

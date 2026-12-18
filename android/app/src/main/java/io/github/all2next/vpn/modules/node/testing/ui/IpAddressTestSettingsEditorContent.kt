@@ -1,7 +1,5 @@
 package io.github.all2next.vpn.modules.node.testing.ui
 
-import io.github.all2next.vpn.shared.model.AsnSource
-import io.github.all2next.vpn.shared.model.RegionSource
 import io.github.all2next.vpn.shared.model.IpLookupSettings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,7 +8,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Router
 import androidx.compose.ui.graphics.vector.ImageVector
 import io.github.all2next.vpn.shared.ui.components.SettingsListRow
@@ -44,7 +41,6 @@ import io.github.all2next.vpn.shared.ui.components.SettingsListSwitchRow
 internal enum class AddressSection(val title: String, val icon: ImageVector) {
     IP("IP 地址检测", Icons.Outlined.Router),
     REGION("地区检测", Icons.Outlined.Public),
-    CDN("CDN 检测", Icons.Outlined.Language),
     ASN("ASN 及厂商检测", Icons.Outlined.Dns)
 }
 
@@ -81,36 +77,11 @@ internal fun IpAddressTestSettingsEditorContent(
                 SettingsListSectionHeader("首页展示")
                 toggle("优先展示 IPv6", fields.preferIpv6) { fields.copy(preferIpv6 = it) }
             }
-            AddressSection.REGION -> SourceRows(
-                fields.regionOrder, RegionSource::title, fields.regionSources::contains,
-                onOrder = { update(fields.copy(regionOrder = it)) }
-            ) { source, enabled ->
-                val sources = if (enabled) fields.regionSources + source else fields.regionSources - source
-                update(fields.copy(regionSources = sources))
+            AddressSection.REGION -> toggle("远程地区查询（ipwho.is）", fields.region) {
+                fields.copy(region = it)
             }
-            AddressSection.CDN -> {
-                toggle("匹配本地 CDN 网段", fields.cdn) { fields.copy(cdn = it) }
-                if (fields.cdn) {
-                    SettingsListSectionHeader("命中处理")
-                    toggle("优先展示命中 CDN 的地址", fields.cdnFirst) { fields.copy(cdnFirst = it) }
-                    toggle("用 CDN 补全未知厂商", fields.cdnBrand) { fields.copy(cdnBrand = it) }
-                }
-            }
-            AddressSection.ASN -> {
-                toggle("启用 ASN 及厂商检测", fields.asn) { fields.copy(asn = it) }
-                if (fields.asn) {
-                    SettingsListSectionHeader("数据来源")
-                    SourceRows(
-                        fields.asnOrder, AsnSource::title, fields::enabled,
-                        onOrder = { update(fields.copy(asnOrder = it)) }
-                    ) { source, enabled ->
-                        update(when (source) {
-                            AsnSource.CLOUD -> fields.copy(cloudRanges = enabled)
-                            AsnSource.LOCAL -> fields.copy(asnLocal = enabled)
-                            AsnSource.REMOTE -> fields.copy(asnRemote = enabled)
-                        })
-                    }
-                }
+            AddressSection.ASN -> toggle("远程 ASN 及组织查询（ipwho.is）", fields.asn) {
+                fields.copy(asn = it)
             }
         }
     }
@@ -143,7 +114,7 @@ private fun AddressProbeSettings(
     )
 
     if (!entry) {
-        SettingsListSectionHeader("出口探针")
+        SettingsListSectionHeader("原始和出口探针")
         SourceRows(
             settings.probeOrder, IpAddressProbeSource::displayName, settings.enabledProbeSources::contains,
             onOrder = { onSettingsChange(settings.copy(probeOrder = it)) }

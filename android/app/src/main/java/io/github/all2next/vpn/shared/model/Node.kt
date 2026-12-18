@@ -29,6 +29,10 @@ data class Node(
     val source: NodeSource = NodeSource.SUBSCRIPTION,
     val nodeSpecJson: String? = null
 ) {
+    companion object {
+        const val UNKNOWN_COUNTRY = "ZZ"
+    }
+
     // Room stores the schema inside the encrypted JSON column. Only legacy rows lack it.
     @delegate:Transient
     internal val spec: NodeSpec by lazy {
@@ -45,11 +49,11 @@ data class Node(
     fun getRawLinkPlain(): String = rawLink
 
     /** 获取按地区组查询规则写入的地区代码。 */
-    fun getCountryCode(): String? = CountryCodeResolver.normalizeCountryCode(country)
+    fun getCountryCode(): String? = if (country == UNKNOWN_COUNTRY) country else CountryCodeResolver.normalizeCountryCode(country)
 
     /** 未知地区显示通用标记。 */
     fun getRegionMarker(): String {
-        val code = getCountryCode()
+        val code = getCountryCode()?.takeUnless { it == UNKNOWN_COUNTRY }
             ?: return "🌐"
         return if (code == "TW") "TW" else CountryCodeResolver.flagEmoji(code) ?: "🌐"
     }

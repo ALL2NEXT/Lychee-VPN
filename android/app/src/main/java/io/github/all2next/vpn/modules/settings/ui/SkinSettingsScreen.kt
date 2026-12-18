@@ -124,7 +124,7 @@ fun SkinSettingsScreen(
             SettingsListSwitchRow(
                 icon = Icons.Outlined.Public,
                 title = "显示入口检测",
-                subtitle = "线路服务器的 IP、地区和 CDN",
+                subtitle = "线路服务器的 IP、地区和网络组织",
                 checked = homeModuleSettings.showEntryTest,
                 onCheckedChange = { enabled ->
                     onHomeModuleSettingsChanged(
@@ -135,7 +135,7 @@ fun SkinSettingsScreen(
             SettingsListSwitchRow(
                 icon = Icons.Outlined.Public,
                 title = "显示出口检测",
-                subtitle = "原始和出口 IP、地区和 CDN 厂商",
+                subtitle = "原始和出口 IP、地区和网络组织",
                 checked = homeModuleSettings.showIpAddressTest,
                 onCheckedChange = { enabled ->
                     onHomeModuleSettingsChanged(

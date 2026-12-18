@@ -204,10 +204,10 @@ internal class OriginalIpDetection<K : Any>(
     private var job: Job? = null
     private var completedAt = 0L
 
-    // 原始地址只依赖出口探针和 CDN 匹配，地区与 ASN 使用已有地址单独查询。
+    // 展示和元数据设置改变时，复用已有的公网地址。
     private fun IpAddressTestSettings.probeKey() = copy(
         entry = IpAddressTestSettings.DEFAULT.entry,
-        exit = IpAddressTestSettings.DEFAULT.exit.copy(cdn = exit.cdn)
+        exit = IpAddressTestSettings.DEFAULT.exit
     )
 
     fun invalidateIfChanged(settings: IpAddressTestSettings) {

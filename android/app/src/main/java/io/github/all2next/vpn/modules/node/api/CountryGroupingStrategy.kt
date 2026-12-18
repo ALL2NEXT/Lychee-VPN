@@ -57,6 +57,9 @@ internal object CountryGroupingStrategy {
             .groupingBy { it }
             .eachCount()
             .mapNotNull { (code, nodeCount) ->
+                if (code == Node.UNKNOWN_COUNTRY) {
+                    return@mapNotNull CountryOption(code, "未知地区", "🌐", nodeCount, CountryContinent.UNKNOWN)
+                }
                 val continent = continentByCountryCode[code] ?: return@mapNotNull null
                 val name = when (code) {
                     "CN" -> "中国大陆"

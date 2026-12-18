@@ -1,7 +1,5 @@
 package io.github.all2next.vpn.modules.home.data
 
-import io.github.all2next.vpn.shared.model.AsnSource
-import io.github.all2next.vpn.shared.model.RegionSource
 import io.github.all2next.vpn.shared.model.IpLookupSettings
 import android.content.Context
 import androidx.datastore.core.DataStore
@@ -85,31 +83,14 @@ internal class HomePreferences(
         }.distinct()
         fun lookup(key: String): IpLookupSettings {
             val fields = json.optJSONObject(key) ?: return IpLookupSettings()
-            val regionOrder = order(fields.optJSONArray("regionOrder"), RegionSource.entries)
-            val enabled = fields.optJSONArray("regionSources")?.let { ids ->
-                RegionSource.entries.filterTo(mutableSetOf()) { source ->
-                    (0 until ids.length()).any { ids.optString(it) == source.name }
-                }
-            } ?: buildSet {
-                // 保留已安装版本中手动关闭的地区来源。
-                if (fields.optBoolean("region", true)) {
-                    val mode = fields.optString("regionStrategy", "LOCAL")
-                    if (mode != "NAME") add(RegionSource.LOCAL)
-                    if (fields.optBoolean("regionRemote", true)) add(RegionSource.REMOTE)
-                }
-            }
+            // 旧版明确关闭远程查询时保留该选择，不将本地查询授权扩大到公网。
+            val remoteRegion = fields.optJSONArray("regionSources")?.let { sources ->
+                (0 until sources.length()).any { sources.optString(it) == "REMOTE" }
+            } ?: fields.optBoolean("regionRemote", true)
             return IpLookupSettings(
-                regionOrder = regionOrder,
-                asnOrder = order(fields.optJSONArray("asnOrder"), AsnSource.entries),
-                regionSources = enabled,
-                cdn = fields.optBoolean("cdn", true),
-                asn = fields.optBoolean("asn", true),
+                region = fields.optBoolean("region", true) && remoteRegion,
+                asn = fields.optBoolean("asn", true) && fields.optBoolean("asnRemote", true),
                 preferIpv6 = fields.optBoolean("preferIpv6", false),
-                cdnFirst = fields.optBoolean("cdnFirst", true),
-                cdnBrand = fields.optBoolean("cdnBrand", true),
-                asnLocal = fields.optBoolean("asnLocal", true),
-                cloudRanges = fields.optBoolean("cloudRanges", true),
-                asnRemote = fields.optBoolean("asnRemote", true)
             )
         }
         return IpAddressTestSettings(
@@ -135,17 +116,9 @@ internal class HomePreferences(
             put("probeOrder", JSONArray(settings.probeOrder.map { it.name }))
             put("timeoutSeconds", settings.timeoutSeconds)
             fun encode(fields: IpLookupSettings) = JSONObject()
-                .put("regionOrder", JSONArray(fields.regionOrder.map { it.name }))
-                .put("regionSources", JSONArray(fields.regionSources.map { it.name }))
-                .put("cdn", fields.cdn)
+                .put("region", fields.region)
                 .put("asn", fields.asn)
-                .put("asnOrder", JSONArray(fields.asnOrder.map { it.name }))
                 .put("preferIpv6", fields.preferIpv6)
-                .put("cdnFirst", fields.cdnFirst)
-                .put("cdnBrand", fields.cdnBrand)
-                .put("asnLocal", fields.asnLocal)
-                .put("cloudRanges", fields.cloudRanges)
-                .put("asnRemote", fields.asnRemote)
             put("entry", encode(settings.entry))
             put("exit", encode(settings.exit))
         }.toString()

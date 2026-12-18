@@ -348,6 +348,7 @@ private fun ContinentCard(
         CountryContinent.SOUTH_AMERICA -> R.drawable.continent_south_america to Color(0xFFF47735)
         CountryContinent.OCEANIA -> R.drawable.continent_oceania to Color(0xFF10ABC5)
         CountryContinent.ANTARCTICA -> R.drawable.continent_antarctica to Color(0xFF72A2CF)
+        CountryContinent.UNKNOWN -> null to Color.Gray
     }
     val selected = countries.firstOrNull { selectedNodeGroupId == NodeGroupKey.Country(it.code).value }
     val angle by animateFloatAsState(if (expanded) 90f else 0f, label = "大洲展开箭头")
@@ -368,7 +369,8 @@ private fun ContinentCard(
                     Modifier.size(44.dp).background(tint.copy(alpha = if (dark) 0.22f else 0.12f), RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(painterResource(map), null, Modifier.size(34.dp), tint = tint)
+                    if (map == null) Text("🌐", fontSize = 24.sp)
+                    else Icon(painterResource(map), null, Modifier.size(34.dp), tint = tint)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(continent.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)

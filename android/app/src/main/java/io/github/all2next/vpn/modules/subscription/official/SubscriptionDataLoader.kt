@@ -55,7 +55,6 @@ internal class SubscriptionDataLoader(
     private val accountManager: AccountAccess,
     private val nodes: OfficialNodeInventory,
     private val activeNode: () -> Node?,
-    private val onNodesPersisted: (List<Node>) -> Unit,
 ) {
     private val subscriptionParser = SubscriptionParser()
     private val subscriptionListParser = SubscriptionListParser()
@@ -264,7 +263,6 @@ internal class SubscriptionDataLoader(
     private suspend fun persistNodes(nodes: List<Node>) {
         this.nodes.replaceOfficialNodes(nodes)
         lastFetchedNodes = nodes
-        onNodesPersisted(nodes)
     }
 
     private fun applyBackendConfig(raw: String) {
@@ -409,7 +407,6 @@ internal class SubscriptionDataLoader(
                     Log.w(TAG, "Failed to refresh subscriptions; using cached nodes", error)
                     this.nodes.replaceOfficialNodes(cachedNodes)
                     lastFetchedNodes = cachedNodes
-                    onNodesPersisted(cachedNodes)
                     return true
                 }
                 Log.e(TAG, "Failed to fetch nodes", error)
@@ -438,7 +435,6 @@ internal class SubscriptionDataLoader(
             }
             this.nodes.replaceOfficialNodes(nodesToPersist)
             lastFetchedNodes = nodesToPersist
-            onNodesPersisted(nodesToPersist)
             val refreshedSubscriptionVersions = fetchedResult.successfulSourceIds.mapNotNull { subscriptionId ->
                 subscriptionVersionsToApply[subscriptionId]?.let { subscriptionId to it }
             }.toMap()

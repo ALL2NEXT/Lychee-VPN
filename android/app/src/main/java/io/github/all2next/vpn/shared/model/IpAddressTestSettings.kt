@@ -6,40 +6,13 @@ enum class IpAddressProbeSource(val displayName: String) {
     ICANHAZIP("icanhazip")
 }
 
-enum class AsnSource(val title: String) {
-    CLOUD("Google Cloud / Azure 网段"),
-    LOCAL("本地 ASN 库（DB-IP）"),
-    REMOTE("远程 API 查询")
-}
-
-enum class RegionSource(val title: String) {
-    LOCAL("本地 GeoIP 查询"),
-    REMOTE("远程 API 查询")
-}
-
 data class IpLookupSettings(
-    val regionOrder: List<RegionSource> = RegionSource.entries,
-    val regionSources: Set<RegionSource> = setOf(RegionSource.LOCAL, RegionSource.REMOTE),
-    val cdn: Boolean = true,
+    val region: Boolean = true,
     val asn: Boolean = true,
-    val asnOrder: List<AsnSource> = AsnSource.entries,
-    val preferIpv6: Boolean = false,
-    val cdnFirst: Boolean = true,
-    val cdnBrand: Boolean = true,
-    val asnLocal: Boolean = true,
-    val cloudRanges: Boolean = true,
-    val asnRemote: Boolean = true
-) {
-    val region: Boolean get() = regionSources.isNotEmpty()
+    val preferIpv6: Boolean = false
+)
 
-    fun enabled(source: AsnSource) = when (source) {
-        AsnSource.CLOUD -> cloudRanges
-        AsnSource.LOCAL -> asnLocal
-        AsnSource.REMOTE -> asnRemote
-    }
-}
-
-/** 入口和出口共用地址类型和超时，探针来源仅用于出口检测。 */
+/** 入口和出口共用地址类型和超时，原始和出口地址共用探针。 */
 data class IpAddressTestSettings(
     val ipv4Enabled: Boolean = true,
     val ipv6Enabled: Boolean = true,

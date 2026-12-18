@@ -44,7 +44,7 @@ internal object EntryDetector {
                             else -> continue
                         }
                         val address = ip.hostAddress ?: continue
-                        target += CdnRanges.result(host, address, ip.address, settings.entry.cdn)
+                        target += IpAddressProbeResult(host, address)
                     }
                     val status = if (v4.isEmpty() && v6.isEmpty()) IpAddressDetectionStatus.FAILED
                         else IpAddressDetectionStatus.COMPLETE

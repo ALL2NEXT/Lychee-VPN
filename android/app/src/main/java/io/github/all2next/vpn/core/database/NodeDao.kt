@@ -16,6 +16,7 @@ data class NodeLatencyUpdate(
 
 data class NodeLocationUpdate(
     val nodeId: String,
+    val server: String,
     val country: String?,
     val countryName: String?
 )
@@ -390,13 +391,13 @@ internal interface NodeDao {
         }
     }
 
-    @Query("UPDATE nodes SET country = :country, countryName = :countryName WHERE id = :nodeId")
-    suspend fun updateNodeLocation(nodeId: String, country: String?, countryName: String?): Int
+    @Query("UPDATE nodes SET country = :country, countryName = :countryName WHERE id = :nodeId AND server = :server")
+    suspend fun updateNodeLocation(nodeId: String, server: String, country: String?, countryName: String?): Int
 
     @Transaction
     suspend fun updateNodeLocations(updates: List<NodeLocationUpdate>): Int {
         return updates.sumOf { update ->
-            updateNodeLocation(update.nodeId, update.country, update.countryName)
+            updateNodeLocation(update.nodeId, update.server, update.country, update.countryName)
         }
     }
 

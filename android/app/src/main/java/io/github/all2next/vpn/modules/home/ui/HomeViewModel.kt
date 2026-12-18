@@ -6,9 +6,8 @@ import io.github.all2next.vpn.modules.connection.api.ConnectionActions
 import io.github.all2next.vpn.modules.connection.api.IpAddressSnapshot
 import io.github.all2next.vpn.modules.home.application.HomeDisplaySettings
 import io.github.all2next.vpn.modules.home.application.collectHomeMetadata
-import io.github.all2next.vpn.modules.node.api.IpLocationLookup
-import io.github.all2next.vpn.modules.home.application.MetadataKey
-import io.github.all2next.vpn.modules.node.api.IpMetadata
+import io.github.all2next.vpn.modules.home.data.IpWhoLookup
+import io.github.all2next.vpn.modules.home.data.IpMetadata
 import io.github.all2next.vpn.modules.node.api.NodeGroups
 import io.github.all2next.vpn.modules.node.api.NodeTests
 import io.github.all2next.vpn.modules.subscription.api.SubscriptionSources
@@ -38,14 +37,14 @@ internal class HomeViewModel(
     subscriptions: SubscriptionSources,
     private val homeSettings: HomeDisplaySettings,
     val skinSettings: StateFlow<SkinSettings>,
-    private val ipLocationLookup: IpLocationLookup
+    private val ipLocationLookup: IpWhoLookup = IpWhoLookup()
 ) : ViewModel() {
     val proxyMode = connection.proxyMode
     val lanInboundSettings = connection.lanInboundSettings
     val cellularWarning = connection.cellularWarning
     val vpnState = connection.vpnState
     val ipAddressDetectionState = connection.ipAddressDetectionState
-    private val _ipMetadata = MutableStateFlow<Map<MetadataKey, IpMetadata>>(emptyMap())
+    private val _ipMetadata = MutableStateFlow<Map<String, IpMetadata>>(emptyMap())
     val ipMetadata = _ipMetadata.asStateFlow()
     val isHysteriaBandwidthAdapting = connection.isHysteriaBandwidthAdapting
     val currentNode = nodes.currentNode
@@ -81,7 +80,7 @@ internal class HomeViewModel(
         viewModelScope.launch {
             collectHomeMetadata(
                 ipAddressDetectionState, entrySnapshot, ipAddressTestSettings,
-                ipLocationLookup, _ipMetadata
+                ipLocationLookup::lookup, _ipMetadata
             )
         }
     }

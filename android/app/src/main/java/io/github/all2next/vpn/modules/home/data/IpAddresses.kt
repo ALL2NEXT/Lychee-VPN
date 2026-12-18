@@ -1,4 +1,4 @@
-package io.github.all2next.vpn.modules.node.location
+package io.github.all2next.vpn.modules.home.data
 
 import java.net.Inet6Address
 import java.net.InetAddress

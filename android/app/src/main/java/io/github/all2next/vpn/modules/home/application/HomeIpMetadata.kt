@@ -4,8 +4,7 @@ import io.github.all2next.vpn.shared.model.IpLookupSettings
 import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import io.github.all2next.vpn.modules.connection.api.IpAddressDetectionState
 import io.github.all2next.vpn.modules.connection.api.IpAddressSnapshot
-import io.github.all2next.vpn.modules.node.api.IpLocationLookup
-import io.github.all2next.vpn.modules.node.api.IpMetadata
+import io.github.all2next.vpn.modules.home.data.IpMetadata
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.Job
@@ -20,19 +19,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
-internal data class MetadataKey(val address: String, val fields: IpLookupSettings)
-
-internal fun IpLookupSettings.metadataKey(address: String) =
-    MetadataKey(address, copy(preferIpv6 = false, cdnFirst = true))
-
-private data class Request(val cdn: String?, val allowRemote: Boolean)
-
 private fun requests(
     state: IpAddressDetectionState,
     entry: IpAddressSnapshot,
     settings: IpAddressTestSettings,
-): Map<MetadataKey, Request> = buildMap {
-    val originals = (state.before.ipv4Results + state.before.ipv6Results).mapNotNull { it.normalizedAddress }.toSet()
+): Set<String> = buildSet {
     fun addSnapshot(snapshot: IpAddressSnapshot, fields: IpLookupSettings) {
         if (!fields.region && !fields.asn) return
         val probes = snapshot.ipv4Results.filter { settings.ipv4Enabled } +
@@ -40,8 +31,7 @@ private fun requests(
         for (probe in probes) {
             val ip = probe.normalizedAddress ?: continue
             if (probe.address == null) continue
-            val cdn = probe.cdnProvider.takeIf { fields.cdn && fields.asn && fields.cdnBrand }
-            put(fields.metadataKey(ip), Request(cdn, ip !in originals))
+            add(ip)
         }
     }
     addSnapshot(state.before, settings.exit)
@@ -53,27 +43,24 @@ internal suspend fun collectHomeMetadata(
     state: Flow<IpAddressDetectionState>,
     entry: Flow<IpAddressSnapshot>,
     settings: Flow<IpAddressTestSettings>,
-    lookup: IpLocationLookup,
-    output: MutableStateFlow<Map<MetadataKey, IpMetadata>>
+    lookup: suspend (String) -> IpMetadata,
+    output: MutableStateFlow<Map<String, IpMetadata>>
 ) = coroutineScope {
     val concurrency = Semaphore(4)
-    val jobs = mutableMapOf<MetadataKey, Job>()
-    var previous = emptyMap<MetadataKey, Request>()
+    val jobs = mutableMapOf<String, Job>()
     combine(state, entry, settings, ::requests).flowOn(Dispatchers.Default).distinctUntilChanged().collect { addresses ->
-        // 新增地址时保留其他地址的查询。移除地址或权限变化时先取消并等待旧任务退出。
-        val stale = jobs.keys.filter { previous[it] != addresses[it] }
+        // 只取消消失的地址，原始、入口和出口共享相同 IP 的任务。
+        val stale = jobs.keys - addresses
         val cancelled = stale.mapNotNull { jobs.remove(it) }
         cancelled.forEach { it.cancel() }
         cancelled.joinAll()
         output.update { it.filterKeys(jobs::containsKey) }
-        previous = addresses
-        for ((key, request) in addresses) {
+        for (key in addresses) {
             if (key in jobs) continue
             jobs[key] = launch {
                 concurrency.withPermit {
-                    lookup.metadata(key.address, request.cdn, request.allowRemote, key.fields).collect { result ->
-                        if (result.address == key.address) output.update { it + (key to result) }
-                    }
+                    val result = lookup(key)
+                    output.update { it + (key to result) }
                 }
             }
         }

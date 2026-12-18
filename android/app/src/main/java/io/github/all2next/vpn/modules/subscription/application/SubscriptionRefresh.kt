@@ -33,8 +33,6 @@ internal class SubscriptionRefresh(
     private val activeConnectionNode: StateFlow<Node?>,
     isTesting: StateFlow<Boolean>,
     private val personal: PersonalSources,
-    onNodesPersisted: (List<Node>) -> Unit,
-    private val scheduleCachedNodeLocations: suspend () -> Unit
 ) : SubscriptionSources, PersonalSourceActions by personal {
     private val subscriptionDataLoader = SubscriptionDataLoader(
         context = context,
@@ -43,7 +41,6 @@ internal class SubscriptionRefresh(
         accountManager = accountManager,
         nodes = inventory,
         activeNode = { activeConnectionNode.value },
-        onNodesPersisted = onNodesPersisted
     )
 
     // UI状态
@@ -79,9 +76,7 @@ internal class SubscriptionRefresh(
         if (accountManager.isOfflineMode()) return
         try {
             val autoRefreshOverrides = preferences.autoRefreshOnStartupOverrides.first()
-            if (!officialSubscriptionRefresh.initialize(forceRefresh = true, session = session)) {
-                scheduleCachedNodeLocations()
-            }
+            officialSubscriptionRefresh.initialize(forceRefresh = true, session = session)
             if (session === accountManager.requestSession()) personal.refreshUserSubscriptionGroupsOnStartup(autoRefreshOverrides)
         } catch (cancelled: CancellationException) {
             throw cancelled

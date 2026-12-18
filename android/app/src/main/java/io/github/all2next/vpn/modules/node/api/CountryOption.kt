@@ -9,7 +9,8 @@ enum class CountryContinent(val title: String) {
     EUROPE("欧洲"),
     AFRICA("非洲"),
     SOUTH_AMERICA("南美洲"),
-    ANTARCTICA("南极洲")
+    ANTARCTICA("南极洲"),
+    UNKNOWN("未知地区")
 }
 
 /** “地区”分组展示的简化选项，不向界面暴露订阅来源等内部信息。 */

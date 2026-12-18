@@ -106,8 +106,6 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
         activeConnectionNode = session.activeConnectionNode,
         isTesting = nodeTests.isTesting,
         personal = personalSources,
-        onNodesPersisted = locations::schedule,
-        scheduleCachedNodeLocations = locations::scheduleCachedNodes
     )
     val subscriptions: SubscriptionSources = subscriptionRefresh
     val account: AccountSession = AccountSessionCoordinator(
@@ -144,7 +142,7 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun createHomeViewModel() = HomeViewModel(
-        connection, nodes, nodeTests, subscriptions, homeSettings, settings.skinSettings, locations
+        connection, nodes, nodeTests, subscriptions, homeSettings, settings.skinSettings
     )
 
     fun createPerAppInboundViewModel() = PerAppInboundViewModel(
