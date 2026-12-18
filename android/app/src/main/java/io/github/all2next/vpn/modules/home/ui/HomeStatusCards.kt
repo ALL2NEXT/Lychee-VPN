@@ -129,6 +129,7 @@ internal fun HomeTestsCard(
                 Row(Modifier.clickable { showUnlockDetails = true }.padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text("解锁测试 " + if (isUnlockTesting) "进行中" else unlockSummary,
+                        maxLines = 1, softWrap = false,
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     Icon(Icons.Outlined.ChevronRight, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                 }
