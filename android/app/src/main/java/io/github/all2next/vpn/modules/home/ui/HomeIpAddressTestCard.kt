@@ -159,10 +159,13 @@ internal data class ExitAttributes(
     val origin: String?,
     val proxy: String?,
     val score: Int?
-)
+) {
+    fun title(country: String?) = origin ?: country ?: "未知"
+    val tags get() = listOfNotNull(type, proxy).distinct()
+}
 
 private val exitType = Regex("""(?:家庭宽带|家庭住宅|住宅|家宽|数据中心|机房|商宽|商业宽带|移动网络|移动数据|蜂窝网络|企业专线|教育网|托管|IDC|ISP)(?:型)?(?:\s*IP)?""", RegexOption.IGNORE_CASE)
-private val exitOrigin = Regex("""(?:非原生|原生|广播|非广播)(?:\s*IP)?""", RegexOption.IGNORE_CASE)
+private val exitOrigin = Regex("""(?:非原生|原生|广播|非广播)(?:\s*IP)?(?:\s*(?:\(\s*[A-Z]{2}\s*\)|（\s*[A-Z]{2}\s*）))?""", RegexOption.IGNORE_CASE)
 private val exitScore = Regex("""(\d{1,3})(?:\s*/\s*100)?""")
 
 internal fun exitAttributes(fields: Map<String, String>): ExitAttributes {
@@ -172,8 +175,9 @@ internal fun exitAttributes(fields: Map<String, String>): ExitAttributes {
     val labels = listOfNotNull(value("标签"), value("使用场景"))
         .flatMap { it.split('·', '，', ',', '|', '、', '\n') }.map(String::trim)
     val type = labels.firstNotNullOfOrNull { exitType.matchEntire(it)?.value }
-    val origin = labels.firstNotNullOfOrNull { exitOrigin.matchEntire(it)?.value }
+    val origin = labels.filter(exitOrigin::matches).maxByOrNull { '(' in it || '（' in it }
     val proxy = when (val raw = value("代理检测")) {
+        "已开启代理/VPN" -> "代理/VPN"
         "是" -> "是代理"
         "否" -> "非代理"
         else -> raw
@@ -191,7 +195,7 @@ private fun ExitAddress(address: String, info: IpMetadata?) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Text(CountryCodeResolver.flagEmoji(info?.country) ?: "🌐", fontSize = 17.sp)
-        Text(info?.country ?: "未知", Modifier.weight(1f), style = typography.titleSmall, maxLines = 1)
+        Text(attributes.title(info?.country), Modifier.weight(1f), style = typography.titleSmall)
         attributes.score?.let { score ->
             Surface(shape = RoundedCornerShape(8.dp), color = colors.primary, contentColor = colors.onPrimary) {
                 Text("IP 评分 $score/100", Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
@@ -200,7 +204,7 @@ private fun ExitAddress(address: String, info: IpMetadata?) {
         }
     }
     Text(address, style = typography.bodyMedium, color = colors.onSurface)
-    val tags = listOfNotNull(attributes.type, attributes.origin, attributes.proxy).distinct()
+    val tags = attributes.tags
     if (tags.isNotEmpty()) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp)) {

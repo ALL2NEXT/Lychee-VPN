@@ -25,4 +25,27 @@ class ExitAttributesTest {
             assertNull(exitAttributes(mapOf("IP评分" to value)).score)
         }
     }
+
+    @Test fun nativeTitleKeepsCountryAndOnlyShowsTypeAndProxyBelow() {
+        val attributes = exitAttributes(mapOf(
+            "标签" to "家宽IP · 原生IP (US) · 原生IP (US)",
+            "代理检测" to "已开启代理/VPN"
+        ))
+        assertEquals("原生IP (US)", attributes.title("US"))
+        assertEquals(listOf("家宽IP", "代理/VPN"), attributes.tags)
+    }
+
+    @Test fun completeBroadcastLabelTakesPriorityOverShortLabel() {
+        val attributes = exitAttributes(mapOf("标签" to "广播IP", "使用场景" to "广播IP (HK)"))
+        assertEquals("广播IP (HK)", attributes.title("US"))
+        assertEquals(emptyList<String>(), attributes.tags)
+        assertEquals("原生 IP（JP）", exitAttributes(mapOf("标签" to "原生 IP（JP）")).title(null))
+    }
+
+    @Test fun missingOriginFallsBackToCountryWithoutChangingOtherProxyResults() {
+        val attributes = exitAttributes(mapOf("标签" to "IPv6 · 住宅", "代理检测" to "未开启代理/VPN"))
+        assertEquals("HK", attributes.title("HK"))
+        assertEquals("未知", attributes.title(null))
+        assertEquals(listOf("住宅", "未开启代理/VPN"), attributes.tags)
+    }
 }
