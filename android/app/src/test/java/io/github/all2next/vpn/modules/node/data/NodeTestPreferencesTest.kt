@@ -134,26 +134,22 @@ class NodeTestPreferencesTest {
         val preferences = NodeTestPreferences(RuntimeEnvironment.getApplication(), store)
         val restored = preferences.speedTestSettings.first()
         assertEquals(3200L, restored.tcpingTimeoutMs)
-        assertEquals(true, restored.unlockTestsEnabled)
         preferences.setSpeedTestSettings(restored)
         assertEquals(false, store.data.first()[key]!!.contains("stageOrder"))
+        assertEquals(false, store.data.first()[key]!!.contains("unlockTestsEnabled"))
     }
 
     @Test
-    fun unlockTogglePreservesSelectedServices() = runBlocking {
+    fun selectedUnlockServicesPersistIndependently() = runBlocking {
         val store = MemoryPreferences()
         val context = RuntimeEnvironment.getApplication()
         val preferences = NodeTestPreferences(context, store)
         val saved = SpeedTestSettings.default().copy(
-            unlockTestsEnabled = true, unlockTestIds = setOf("netflix")
+            unlockTestIds = setOf("netflix")
         )
         preferences.setSpeedTestSettings(saved)
         val reloaded = NodeTestPreferences(context, store)
         val restored = reloaded.speedTestSettings.first()
-        assertEquals(true, restored.unlockTestsEnabled)
         assertEquals(setOf("netflix"), restored.unlockTestIds)
-        preferences.setSpeedTestSettings(restored.copy(unlockTestsEnabled = false))
-        assertEquals(false, reloaded.speedTestSettings.first().unlockTestsEnabled)
-        assertEquals(setOf("netflix"), reloaded.speedTestSettings.first().unlockTestIds)
     }
 }

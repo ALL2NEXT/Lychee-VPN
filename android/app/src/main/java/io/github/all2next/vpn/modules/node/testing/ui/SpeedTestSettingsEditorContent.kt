@@ -59,6 +59,8 @@ import io.github.all2next.vpn.shared.model.BandwidthTestTargets
 import io.github.all2next.vpn.shared.model.SpeedTestSelectionMode
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 import io.github.all2next.vpn.shared.model.SpeedTestSettings
+import io.github.all2next.vpn.shared.model.SpeedTestCategory
+import io.github.all2next.vpn.shared.model.autoSelectionStages
 import io.github.all2next.vpn.shared.model.isStageEnabled
 import io.github.all2next.vpn.shared.model.selectionFor
 import io.github.all2next.vpn.shared.model.UrlTestTargets
@@ -212,10 +214,8 @@ internal fun AutoSelectionRules(settings: SpeedTestSettings, onSave: (SpeedTestS
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-        SpeedTestStage.entries.forEachIndexed { index, stage ->
-            if (SpeedTestStage.entries.getOrNull(index - 1)?.category != stage.category) {
-                SettingsListSectionHeader(stage.category.title)
-            }
+        SettingsListSectionHeader(SpeedTestCategory.LINK_QUALITY.title)
+        autoSelectionStages.forEach { stage ->
             val enabled = draft.isStageEnabled(stage)
             SettingsListSwitchRow(
                 icon = stage.settingsIcon(),
@@ -228,7 +228,7 @@ internal fun AutoSelectionRules(settings: SpeedTestSettings, onSave: (SpeedTestS
                         SpeedTestStage.URL_TEST -> draft.copy(urlTestEnabled = checked)
                         SpeedTestStage.PACKET_LOSS -> draft.copy(packetLossEnabled = checked)
                         SpeedTestStage.BANDWIDTH -> draft.copy(bandwidthEnabled = checked)
-                        SpeedTestStage.IP_QUALITY -> draft.copy(unlockTestsEnabled = checked)
+                        SpeedTestStage.IP_QUALITY -> error("解锁测试不参与自动优选")
                     })
                 }
             )

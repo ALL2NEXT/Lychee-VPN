@@ -57,14 +57,11 @@ class SpeedTestCandidateSelectorTest {
         )
     }
 
-    @Test
-    fun `unlock stage uses the surviving URL test candidates`() {
-        assertEquals(
-            listOf(3, 1),
-            SpeedTestCandidateSelector.candidatesForStage(
-                SpeedTestSettings.default().copy(unlockTestsEnabled = true, unlockTestIds = setOf("netflix")),
-                SpeedTestStage.IP_QUALITY, listOf(1, 2, 3), mapOf(SpeedTestStage.URL_TEST to listOf(3, 1))
-            )
+    @Test(expected = IllegalArgumentException::class)
+    fun `unlock tests cannot participate in automatic selection`() {
+        SpeedTestCandidateSelector.candidatesForStage(
+            SpeedTestSettings.default().copy(unlockTestIds = setOf("netflix")),
+            SpeedTestStage.IP_QUALITY, listOf(1, 2, 3), mapOf(SpeedTestStage.URL_TEST to listOf(3, 1))
         )
     }
 

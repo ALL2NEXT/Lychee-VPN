@@ -261,10 +261,7 @@ internal class NodeTestCoordinator(
                 return@launch
             }
             val settings = speedTestSettings.value
-            val shouldRunUnlockTests =
-                settings.unlockTestsEnabled && settings.unlockTestIds.isNotEmpty()
-            val hasSelectionTests = settings.enabledQualityStages.isNotEmpty()
-            if (!hasSelectionTests && !shouldRunUnlockTests) {
+            if (settings.enabledQualityStages.isEmpty()) {
                 onUnavailable("请先启用优选检测项，或使用直接连接")
                 return@launch
             }
@@ -384,7 +381,7 @@ internal class NodeTestCoordinator(
                     stageResults[stage] = retained
                 }
 
-                var eligibleNodes = if (settings.bandwidthEnabled) {
+                val eligibleNodes = if (settings.bandwidthEnabled) {
                     val speedTestNodes = stageCandidates(SpeedTestStage.BANDWIDTH)
                     updateSpeedTestProgress(
                         title = progressTitle,
@@ -451,29 +448,11 @@ internal class NodeTestCoordinator(
                         ?: allNodes
                 }
 
-                if (shouldRunUnlockTests) {
-                    val candidates = stageCandidates(SpeedTestStage.IP_QUALITY)
-                    updateSpeedTestProgress(
-                        title = progressTitle,
-                        stage = SpeedTestStage.IP_QUALITY.title,
-                        total = candidates.size
-                    )
-                    eligibleNodes = candidateTestRunner.runUnlockTests(
-                        settings = settings,
-                        nodes = candidates,
-                        title = progressTitle
-                    )
-                }
-
                 val bestNode = eligibleNodes.firstOrNull()
                 if (bestNode == null) {
                     return@launch noMatch()
                 }
 
-                if (shouldRunUnlockTests) {
-                    _unlockTestState.value = resultsStore.read(bestNode.id)?.unlockTests
-                        ?: UnlockTestUiState()
-                }
                 Log.i(
                     "NodeTestCoordinator",
                     "Speed test filters retained ${eligibleNodes.size} routes; " +

@@ -33,10 +33,6 @@ internal object SpeedTestSettingsCodec {
                 packetLossMaxPercent = item.optInt("packetLossMaxPercent", defaults.packetLossMaxPercent),
                 packetLossConcurrency = item.optInt("packetLossConcurrency", defaults.packetLossConcurrency),
                 bandwidthEnabled = item.optBoolean("bandwidthEnabled", defaults.bandwidthEnabled),
-                unlockTestsEnabled = item.optBoolean(
-                    "unlockTestsEnabled",
-                    defaults.unlockTestsEnabled
-                ),
                 unlockTestIds = item.optJSONArray("unlockTestIds")?.let { ids ->
                     buildSet {
                         repeat(ids.length()) { index ->
@@ -148,7 +144,6 @@ internal object SpeedTestSettingsCodec {
             put("packetLossMaxPercent", normalized.packetLossMaxPercent)
             put("packetLossConcurrency", normalized.packetLossConcurrency)
             put("bandwidthEnabled", normalized.bandwidthEnabled)
-            put("unlockTestsEnabled", normalized.unlockTestsEnabled)
             put("unlockTestIds", JSONArray(normalized.unlockTestIds.sorted()))
             put("unlockTestConcurrency", normalized.unlockTestConcurrency)
             put("unlockTestRequestConcurrency", normalized.unlockTestRequestConcurrency)

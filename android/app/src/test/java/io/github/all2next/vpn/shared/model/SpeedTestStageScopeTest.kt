@@ -29,14 +29,12 @@ class SpeedTestStageScopeTest {
                 },
                 settings.inputScopeFor(SpeedTestStage.BANDWIDTH)
             )
-            val finalQualityInput = when {
-                settings.bandwidthEnabled -> SpeedTestStageScope.PreviousResult(SpeedTestStage.BANDWIDTH)
-                settings.packetLossEnabled -> SpeedTestStageScope.PreviousResult(SpeedTestStage.PACKET_LOSS)
-                settings.urlTestEnabled -> SpeedTestStageScope.PreviousResult(SpeedTestStage.URL_TEST)
-                settings.tcpingEnabled -> SpeedTestStageScope.PreviousResult(SpeedTestStage.TCPING)
-                else -> SpeedTestStageScope.CurrentGroup
-            }
-            assertEquals(finalQualityInput, settings.inputScopeFor(SpeedTestStage.IP_QUALITY))
+            assertEquals(listOfNotNull(
+                SpeedTestStage.TCPING.takeIf { settings.tcpingEnabled },
+                SpeedTestStage.URL_TEST.takeIf { settings.urlTestEnabled },
+                SpeedTestStage.PACKET_LOSS.takeIf { settings.packetLossEnabled },
+                SpeedTestStage.BANDWIDTH.takeIf { settings.bandwidthEnabled }
+            ), settings.enabledQualityStages)
         }
     }
 
@@ -44,7 +42,7 @@ class SpeedTestStageScopeTest {
     fun `categories preserve the five stage execution order`() {
         assertEquals(listOf(1, 2, 3, 4, 5), SpeedTestStage.entries.map { it.number })
         assertEquals(listOf(SpeedTestStage.TCPING, SpeedTestStage.URL_TEST, SpeedTestStage.PACKET_LOSS, SpeedTestStage.BANDWIDTH),
-            SpeedTestStage.entries.filter { it.category == SpeedTestCategory.LINK_QUALITY })
+            autoSelectionStages)
         assertEquals(listOf(SpeedTestStage.IP_QUALITY),
             SpeedTestStage.entries.filter { it.category == SpeedTestCategory.IP_QUALITY })
     }

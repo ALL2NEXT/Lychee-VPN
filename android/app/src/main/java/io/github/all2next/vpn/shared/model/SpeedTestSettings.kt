@@ -12,7 +12,6 @@ data class SpeedTestSettings(
     val packetLossMaxPercent: Int = 5,
     val packetLossConcurrency: Int = 8,
     val bandwidthEnabled: Boolean = false,
-    val unlockTestsEnabled: Boolean = false,
     val unlockTestIds: Set<String> = emptySet(),
     val unlockTestConcurrency: Int = 3,
     val unlockTestRequestConcurrency: Int = 4,
@@ -54,20 +53,19 @@ fun SpeedTestSettings.isStageEnabled(stage: SpeedTestStage): Boolean = when (sta
     SpeedTestStage.URL_TEST -> urlTestEnabled
     SpeedTestStage.PACKET_LOSS -> packetLossEnabled
     SpeedTestStage.BANDWIDTH -> bandwidthEnabled
-    SpeedTestStage.IP_QUALITY -> unlockTestsEnabled
+    SpeedTestStage.IP_QUALITY -> false
 }
 
+val autoSelectionStages = SpeedTestStage.entries.filter { it.category == SpeedTestCategory.LINK_QUALITY }
+
 val SpeedTestSettings.enabledQualityStages: List<SpeedTestStage>
-    get() = SpeedTestStage.entries.filter {
-        it.category == SpeedTestCategory.LINK_QUALITY && isStageEnabled(it)
-    }
+    get() = autoSelectionStages.filter { isStageEnabled(it) }
 
 /** 跳过关闭的测试项，后续阶段承接最近一项已开启测试筛选后的线路。 */
 fun SpeedTestSettings.inputScopeFor(stage: SpeedTestStage): SpeedTestStageScope {
-    val previousStage = SpeedTestStage.entries
+    val previousStage = autoSelectionStages
         .asSequence()
         .filter { it.number < stage.number && isStageEnabled(it) }
-        .filterNot { it == SpeedTestStage.IP_QUALITY && unlockTestIds.isEmpty() }
         .maxByOrNull { it.number }
     return previousStage?.let { SpeedTestStageScope.PreviousResult(it) }
         ?: SpeedTestStageScope.CurrentGroup
