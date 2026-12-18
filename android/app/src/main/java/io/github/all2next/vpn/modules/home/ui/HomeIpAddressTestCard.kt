@@ -1,6 +1,5 @@
 package io.github.all2next.vpn.modules.home.ui
 
-import io.github.all2next.vpn.shared.model.IpLookupSettings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,10 +51,11 @@ internal fun HomeAddressRows(
         Modifier.fillMaxWidth().padding(horizontal = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        if (state != null) AddressRow("原始", state.before, settings, metadata)
-        if (entry != null) AddressRow("入口", entry, settings, metadata, fields = settings.entry)
+        val probesOff = settings.enabledProbeSources.isEmpty()
+        if (state != null) AddressRow("原始", state.before, settings, metadata, probesOff = probesOff)
+        if (entry != null) AddressRow("入口", entry, settings, metadata)
         if (state != null) {
-            AddressRow("出口", state.after, settings, metadata, disconnected = !connected,
+            AddressRow("出口", state.after, settings, metadata, disconnected = !connected, probesOff = probesOff,
                 isExit = true, trailingAction = exitAction)
         }
     }
@@ -67,23 +67,25 @@ private fun AddressRow(
     snapshot: IpAddressSnapshot,
     settings: IpAddressTestSettings,
     metadata: Map<String, IpMetadata>,
-    fields: IpLookupSettings = settings.exit,
     disconnected: Boolean = false,
+    probesOff: Boolean = false,
     isExit: Boolean = false,
     trailingAction: @Composable () -> Unit = {}
 ) {
     var showDetails by remember { mutableStateOf(false) }
-    val results = remember(snapshot, settings, fields, disconnected) {
+    val showMetadata = settings.ipWhoIsEnabled
+    val results = remember(snapshot, settings, disconnected, probesOff) {
         buildList {
-            if (!disconnected) {
-                if (fields.preferIpv6 && settings.ipv6Enabled) addAll(snapshot.ipv6Results)
+            if (!disconnected && !probesOff) {
+                if (settings.preferIpv6 && settings.ipv6Enabled) addAll(snapshot.ipv6Results)
                 if (settings.ipv4Enabled) addAll(snapshot.ipv4Results)
-                if (!fields.preferIpv6 && settings.ipv6Enabled) addAll(snapshot.ipv6Results)
+                if (!settings.preferIpv6 && settings.ipv6Enabled) addAll(snapshot.ipv6Results)
             }
         }.filter { it.address != null }.distinctBy { it.normalizedAddress }
     }
     val result = results.firstOrNull()
     val status = when {
+        probesOff -> "未启用 IP 探针"
         disconnected -> "未连接"
         snapshot.status == IpAddressDetectionStatus.CHECKING -> "检测中"
         snapshot.status == IpAddressDetectionStatus.NOT_CHECKED -> "未检测"
@@ -105,7 +107,7 @@ private fun AddressRow(
         ) {
             Text(label, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
             Column(Modifier.weight(1f)) {
-                val addressOnly = result != null && !fields.region && !fields.asn
+                val addressOnly = result != null && !showMetadata
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -117,12 +119,15 @@ private fun AddressRow(
                         Text(result.address.orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     } else {
                         val info = result.normalizedAddress?.let { metadata[it] }
-                        val country = info?.country.takeIf { fields.region }
-                        if (fields.region) Text(CountryCodeResolver.flagEmoji(country) ?: "🌐", fontSize = 17.sp)
-                        if (fields.region) Text(country ?: "未知", style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                        val provider = info.takeIf { fields.asn }
+                        val country = info?.country
+                        Text(CountryCodeResolver.flagEmoji(country) ?: "🌐", fontSize = 17.sp)
+                        Text(country ?: "未知", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                        val provider = listOf(
+                            info?.asn?.let { "AS$it" } ?: "ASN 未知",
+                            info?.organization ?: "组织未知"
+                        ).joinToString(" · ")
                         Text(
-                            if (fields.asn) provider?.organization ?: "未知" else "",
+                            provider,
                             Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -138,7 +143,7 @@ private fun AddressRow(
         }
     }
     if (showDetails) {
-        IpAddressDetailsDialog(label, results, status, metadata, fields) { showDetails = false }
+        IpAddressDetailsDialog(label, results, status, metadata, showMetadata) { showDetails = false }
     }
 }
 
@@ -148,7 +153,7 @@ private fun IpAddressDetailsDialog(
     results: List<IpAddressProbeResult>,
     status: String,
     metadata: Map<String, IpMetadata>,
-    fields: IpLookupSettings,
+    showMetadata: Boolean,
     onDismiss: () -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
@@ -166,23 +171,23 @@ private fun IpAddressDetailsDialog(
                 if (results.isEmpty()) Text("没有可显示的 IP 地址。", style = MaterialTheme.typography.bodyMedium)
                 results.forEach { result ->
                     val info = result.normalizedAddress?.let { metadata[it] }
-                    val country = info?.country.takeIf { fields.region }
+                    val country = info?.country.takeIf { showMetadata }
                     val region = CountryCodeResolver.displayName(country) ?: "地区未知"
                     val flag = CountryCodeResolver.flagEmoji(country)
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
-                            listOfNotNull(if (result.address?.contains(':') == true) "IPv6" else "IPv4", flag, region.takeIf { fields.region }, result.source).joinToString("  "),
+                            listOfNotNull(if (result.address?.contains(':') == true) "IPv6" else "IPv4", flag, region.takeIf { showMetadata }, result.source).joinToString("  "),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text("IP：${result.address.orEmpty()}", style = MaterialTheme.typography.bodyMedium)
                         val detailStyle = MaterialTheme.typography.bodyMedium
-                        if (fields.asn) {
+                        if (showMetadata) {
                             Text("ASN：${info?.asn?.let { "AS$it" } ?: "未知"}", style = detailStyle)
                             Text("所属组织：${info?.organization ?: "未知"}", style = detailStyle)
+                            Text("数据来源：ipwho.is",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (fields.region || fields.asn) Text("数据来源：ipwho.is",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(onClick = { clipboard.setText(AnnotatedString(result.address.orEmpty())) }) {
                             Text("复制地址")
                         }

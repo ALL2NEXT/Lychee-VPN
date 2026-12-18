@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Login
-import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,14 +53,14 @@ private fun SpeedTestSettingsPage(
 ) {
     var editingRules by rememberSaveable { mutableStateOf(false) }
     var editingStage by rememberSaveable { mutableStateOf<SpeedTestStage?>(null) }
-    var addressEditor by rememberSaveable { mutableStateOf<AddressTest?>(null) }
-    var section by rememberSaveable { mutableStateOf<AddressSection?>(null) }
+    var editingIp by rememberSaveable { mutableStateOf(false) }
+    var editingProbes by rememberSaveable { mutableStateOf(false) }
     val scrollState = rememberScrollState()
     val stageEditor = editingStage
-    val address = addressEditor
     val detailTitle = when {
         editingRules -> "自动优选规则"
-        address != null -> section?.let { "${address.title} · ${it.title}" } ?: address.title
+        editingProbes -> "IP 检测设置"
+        editingIp -> "IP检测"
         else -> stageEditor?.title
     }
     // 每个子页单独持有导航栏的返回状态，列表滚动状态留在外层。
@@ -66,23 +68,28 @@ private fun SpeedTestSettingsPage(
         AppScreenScaffold(
             title = detailTitle ?: "测试设置",
             contentPadding = PaddingValues(0.dp),
+            actions = {
+                if (editingIp && !editingProbes) {
+                    IconButton(onClick = { editingProbes = true }) {
+                        Icon(Icons.Outlined.Settings, contentDescription = "IP 检测设置")
+                    }
+                }
+            },
             onBack = {
                 when {
                     editingRules -> editingRules = false
                     stageEditor != null -> editingStage = null
-                    section != null -> section = null
-                    address != null -> addressEditor = null
+                    editingProbes -> editingProbes = false
+                    editingIp -> editingIp = false
                     else -> onBack()
                 }
             }
         ) {
             if (editingRules) {
                 AutoSelectionRules(settings, onSave)
-            } else if (address != null) {
+            } else if (editingIp) {
                 IpAddressTestSettingsEditorContent(
-                    section = section,
-                    onOpen = { section = it },
-                    entry = address == AddressTest.ENTRY,
+                    editingProbes = editingProbes,
                     settings = ipAddressTestSettings,
                     modifier = Modifier.fillMaxSize(),
                     onSettingsChange = onIpAddressTestSettingsChange
@@ -106,15 +113,12 @@ private fun SpeedTestSettingsPage(
                     SpeedTestCategory.entries.forEach { category ->
                         SettingsListSectionHeader(category.title)
                         if (category == SpeedTestCategory.IP_QUALITY) {
-                            AddressTest.entries.forEach { test ->
-                                SettingsListRow(
-                                    icon = if (test == AddressTest.ENTRY) Icons.AutoMirrored.Outlined.Login
-                                        else Icons.AutoMirrored.Outlined.Logout,
-                                    title = test.title,
-                                    subtitle = "",
-                                    onClick = { addressEditor = test }
-                                )
-                            }
+                            SettingsListRow(
+                                icon = Icons.Outlined.Public,
+                                title = "IP检测",
+                                subtitle = "",
+                                onClick = { editingIp = true }
+                            )
                         }
                         SpeedTestStage.entries.filter { it.category == category }.forEach { stage ->
                             SettingsListRow(
@@ -129,8 +133,4 @@ private fun SpeedTestSettingsPage(
             }
         }
     }
-}
-
-private enum class AddressTest(val title: String) {
-    ENTRY("入口检测"), EXIT("出口检测")
 }

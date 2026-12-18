@@ -1,6 +1,5 @@
 package io.github.all2next.vpn.modules.home.data
 
-import io.github.all2next.vpn.shared.model.IpLookupSettings
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
@@ -81,21 +80,25 @@ internal class HomePreferences(
             }
             addAll(entries)
         }.distinct()
-        fun lookup(key: String): IpLookupSettings {
-            val fields = json.optJSONObject(key) ?: return IpLookupSettings()
+        val shared = json.optJSONObject("lookup")
+        val entry = json.optJSONObject("entry")
+        val exit = json.optJSONObject("exit")
+        fun previouslyEnabled(fields: JSONObject?): Boolean {
+            if (fields == null) return true
             // 旧版明确关闭远程查询时保留该选择，不将本地查询授权扩大到公网。
             val remoteRegion = fields.optJSONArray("regionSources")?.let { sources ->
                 (0 until sources.length()).any { sources.optString(it) == "REMOTE" }
             } ?: fields.optBoolean("regionRemote", true)
-            return IpLookupSettings(
-                region = fields.optBoolean("region", true) && remoteRegion,
-                asn = fields.optBoolean("asn", true) && fields.optBoolean("asnRemote", true),
-                preferIpv6 = fields.optBoolean("preferIpv6", false),
-            )
+            val asn = fields.optBoolean("asn", true) && fields.optBoolean("asnRemote", true)
+            return (fields.optBoolean("region", true) && remoteRegion) ||
+                asn || fields.optBoolean("organization", asn)
         }
         return IpAddressTestSettings(
-            entry = lookup("entry"),
-            exit = lookup("exit"),
+            ipWhoIsEnabled = if (json.has("ipWhoIsEnabled")) json.optBoolean("ipWhoIsEnabled")
+                else if (shared != null) previouslyEnabled(shared)
+                else previouslyEnabled(entry) && previouslyEnabled(exit),
+            preferIpv6 = json.optBoolean("preferIpv6", shared?.optBoolean("preferIpv6")
+                ?: (entry?.optBoolean("preferIpv6") == true || exit?.optBoolean("preferIpv6") == true)),
             ipv4Enabled = json.optBoolean("ipv4Enabled", defaults.ipv4Enabled),
             ipv6Enabled = json.optBoolean("ipv6Enabled", defaults.ipv6Enabled),
             enabledProbeSources = enabledSources,
@@ -115,12 +118,8 @@ internal class HomePreferences(
             })
             put("probeOrder", JSONArray(settings.probeOrder.map { it.name }))
             put("timeoutSeconds", settings.timeoutSeconds)
-            fun encode(fields: IpLookupSettings) = JSONObject()
-                .put("region", fields.region)
-                .put("asn", fields.asn)
-                .put("preferIpv6", fields.preferIpv6)
-            put("entry", encode(settings.entry))
-            put("exit", encode(settings.exit))
+            put("ipWhoIsEnabled", settings.ipWhoIsEnabled)
+            put("preferIpv6", settings.preferIpv6)
         }.toString()
 
     private fun decodeHomeModuleSettings(preferences: Preferences): HomeModuleSettings {

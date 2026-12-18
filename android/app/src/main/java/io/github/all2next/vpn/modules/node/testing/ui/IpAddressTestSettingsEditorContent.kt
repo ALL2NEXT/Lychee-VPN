@@ -1,6 +1,5 @@
 package io.github.all2next.vpn.modules.node.testing.ui
 
-import io.github.all2next.vpn.shared.model.IpLookupSettings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
@@ -8,9 +7,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material.icons.outlined.Router
-import androidx.compose.ui.graphics.vector.ImageVector
-import io.github.all2next.vpn.shared.ui.components.SettingsListRow
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.outlined.DragIndicator
@@ -38,17 +34,9 @@ import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import io.github.all2next.vpn.shared.ui.components.SettingsListSectionHeader
 import io.github.all2next.vpn.shared.ui.components.SettingsListSwitchRow
 
-internal enum class AddressSection(val title: String, val icon: ImageVector) {
-    IP("IP 地址检测", Icons.Outlined.Router),
-    REGION("地区检测", Icons.Outlined.Public),
-    ASN("ASN 及厂商检测", Icons.Outlined.Dns)
-}
-
 @Composable
 internal fun IpAddressTestSettingsEditorContent(
-    section: AddressSection?,
-    onOpen: (AddressSection) -> Unit,
-    entry: Boolean,
+    editingProbes: Boolean,
     settings: IpAddressTestSettings,
     modifier: Modifier = Modifier,
     onSettingsChange: (IpAddressTestSettings) -> Unit
@@ -57,31 +45,21 @@ internal fun IpAddressTestSettingsEditorContent(
         modifier = modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        if (section == null) {
-            AddressSection.entries.forEach { item ->
-                SettingsListRow(icon = item.icon, title = item.title, subtitle = "", onClick = { onOpen(item) })
+        if (editingProbes) {
+            AddressProbeSettings(settings, onSettingsChange)
+            SettingsListSectionHeader("首页展示")
+            SettingsListSwitchRow(Icons.Outlined.Public, "优先展示 IPv6", "", settings.preferIpv6) {
+                onSettingsChange(settings.copy(preferIpv6 = it))
             }
-            return@Column
-        }
-        val fields = if (entry) settings.entry else settings.exit
-        fun update(value: IpLookupSettings) {
-            onSettingsChange(if (entry) settings.copy(entry = value) else settings.copy(exit = value))
-        }
-        @Composable
-        fun toggle(title: String, checked: Boolean, change: (Boolean) -> IpLookupSettings) {
-            SettingsListSwitchRow(section.icon, title, "", checked) { update(change(it)) }
-        }
-        when (section) {
-            AddressSection.IP -> {
-                AddressProbeSettings(entry, settings, onSettingsChange)
-                SettingsListSectionHeader("首页展示")
-                toggle("优先展示 IPv6", fields.preferIpv6) { fields.copy(preferIpv6 = it) }
+        } else {
+            SourceRows(
+                settings.probeOrder, IpAddressProbeSource::displayName, settings.enabledProbeSources::contains,
+                onOrder = { onSettingsChange(settings.copy(probeOrder = it)) }
+            ) { source, enabled ->
+                onSettingsChange(settings.withProbeSourceEnabled(source, enabled))
             }
-            AddressSection.REGION -> toggle("远程地区查询（ipwho.is）", fields.region) {
-                fields.copy(region = it)
-            }
-            AddressSection.ASN -> toggle("远程 ASN 及组织查询（ipwho.is）", fields.asn) {
-                fields.copy(asn = it)
+            SettingsListSwitchRow(Icons.Outlined.Dns, "ipwho.is", "", settings.ipWhoIsEnabled) {
+                onSettingsChange(settings.copy(ipWhoIsEnabled = it))
             }
         }
     }
@@ -89,14 +67,13 @@ internal fun IpAddressTestSettingsEditorContent(
 
 @Composable
 private fun AddressProbeSettings(
-    entry: Boolean,
     settings: IpAddressTestSettings,
     onSettingsChange: (IpAddressTestSettings) -> Unit
 ) {
     SettingsListSectionHeader("地址类型")
     SettingsListSwitchRow(
         icon = Icons.Outlined.Public,
-        title = "IPv4（入口和出口共用）",
+        title = "IPv4",
         subtitle = "",
         checked = settings.ipv4Enabled,
         onCheckedChange = { enabled ->
@@ -105,7 +82,7 @@ private fun AddressProbeSettings(
     )
     SettingsListSwitchRow(
         icon = Icons.Outlined.Public,
-        title = "IPv6（入口和出口共用）",
+        title = "IPv6",
         subtitle = "",
         checked = settings.ipv6Enabled,
         onCheckedChange = { enabled ->
@@ -113,18 +90,8 @@ private fun AddressProbeSettings(
         }
     )
 
-    if (!entry) {
-        SettingsListSectionHeader("原始和出口探针")
-        SourceRows(
-            settings.probeOrder, IpAddressProbeSource::displayName, settings.enabledProbeSources::contains,
-            onOrder = { onSettingsChange(settings.copy(probeOrder = it)) }
-        ) { source, enabled ->
-            onSettingsChange(settings.withProbeSourceEnabled(source, enabled))
-        }
-    }
-
     SliderInput(
-        "超时（入口和出口共用）",
+        "超时",
         settings.timeoutSeconds * 1_000L,
         IpAddressTestSettings.MIN_TIMEOUT_SECONDS * 1_000L..
             IpAddressTestSettings.MAX_TIMEOUT_SECONDS * 1_000L step 1_000L

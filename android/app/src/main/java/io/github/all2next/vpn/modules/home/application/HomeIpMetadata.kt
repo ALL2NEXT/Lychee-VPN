@@ -1,6 +1,5 @@
 package io.github.all2next.vpn.modules.home.application
 
-import io.github.all2next.vpn.shared.model.IpLookupSettings
 import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import io.github.all2next.vpn.modules.connection.api.IpAddressDetectionState
 import io.github.all2next.vpn.modules.connection.api.IpAddressSnapshot
@@ -24,8 +23,8 @@ private fun requests(
     entry: IpAddressSnapshot,
     settings: IpAddressTestSettings,
 ): Set<String> = buildSet {
-    fun addSnapshot(snapshot: IpAddressSnapshot, fields: IpLookupSettings) {
-        if (!fields.region && !fields.asn) return
+    if (!settings.ipWhoIsEnabled) return@buildSet
+    fun addSnapshot(snapshot: IpAddressSnapshot) {
         val probes = snapshot.ipv4Results.filter { settings.ipv4Enabled } +
             snapshot.ipv6Results.filter { settings.ipv6Enabled }
         for (probe in probes) {
@@ -34,9 +33,9 @@ private fun requests(
             add(ip)
         }
     }
-    addSnapshot(state.before, settings.exit)
-    addSnapshot(entry, settings.entry)
-    addSnapshot(state.after, settings.exit)
+    if (settings.enabledProbeSources.isNotEmpty()) addSnapshot(state.before)
+    addSnapshot(entry)
+    if (settings.enabledProbeSources.isNotEmpty()) addSnapshot(state.after)
 }
 
 internal suspend fun collectHomeMetadata(

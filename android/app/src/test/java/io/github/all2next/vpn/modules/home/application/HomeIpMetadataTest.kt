@@ -1,7 +1,6 @@
 package io.github.all2next.vpn.modules.home.application
 
 import io.github.all2next.vpn.shared.model.IpAddressTestSettings
-import io.github.all2next.vpn.shared.model.IpLookupSettings
 import io.github.all2next.vpn.modules.connection.api.IpAddressDetectionState
 import io.github.all2next.vpn.modules.connection.api.IpAddressProbeResult
 import io.github.all2next.vpn.modules.connection.api.IpAddressSnapshot
@@ -60,11 +59,8 @@ class HomeIpMetadataTest {
         }
         withTimeout(5000) { while ("8.8.8.8" !in stopped) kotlinx.coroutines.yield() }
         assertEquals(listOf("1.1.1.1", "8.8.8.8", "8.8.4.4"), calls)
-        val disabled = IpLookupSettings(region = false, asn = false)
         withTimeout(5000) {
-            settings.value = settings.value.copy(entry = disabled)
-            output.first { it.keys == setOf("1.1.1.1") }
-            settings.value = settings.value.copy(exit = disabled)
+            settings.value = settings.value.copy(ipWhoIsEnabled = false)
             output.first { it.isEmpty() }
         }
         task.cancelAndJoin()

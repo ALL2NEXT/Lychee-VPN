@@ -18,21 +18,29 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], manifest = Config.NONE, application = Application::class)
 class HomePreferencesTest {
-    @Test fun independentAddressOptionsSurviveReload() = runBlocking {
+    @Test fun sharedDisplayOptionsSurviveReload() = runBlocking {
         val store = MemoryPreferences()
         val app = RuntimeEnvironment.getApplication()
         val defaults = IpAddressTestSettings()
         val settings = defaults.copy(
             probeOrder = IpAddressProbeSource.entries.reversed(),
-            entry = defaults.entry.copy(
-                region = false, preferIpv6 = true,
-            ),
-            exit = defaults.exit.copy(
-                asn = false,
-            )
+            ipWhoIsEnabled = false, preferIpv6 = true, enabledProbeSources = emptySet()
         )
         HomePreferences(app, store).setIpAddressTestSettings(settings)
         assertEquals(settings, HomePreferences(app, store).ipAddressTestSettings.first())
+    }
+
+    @Test fun serviceSwitchesAreIndependent() = runBlocking {
+        val prefs = HomePreferences(RuntimeEnvironment.getApplication(), MemoryPreferences())
+        val onlyLark = IpAddressTestSettings(enabledProbeSources = setOf(IpAddressProbeSource.IPLARK),
+            ipWhoIsEnabled = false)
+        prefs.setIpAddressTestSettings(onlyLark)
+        assertEquals(onlyLark, prefs.ipAddressTestSettings.first())
+        val noProbes = onlyLark.withProbeSourceEnabled(IpAddressProbeSource.IPLARK, false)
+        prefs.setIpAddressTestSettings(noProbes.copy(ipWhoIsEnabled = true))
+        val restored = prefs.ipAddressTestSettings.first()
+        assertEquals(emptySet<IpAddressProbeSource>(), restored.enabledProbeSources)
+        assertEquals(true, restored.ipWhoIsEnabled)
     }
 
     @Test fun migratesRemoteSwitchesAndKeepsProbeOptions() = runBlocking {
@@ -46,10 +54,8 @@ class HomePreferencesTest {
         }
         val prefs = HomePreferences(RuntimeEnvironment.getApplication(), store)
         val saved = prefs.ipAddressTestSettings.first()
-        assertEquals(false, saved.entry.region)
-        assertEquals(false, saved.entry.asn)
-        assertEquals(true, saved.entry.preferIpv6)
-        assertEquals(true, saved.exit.region && saved.exit.asn)
+        assertEquals(false, saved.ipWhoIsEnabled)
+        assertEquals(true, saved.preferIpv6)
         assertEquals(false, saved.ipv4Enabled)
         assertEquals(11, saved.timeoutSeconds)
         assertEquals(IpAddressProbeSource.IPLARK, saved.probeOrder.first())
