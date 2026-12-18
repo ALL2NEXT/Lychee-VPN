@@ -83,14 +83,13 @@ private fun AddressRow(
             }
         }.filter { it.address != null }.distinctBy { it.normalizedAddress }
     }
-    val result = results.firstOrNull()
     val status = when {
         probesOff -> "未启用 IP 探针"
         disconnected -> "未连接"
         snapshot.status == IpAddressDetectionStatus.CHECKING -> "检测中"
         snapshot.status == IpAddressDetectionStatus.NOT_CHECKED -> "未检测"
         snapshot.status == IpAddressDetectionStatus.TIMED_OUT -> "检测超时"
-        result == null -> "检测失败"
+        results.isEmpty() -> "检测失败"
         else -> "检测完成"
     }
     val colors = MaterialTheme.colorScheme
@@ -106,40 +105,40 @@ private fun AddressRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(label, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
-            Column(Modifier.weight(1f)) {
-                val addressOnly = result != null && !showMetadata
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    if (result == null) {
-                        Text(status, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    } else if (addressOnly) {
-                        Text(result.address.orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    } else {
-                        val info = result.normalizedAddress?.let { metadata[it] }
-                        val country = info?.country
-                        Text(CountryCodeResolver.flagEmoji(country) ?: "🌐", fontSize = 17.sp)
-                        Text(country ?: "未知", style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                        val provider = listOf(
-                            info?.asn?.let { "AS$it" } ?: "ASN 未知",
-                            info?.organization ?: "组织未知"
-                        ).joinToString(" · ")
-                        Text(
-                            provider,
-                            Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
-                        )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (results.isEmpty()) Text(status, style = MaterialTheme.typography.bodyMedium)
+                results.forEachIndexed { index, result ->
+                    val info = result.normalizedAddress?.let { metadata[it] }
+                    val previous = results.getOrNull(index - 1)?.normalizedAddress?.let { metadata[it] }
+                    if (showMetadata && (index == 0 || info != previous)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            val country = info?.country
+                            Text(CountryCodeResolver.flagEmoji(country) ?: "🌐", fontSize = 17.sp)
+                            Text(country ?: "未知", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                            val provider = listOf(
+                                info?.asn?.let { "AS$it" } ?: "ASN 未知",
+                                info?.organization ?: "组织未知"
+                            ).joinToString(" · ")
+                            Text(
+                                provider,
+                                Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                    trailingAction()
-                }
-                if (result != null && !addressOnly) {
-                    Text(result.address.orEmpty(), style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant)
+                    Text(
+                        result.address.orEmpty(),
+                        style = if (showMetadata) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant
+                    )
                 }
             }
+            trailingAction()
         }
     }
     if (showDetails) {

@@ -11,7 +11,6 @@ data class IpAddressTestSettings(
     val ipv4Enabled: Boolean = true,
     val ipv6Enabled: Boolean = true,
     val enabledProbeSources: Set<IpAddressProbeSource> = IpAddressProbeSource.entries.toSet(),
-    val probeOrder: List<IpAddressProbeSource> = IpAddressProbeSource.entries,
     val timeoutSeconds: Int = 8,
     val ipWhoIsEnabled: Boolean = true,
     val preferIpv6: Boolean = false

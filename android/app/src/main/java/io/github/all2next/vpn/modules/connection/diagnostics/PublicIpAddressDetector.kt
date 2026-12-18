@@ -4,8 +4,10 @@ import android.net.Network
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import io.github.all2next.vpn.modules.connection.api.IpAddressProbeResult
 import io.github.all2next.vpn.shared.model.IpAddressProbeSource
@@ -32,21 +34,28 @@ internal data class PublicIpAddressLookup(
     val timedOut: Boolean
 )
 
-/** null 响应表示超时；普通失败的探针返回空地址。 */
-internal suspend fun firstAddress(
-    sources: List<IpAddressProbeSource>,
-    query: suspend (IpAddressProbeSource) -> IpAddressProbeResult?
-): Pair<IpAddressProbeResult?, Boolean> {
-    var timedOut = false
-    for (source in sources) {
-        val result = query(source)
-        if (result == null) timedOut = true
-        else if (result.address != null) return result to false
-    }
-    return null to timedOut
+/** 同时请求所有启用的探针，合并相同地址并保留来源。 */
+internal suspend fun probeAddresses(
+    settings: IpAddressTestSettings,
+    query: suspend (IpAddressProbeSource, Boolean) -> IpAddressProbeResult?
+): PublicIpAddressLookup = coroutineScope {
+    val families = listOf(false, true).filter { if (it) settings.ipv6Enabled else settings.ipv4Enabled }
+    val replies = families.flatMap { ipv6 ->
+        settings.enabledProbeSources.map { source ->
+            async { ipv6 to query(source, ipv6) }
+        }
+    }.awaitAll()
+    fun addresses(ipv6: Boolean) = replies.filter { it.first == ipv6 }
+        .mapNotNull { it.second?.takeIf { result -> result.address != null } }
+        .groupBy { it.normalizedAddress ?: it.address }
+        .values.map { matches ->
+            matches.first().copy(source = matches.joinToString("、") { it.source })
+        }
+    val v4 = addresses(false)
+    val v6 = addresses(true)
+    PublicIpAddressLookup(v4, v6, v4.isEmpty() && v6.isEmpty() && replies.any { it.second == null })
 }
 
-/** IPv4、IPv6 并行检测，每个地址族按配置顺序尝试探针。 */
 internal object PublicIpAddressDetector {
     private data class ProbeEndpoint(
         val source: IpAddressProbeSource,
@@ -66,10 +75,9 @@ internal object PublicIpAddressDetector {
         settings: IpAddressTestSettings,
         socksEndpoint: LocalSocksEndpoint? = null,
         network: Network? = null
-    ): PublicIpAddressLookup = coroutineScope {
+    ): PublicIpAddressLookup = withContext(Dispatchers.IO) {
         require((socksEndpoint == null) != (network == null))
         val normalized = settings.normalized()
-        val sources = normalized.probeOrder.filter { it in normalized.enabledProbeSources }
         val timeoutSeconds = normalized.timeoutSeconds.toLong()
         val timeoutMs = timeoutSeconds * 1_000L
         val client = baseClient.newBuilder()
@@ -86,21 +94,12 @@ internal object PublicIpAddressDetector {
                 }
             }
             .build()
-        suspend fun probeFamily(ipv6: Boolean) = firstAddress(sources) { source ->
+        probeAddresses(normalized) { source, ipv6 ->
             val probe = ProbeEndpoint(source, endpointUrl(source, ipv6), ipv6)
             withTimeoutOrNull(timeoutMs) {
                 queryAddress(probe, socksEndpoint, client, timeoutMs)
             }
         }
-        val v4 = if (normalized.ipv4Enabled) async(Dispatchers.IO) { probeFamily(false) } else null
-        val v6 = if (normalized.ipv6Enabled) async(Dispatchers.IO) { probeFamily(true) } else null
-        val ipv4 = v4?.await()
-        val ipv6 = v6?.await()
-        PublicIpAddressLookup(
-            ipv4Results = listOfNotNull(ipv4?.first),
-            ipv6Results = listOfNotNull(ipv6?.first),
-            timedOut = ipv4?.second == true || ipv6?.second == true
-        )
     }
 
     private fun endpointUrl(source: IpAddressProbeSource, isIpv6: Boolean): String = when (source) {

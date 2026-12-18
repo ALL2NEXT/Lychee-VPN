@@ -59,8 +59,8 @@ private fun SpeedTestSettingsPage(
     val stageEditor = editingStage
     val detailTitle = when {
         editingRules -> "自动优选规则"
-        editingProbes -> "IP 检测设置"
-        editingIp -> "IP检测"
+        editingProbes -> "地址类型与超时"
+        editingIp -> "IP检测API设置"
         else -> stageEditor?.title
     }
     // 每个子页单独持有导航栏的返回状态，列表滚动状态留在外层。
@@ -71,7 +71,7 @@ private fun SpeedTestSettingsPage(
             actions = {
                 if (editingIp && !editingProbes) {
                     IconButton(onClick = { editingProbes = true }) {
-                        Icon(Icons.Outlined.Settings, contentDescription = "IP 检测设置")
+                        Icon(Icons.Outlined.Settings, contentDescription = "地址类型与超时")
                     }
                 }
             },
@@ -115,7 +115,7 @@ private fun SpeedTestSettingsPage(
                         if (category == SpeedTestCategory.IP_QUALITY) {
                             SettingsListRow(
                                 icon = Icons.Outlined.Public,
-                                title = "IP检测",
+                                title = "IP检测API设置",
                                 subtitle = "",
                                 onClick = { editingIp = true }
                             )

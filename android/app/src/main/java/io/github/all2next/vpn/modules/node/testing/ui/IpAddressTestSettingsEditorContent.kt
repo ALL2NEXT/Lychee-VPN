@@ -7,25 +7,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.layout.height
-import androidx.compose.material.icons.outlined.DragIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.zIndex
-import kotlin.math.roundToInt
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -52,11 +33,12 @@ internal fun IpAddressTestSettingsEditorContent(
                 onSettingsChange(settings.copy(preferIpv6 = it))
             }
         } else {
-            SourceRows(
-                settings.probeOrder, IpAddressProbeSource::displayName, settings.enabledProbeSources::contains,
-                onOrder = { onSettingsChange(settings.copy(probeOrder = it)) }
-            ) { source, enabled ->
-                onSettingsChange(settings.withProbeSourceEnabled(source, enabled))
+            IpAddressProbeSource.entries.forEach { source ->
+                SettingsListSwitchRow(
+                    Icons.Outlined.Public, source.displayName, "", source in settings.enabledProbeSources
+                ) { enabled ->
+                    onSettingsChange(settings.withProbeSourceEnabled(source, enabled))
+                }
             }
             SettingsListSwitchRow(Icons.Outlined.Dns, "ipwho.is", "", settings.ipWhoIsEnabled) {
                 onSettingsChange(settings.copy(ipWhoIsEnabled = it))
@@ -97,83 +79,5 @@ private fun AddressProbeSettings(
             IpAddressTestSettings.MAX_TIMEOUT_SECONDS * 1_000L step 1_000L
     ) { value ->
         onSettingsChange(settings.copy(timeoutSeconds = (value / 1_000L).toInt()))
-    }
-}
-
-@Composable
-private fun <T : Enum<T>> SourceRows(
-    sources: List<T>,
-    title: (T) -> String,
-    checked: (T) -> Boolean,
-    onOrder: (List<T>) -> Unit,
-    onToggle: (T, Boolean) -> Unit
-) {
-    var order by remember(sources) { mutableStateOf(sources) }
-    var dragged by remember { mutableStateOf<T?>(null) }
-    var offset by remember { mutableFloatStateOf(0f) }
-    val current by rememberUpdatedState(sources)
-    val save by rememberUpdatedState(onOrder)
-
-    fun move(source: T, target: Int) {
-        order = order.toMutableList().apply {
-            remove(source)
-            add(target, source)
-        }
-    }
-    fun finish(cancelled: Boolean) {
-        dragged = null
-        offset = 0f
-        if (cancelled) order = current
-        else if (order != current) save(order)
-    }
-    Column {
-        order.forEachIndexed { index, source ->
-            key(source) {
-                val active = dragged == source
-                Surface(
-                    color = if (active) MaterialTheme.colorScheme.surfaceContainerHigh
-                        else androidx.compose.ui.graphics.Color.Transparent,
-                    shadowElevation = if (active) 4.dp else 0.dp,
-                    modifier = Modifier.height(76.dp).zIndex(if (active) 1f else 0f)
-                        .graphicsLayer { translationY = if (active) offset else 0f }
-                        .semantics {
-                            customActions = buildList {
-                                if (index > 0) add(CustomAccessibilityAction("上移") {
-                                    move(source, index - 1)
-                                    finish(false)
-                                    true
-                                })
-                                if (index < order.lastIndex) add(CustomAccessibilityAction("下移") {
-                                    move(source, index + 1)
-                                    finish(false)
-                                    true
-                                })
-                            }
-                        }
-                        .pointerInput(source) {
-                            detectDragGesturesAfterLongPress(
-                                onDragStart = { dragged = source },
-                                onDragCancel = { finish(true) },
-                                onDragEnd = { finish(false) },
-                                onDrag = { change, delta ->
-                                    change.consume()
-                                    val from = order.indexOf(source)
-                                    val height = size.height.toFloat()
-                                    offset = (offset + delta.y).coerceIn(-from * height, (order.lastIndex - from) * height)
-                                    val to = from + (offset / height).roundToInt()
-                                    if (to != from) {
-                                        offset -= (to - from) * height
-                                        move(source, to)
-                                    }
-                                }
-                            )
-                        }
-                ) {
-                    SettingsListSwitchRow(
-                        Icons.Outlined.DragIndicator, title(source), "", checked(source)
-                    ) { enabled -> onToggle(source, enabled) }
-                }
-            }
-        }
     }
 }

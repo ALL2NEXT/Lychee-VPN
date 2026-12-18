@@ -74,12 +74,6 @@ internal class HomePreferences(
                 }
             }
         } ?: defaults.enabledProbeSources
-        fun <T : Enum<T>> order(array: JSONArray?, entries: List<T>): List<T> = buildList {
-            if (array != null) repeat(array.length()) { index ->
-                entries.firstOrNull { it.name == array.optString(index) }?.let(::add)
-            }
-            addAll(entries)
-        }.distinct()
         val shared = json.optJSONObject("lookup")
         val entry = json.optJSONObject("entry")
         val exit = json.optJSONObject("exit")
@@ -102,7 +96,6 @@ internal class HomePreferences(
             ipv4Enabled = json.optBoolean("ipv4Enabled", defaults.ipv4Enabled),
             ipv6Enabled = json.optBoolean("ipv6Enabled", defaults.ipv6Enabled),
             enabledProbeSources = enabledSources,
-            probeOrder = order(json.optJSONArray("probeOrder"), IpAddressProbeSource.entries),
             timeoutSeconds = json.optInt("timeoutSeconds", defaults.timeoutSeconds)
         ).normalized()
     }
@@ -116,7 +109,6 @@ internal class HomePreferences(
                     .filter(settings.enabledProbeSources::contains)
                     .forEach { put(it.name) }
             })
-            put("probeOrder", JSONArray(settings.probeOrder.map { it.name }))
             put("timeoutSeconds", settings.timeoutSeconds)
             put("ipWhoIsEnabled", settings.ipWhoIsEnabled)
             put("preferIpv6", settings.preferIpv6)

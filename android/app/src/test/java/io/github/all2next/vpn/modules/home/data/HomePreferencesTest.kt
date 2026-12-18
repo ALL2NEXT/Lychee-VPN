@@ -23,7 +23,6 @@ class HomePreferencesTest {
         val app = RuntimeEnvironment.getApplication()
         val defaults = IpAddressTestSettings()
         val settings = defaults.copy(
-            probeOrder = IpAddressProbeSource.entries.reversed(),
             ipWhoIsEnabled = false, preferIpv6 = true, enabledProbeSources = emptySet()
         )
         HomePreferences(app, store).setIpAddressTestSettings(settings)
@@ -58,11 +57,10 @@ class HomePreferencesTest {
         assertEquals(true, saved.preferIpv6)
         assertEquals(false, saved.ipv4Enabled)
         assertEquals(11, saved.timeoutSeconds)
-        assertEquals(IpAddressProbeSource.IPLARK, saved.probeOrder.first())
         assertEquals(setOf(IpAddressProbeSource.IPLARK), saved.enabledProbeSources)
         prefs.setIpAddressTestSettings(saved)
         val json = store.data.first()[key]!!
-        assertEquals(false, listOf("cdn", "regionSources", "asnRemote").any { it in json })
+        assertEquals(false, listOf("cdn", "regionSources", "asnRemote", "probeOrder").any { it in json })
         assertEquals(saved, prefs.ipAddressTestSettings.first())
     }
 }
