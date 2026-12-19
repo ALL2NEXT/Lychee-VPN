@@ -9,7 +9,6 @@ enum class ManualGroupTestStage {
 }
 
 enum class AutoSelectionPlan(val title: String) {
-    QUICK("快速测试"),
-    BALANCED("均衡测试"),
-    FULL("全量测试")
+    QUALIFIED("达标"),
+    BEST("最优")
 }

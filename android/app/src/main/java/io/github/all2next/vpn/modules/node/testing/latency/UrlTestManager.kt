@@ -17,7 +17,6 @@ import java.util.Collections
 
 /** 按需启动有界并发测速；同一内核的节点共享进程，每个节点使用独立 SOCKS 入站。 */
 internal object UrlTestManager {
-    data class StartResult(val nodes: List<Node>)
     private data class Batch(
         val context: Context, val nodes: Map<String, Node>, val selectedCores: Map<String, ProxyCore>,
         val settings: ProtocolCoreSettings,
@@ -35,8 +34,7 @@ internal object UrlTestManager {
         hysteriaUpMbps: Int = AppConfig.HYSTERIA_UP_MBPS,
         hysteriaDownMbps: Int = AppConfig.HYSTERIA_DOWN_MBPS,
         protocolCoreSettings: ProtocolCoreSettings = ProtocolCoreSettings()
-    ): StartResult? = mutex.withLock {
-        if (nodes.isEmpty()) return@withLock null
+    ) = mutex.withLock {
         check(batch == null) { "A native probe batch is already running" }
         val appContext = context.applicationContext
         val selectedCores = nodes.mapNotNull { node ->
@@ -72,7 +70,11 @@ internal object UrlTestManager {
             appContext, nodes.associateBy { it.id }, selectedCores, protocolCoreSettings,
             hysteriaUpMbps, hysteriaDownMbps, singBox, xray
         )
-        StartResult(nodes)
+    }
+
+    fun sharedPort(nodeId: String): Int? {
+        val active = batch ?: return null
+        return active.singBox?.port(nodeId) ?: active.xray?.port(nodeId)
     }
 
     suspend fun testNode(

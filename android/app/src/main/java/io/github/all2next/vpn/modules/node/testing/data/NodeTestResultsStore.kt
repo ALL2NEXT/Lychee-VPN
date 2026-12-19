@@ -27,7 +27,8 @@ internal class NodeTestResultsStore(private val openDao: suspend () -> NodeDao) 
 
     suspend fun savePacketLoss(nodeId: String, percent: Float) = openDao().savePacketLoss(nodeId, percent)
 
-    suspend fun updateDownloadMbps(nodeId: String, result: Float) = openDao().updateDownloadMbps(nodeId, result)
+    suspend fun updateDownloadMbps(nodeId: String, result: Float, lowerBound: Boolean) =
+        openDao().updateDownloadMbps(nodeId, result, lowerBound)
 
     suspend fun updateUrlTest(result: LatencyResult, testedAt: Long): Int =
         openDao().updateUrlTestResults(listOf(result.toUpdate()), testedAt)
@@ -39,5 +40,5 @@ internal class NodeTestResultsStore(private val openDao: suspend () -> NodeDao) 
         openDao().saveUnlockTestResult(nodeId, HomeTestResultCodec.encodeUnlockTests(result))
     }
 
-    private fun LatencyResult.toUpdate() = NodeLatencyUpdate(nodeId, latency, isAvailable)
+    private fun LatencyResult.toUpdate() = NodeLatencyUpdate(nodeId, latency, isAvailable, linkLossPercent, jitterMs)
 }

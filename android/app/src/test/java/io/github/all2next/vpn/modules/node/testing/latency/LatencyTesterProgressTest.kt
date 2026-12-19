@@ -114,14 +114,26 @@ class LatencyTesterProgressTest {
         }
     }
 
+    @Test
+    fun transportDeterminesTcpingSupport() {
+        val node = nodes(443).first()
+        assertTrue(node.supportsTcping())
+        for (transport in listOf("ws", "grpc")) {
+            assertTrue(node.copy(rawLink = node.rawLink.replace("tcp", transport)).supportsTcping())
+        }
+        for (transport in listOf("kcp", "quic")) {
+            assertFalse(node.copy(rawLink = node.rawLink.replace("tcp", transport)).supportsTcping())
+        }
+    }
+
     private fun nodes(port: Int) = (0 until 40).map { index ->
         Node(
             id = "node-$index",
             name = "节点 $index",
-            type = NodeType.VMESS,
+            type = NodeType.VLESS,
             server = InetAddress.getLoopbackAddress().hostAddress!!,
             port = port,
-            rawLink = ""
+            rawLink = "vless://00000000-0000-4000-8000-000000000001@127.0.0.1:$port?type=tcp"
         )
     }
 }

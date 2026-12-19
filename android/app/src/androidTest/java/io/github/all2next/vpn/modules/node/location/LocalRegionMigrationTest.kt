@@ -1,6 +1,7 @@
 package io.github.all2next.vpn.modules.node.location
 
 import androidx.room.Room
+import io.github.all2next.vpn.core.database.NodeLatencyUpdate
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.all2next.vpn.core.database.AppDatabase
@@ -20,7 +21,7 @@ class LocalRegionMigrationTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "region-test-${UUID.randomUUID()}.db"
         fun open() = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(AppDatabase.MIGRATION_19_20).build()
+            .addMigrations(AppDatabase.MIGRATION_19_20, AppDatabase.MIGRATION_20_21).build()
         val original = Node("old", "🇯🇵 日本", NodeType.VLESS, "127.0.0.1", 443, "",
             country = "JP", countryName = "日本", latency = 123)
         try {
@@ -28,7 +29,18 @@ class LocalRegionMigrationTest {
             try {
                 seed.nodeDao().insertNode(original)
                 // 19 和 20 的表结构相同，迁移只重置历史地区。
-                seed.openHelper.writableDatabase.version = 19
+                seed.openHelper.writableDatabase.apply {
+                    execSQL("ALTER TABLE home_node_test_results RENAME TO previous_results")
+                    execSQL("""CREATE TABLE home_node_test_results (
+                        nodeId TEXT NOT NULL PRIMARY KEY, tcpingLatency INTEGER NOT NULL,
+                        urlTestLatency INTEGER NOT NULL, downloadMbps REAL NOT NULL,
+                        linkTypeResultJson TEXT NOT NULL, unlockTestResultJson TEXT NOT NULL,
+                        lastTestStage TEXT DEFAULT NULL, updatedAt INTEGER NOT NULL,
+                        packetLossPercent REAL DEFAULT NULL)""")
+                    execSQL("DROP TABLE previous_results")
+                    execSQL("INSERT INTO home_node_test_results VALUES ('old',10,42,1,'','','PACKET_LOSS',1,8)")
+                    version = 19
+                }
             } finally {
                 seed.close()
             }
@@ -37,6 +49,22 @@ class LocalRegionMigrationTest {
             try {
                 val repository = NodeRepository { db.nodeDao() }
                 val migrated = repository.all.first().single()
+                val history = requireNotNull(db.nodeDao().getHomeNodeTestResults("old"))
+                assertEquals(8f, history.packetLossPercent)
+                assertNull(history.linkLossPercent)
+                assertNull(history.jitterMs)
+                assertFalse(history.bandwidthLowerBound)
+                val dao = db.nodeDao()
+                dao.updateUrlTestResults(listOf(NodeLatencyUpdate("old", 51, true, 20f, 7)), 2)
+                dao.updateTcpingResults(listOf(NodeLatencyUpdate("old", -2, false)), 3)
+                dao.savePacketLoss("old", -1f)
+                val latest = requireNotNull(dao.getHomeNodeTestResults("old"))
+                assertEquals(20f, latest.linkLossPercent)
+                assertEquals(7, latest.jitterMs)
+                assertEquals(-1f, latest.packetLossPercent)
+                assertEquals(-2, latest.tcpingLatency)
+                assertTrue(repository.all.first().single().isAvailable)
+                assertEquals(51, repository.all.first().single().latency)
                 assertNull(migrated.country)
                 assertNull(migrated.countryName)
                 assertEquals(123, migrated.latency)

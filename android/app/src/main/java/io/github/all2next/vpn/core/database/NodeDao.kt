@@ -11,7 +11,9 @@ import io.github.all2next.vpn.shared.model.ManualGroupTestStage
 data class NodeLatencyUpdate(
     val nodeId: String,
     val latency: Int,
-    val isAvailable: Boolean
+    val isAvailable: Boolean,
+    val linkLossPercent: Float? = null,
+    val jitterMs: Int? = null
 )
 
 data class NodeLocationUpdate(
@@ -341,17 +343,14 @@ internal interface NodeDao {
         insertNodes(nodes)
     }
     
-    @Query("UPDATE nodes SET latency = :latency, tcpingLatency = :latency, isAvailable = :isAvailable, lastTestedAt = :testedAt WHERE id = :nodeId")
-    suspend fun updateTcpingResult(nodeId: String, latency: Int, isAvailable: Boolean, testedAt: Long): Int
+    @Query("UPDATE nodes SET tcpingLatency = :latency WHERE id = :nodeId")
+    suspend fun updateTcpingResult(nodeId: String, latency: Int): Int
 
     @Transaction
     suspend fun updateTcpingResults(updates: List<NodeLatencyUpdate>, testedAt: Long): Int {
         return updates.sumOf { update ->
             val updatedRows = updateTcpingResult(
-                update.nodeId,
-                update.latency,
-                update.isAvailable,
-                testedAt
+                update.nodeId, update.latency
             )
             if (updatedRows == 0) return@sumOf 0
             val stored = getHomeNodeTestResults(update.nodeId)
@@ -385,6 +384,8 @@ internal interface NodeDao {
             saveHomeNodeTestResults(
                 stored.copy(
                     urlTestLatency = update.latency,
+                    linkLossPercent = update.linkLossPercent,
+                    jitterMs = update.jitterMs,
                     lastTestStage = ManualGroupTestStage.URL_TEST.name,
                     updatedAt = testedAt
                 )
@@ -481,13 +482,14 @@ internal interface NodeDao {
     suspend fun updateNodeDownloadMbps(nodeId: String, downloadMbps: Float): Int
 
     @Transaction
-    suspend fun updateDownloadMbps(nodeId: String, downloadMbps: Float): Int {
+    suspend fun updateDownloadMbps(nodeId: String, downloadMbps: Float, lowerBound: Boolean = false): Int {
         val updatedRows = updateNodeDownloadMbps(nodeId, downloadMbps)
         if (updatedRows == 0) return 0
         val stored = getHomeNodeTestResults(nodeId) ?: HomeNodeTestResultsEntity(nodeId = nodeId)
         saveHomeNodeTestResults(
             stored.copy(
                 downloadMbps = downloadMbps,
+                bandwidthLowerBound = lowerBound,
                 lastTestStage = ManualGroupTestStage.BANDWIDTH.name,
                 updatedAt = System.currentTimeMillis()
             )

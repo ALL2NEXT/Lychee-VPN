@@ -67,6 +67,7 @@ class LatencyTester {
      */
     private suspend fun testNodeSimple(node: Node, timeoutMs: Long): LatencyResult {
         currentCoroutineContext().ensureActive()
+        if (!node.supportsTcping()) return LatencyResult(node.id, -1, false)
         return try {
             debugNode { ">>> TCPing: ${node.name} (${node.server}:${node.port})" }
             
@@ -162,7 +163,7 @@ class LatencyTester {
         ) {
             "Native probe batch has not started"
         }
-        return UrlTestAttemptResult(LatencyResult(node.id, probe.delayMs, probe.delayMs > 0), probe.retryable)
+        return UrlTestAttemptResult(LatencyResult(node.id, probe.delayMs, probe.delayMs > 0, linkLossPercent = probe.loss, jitterMs = probe.jitter), probe.retryable)
     }
 
     private suspend fun urlTestNode(
@@ -231,7 +232,7 @@ class LatencyTester {
         val normalizedFallbackUrl = UrlTestTargets.normalizeOptional(fallbackUrl)
             ?.takeIf { it.isNotBlank() && it != targetUrl }
 
-        val firstPass = parallelMapOrdered(nodes, concurrency) { node ->
+        parallelMapOrdered(nodes, concurrency) { node ->
             onNodeTestingChanged?.invoke(node.id, true)
             try {
                 val result = urlTestNode(
@@ -246,45 +247,5 @@ class LatencyTester {
                 onNodeTestingChanged?.invoke(node.id, false)
             }
         }
-        val firstPassById = firstPass.associateBy(LatencyResult::nodeId)
-        val nodesById = nodes.associateBy(Node::id)
-        val finalists = UrlTestSamplePolicy.selectFinalistIds(
-            firstPass,
-            io.github.all2next.vpn.core.platform.configuration.AppConfig.URL_TEST_RECHECK_TOP_COUNT
-        ).mapNotNull(nodesById::get)
-        val rechecks = if (
-            finalists.isEmpty() || io.github.all2next.vpn.core.platform.configuration.AppConfig.URL_TEST_RECHECK_ATTEMPTS <= 0
-        ) {
-            emptyMap()
-        } else {
-            Log.d(tag, "URL Test rechecking ${finalists.size} finalists with warm connections")
-            parallelMapOrdered(finalists, concurrency.coerceAtMost(finalists.size)) { node ->
-                onNodeTestingChanged?.invoke(node.id, true)
-                try {
-                    val samples = buildList {
-                        repeat(io.github.all2next.vpn.core.platform.configuration.AppConfig.URL_TEST_RECHECK_ATTEMPTS) {
-                            add(
-                                urlTestNode(
-                                    node, targetUrl, normalizedFallbackUrl,
-                                    warmupTimeoutMs, measurementTimeoutMs, retryCount
-                                )
-                            )
-                        }
-                    }
-                    // 首轮结果与复测结果都逐节点发布，不等待其他节点完成。
-                    val result = UrlTestSamplePolicy.stabilize(
-                        listOf(firstPassById.getValue(node.id)),
-                        mapOf(node.id to samples)
-                    ).single()
-                    onNodeResult?.invoke(result)
-                    node.id to samples
-                } finally {
-                    onNodeTestingChanged?.invoke(node.id, false)
-                }
-            }.toMap()
-        }
-        val results = UrlTestSamplePolicy.stabilize(firstPass, rechecks)
-        Log.d(tag, "========== URL Test END: ${results.size} results ==========")
-        results
     }
 }

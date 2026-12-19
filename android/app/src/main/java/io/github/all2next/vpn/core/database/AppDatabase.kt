@@ -20,7 +20,7 @@ import java.io.File
         NodeGroupMemberEntity::class,
         HomeNodeTestResultsEntity::class
     ],
-    version = 20,
+    version = 21,
     exportSchema = false
 )
 @TypeConverters(NodeTypeConverter::class)
@@ -31,6 +31,14 @@ internal abstract class AppDatabase : RoomDatabase() {
         private const val TAG = "AppDatabase"
         private const val DB_NAME = "vpn.db"
         private val DB_SIDECAR_SUFFIXES = listOf("-wal", "-shm", "-journal")
+
+        internal val MIGRATION_20_21 = object : Migration(20, 21) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE home_node_test_results ADD COLUMN linkLossPercent REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE home_node_test_results ADD COLUMN jitterMs INTEGER DEFAULT NULL")
+                db.execSQL("ALTER TABLE home_node_test_results ADD COLUMN bandwidthLowerBound INTEGER NOT NULL DEFAULT 0")
+            }
+        }
 
         internal val MIGRATION_19_20 = object : Migration(19, 20) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -148,7 +156,7 @@ internal abstract class AppDatabase : RoomDatabase() {
                 DB_NAME
             )
                 .openHelperFactory(factory)
-                .addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20)
+                .addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21)
                 .build()
         }
 

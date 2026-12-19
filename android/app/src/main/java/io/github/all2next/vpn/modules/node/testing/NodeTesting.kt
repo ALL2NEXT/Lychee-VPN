@@ -5,7 +5,6 @@ import io.github.all2next.vpn.modules.node.testing.data.NodeTestResultsStore
 import io.github.all2next.vpn.modules.node.data.NodeRepository
 import android.content.Context
 import io.github.all2next.vpn.core.network.socks.Socks5HttpProbe
-import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.modules.node.api.NodeTestResultSortMode
 import io.github.all2next.vpn.modules.node.api.NodeTests
 import io.github.all2next.vpn.modules.node.api.SpeedTestProgress
@@ -23,7 +22,6 @@ import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
 import io.github.all2next.vpn.shared.model.SpeedTestSettings
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -41,8 +39,6 @@ internal class NodeTesting(
     private val protocolCoreSettings: StateFlow<ProtocolCoreSettings>,
     private val hysteriaUpMbps: StateFlow<Int>,
     private val hysteriaDownMbps: StateFlow<Int>,
-    private val speedTestDownloadUrl: StateFlow<String>,
-    private val speedTestDurationMs: StateFlow<Long>,
 ) : NodeTests {
     private val latencyTester = LatencyTester()
     private val bandwidthTester = NodeDownloadBandwidthTester(application)
@@ -84,25 +80,14 @@ internal class NodeTesting(
         SpeedTestSettings.default()
     )
 
-    val tcpingTestTimeoutMs = preferences.tcpingTestTimeoutMs.stateIn(scope, SharingStarted.Eagerly, AppConfig.TCPING_TEST_TIMEOUT)
-    val tcpingConcurrency = preferences.tcpingConcurrency.stateIn(scope, SharingStarted.Eagerly, AppConfig.TCPING_CONCURRENCY)
-    val bandwidthTestConcurrency = preferences.bandwidthTestConcurrency.stateIn(
-        scope,
-        SharingStarted.Eagerly,
-        AppConfig.BANDWIDTH_TEST_CONCURRENCY
-    )
-
     private val nodeTestExecutor = NodeTestExecutor(
         applicationContext = application.applicationContext,
         resultsStore = resultsStore,
         latencyTester = latencyTester,
         onNodeTestingChanged = ::updateNodeTestingState,
-        tcpingConcurrency = tcpingConcurrency,
-        tcpingTestTimeoutMs = tcpingTestTimeoutMs,
         hysteriaUpMbps = hysteriaUpMbps,
         hysteriaDownMbps = hysteriaDownMbps,
         protocolCoreSettings = protocolCoreSettings,
-        _lastTestResultSortMode = _lastTestResultSortMode
     )
     private val nodeTestCoordinator = NodeTestCoordinator(
         applicationContext = application.applicationContext,
@@ -116,6 +101,7 @@ internal class NodeTesting(
         protocolCoreSettings = protocolCoreSettings,
         hysteriaUpMbps = hysteriaUpMbps,
         hysteriaDownMbps = hysteriaDownMbps,
+        cancelRequests = ::cancelRequests,
         bandwidthTest = ::testNodeDownloadBandwidthMbps,
         executor = nodeTestExecutor,
         onNodeTestingChanged = ::updateNodeTestingState,
@@ -148,8 +134,8 @@ internal class NodeTesting(
         if (node == null) return@combine null
         val results = stored?.takeIf { it.first == node.id }?.second
         node.copy(
-            tcpingLatency = results?.tcpingLatency?.takeIf { it >= 0 } ?: node.tcpingLatency,
-            urlTestLatency = results?.urlTestLatency?.takeIf { it >= 0 } ?: node.urlTestLatency,
+            tcpingLatency = results?.tcpingLatency?.takeIf { it != -1 } ?: node.tcpingLatency,
+            urlTestLatency = results?.urlTestLatency?.takeIf { it != -1 } ?: node.urlTestLatency,
             downloadMbps = results?.downloadMbps?.takeIf { it > 0f } ?: node.downloadMbps
         )
     }.stateIn(scope, SharingStarted.Eagerly, null)
@@ -170,7 +156,7 @@ internal class NodeTesting(
 
     override val isAutoSelecting = nodeTestCoordinator.isAutoSelecting
 
-    override fun startHomeSpeedTest(plan: AutoSelectionPlan, onUnavailable: (String) -> Unit, onConnectBest: (Node) -> Unit) =
+    override fun startHomeSpeedTest(plan: AutoSelectionPlan, onUnavailable: (String) -> Unit, onConnectBest: suspend (Node) -> Boolean) =
         nodeTestCoordinator.startHomeSpeedTest(plan, onUnavailable, onConnectBest)
 
     override fun clearNodeTestResults(
@@ -199,18 +185,20 @@ internal class NodeTesting(
     override fun cancelTests(cancelAuxiliaryTests: () -> Unit) {
         nodeTestCoordinator.cancelActiveTest()
         cancelAuxiliaryTests()
+        cancelRequests()
+    }
+
+    private fun cancelRequests() {
         latencyTester.cancelActiveTests()
         bandwidthTester.cancelActiveTests()
         Socks5HttpProbe.cancelActiveRequests()
-        scope.launch(Dispatchers.IO) {
-            io.github.all2next.vpn.modules.node.testing.latency.UrlTestManager.stop()
-        }
     }
 
     private suspend fun testNodeDownloadBandwidthMbps(
         node: Node,
-        durationMs: Long = speedTestDurationMs.value,
-        downloadUrl: String = speedTestDownloadUrl.value
+        durationMs: Long,
+        downloadUrl: String,
+        minimum: Float?
     ): Float =
         bandwidthTester.test(
             node,
@@ -218,6 +206,6 @@ internal class NodeTesting(
             durationMs,
             hysteriaUpMbps.value,
             hysteriaDownMbps.value,
-            protocolCoreSettings.value.selectionModeFor(node.type)
+            protocolCoreSettings.value.selectionModeFor(node.type), minimum
         )
 }

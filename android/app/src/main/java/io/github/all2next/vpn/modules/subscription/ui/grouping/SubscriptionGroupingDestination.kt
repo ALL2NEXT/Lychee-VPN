@@ -162,7 +162,7 @@ internal fun SubscriptionGroupingDestination(
         onSortByTestResults = {
             screenState.sortNodesByTestResults(
                 nodes = sourceNodes,
-                mode = resultSortMode,
+                mode = it ?: resultSortMode,
                 groupId = importTargetGroupId
             )
         },

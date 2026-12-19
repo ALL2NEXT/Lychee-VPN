@@ -72,15 +72,33 @@ internal fun SpeedTestSettingsEditorContent(
     Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         SettingsListSectionHeader("测试参数")
         when (stage) {
-            SpeedTestStage.TCPING -> {
+            SpeedTestStage.TCPING, SpeedTestStage.PACKET_LOSS -> {
+                SettingsListSectionHeader("TCPing · 仅检测适用的传输协议")
                 SliderInput("超时", settings.tcpingTimeoutMs, TestLimits.tcpingTimeout) { value ->
                     persistSettings { it.copy(tcpingTimeoutMs = value) }
                 }
                 ConcurrencyInput("并发", settings.tcpingConcurrency, TestLimits.tcpingConcurrency) { value ->
                     persistSettings { it.copy(tcpingConcurrency = value) }
                 }
+                SettingsListSectionHeader("入口丢包 · ICMP 无响应不代表线路不可用")
+                RangeInput("检测次数", settings.packetLossCount, TestLimits.packetLossCount) { value ->
+                    persistSettings { it.copy(packetLossCount = value) }
+                }
+                SliderInput("发包间隔", settings.packetLossIntervalMs.toLong(), TestLimits.lossInterval) { value ->
+                    persistSettings { it.copy(packetLossIntervalMs = value.toInt()) }
+                }
+                SliderInput("单包超时", settings.packetLossTimeoutMs.toLong(), TestLimits.lossTimeout) { value ->
+                    persistSettings { it.copy(packetLossTimeoutMs = value.toInt()) }
+                }
+                RangeInput("数据包大小 (B)", settings.packetLossPayloadBytes, TestLimits.packetLossPayloadBytes) { value ->
+                    persistSettings { it.copy(packetLossPayloadBytes = value) }
+                }
+                ConcurrencyInput("并发服务器数", settings.packetLossConcurrency, TestLimits.packetLossConcurrency) { value ->
+                    persistSettings { it.copy(packetLossConcurrency = value) }
+                }
             }
             SpeedTestStage.URL_TEST -> {
+                Text("预热后连续请求 ${io.github.all2next.vpn.modules.node.testing.latency.UrlTestSamplePolicy.COUNT} 次，统计 204 延迟中位数和抖动。链路丢包为 HTTP 请求失败率，并非底层数据包丢包率。", Modifier.padding(16.dp))
                 SliderInput("预热建连超时", settings.urlTestWarmupTimeoutMs, TestLimits.urlWarmup) { value ->
                     persistSettings { it.copy(urlTestWarmupTimeoutMs = value) }
                 }
@@ -96,23 +114,6 @@ internal fun SpeedTestSettingsEditorContent(
                 }
                 TestValueRow("备用 204 URL（可留空）", settings.urlTestBackupUrl, UrlTestTargets::normalizeOptional) { value ->
                     persistSettings { it.copy(urlTestBackupUrl = value) }
-                }
-            }
-            SpeedTestStage.PACKET_LOSS -> {
-                RangeInput("检测次数", settings.packetLossCount, TestLimits.packetLossCount) { value ->
-                    persistSettings { it.copy(packetLossCount = value) }
-                }
-                SliderInput("发包间隔", settings.packetLossIntervalMs.toLong(), TestLimits.lossInterval) { value ->
-                    persistSettings { it.copy(packetLossIntervalMs = value.toInt()) }
-                }
-                SliderInput("单包超时", settings.packetLossTimeoutMs.toLong(), TestLimits.lossTimeout) { value ->
-                    persistSettings { it.copy(packetLossTimeoutMs = value.toInt()) }
-                }
-                RangeInput("数据包大小 (B)", settings.packetLossPayloadBytes, TestLimits.packetLossPayloadBytes) { value ->
-                    persistSettings { it.copy(packetLossPayloadBytes = value) }
-                }
-                ConcurrencyInput("并发服务器数", settings.packetLossConcurrency, TestLimits.packetLossConcurrency) { value ->
-                    persistSettings { it.copy(packetLossConcurrency = value) }
                 }
             }
             SpeedTestStage.BANDWIDTH -> {

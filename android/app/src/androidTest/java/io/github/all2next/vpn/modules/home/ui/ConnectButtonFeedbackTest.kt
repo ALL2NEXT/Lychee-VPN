@@ -57,6 +57,9 @@ class ConnectButtonFeedbackTest {
             compose.runOnIdle { org.junit.Assert.assertEquals(plan, selected.last()) }
         }
         compose.runOnIdle { org.junit.Assert.assertEquals(AutoSelectionPlan.entries.toList(), selected) }
+        compose.onNodeWithText("优选连接").performClick()
+        compose.onNodeWithText("按默认方案连接").performClick()
+        compose.runOnIdle { org.junit.Assert.assertEquals(AutoSelectionPlan.QUALIFIED, selected.last()) }
     }
 
     @Test fun navigationRemainsAvailableDuringSelectionAndConnectionChanges() {

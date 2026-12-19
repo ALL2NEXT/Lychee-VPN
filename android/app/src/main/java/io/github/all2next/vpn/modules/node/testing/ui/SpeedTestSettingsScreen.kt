@@ -63,7 +63,7 @@ private fun SpeedTestSettingsPage(
                 Column(Modifier.fillMaxSize().verticalScroll(scrollState).padding(bottom = 24.dp)) {
                     SpeedTestCategory.entries.forEach { category ->
                         SettingsListSectionHeader(category.title)
-                        SpeedTestStage.entries.filter { it.category == category }.forEach { stage ->
+                        SpeedTestStage.entries.filter { it.category == category && it != SpeedTestStage.PACKET_LOSS }.forEach { stage ->
                             SettingsListRow(
                                 icon = stage.settingsIcon(),
                                 title = stage.title,

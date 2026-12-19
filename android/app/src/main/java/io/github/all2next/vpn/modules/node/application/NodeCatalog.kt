@@ -200,7 +200,11 @@ internal class NodeCatalog(
         list: List<Node>,
         mode: NodeTestResultSortMode
     ): List<Node> = NodeTestResultOrdering.sort(
-        list, mode, if (mode == NodeTestResultSortMode.PACKET_LOSS) repository.packetLossResults() else emptyMap()
+        list, mode, when (mode) {
+            NodeTestResultSortMode.PACKET_LOSS, NodeTestResultSortMode.LINK_LOSS,
+            NodeTestResultSortMode.JITTER -> repository.testMetricResults(mode)
+            else -> emptyMap()
+        }
     )
 
     /** 仅在用户从节点列表手动触发时，按测试结果保存节点顺序。 */

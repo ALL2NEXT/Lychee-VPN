@@ -67,8 +67,8 @@ internal fun HomeTestsCard(
     val progressStage = progress?.stage
     val activeLink = if (running) {
         when (progressStage) {
-            "TCPing" -> SpeedTestStage.TCPING
-            "URL Test" -> SpeedTestStage.URL_TEST
+            "入口测试" -> SpeedTestStage.TCPING
+            "204 链路测试" -> SpeedTestStage.URL_TEST
             SpeedTestStage.PACKET_LOSS.shortTitle -> SpeedTestStage.PACKET_LOSS
             SpeedTestStage.BANDWIDTH.title -> SpeedTestStage.BANDWIDTH
             else -> null
@@ -84,6 +84,11 @@ internal fun HomeTestsCard(
         ipTestState.items.count { it.state == UnlockTestState.UNLOCKED }.toString() +
             "/" + ipTestState.items.size
     }
+    if (autoSelecting) progress?.let { current ->
+        val count = if (current.total > 0) " ${current.completed}/${current.total}" else ""
+        Text("${current.title} · ${current.stage}$count", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 12.dp))
+    }
     if (displayStages.isNotEmpty()) {
         QualityPanel(
             title = "测试项",
@@ -93,26 +98,35 @@ internal fun HomeTestsCard(
             onStart = { viewModel.startCurrentNodeDataTest(displayStages) },
             onStop = if (canStop) viewModel::stopCurrentTest else null
         ) {
-            val loss = if (SpeedTestStage.PACKET_LOSS in displayStages) {
-                viewModel.homePacketLoss.collectAsStateWithLifecycle().value
-            } else null
+            val metrics by viewModel.homeMetrics.collectAsStateWithLifecycle()
+            val loss = metrics?.packetLossPercent
+            val visible = displayStages.map {
+                if (it == SpeedTestStage.PACKET_LOSS) SpeedTestStage.TCPING else it
+            }.distinct()
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                displayStages.forEach { stage ->
+                visible.forEach { stage ->
                     val value = when (stage) {
-                        SpeedTestStage.TCPING -> tcping.homeLatencyValue() + tcping.homeLatencyUnit()
+                        SpeedTestStage.TCPING -> if (node?.supportsTcping() == false) "TCP 不适用"
+                            else "TCP " + tcping.homeLatencyValue() + tcping.homeLatencyUnit()
                         SpeedTestStage.URL_TEST -> urlTest.homeLatencyValue() + urlTest.homeLatencyUnit()
                         SpeedTestStage.PACKET_LOSS -> PacketLoss.label(loss)
                         SpeedTestStage.BANDWIDTH -> {
                             val speed = node?.downloadMbps ?: 0f
-                            if (speed > 0f) "${speed.homeSpeedValue()} Mbps" else "未测"
+                            val prefix = if (metrics?.bandwidthLowerBound == true) "≥" else ""
+                            if (speed > 0f) "$prefix${speed.homeSpeedValue()} Mbps" else "未测"
                         }
                         SpeedTestStage.IP_QUALITY -> unlockSummary
                     }
                     val unlock = stage == SpeedTestStage.IP_QUALITY
-                    TestMetric(stage, if (unlock) isUnlockTesting else activeLink == stage, value, loss,
+                    val detail = when (stage) {
+                        SpeedTestStage.TCPING -> "入口丢包 ${PacketLoss.label(loss)}"
+                        SpeedTestStage.URL_TEST -> "链路丢包 ${PacketLoss.label(metrics?.linkLossPercent)}\n抖动 ${metrics?.jitterMs ?: "—"} ms"
+                        else -> null
+                    }
+                    TestMetric(stage, if (unlock) isUnlockTesting else activeLink == stage, value, loss, detail,
                         if (unlock) Modifier.clickable(role = Role.Button, onClickLabel = "查看解锁测试详情") {
                             showUnlockDetails = true
                         } else Modifier)
@@ -208,7 +222,7 @@ private fun QualityPanel(
 }
 
 @Composable
-private fun RowScope.TestMetric(stage: SpeedTestStage, testing: Boolean, value: String, loss: Float?, modifier: Modifier) {
+private fun RowScope.TestMetric(stage: SpeedTestStage, testing: Boolean, value: String, loss: Float?, detail: String?, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val number = value.takeWhile { it.isDigit() || it == '.' }
     val accent = when {
@@ -247,6 +261,10 @@ private fun RowScope.TestMetric(stage: SpeedTestStage, testing: Boolean, value: 
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (!testing && detail != null) detail.lines().forEach {
+                BasicText(it, style = MaterialTheme.typography.labelSmall.copy(color = colors.onSurfaceVariant),
+                    autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.sp), maxLines = 1)
+            }
         }
     }
 }

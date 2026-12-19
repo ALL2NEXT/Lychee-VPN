@@ -7,7 +7,6 @@ import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
 import android.util.Log
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
-import io.github.all2next.vpn.modules.node.api.NodeTestResultSortMode
 import io.github.all2next.vpn.modules.node.testing.latency.LatencyTester
 
 /** 执行 TCPing 和 URL 测试并保存测试结果。 */
@@ -15,13 +14,10 @@ internal class NodeTestExecutor(
     private val applicationContext: android.content.Context,
     private val resultsStore: NodeTestResultsStore,
     private val latencyTester: LatencyTester,
-    private val tcpingConcurrency: kotlinx.coroutines.flow.StateFlow<Int>,
-    private val tcpingTestTimeoutMs: kotlinx.coroutines.flow.StateFlow<Long>,
     private val hysteriaUpMbps: kotlinx.coroutines.flow.StateFlow<Int>,
     private val hysteriaDownMbps: kotlinx.coroutines.flow.StateFlow<Int>,
     private val protocolCoreSettings: kotlinx.coroutines.flow.StateFlow<ProtocolCoreSettings>,
     private val onNodeTestingChanged: (String, Boolean) -> Unit,
-    private val _lastTestResultSortMode: kotlinx.coroutines.flow.MutableStateFlow<NodeTestResultSortMode>
 ) {
     internal suspend fun runUrlTestNodes(
         nodes: List<Node>,
@@ -30,38 +26,49 @@ internal class NodeTestExecutor(
         measurementTimeoutMs: Long,
         targetUrl: String,
         fallbackUrl: String,
+        onSample: suspend (LatencyResult) -> Unit = {},
         onProgress: ((completed: Int, total: Int) -> Unit)? = null
-    ): List<LatencyResult> {
-        val batch = io.github.all2next.vpn.modules.node.testing.latency.UrlTestManager.start(
-            applicationContext, nodes, hysteriaUpMbps.value, hysteriaDownMbps.value,
-            protocolCoreSettings.value
-        ) ?: return emptyList()
+    ): List<LatencyResult> = withUrlBatch(nodes) {
+        sampleBatch(nodes, concurrency, warmupTimeoutMs, measurementTimeoutMs, targetUrl, fallbackUrl, onSample, onProgress)
+    }
+
+    suspend fun <T> withUrlBatch(nodes: List<Node>, block: suspend () -> T): T {
+        require(nodes.isNotEmpty())
         try {
-            val testedResults = latencyTester.urlTestAllNodes(
-                nodes = batch.nodes,
-                targetUrl = targetUrl,
-                fallbackUrl = fallbackUrl,
-                warmupTimeoutMs = warmupTimeoutMs,
-                measurementTimeoutMs = measurementTimeoutMs,
-                concurrency = concurrency,
-                onProgress = onProgress,
-                onNodeTestingChanged = onNodeTestingChanged,
-                onNodeResult = ::persistUrlTestResult
+            io.github.all2next.vpn.modules.node.testing.latency.UrlTestManager.start(
+                applicationContext, nodes, hysteriaUpMbps.value, hysteriaDownMbps.value, protocolCoreSettings.value
             )
-            val testedById = testedResults.associateBy(LatencyResult::nodeId)
-            val results = nodes.map { node ->
-                testedById[node.id] ?: LatencyResult(
-                    nodeId = node.id,
-                    latency = -2,
-                    isAvailable = false
-                )
-            }
-            results.filter { it.nodeId !in testedById }.forEach { persistUrlTestResult(it) }
-            Log.d("NodeTestExecutor", "Got ${results.size} URL test results")
-            return results
+            return block()
         } finally {
             withContext(NonCancellable) { io.github.all2next.vpn.modules.node.testing.latency.UrlTestManager.stop() }
         }
+    }
+
+    internal suspend fun sampleBatch(
+        nodes: List<Node>,
+        concurrency: Int,
+        warmupTimeoutMs: Long,
+        measurementTimeoutMs: Long,
+        targetUrl: String,
+        fallbackUrl: String,
+        onSample: suspend (LatencyResult) -> Unit = {},
+        onProgress: ((completed: Int, total: Int) -> Unit)? = null
+    ): List<LatencyResult> {
+        val testedResults = latencyTester.urlTestAllNodes(
+            nodes = nodes,
+            targetUrl = targetUrl,
+            fallbackUrl = fallbackUrl,
+            warmupTimeoutMs = warmupTimeoutMs,
+            measurementTimeoutMs = measurementTimeoutMs,
+            concurrency = concurrency,
+            onProgress = onProgress,
+            onNodeTestingChanged = onNodeTestingChanged,
+            onNodeResult = { result ->
+                persistUrlTestResult(result)
+                onSample(result)
+            }
+        )
+        return testedResults
     }
 
     private suspend fun persistUrlTestResult(result: LatencyResult) {
@@ -74,11 +81,10 @@ internal class NodeTestExecutor(
         }
     }
 
-    internal suspend fun internalTestNodes(
+    internal suspend fun testTcping(
         currentNodes: List<Node>,
-        concurrency: Int = tcpingConcurrency.value,
-        timeoutMs: Long = tcpingTestTimeoutMs.value,
-        rememberLastTestResultMode: Boolean = true,
+        concurrency: Int,
+        timeoutMs: Long,
         onProgress: ((completed: Int, total: Int) -> Unit)? = null
     ): List<LatencyResult> {
         if (currentNodes.isEmpty()) return emptyList()
@@ -94,17 +100,11 @@ internal class NodeTestExecutor(
             onProgress = onProgress,
             onNodeTestingChanged = onNodeTestingChanged,
             onNodeResult = { result ->
-                resultsStore.updateTcping(
-            result,
-                    System.currentTimeMillis()
-                )
+                resultsStore.updateTcping(result, System.currentTimeMillis())
             }
         )
         Log.d("NodeTestExecutor", "Got ${results.size} test results")
 
-        if (rememberLastTestResultMode) {
-            _lastTestResultSortMode.value = NodeTestResultSortMode.TCPING_LATENCY
-        }
         return results
     }
 }

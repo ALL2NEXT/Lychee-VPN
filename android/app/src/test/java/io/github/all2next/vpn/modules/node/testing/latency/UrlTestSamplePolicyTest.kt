@@ -1,49 +1,23 @@
 package io.github.all2next.vpn.modules.node.testing.latency
 
-import org.junit.Assert.assertEquals
+import org.junit.Assert.*
 import org.junit.Test
 
 class UrlTestSamplePolicyTest {
-    @Test
-    fun selectsOnlyFastestAvailableFinalists() {
-        val firstPass = listOf(
-            result("slow", 180),
-            result("failed", -2, false),
-            result("fast", 40),
-            result("middle", 90)
-        )
-
-        assertEquals(
-            listOf("fast", "middle"),
-            UrlTestSamplePolicy.selectFinalistIds(firstPass, limit = 2)
-        )
+    @Test fun medianAndJitterKeepDifferentOrders() {
+        val result = UrlTestSamplePolicy.summarize(listOf(100, 10, null, 40, 70))
+        assertEquals(55, result.delayMs)
+        assertEquals(20f, result.loss)
+        assertEquals(50, result.jitter)
     }
 
-    @Test
-    fun usesMedianOfInitialAndTwoSuccessfulRechecks() {
-        val firstPass = listOf(result("node", 40))
-        val stabilized = UrlTestSamplePolicy.stabilize(
-            firstPass,
-            mapOf("node" to listOf(result("node", 110), result("node", 80)))
-        )
-
-        assertEquals(80, stabilized.single().latency)
+    @Test fun noSuccessAndSingleSuccessNeverInventJitter() {
+        val failed = UrlTestSamplePolicy.summarize(listOf(null, null))
+        assertEquals(100f, failed.loss)
+        assertTrue(failed.delayMs < 0)
+        assertNull(failed.jitter)
+        val partial = UrlTestSamplePolicy.summarize(listOf(10, null))
+        assertEquals(10, partial.delayMs)
+        assertNull(partial.jitter)
     }
-
-    @Test
-    fun keepsInitialSampleWhenRechecksFail() {
-        val firstPass = listOf(result("node", 55))
-        val stabilized = UrlTestSamplePolicy.stabilize(
-            firstPass,
-            mapOf("node" to listOf(result("node", -2, false), result("node", -2, false)))
-        )
-
-        assertEquals(firstPass, stabilized)
-    }
-
-    private fun result(
-        nodeId: String,
-        latency: Int,
-        available: Boolean = true
-    ) = LatencyResult(nodeId, latency, available)
 }

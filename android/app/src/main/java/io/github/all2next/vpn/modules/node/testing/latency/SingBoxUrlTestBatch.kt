@@ -56,6 +56,8 @@ internal class SingBoxUrlTestBatch(
         }
     }
 
+    fun port(nodeId: String): Int? = endpoints[nodeId]?.port?.takeUnless { closed.get() }
+
     suspend fun testNode(
         node: Node,
         targetUrl: String,

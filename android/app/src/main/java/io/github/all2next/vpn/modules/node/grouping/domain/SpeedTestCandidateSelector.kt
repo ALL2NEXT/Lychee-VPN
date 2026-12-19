@@ -1,57 +1,90 @@
 package io.github.all2next.vpn.modules.node.grouping.domain
 
 import io.github.all2next.vpn.shared.model.AutoSelectionPlan
-import io.github.all2next.vpn.shared.model.SpeedTestStage
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
-/** 只接收本轮各阶段返回的数值，不读取节点上的历史测速字段。 */
 internal object SpeedTestCandidateSelector {
+    const val MIN_MBPS = 5f
+    private const val MAX_LOSS = 20f
+    private const val MAX_JITTER = 60
+    private const val LATENCY_WEIGHT = 30
+    private const val LOSS_WEIGHT = 30
+    private const val JITTER_WEIGHT = 15
+    private const val SPEED_WEIGHT = 25
+
+    data class Sample(val id: String, val region: String?, val ms: Int, val loss: Float, val jitter: Int?) {
+        fun score(speed: Float): Double =
+            LATENCY_WEIGHT / (1 + ms / 150.0) + LOSS_WEIGHT * (1 - loss / 100.0) +
+                JITTER_WEIGHT / (1 + (jitter ?: 1000) / 40.0) + SPEED_WEIGHT * speed / (speed + 20.0)
+    }
+
+    // 用本轮同地区最快值估算线路基础往返时间。首条样本也受上下限约束。
+    internal fun latencyLimit(baseline: Int) = (baseline * 1.5 + 40).coerceIn(160.0, 550.0)
+
     suspend fun select(
         plan: AutoSelectionPlan,
-        nodeIds: Collection<String>,
-        measure: suspend (SpeedTestStage, List<String>) -> Map<String, Double>
-    ): String? {
-        if (nodeIds.isEmpty()) return null
-        // 分组的显示顺序可能取决于历史测速，初始平局用稳定 ID 打破。
-        var candidates = nodeIds.sorted()
-        suspend fun latency(stage: SpeedTestStage): Map<String, Double> {
-            val results = measure(stage, candidates)
-            val valid = candidates.filter { id -> results[id]?.let { it.isFinite() && it > 0 } == true }
-            candidates = if (plan == AutoSelectionPlan.FULL) valid
-                else valid.sortedBy(results::getValue).take((valid.size + 1) / 2)
-            return results
-        }
-
-        val tcp = latency(SpeedTestStage.TCPING)
-        if (candidates.isEmpty()) return null
-        val url = latency(SpeedTestStage.URL_TEST)
-        if (candidates.isEmpty()) return null
-
-        val loss = measure(SpeedTestStage.PACKET_LOSS, candidates)
-        candidates = candidates.filter { id -> loss[id]?.let { it >= 0 && it < 100 } == true }
-        if (candidates.isEmpty()) return null
-        if (plan == AutoSelectionPlan.QUICK) return candidates.minByOrNull(loss::getValue)
-
-        val speed = measure(SpeedTestStage.BANDWIDTH, candidates)
-        val finalists = candidates.filter { id -> speed[id]?.let { it.isFinite() && it > 0 } == true }
-        if (finalists.isEmpty()) return null
-        if (plan == AutoSelectionPlan.BALANCED) return finalists.maxByOrNull(speed::getValue)
-
-        // 归一化范围只包含完成全部测试的节点。相同数值贡献相同分数。
-        val scores = finalists.associateWith { 0.0 }.toMutableMap()
-        fun addMetric(values: Map<String, Double>, weight: Int, lowerIsBetter: Boolean) {
-            val low = finalists.minOf(values::getValue)
-            val high = finalists.maxOf(values::getValue)
-            if (high == low) return
-            for (id in finalists) {
-                val value = values.getValue(id)
-                val distance = if (lowerIsBetter) high - value else value - low
-                scores[id] = scores.getValue(id) + weight * (distance / (high - low))
+        concurrency: Int,
+        probe: suspend (suspend (Sample) -> Unit) -> Unit,
+        bandwidth: suspend (String, Float?) -> Float,
+        connect: suspend (String) -> Boolean
+    ): Boolean = coroutineScope {
+        val fast = plan == AutoSelectionPlan.QUALIFIED
+        val samples = Channel<Sample>(Channel.UNLIMITED)
+        val measured = Channel<Pair<Sample, Float>>(Channel.UNLIMITED)
+        val producer = launch {
+            try {
+                probe { samples.send(it) }
+            } finally {
+                samples.close()
             }
         }
-        addMetric(tcp, 10, lowerIsBetter = true)
-        addMetric(url, 35, lowerIsBetter = true)
-        addMetric(loss, 20, lowerIsBetter = true)
-        addMetric(speed, 35, lowerIsBetter = false)
-        return finalists.maxByOrNull(scores::getValue)
+        val baselines = mutableMapOf<String?, Int>()
+        val ranked = mutableListOf<Pair<Sample, Float>>()
+        val fallback = mutableListOf<Pair<Sample, Float>>()
+        val queue = Channel<Sample>(Channel.UNLIMITED)
+        val scheduler = launch {
+            if (!fast) producer.join()
+            for (sample in samples) {
+                if (sample.ms <= 0 || sample.loss !in 0f..<100f) continue
+                val base = minOf(baselines[sample.region] ?: sample.ms, sample.ms)
+                baselines[sample.region] = base
+                if (fast && (sample.ms > latencyLimit(base) || sample.loss > MAX_LOSS ||
+                        sample.jitter == null || sample.jitter > MAX_JITTER)) {
+                    fallback.add(sample to 0f)
+                } else queue.send(sample)
+            }
+            queue.close()
+        }
+        val workers = launch {
+            coroutineScope {
+                repeat(concurrency.coerceAtLeast(1)) {
+                    launch {
+                        for (sample in queue) {
+                            val speed = bandwidth(sample.id, MIN_MBPS.takeIf { fast })
+                            measured.send(sample to speed)
+                        }
+                    }
+                }
+            }
+            measured.close()
+        }
+        for ((sample, speed) in measured) {
+            if (!speed.isFinite() || speed <= 0) {
+                if (fast) ranked.add(sample to 0f)
+                continue
+            }
+            if (fast && speed >= MIN_MBPS) {
+                if (connect(sample.id)) {
+                    producer.cancel()
+                    scheduler.cancel()
+                    workers.cancel()
+                    return@coroutineScope true
+                }
+            } else ranked.add(sample to speed)
+        }
+        scheduler.join()
+        (ranked + fallback).sortedByDescending { (sample, speed) -> sample.score(speed) }.any { connect(it.first.id) }
     }
 }

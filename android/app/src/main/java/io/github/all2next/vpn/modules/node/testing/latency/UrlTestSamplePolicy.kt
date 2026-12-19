@@ -1,35 +1,25 @@
 package io.github.all2next.vpn.modules.node.testing.latency
 
-/** URL 测速复测与聚合策略，保持为纯逻辑以便独立验证。 */
+internal data class UrlProbeResult(
+    val delayMs: Int,
+    val retryable: Boolean,
+    val loss: Float? = null,
+    val jitter: Int? = null
+)
+
 internal object UrlTestSamplePolicy {
-    fun selectFinalistIds(
-        firstPass: List<LatencyResult>,
-        limit: Int
-    ): List<String> = firstPass.asSequence()
-        .filter { it.isAvailable && it.latency > 0 }
-        .sortedBy(LatencyResult::latency)
-        .take(limit.coerceAtLeast(0))
-        .map(LatencyResult::nodeId)
-        .toList()
+    const val COUNT = 5
 
-    fun stabilize(
-        firstPass: List<LatencyResult>,
-        rechecks: Map<String, List<LatencyResult>>
-    ): List<LatencyResult> = firstPass.map { initial ->
-        if (!initial.isAvailable || initial.latency <= 0) return@map initial
-        val successful = buildList {
-            add(initial.latency)
-            rechecks[initial.nodeId].orEmpty()
-                .filter { it.nodeId == initial.nodeId && it.isAvailable && it.latency > 0 }
-                .forEach { add(it.latency) }
-        }.sorted()
-        initial.copy(latency = median(successful))
-    }
-
-    private fun median(sorted: List<Int>): Int {
-        require(sorted.isNotEmpty())
-        val middle = sorted.size / 2
-        return if (sorted.size % 2 == 1) sorted[middle]
-        else ((sorted[middle - 1].toLong() + sorted[middle]) / 2L).toInt()
+    fun summarize(samples: List<Int?>): UrlProbeResult {
+        require(samples.isNotEmpty())
+        val valid = samples.filterNotNull().filter { it > 0 }
+        val loss = 100f * (samples.size - valid.size) / samples.size
+        if (valid.isEmpty()) return UrlProbeResult(-2, false, loss)
+        val sorted = valid.sorted()
+        val median = ((sorted[(valid.size - 1) / 2].toLong() + sorted[valid.size / 2]) / 2).toInt()
+        val jitter = if (valid.size < 2) null else valid.zipWithNext { a, b ->
+            kotlin.math.abs(a - b)
+        }.average().toInt()
+        return UrlProbeResult(median, false, loss, jitter)
     }
 }

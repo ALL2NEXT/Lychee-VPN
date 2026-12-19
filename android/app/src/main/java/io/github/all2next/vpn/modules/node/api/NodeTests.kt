@@ -20,7 +20,7 @@ internal interface NodeTests {
     val speedTestSettings: StateFlow<SpeedTestSettings>
 
     fun startCurrentNodeDataTest(displayStages: List<SpeedTestStage>)
-    fun startHomeSpeedTest(plan: AutoSelectionPlan, onUnavailable: (String) -> Unit, onConnectBest: (Node) -> Unit)
+    fun startHomeSpeedTest(plan: AutoSelectionPlan, onUnavailable: (String) -> Unit, onConnectBest: suspend (Node) -> Boolean)
     fun runManualGroupTest(groupNodes: List<Node>, stage: ManualGroupTestStage)
     fun clearNodeTestResults(groupNodes: List<Node>, onComplete: (String, Boolean) -> Unit = { _, _ -> })
     fun setSpeedTestSettings(settings: SpeedTestSettings)
@@ -34,5 +34,8 @@ internal data class NodeTestResult(
     val lastTestStage: String?,
     val updatedAt: Long,
     val unlockTests: UnlockTestUiState?,
-    val packetLossPercent: Float? = null
+    val packetLossPercent: Float? = null,
+    val linkLossPercent: Float? = null,
+    val jitterMs: Int? = null,
+    val bandwidthLowerBound: Boolean = false
 )

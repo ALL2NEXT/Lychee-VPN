@@ -146,34 +146,24 @@ fun SkinSettingsScreen(
             SettingsListSectionHeader("首页测试面板展示项")
             SettingsListSwitchRow(
                 icon = Icons.Outlined.Dns,
-                title = "TCPing",
+                title = "入口测试",
                 subtitle = "",
-                checked = SpeedTestStage.TCPING in settings.homeTestDisplayStages,
+                checked = settings.homeTestDisplayStages.any { it == SpeedTestStage.TCPING || it == SpeedTestStage.PACKET_LOSS },
                 onCheckedChange = { enabled ->
                     updateGlobalSettings {
                         withHomeTestStageVisible(SpeedTestStage.TCPING, enabled)
+                            .withHomeTestStageVisible(SpeedTestStage.PACKET_LOSS, enabled)
                     }
                 }
             )
             SettingsListSwitchRow(
                 icon = Icons.Outlined.Public,
-                title = "204Test",
+                title = "204 链路测试",
                 subtitle = "",
                 checked = SpeedTestStage.URL_TEST in settings.homeTestDisplayStages,
                 onCheckedChange = { enabled ->
                     updateGlobalSettings {
                         withHomeTestStageVisible(SpeedTestStage.URL_TEST, enabled)
-                    }
-                }
-            )
-            SettingsListSwitchRow(
-                icon = Icons.Outlined.Public,
-                title = "丢包率",
-                subtitle = "",
-                checked = SpeedTestStage.PACKET_LOSS in settings.homeTestDisplayStages,
-                onCheckedChange = { enabled ->
-                    updateGlobalSettings {
-                        withHomeTestStageVisible(SpeedTestStage.PACKET_LOSS, enabled)
                     }
                 }
             )

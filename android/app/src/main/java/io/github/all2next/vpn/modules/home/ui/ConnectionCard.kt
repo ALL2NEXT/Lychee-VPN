@@ -175,7 +175,8 @@ private fun SelectionPlanDialog(onDismiss: () -> Unit, onSelect: (AutoSelectionP
     AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("选择优选方案") },
-        confirmButton = { DialogAction(onClick = onDismiss) { Text("取消") } },
+        confirmButton = { DialogAction(onClick = { onSelect(AutoSelectionPlan.QUALIFIED) }) { Text("按默认方案连接") } },
+        dismissButton = { DialogAction(onClick = onDismiss) { Text("取消") } },
         text = {
             Column {
                 AutoSelectionPlan.entries.forEachIndexed { index, plan ->
@@ -188,9 +189,8 @@ private fun SelectionPlanDialog(onDismiss: () -> Unit, onSelect: (AutoSelectionP
                         Text(plan.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                         Text(
                             when (plan) {
-                                AutoSelectionPlan.QUICK -> "TCPing 和 204 各保留延迟最低的 50%，连接丢包率最低的线路。"
-                                AutoSelectionPlan.BALANCED -> "TCPing 和 204 各保留前 50%，检测丢包后连接下载带宽最高的线路。"
-                                AutoSelectionPlan.FULL -> "所有有效线路参与四项测试，按 TCPing 10%、204 35%、丢包率 20%、下载带宽 35% 综合评分。"
+                                AutoSelectionPlan.QUALIFIED -> "默认 · 滚动检测延迟、链路丢包、抖动和最低带宽，首条达标即连接。"
+                                AutoSelectionPlan.BEST -> "测试全部线路，综合 204 延迟、链路丢包、抖动和下载带宽排名连接。"
                             },
                             style = MaterialTheme.typography.bodySmall
                         )

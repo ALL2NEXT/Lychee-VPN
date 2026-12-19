@@ -1,5 +1,6 @@
 package io.github.all2next.vpn.modules.subscription.ui.grouping
 
+import io.github.all2next.vpn.modules.node.api.NodeTestResultSortMode
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -75,7 +76,7 @@ internal fun SubscriptionGroupingScreen(
     onStopTest: () -> Unit,
     onRunManualGroupTest: (ManualGroupTestStage) -> Unit,
     onRunManualNodeTest: (Node, ManualGroupTestStage) -> Unit,
-    onSortByTestResults: () -> Unit,
+    onSortByTestResults: (NodeTestResultSortMode?) -> Unit,
     onClearTestResults: (List<Node>, (String, Boolean) -> Unit) -> Unit,
     onNodeSelected: (Node) -> Unit,
     onBack: () -> Unit,
@@ -163,7 +164,7 @@ internal fun SubscriptionGroupingScreen(
                         Divider()
                     }
                     DropdownMenuItem(
-                        text = { Text("TCPing") },
+                        text = { Text("入口测试") },
                         onClick = {
                             manualTestMenuExpanded = false
                             onRunManualGroupTest(ManualGroupTestStage.TCPING)
@@ -171,18 +172,10 @@ internal fun SubscriptionGroupingScreen(
                         enabled = !isTesting
                     )
                     DropdownMenuItem(
-                        text = { Text("URL Test") },
+                        text = { Text("204 链路测试") },
                         onClick = {
                             manualTestMenuExpanded = false
                             onRunManualGroupTest(ManualGroupTestStage.URL_TEST)
-                        },
-                        enabled = !isTesting
-                    )
-                    DropdownMenuItem(
-                        text = { Text("丢包率") },
-                        onClick = {
-                            manualTestMenuExpanded = false
-                            onRunManualGroupTest(ManualGroupTestStage.PACKET_LOSS)
                         },
                         enabled = !isTesting
                     )
@@ -233,11 +226,27 @@ internal fun SubscriptionGroupingScreen(
                             onDeleteNodes != null && unqualifiedNodes.isNotEmpty()
                     )
                     Divider()
+                    for ((label, mode) in listOf(
+                        "TCPing" to NodeTestResultSortMode.TCPING_LATENCY,
+                        "入口丢包" to NodeTestResultSortMode.PACKET_LOSS,
+                        "204 延迟" to NodeTestResultSortMode.URL_TEST_LATENCY,
+                        "链路丢包" to NodeTestResultSortMode.LINK_LOSS,
+                        "抖动" to NodeTestResultSortMode.JITTER
+                    )) {
+                        DropdownMenuItem(
+                            text = { Text("按${label}排序") },
+                            onClick = {
+                                manualTestMenuExpanded = false
+                                onSortByTestResults(mode)
+                            },
+                            enabled = nodes.isNotEmpty()
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text("按照测试结果排序") },
                         onClick = {
                             manualTestMenuExpanded = false
-                            onSortByTestResults()
+                            onSortByTestResults(null)
                         },
                         enabled = nodes.isNotEmpty()
                     )
@@ -308,7 +317,7 @@ internal fun SubscriptionGroupingScreen(
             title = { Text("清理测试数据？") },
             text = {
                 Text(
-                    "将清除当前列表中 ${nodes.size} 个节点的 TCPing、URL Test、带宽和解锁结果。"
+                    "将清除当前列表中 ${nodes.size} 个节点的 入口、204 链路、带宽和解锁结果。"
                 )
             },
             dismissButton = {
@@ -353,7 +362,7 @@ internal fun SubscriptionGroupingScreen(
             title = { Text("删除不合格线路？") },
             text = {
                 Text(
-                    "将从当前列表删除 ${pendingUnqualifiedNodes.size} 条线路。按每条线路最近一次测试结果判定：TCPing、URL Test、带宽测速失败，或解锁测试没有成功项的线路会被删除；未测试或结果不明确的线路会保留。"
+                    "将从当前列表删除 ${pendingUnqualifiedNodes.size} 条线路。按每条线路最近一次测试结果判定：204 链路测试、带宽测速失败，或解锁测试没有成功项的线路会被删除；未测试或结果不明确的线路会保留。"
                 )
             },
             dismissButton = {
@@ -533,11 +542,7 @@ private fun Node.hasUnqualifiedLatestResult(
         ?: fallbackStage
 
     return when (latestStage) {
-        ManualGroupTestStage.TCPING -> {
-            val latency = result?.tcpingLatency?.takeIf { it != -1 }
-                ?: if (result == null) tcpingLatency.takeIf { it != -1 } else null
-            latency != null && latency < 0
-        }
+        ManualGroupTestStage.TCPING -> false
 
         ManualGroupTestStage.URL_TEST -> {
             val latency = result?.urlTestLatency?.takeIf { it != -1 }

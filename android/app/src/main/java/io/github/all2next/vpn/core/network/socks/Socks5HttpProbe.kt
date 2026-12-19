@@ -125,13 +125,14 @@ internal object Socks5HttpProbe {
     ): Int = execute(endpoint, targetUrl, timeoutMs, "GET").statusCode
 
     /** 首次建连和预热请求、后续暖连接测量请求各自使用独立超时。 */
-    fun measureLatency(
+    fun measureSamples(
         endpoint: LocalSocksEndpoint,
         targetUrl: String,
         warmupTimeoutMs: Long,
-        measurementTimeoutMs: Long
-    ): Result {
-        // 同一客户端连续请求两次：第一次建立并预热隧道，第二次只统计暖连接首包。
+        measurementTimeoutMs: Long,
+        count: Int,
+        checkActive: () -> Unit = {}
+    ): List<Result?> {
         require(endpoint.credentials == null) { "暖连接测速仅支持应用内部免认证 SOCKS 入站" }
         val effectiveWarmupTimeoutMs = warmupTimeoutMs.coerceIn(1L, 60_000L)
         val effectiveMeasurementTimeoutMs = measurementTimeoutMs.coerceIn(1L, 60_000L)
@@ -151,6 +152,7 @@ internal object Socks5HttpProbe {
             .get()
             .build()
         try {
+            checkActive()
             val warmupCall = client.newCall(request)
             activeCalls.add(warmupCall)
             warmupCall.timeout().timeout(effectiveWarmupTimeoutMs, TimeUnit.MILLISECONDS)
@@ -165,21 +167,22 @@ internal object Socks5HttpProbe {
                 activeCalls.remove(warmupCall)
             }
 
-            val measurementCall = client.newCall(request)
-            activeCalls.add(measurementCall)
-            measurementCall.timeout().timeout(effectiveMeasurementTimeoutMs, TimeUnit.MILLISECONDS)
-            val startedAt = System.nanoTime()
-            try {
-                return measurementCall.execute().use { response ->
-                    val headersAt = System.nanoTime()
-                    Result(
-                        response.code,
-                        ((headersAt - startedAt) / NANOS_PER_MILLISECOND)
-                            .coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
-                    )
+            return List(count) {
+                checkActive()
+                val call = client.newCall(request)
+                activeCalls.add(call)
+                call.timeout().timeout(effectiveMeasurementTimeoutMs, TimeUnit.MILLISECONDS)
+                try {
+                    val start = System.nanoTime()
+                    call.execute().use { response ->
+                        Result(response.code, ((System.nanoTime() - start) / NANOS_PER_MILLISECOND)
+                            .coerceIn(1L, Int.MAX_VALUE.toLong()).toInt())
+                    }
+                } catch (_: java.io.IOException) {
+                    null
+                } finally {
+                    activeCalls.remove(call)
                 }
-            } finally {
-                activeCalls.remove(measurementCall)
             }
         } finally {
             client.connectionPool.evictAll()

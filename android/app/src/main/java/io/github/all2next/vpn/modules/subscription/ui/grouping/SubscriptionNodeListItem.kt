@@ -85,24 +85,23 @@ private fun nodeTestResultDisplay(
         ?: stage
 
     return when (latestStage) {
-        ManualGroupTestStage.TCPING -> {
-            val latency = stored?.tcpingLatency?.takeIf { it != -1 }
-                ?: if (stored == null) node.tcpingLatency.takeIf { it != -1 } else null
-            latency?.let {
-                NodeTestResultDisplay("${if (it < 0) -1 else it} ms", isError = it < 0)
+        ManualGroupTestStage.TCPING, ManualGroupTestStage.PACKET_LOSS -> {
+            val ms = stored?.tcpingLatency ?: node.tcpingLatency
+            if (ms == -1 && stored?.packetLossPercent == null) return null
+            val tcp = when {
+                !node.supportsTcping() -> "不适用"
+                ms > 0 -> "$ms ms"
+                ms == -1 -> "未测"
+                else -> "超时"
             }
+            NodeTestResultDisplay("TCP $tcp\n入口丢包 ${PacketLoss.label(stored?.packetLossPercent)}")
         }
-
         ManualGroupTestStage.URL_TEST -> {
-            val latency = stored?.urlTestLatency?.takeIf { it != -1 }
-                ?: if (stored == null) node.urlTestLatency.takeIf { it != -1 } else null
-            latency?.let {
-                NodeTestResultDisplay("${if (it < 0) -1 else it} ms", isError = it < 0)
-            }
-        }
-
-        ManualGroupTestStage.PACKET_LOSS -> stored?.packetLossPercent?.let {
-            NodeTestResultDisplay(PacketLoss.label(it), isError = it > 15f || it == PacketLoss.FAILED)
+            val ms = stored?.urlTestLatency ?: node.urlTestLatency
+            if (ms == -1 && stored?.linkLossPercent == null) return null
+            val delay = if (ms > 0) "$ms ms" else "失败"
+            NodeTestResultDisplay("204 $delay\n链路丢包 ${PacketLoss.label(stored?.linkLossPercent)} · 抖动 ${stored?.jitterMs ?: "—"} ms",
+                isError = ms < -1)
         }
 
         ManualGroupTestStage.BANDWIDTH -> {
@@ -111,7 +110,7 @@ private fun nodeTestResultDisplay(
                 ?: node.downloadMbps.takeIf { it > 0f }
                 // 只有最近一次测试是带宽测速时，已保存的 0 才表示测速失败。
                 ?: storedSpeed?.takeIf {
-                    it <= 0f && stored?.lastTestStage == ManualGroupTestStage.BANDWIDTH.name
+                    it <= 0f && stored.lastTestStage == ManualGroupTestStage.BANDWIDTH.name
                 }
             speed?.let {
                 if (it <= 0f) {
@@ -122,7 +121,7 @@ private fun nodeTestResultDisplay(
                     } else {
                         String.format(Locale.US, "%.1f", it)
                     }
-                    NodeTestResultDisplay("$value Mbps", isError = false)
+                    NodeTestResultDisplay(if (stored?.bandwidthLowerBound == true) "≥$value Mbps" else "$value Mbps")
                 }
             }
         }
@@ -172,6 +171,20 @@ internal fun NodeListItem(
             stage = testStage,
             isTestRunning = isTestRunning
         )
+    }
+    val previousMetrics = remember(testResult, isTestRunning) {
+        if (isTestRunning || testResult == null) emptyList() else buildList {
+            val last = testResult.lastTestStage
+            if (last != ManualGroupTestStage.TCPING.name && last != ManualGroupTestStage.PACKET_LOSS.name &&
+                testResult.packetLossPercent != null) {
+                val tcp = testResult.tcpingLatency.takeIf { it > 0 }?.let { "TCP $it ms · " }.orEmpty()
+                add("${tcp}入口丢包 ${PacketLoss.label(testResult.packetLossPercent)}")
+            }
+            if (last != ManualGroupTestStage.URL_TEST.name && testResult.linkLossPercent != null) {
+                val delay = testResult.urlTestLatency.takeIf { it > 0 }?.let { "$it ms" } ?: "失败"
+                add("204 $delay · 链路丢包 ${PacketLoss.label(testResult.linkLossPercent)} · 抖动 ${testResult.jitterMs ?: "—"} ms")
+            }
+        }
     }
     val regionMarker = node.getRegionMarker().takeUnless { it == "🌐" }
     val serverAddress = if (node.server.contains(':') && !node.server.startsWith('[')) {
@@ -269,7 +282,7 @@ internal fun NodeListItem(
                                         expanded = testMenuExpanded,
                                         onDismissRequest = { testMenuExpanded = false }
                                     ) {
-                                        ManualGroupTestStage.values().forEach { stage ->
+                                        ManualGroupTestStage.entries.filterNot { it == ManualGroupTestStage.PACKET_LOSS }.forEach { stage ->
                                             DropdownMenuItem(
                                                 text = { Text(stage.displayName()) },
                                                 onClick = {
@@ -383,12 +396,15 @@ internal fun NodeListItem(
                                     } else {
                                         nodeListResultColor
                                     },
-                                    maxLines = 1,
+                                    maxLines = 3,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                     }
+                }
+                previousMetrics.forEach { summary ->
+                    Text(summary, style = MaterialTheme.typography.bodySmall, color = nodeListResultColor)
                 }
             }
         }
@@ -396,9 +412,9 @@ internal fun NodeListItem(
 }
 
 private fun ManualGroupTestStage.displayName(): String = when (this) {
-    ManualGroupTestStage.TCPING -> "TCPing"
-    ManualGroupTestStage.URL_TEST -> "URL Test"
-    ManualGroupTestStage.PACKET_LOSS -> "丢包率"
+    ManualGroupTestStage.TCPING -> "入口测试"
+    ManualGroupTestStage.URL_TEST -> "204 链路测试"
+    ManualGroupTestStage.PACKET_LOSS -> "入口测试"
     ManualGroupTestStage.BANDWIDTH -> "带宽测速"
     ManualGroupTestStage.IP_QUALITY -> "解锁测试"
 }

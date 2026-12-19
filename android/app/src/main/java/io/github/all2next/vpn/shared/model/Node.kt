@@ -29,6 +29,16 @@ data class Node(
     val source: NodeSource = NodeSource.SUBSCRIPTION,
     val nodeSpecJson: String? = null
 ) {
+    internal fun supportsTcping(): Boolean = runCatching {
+        when (val options = spec.protocol) {
+            is ProtocolOptions.Naive -> options.quic != true
+            is ProtocolOptions.Shadowsocks -> options.network != "udp" && options.pluginOptions?.contains("mode=quic") != true
+            else -> type in setOf(NodeType.VLESS, NodeType.VMESS, NodeType.TROJAN,
+                NodeType.ANYTLS, NodeType.SOCKS, NodeType.HTTP) &&
+                spec.transport?.network !in setOf(Network.KCP, Network.QUIC)
+        }
+    }.getOrDefault(false)
+
     companion object {
         const val UNKNOWN_COUNTRY = "ZZ"
     }

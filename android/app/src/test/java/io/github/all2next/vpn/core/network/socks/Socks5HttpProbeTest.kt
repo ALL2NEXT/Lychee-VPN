@@ -59,7 +59,7 @@ class Socks5HttpProbeTest {
     }
 
     @Test
-    fun `latency probe reuses one socks tunnel for two get requests`() {
+    fun `latency probe reuses one socks tunnel for warmup and five measurements`() {
         ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
             val failure = AtomicReference<Throwable?>()
             val worker = thread(name = "fake-socks5-warm-latency") {
@@ -67,15 +67,15 @@ class Socks5HttpProbeTest {
             }
             val endpoint = LocalSocksEndpoint.unauthenticated(server.localPort)
 
-            val result = Socks5HttpProbe.measureLatency(
+            val results = Socks5HttpProbe.measureSamples(
                 endpoint,
                 "http://warm.test/generate_204",
                 warmupTimeoutMs = 2_000,
-                measurementTimeoutMs = 500
+                measurementTimeoutMs = 500, count = 5
             )
 
-            assertEquals(204, result.statusCode)
-            assertTrue(result.delayMs > 0)
+            assertEquals(listOf(204, 204, 503, 204, 204), results.map { it?.statusCode })
+            assertTrue(results.all { (it?.delayMs ?: 0) > 0 })
             worker.join(2_000)
             failure.get()?.let { throw AssertionError("Fake warm SOCKS5 server failed", it) }
         }
@@ -141,13 +141,14 @@ class Socks5HttpProbeTest {
             output.write(byteArrayOf(5, 0, 0, 1, 127, 0, 0, 1, 0, 80))
             output.flush()
 
-            repeat(2) { index ->
+            repeat(6) { index ->
                 val request = readHttpHeaders(input)
                 assertTrue(request.startsWith("GET /generate_204 HTTP/1.1\r\n"))
                 if (index == 0 && warmupDelayMs > 0) Thread.sleep(warmupDelayMs)
-                val connection = if (index == 0) "keep-alive" else "close"
+                val connection = if (index < 5) "keep-alive" else "close"
+                val status = if (index == 3) "503 Unavailable" else "204 No Content"
                 output.write(
-                    "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: $connection\r\n\r\n"
+                    "HTTP/1.1 $status\r\nContent-Length: 0\r\nConnection: $connection\r\n\r\n"
                         .toByteArray()
                 )
                 output.flush()

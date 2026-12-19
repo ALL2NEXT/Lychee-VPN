@@ -20,7 +20,7 @@ internal object NodeTestResultOrdering {
                     .thenBy(Node::sortOrder)
             )
 
-            NodeTestResultSortMode.PACKET_LOSS -> nodes.sortedBy { node ->
+            NodeTestResultSortMode.LINK_LOSS, NodeTestResultSortMode.JITTER, NodeTestResultSortMode.PACKET_LOSS -> nodes.sortedBy { node ->
                 loss[node.id]?.takeIf { it >= 0f } ?: Float.POSITIVE_INFINITY
             }
 

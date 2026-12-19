@@ -2,6 +2,11 @@ package io.github.all2next.vpn.modules.home.ui
 
 import io.github.all2next.vpn.shared.model.AutoSelectionPlan
 import android.app.Application
+import io.github.all2next.vpn.shared.model.VpnState
+import io.github.all2next.vpn.modules.connection.api.ConnectionProblem
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import io.github.all2next.vpn.modules.home.data.IpLarkLookup
 import io.github.all2next.vpn.shared.model.IpAddressProbeSource
 import io.github.all2next.vpn.shared.model.IpAddressTestSettings
@@ -32,8 +37,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.first
-import io.github.all2next.vpn.shared.model.VpnState
 
 internal class HomeViewModel(
     private val connection: ConnectionActions,
@@ -61,8 +64,8 @@ internal class HomeViewModel(
     val subscriptionGroups = nodes.subscriptionGroups
     val userSubscriptionGroups = subscriptions.userSubscriptionGroups
     val homeTestNode = tests.homeTestNode
-    val homePacketLoss = combine(currentNode, tests.allNodeTestResults) { node, results ->
-        node?.let { results[it.id]?.packetLossPercent }
+    val homeMetrics = combine(currentNode, tests.allNodeTestResults) { node, results ->
+        node?.let { results[it.id] }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
     val isTesting = tests.isTesting
     val unlockTestState = tests.unlockTestState
@@ -163,21 +166,39 @@ internal class HomeViewModel(
         tests.startCurrentNodeDataTest(runnable)
     }
 
-    fun connectPreferred(plan: AutoSelectionPlan) {
+    fun connectPreferred(plan: AutoSelectionPlan = AutoSelectionPlan.QUALIFIED) {
         if (isNetworkTesting.value || isAutoSelecting.value) return
         // 从通知栏断开时连接版本可能不变，不能让迟到的优选结果重新拨号。
         val initialState = vpnState.value
-        val revision = connection.connectionRevision
+        var revision = connection.connectionRevision
         val group = selectedNodeGroupId.value ?: return
         tests.startHomeSpeedTest(
             plan = plan,
             onUnavailable = { _selectionMessage.value = it },
             onConnectBest = { winner ->
-                if (vpnState.value != initialState) return@startHomeSpeedTest
-                if (group == selectedNodeGroupId.value) {
-                    connection.connectTestWinner(winner, revision)
-                } else {
-                    _selectionMessage.value = "线路选择已更改，请重新连接"
+                if (vpnState.value != initialState || revision != connection.connectionRevision ||
+                    group != selectedNodeGroupId.value) throw CancellationException("线路选择已更改")
+                connection.connectTestWinner(winner, revision)
+                revision++
+                if (connection.connectionRevision != revision) throw CancellationException("连接已被替换")
+                try {
+                    val state = withTimeoutOrNull(45_000) {
+                        vpnState.first { it == VpnState.CONNECTED || it == VpnState.DISCONNECTED }
+                    }
+                    if (revision != connection.connectionRevision || group != selectedNodeGroupId.value) {
+                        throw CancellationException("连接已被替换")
+                    }
+                    val failure = connection.feedback.value?.takeIf { it.requestId == revision }
+                    if (failure?.problem in setOf(ConnectionProblem.CANCELLED, ConnectionProblem.PERMISSION_DENIED,
+                            ConnectionProblem.NO_NETWORK)) throw CancellationException("连接已中止")
+                    if (state == VpnState.DISCONNECTED && failure == null) {
+                        throw CancellationException("连接已从外部断开")
+                    }
+                    if (state == null) connection.cancelConnection()
+                    state == VpnState.CONNECTED && failure == null
+                } catch (cancelled: CancellationException) {
+                    if (revision == connection.connectionRevision) connection.cancelConnection()
+                    throw cancelled
                 }
             }
         )

@@ -39,29 +39,31 @@ internal class NodeDownloadBandwidthTester(private val context: Context) {
         durationMs: Long,
         hysteriaUpMbps: Int,
         hysteriaDownMbps: Int,
-        selectionMode: CoreSelectionMode
+        selectionMode: CoreSelectionMode,
+        minimum: Float? = null
     ): Float = withContext(Dispatchers.IO) {
-        val session = NodeTestProxyManager.createSession(
-            context,
-            node,
-            hysteriaUpMbps,
-            hysteriaDownMbps,
-            selectionMode
-        )
-        if (!session.start()) return@withContext 0f
-
-        val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", session.socksPort))
-        // 每条测速流使用独立连接池，确保 HTTP/2 也不会把四条流合并到同一条 TCP 连接。
-        val clients = List(DOWNLOAD_STREAM_COUNT) {
-            NetworkClient.withUserAgent(OkHttpClient.Builder())
-                .proxy(proxy)
-                .connectTimeout(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-                .readTimeout(READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-                .build()
-        }
+        var session: NodeTestProxyManager.Session? = null
+        val clients = mutableListOf<OkHttpClient>()
         try {
+            val port = io.github.all2next.vpn.modules.node.testing.latency.UrlTestManager.sharedPort(node.id) ?: run {
+                val created = NodeTestProxyManager.createSession(
+                    context, node, hysteriaUpMbps, hysteriaDownMbps, selectionMode
+                )
+                session = created
+                if (kotlinx.coroutines.withTimeoutOrNull(20_000) { created.start() } != true) return@withContext 0f
+                created.socksPort
+            }
+            val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", port))
+            // 每条测速流使用独立连接池，确保 HTTP/2 也不会把四条流合并到同一条 TCP 连接。
+            clients += List(if (minimum == null) DOWNLOAD_STREAM_COUNT else 1) {
+                NetworkClient.withUserAgent(OkHttpClient.Builder())
+                    .proxy(proxy)
+                    .connectTimeout(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                    .readTimeout(READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                    .build()
+            }
             val request = Request.Builder().url(downloadUrl).build()
-            val effectiveDurationMs = durationMs.coerceAtLeast(MIN_DURATION_MS)
+            val effectiveDurationMs = if (minimum == null) durationMs.coerceAtLeast(MIN_DURATION_MS) else MIN_DURATION_MS
             val startedAt = System.nanoTime()
             val measuredAt = startedAt + WARM_UP_DURATION_MS * NANOS_PER_MILLISECOND
             val deadline = measuredAt + effectiveDurationMs * NANOS_PER_MILLISECOND
@@ -69,7 +71,7 @@ internal class NodeDownloadBandwidthTester(private val context: Context) {
             val samples = coroutineScope {
                 clients.map { client ->
                     async(Dispatchers.IO) {
-                        downloadStream(client, request, measuredAt, deadline)
+                        downloadStream(client, request, measuredAt, deadline, minimum?.let { (it * BITS_PER_MEGABIT / 8).toLong() })
                     }
                 }.awaitAll()
             }
@@ -81,6 +83,7 @@ internal class NodeDownloadBandwidthTester(private val context: Context) {
             val speedMbps = (
                 totalBytes * 8.0 / elapsedNanos * NANOS_PER_SECOND / BITS_PER_MEGABIT
             ).toFloat()
+            if (minimum != null) return@withContext speedMbps.coerceAtMost(minimum)
             Log.d(
                 TAG,
                 "Download bandwidth finished: node=${node.id}, streams=$DOWNLOAD_STREAM_COUNT, " +
@@ -97,7 +100,7 @@ internal class NodeDownloadBandwidthTester(private val context: Context) {
                 client.connectionPool.evictAll()
                 client.dispatcher.executorService.shutdown()
             }
-            session.stop()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { session?.stop() }
         }
     }
 
@@ -105,7 +108,8 @@ internal class NodeDownloadBandwidthTester(private val context: Context) {
         client: OkHttpClient,
         request: Request,
         measuredAt: Long,
-        deadline: Long
+        deadline: Long,
+        targetBytes: Long?
     ): DownloadSample {
         var totalBytes = 0L
         // 文件提前下载完后继续请求；同一连接先预热传输，但预热流量不计入结果。
@@ -125,6 +129,9 @@ internal class NodeDownloadBandwidthTester(private val context: Context) {
                         val read = source.read(buffer)
                         if (read == -1) break
                         if (System.nanoTime() >= measuredAt) totalBytes += read
+                        if (targetBytes != null && totalBytes >= targetBytes) {
+                            return DownloadSample(targetBytes, true)
+                        }
                     }
                 }
             } catch (error: IOException) {

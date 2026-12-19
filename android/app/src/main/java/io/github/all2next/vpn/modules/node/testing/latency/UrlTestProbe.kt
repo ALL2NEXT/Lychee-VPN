@@ -4,24 +4,24 @@ import io.github.all2next.vpn.shared.model.snap
 import io.github.all2next.vpn.shared.model.TestLimits
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 import io.github.all2next.vpn.core.network.socks.Socks5HttpProbe
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
-internal data class UrlProbeResult(val delayMs: Int, val retryable: Boolean)
-
-/** 所有核心统一使用暖连接测速、相同截止时间和相同 HTTP 状态判定。 */
-internal fun probeEndpoint(
+internal suspend fun probeEndpoint(
     endpoint: LocalSocksEndpoint,
     url: String,
     warmupTimeoutMs: Long,
     measurementTimeoutMs: Long
 ): UrlProbeResult = try {
-    val result = Socks5HttpProbe.measureLatency(
-        endpoint,
-        url,
-        TestLimits.urlWarmup.snap(warmupTimeoutMs),
-        TestLimits.urlMeasurement.snap(measurementTimeoutMs)
-    )
-    if (result.statusCode in 200..399) UrlProbeResult(result.delayMs, false)
-    else UrlProbeResult(-2, result.statusCode == 503 || result.statusCode == 504)
+    val context = currentCoroutineContext()
+    val samples = Socks5HttpProbe.measureSamples(
+        endpoint, url, TestLimits.urlWarmup.snap(warmupTimeoutMs),
+        TestLimits.urlMeasurement.snap(measurementTimeoutMs), UrlTestSamplePolicy.COUNT
+    ) { context.ensureActive() }
+    context.ensureActive()
+    UrlTestSamplePolicy.summarize(samples.map { it?.takeIf { r -> r.statusCode == 204 }?.delayMs })
+} catch (cancelled: kotlinx.coroutines.CancellationException) {
+    throw cancelled
 } catch (_: Exception) {
     UrlProbeResult(-2, true)
 }
