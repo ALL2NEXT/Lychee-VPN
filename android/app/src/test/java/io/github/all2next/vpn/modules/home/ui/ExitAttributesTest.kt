@@ -1,10 +1,20 @@
 package io.github.all2next.vpn.modules.home.ui
 
+import io.github.all2next.vpn.modules.home.data.IpMetadata
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ExitAttributesTest {
+    @Test fun summaryUsesReportedOriginAndEnterpriseInDisplayOrder() {
+        val info = IpMetadata("HK", 123, "网络组织", mapOf(
+            "标签" to "原生 IP（us） · 家宽IP", "使用场景" to "住宅",
+            "IP评分" to "72/100", "企业" to "示例企业", "代理检测" to "是"
+        ))
+        assertEquals("原生IP (US) · 住宅 · 72/100 · 示例企业", exitSummary(info))
+        assertEquals("广播IP (HK) · 网络组织", exitSummary(info.copy(ipLarkFields = mapOf("标签" to "广播IP"))))
+    }
+
     @Test fun repeatedLabelsAndSceneYieldOneTypeAndOrigin() {
         val fields = mapOf("标签" to "IPv4 · 家宽IP · 原生 IP · 家宽IP", "使用场景" to "住宅",
             "代理检测" to "未发现代理", "IP评分" to "72/100")

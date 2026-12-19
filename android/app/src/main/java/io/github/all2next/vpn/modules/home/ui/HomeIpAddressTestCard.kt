@@ -126,21 +126,29 @@ private fun AddressRow(
                             maxLines = 1, softWrap = false)
                         Text(code ?: "--", style = MaterialTheme.typography.titleSmall,
                             maxLines = 1, softWrap = false)
-                        Text(
-                            remember(info) { addressSummary(info) },
-                            Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant,
+                        BasicText(
+                            text = remember(info, isExit) {
+                                if (isExit) exitSummary(info) else info?.organization?.trim().orEmpty().ifBlank { "组织未知" }
+                            },
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant
+                            ),
+                            autoSize = if (isExit) TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 12.sp) else null,
                             maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis
                         )
-                        if (index == 0) trailingAction()
                     }
-                    BasicText(
-                        text = result.address.orEmpty().trim(),
-                        modifier = Modifier.fillMaxWidth(),
-                        style = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
-                        autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 14.sp),
-                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis
-                    )
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        BasicText(
+                            text = result.address.orEmpty().trim(),
+                            modifier = Modifier.fillMaxWidth(),
+                            style = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
+                            autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 14.sp),
+                            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis
+                        )
+                        if (index == results.lastIndex) trailingAction()
+                    }
                 }
             }
         }
@@ -163,36 +171,42 @@ internal data class ExitAttributes(
 }
 
 private val exitType = Regex("""(?:家庭宽带|家庭住宅|住宅|家宽|数据中心|机房|商宽|商业宽带|移动网络|移动数据|蜂窝网络|企业专线|教育网|托管|IDC|ISP)(?:型)?(?:\s*IP)?""", RegexOption.IGNORE_CASE)
-private val exitOrigin = Regex("""(?:非原生|原生|广播|非广播)(?:\s*IP)?(?:\s*(?:\(\s*[A-Z]{2}\s*\)|（\s*[A-Z]{2}\s*）))?""", RegexOption.IGNORE_CASE)
+private val exitOrigin = Regex("""(非原生|原生|广播|非广播)(?:\s*IP)?(?:\s*[(（]\s*([A-Z]{2})\s*[)）])?""", RegexOption.IGNORE_CASE)
 private val exitScore = Regex("""(\d{1,3})(?:\s*/\s*100)?""")
 
-internal fun exitAttributes(fields: Map<String, String>): ExitAttributes {
-    fun value(key: String) = fields[key]?.trim()?.takeUnless {
+private fun Map<String, String>.exitValue(key: String) = get(key)?.trim()?.takeUnless {
         it.isBlank() || it in setOf("-", "--", "未知", "暂无", "未检测", "检测中", "N/A")
-    }
-    val labels = listOfNotNull(value("标签"), value("使用场景"))
+}
+
+internal fun exitAttributes(fields: Map<String, String>): ExitAttributes {
+    val labels = listOfNotNull(fields.exitValue("标签"), fields.exitValue("使用场景"))
         .flatMap { it.split('·', '，', ',', '|', '、', '\n') }.map(String::trim)
     val type = labels.firstNotNullOfOrNull { exitType.matchEntire(it)?.value }
     val origin = labels.filter(exitOrigin::matches).maxByOrNull { '(' in it || '（' in it }
-    val proxy = when (val raw = value("代理检测")) {
+    val proxy = when (val raw = fields.exitValue("代理检测")) {
         "已开启代理/VPN" -> "代理/VPN"
         "是" -> "是代理"
         "否" -> "非代理"
         else -> raw
     }
-    val score = value("IP评分")?.let { exitScore.matchEntire(it) }
+    val score = fields.exitValue("IP评分")?.let { exitScore.matchEntire(it) }
         ?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it <= 100 }
     return ExitAttributes(type, origin, proxy, score)
 }
 
-private fun addressSummary(info: IpMetadata?): String {
-    val attributes = exitAttributes(info?.ipLarkFields.orEmpty())
+internal fun exitSummary(info: IpMetadata?): String {
+    val fields = info?.ipLarkFields.orEmpty()
+    val attributes = exitAttributes(fields)
+    val origin = attributes.origin?.let { exitOrigin.matchEntire(it) }?.let { match ->
+        val code = match.groups[2]?.value?.uppercase() ?: CountryCodeResolver.normalizeRegionCode(info?.country)
+        match.groupValues[1] + "IP" + (code?.let { " ($it)" } ?: "")
+    }
+    val scene = fields.exitValue("使用场景")?.takeUnless(exitOrigin::matches) ?: attributes.type
     return listOfNotNull(
-        info?.organization?.trim()?.takeIf { it.isNotEmpty() },
+        origin,
+        scene,
         attributes.score?.let { "$it/100" },
-        info?.asn?.let { "AS$it" },
-        attributes.origin,
-        *attributes.tags.toTypedArray()
+        fields.exitValue("企业") ?: info?.organization
     ).joinToString(" · ").replace(Regex("""\s+"""), " ").ifEmpty { "组织未知" }
 }
 
