@@ -13,24 +13,12 @@ data class VpnInboundModePresentation(
 
 enum class VpnInboundMode(
     val presentation: VpnInboundModePresentation,
-    private val core: ProxyCore? = null,
-    val singBoxStack: String? = null
+    private val core: ProxyCore? = null
 ) {
     HEV(VpnInboundModePresentation("HEV", "Heiher", "C", "高性能")),
-    SING_BOX_GVISOR(
-        VpnInboundModePresentation("gVisor", "sing-box", "Go", "兼容性"),
-        ProxyCore.SING_BOX,
-        "gvisor"
-    ),
-    SING_BOX_SYSTEM(
-        VpnInboundModePresentation("System", "sing-box", "Go/C", "系统栈"),
-        ProxyCore.SING_BOX,
-        "system"
-    ),
-    SING_BOX_MIXED(
-        VpnInboundModePresentation("Mixed", "sing-box", "Go/C", "混合栈"),
-        ProxyCore.SING_BOX,
-        "mixed"
+    SING_TUN(
+        VpnInboundModePresentation("sing-tun", "sing-box", "Go", "原生集成"),
+        ProxyCore.SING_BOX
     ),
     XRAY_TUN(
         VpnInboundModePresentation("TUN", "Xray", "Go", "原生集成"),

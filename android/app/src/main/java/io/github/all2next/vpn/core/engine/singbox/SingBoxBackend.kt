@@ -51,8 +51,7 @@ internal class SingBoxBackend : CoreBackend {
                     ruleSetDirectory = RuleManager.ruleSetDirectory(context),
                     ruleSetUrls = RuleManager.ruleSetUrls(),
                     failoverProbeEndpoints = request.failoverProbeEndpoints,
-                    coreTun = request.coreTun(id),
-                    coreTunStack = request.inboundMode(id).singBoxStack
+                    coreTun = request.coreTun(id)
                 )
             } else {
                 generator.generateTestConfig(

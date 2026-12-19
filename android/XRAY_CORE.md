@@ -1,6 +1,6 @@
 # Android 双核心架构
 
-在「出入站 → 入站 → VPN 入站」分别设置 sing-box 和 Xray 的数据路径。连接会读取当前节点所用核心的设置。
+在「核心设置 → VPN 入站」分别设置 sing-box 和 Xray 的数据路径。连接会读取当前节点所用核心的设置。
 
 ```text
 HEV（默认）：Android TUN → HEV → 本地 SOCKS5 → sing-box 或 Xray 出站
@@ -9,7 +9,7 @@ HEV（默认）：Android TUN → HEV → 本地 SOCKS5 → sing-box 或 Xray �
 
 ## 独立 PIE 子进程
 
-sing-box 和 Xray 都编译为 Android PIE 可执行文件。Android 服务使用私有 Unix 套接字将 TUN 文件描述符传给所选的数据面进程。sing-box 提供 HEV 和 gVisor、system、mixed 三种 TUN 栈。Xray 提供 HEV 和自带的 TUN 栈。回环 SOCKS5 供应用内探测使用，局域网 SOCKS5 可独立开启。修改正在运行的核心时会重连 VPN。
+sing-box 和 Xray 都编译为 Android PIE 可执行文件。Android 服务使用私有 Unix 套接字将 TUN 文件描述符传给所选的数据面进程。sing-box 提供 HEV 和 sing-tun 原生入站。Xray 提供 HEV 和自带的 TUN 栈。回环 SOCKS5 供应用内探测使用，局域网 SOCKS5 可独立开启。修改正在运行的核心时会重连 VPN。
 
 VLESS、VMess 和 Cloudflare WARP MASQUE 默认使用 Xray，其他协议默认使用官方 sing-box。XHTTP 和 VLESS `encryption` 等 Xray 支持的扩展参数也会选择 Xray。AmneziaWG 参数、非 Cloudflare MASQUE profile，以及当前两个核心均不支持的 TLS 扩展会在连接前被拒绝。
 

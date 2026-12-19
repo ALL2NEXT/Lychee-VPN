@@ -82,8 +82,8 @@ URL 测速不再依赖正在运行的 VPN 或 Clash API，每个节点通过协�
 ## VPN 入站
 
 - **HEV（TUN2SOCKS）** 通过回环 SOCKS5 连接核心。会话先停止 HEV，再停止核心。
-- **核心 TUN** 将 TUN FD 交给当前核心。sing-box 支持 gVisor、system 和 mixed，Xray 使用自带的协议栈。会话停止核心后关闭 Android TUN。
-- 「出入站 → 入站 → VPN 入站」按核心保存选项。修改正在运行的核心时重连。旧的全局核心 TUN 设置分别继承为 sing-box gVisor 和 Xray 内置 TUN。节点测速使用回环 SOCKS5。
+- **核心 TUN** 将 TUN FD 交给当前核心。sing-box 省略已弃用的 `stack` 字段，使用 sing-tun 原生协议栈，Xray 使用自带的协议栈。会话停止核心后关闭 Android TUN。
+- 「核心设置 → VPN 入站」按核心保存选项。修改正在运行的核心时重连。旧的 sing-box 协议栈选项统一按 sing-tun 读取。节点测速使用回环 SOCKS5。
 
 ## 验证与构建
 

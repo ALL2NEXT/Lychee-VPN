@@ -1,3 +1,7 @@
+## 5.13.0 - sing-tun 原生入站
+
+- sing-box 的 VPN 入站可选 HEV 或 sing-tun。移除 System、Mixed 和 gVisor 选项，原先选择这三种模式的用户自动使用 sing-tun。HEV 默认设置和 Xray 入站保持不变。
+
 ## 5.12.0 - sing-box 测试版与 MASQUE 支持
 
 - 随包 sing-box 升级至 1.15.0-beta.3。新增通过 sing-box 的 masque-client 端点加载 Cloudflare WARP 节点，使用 HTTP/2 和客户端证书。VLESS 仍使用 Xray。

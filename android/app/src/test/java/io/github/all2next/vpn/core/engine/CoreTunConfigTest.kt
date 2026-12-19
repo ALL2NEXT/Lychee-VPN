@@ -49,43 +49,35 @@ class CoreTunConfigTest {
     )
 
     @Test
-    fun singBoxUsesTheSelectedStackAndExistingRouting() {
-        val stacks = listOf(
-            VpnInboundMode.SING_BOX_GVISOR to "gvisor",
-            VpnInboundMode.SING_BOX_SYSTEM to "system",
-            VpnInboundMode.SING_BOX_MIXED to "mixed"
+    fun singBoxUsesNativeSingTunAndExistingRouting() {
+        val runtime = settings.copy(vpnInboundSettings = VpnInboundSettings(singBox = VpnInboundMode.SING_TUN))
+        val request = CoreRequest(primary, 20800, runtime)
+        val tunnel = requireNotNull(request.coreTun(ProxyCore.SING_BOX))
+        val config = SingBoxConfigGenerator().generateConfig(
+            nodes = listOf(primary),
+            selectedNodeId = primary.id,
+            proxyMode = runtime.proxyMode,
+            ipFamilySettings = runtime.ipFamilySettings,
+            internalSocksEndpoint = request.endpoint,
+            smartRoutingSettings = runtime.smartRoutingSettings,
+            ruleSetDirectory = File("src/main/assets/rule-sets"),
+            coreTun = tunnel
         )
-        stacks.forEach { (mode, stack) ->
-            val runtime = settings.copy(vpnInboundSettings = VpnInboundSettings(singBox = mode))
-            val request = CoreRequest(primary, 20800, runtime)
-            val tunnel = requireNotNull(request.coreTun(ProxyCore.SING_BOX))
-            val config = SingBoxConfigGenerator().generateConfig(
-                nodes = listOf(primary),
-                selectedNodeId = primary.id,
-                proxyMode = runtime.proxyMode,
-                ipFamilySettings = runtime.ipFamilySettings,
-                internalSocksEndpoint = request.endpoint,
-                smartRoutingSettings = runtime.smartRoutingSettings,
-                ruleSetDirectory = File("src/main/assets/rule-sets"),
-                coreTun = tunnel,
-                coreTunStack = request.inboundMode(ProxyCore.SING_BOX).singBoxStack
-            )
-            val json = JsonParser.parseString(config).asJsonObject
-            val inbounds = json.getAsJsonArray("inbounds").map { it.asJsonObject }
-            val tun = inbounds.single { it.get("type").asString == "tun" }
-            assertEquals(stack, tun.get("stack").asString)
-            assertEquals(tunnel.addresses.map { it.cidr }, tun.values("address"))
-            assertEquals(tunnel.mtu, tun.get("mtu").asInt)
-            assertFalse(tun.get("auto_route").asBoolean)
-            assertTrue(inbounds.any { it.get("tag").asString == "internal-socks-in" })
-            val rules = json.getAsJsonObject("route").getAsJsonArray("rules").map { it.asJsonObject }
-            assertTrue(rules.any {
-                CORE_TUN_INBOUND_TAG in it.values("inbound") && "blocked.example" in it.values("domain_suffix")
-            })
-            val dnsRules = json.getAsJsonObject("dns").getAsJsonArray("rules").map { it.asJsonObject }
-            assertTrue(dnsRules.any { CORE_TUN_INBOUND_TAG in it.values("inbound") })
-            export("sing-box-$stack", config)
-        }
+        val json = JsonParser.parseString(config).asJsonObject
+        val inbounds = json.getAsJsonArray("inbounds").map { it.asJsonObject }
+        val tun = inbounds.single { it.get("type").asString == "tun" }
+        assertFalse(tun.has("stack"))
+        assertEquals(tunnel.addresses.map { it.cidr }, tun.values("address"))
+        assertEquals(tunnel.mtu, tun.get("mtu").asInt)
+        assertFalse(tun.get("auto_route").asBoolean)
+        assertTrue(inbounds.any { it.get("tag").asString == "internal-socks-in" })
+        val rules = json.getAsJsonObject("route").getAsJsonArray("rules").map { it.asJsonObject }
+        assertTrue(rules.any {
+            CORE_TUN_INBOUND_TAG in it.values("inbound") && "blocked.example" in it.values("domain_suffix")
+        })
+        val dnsRules = json.getAsJsonObject("dns").getAsJsonArray("rules").map { it.asJsonObject }
+        assertTrue(dnsRules.any { CORE_TUN_INBOUND_TAG in it.values("inbound") })
+        export("sing-tun", config)
     }
 
     @Test
@@ -123,7 +115,7 @@ class CoreTunConfigTest {
     @Test
     fun xrayKeepsSocksInboundWhenOnlySingBoxUsesTun() {
         val singBoxOnly = settings.copy(
-            vpnInboundSettings = VpnInboundSettings(singBox = VpnInboundMode.SING_BOX_MIXED)
+            vpnInboundSettings = VpnInboundSettings(singBox = VpnInboundMode.SING_TUN)
         )
         val requests = listOf(CoreRequest(primary, 20800), CoreRequest(primary, 20800, singBoxOnly))
         requests.forEach { request ->

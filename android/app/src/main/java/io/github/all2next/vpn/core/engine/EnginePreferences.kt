@@ -34,13 +34,19 @@ internal class EnginePreferences(
 
     fun decodeVpnInboundSettings(preferences: Preferences): VpnInboundSettings {
         val legacyCoreTun = preferences[LEGACY_VPN_INBOUND_MODE] == "CORE_TUN"
-        fun modeFor(core: ProxyCore, formerCoreTun: VpnInboundMode): VpnInboundMode {
-            val fallback = if (legacyCoreTun) formerCoreTun else VpnInboundMode.HEV
-            return enumValueOrDefault(preferences[vpnInboundKey(core)], fallback)
+        fun modeFor(core: ProxyCore, nativeMode: VpnInboundMode): VpnInboundMode {
+            val fallback = if (legacyCoreTun) nativeMode else VpnInboundMode.HEV
+            val stored = preferences[vpnInboundKey(core)]
+            if (core == ProxyCore.SING_BOX) {
+                when (stored) {
+                    "SING_BOX_SYSTEM", "SING_BOX_MIXED", "SING_BOX_GVISOR" -> return VpnInboundMode.SING_TUN
+                }
+            }
+            return enumValueOrDefault(stored, fallback)
                 .takeIf { it.supports(core) } ?: fallback
         }
         return VpnInboundSettings(
-            singBox = modeFor(ProxyCore.SING_BOX, VpnInboundMode.SING_BOX_GVISOR),
+            singBox = modeFor(ProxyCore.SING_BOX, VpnInboundMode.SING_TUN),
             xray = modeFor(ProxyCore.XRAY, VpnInboundMode.XRAY_TUN)
         )
     }

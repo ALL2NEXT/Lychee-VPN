@@ -62,8 +62,7 @@ class SingBoxConfigGenerator {
         ruleSetUrls: Map<String, String> = emptyMap(),
         failoverProbeEndpoints: Map<String, LocalSocksEndpoint> = emptyMap(),
         ipFamilySettings: IpFamilyRoutingSettings = ipv6Mode.toIpFamilyRoutingSettings(),
-        coreTun: TunnelSpec? = null,
-        coreTunStack: String? = null
+        coreTun: TunnelSpec? = null
     ): String {
         // 如果没有节点，生成一个空配置防止崩溃
         if (nodes.isEmpty()) {
@@ -105,7 +104,7 @@ class SingBoxConfigGenerator {
                 )
             )
             add("inbounds", createInbounds(
-                internalSocksEndpoint, lanInbound, nodes, failoverProbeEndpoints, coreTun, coreTunStack
+                internalSocksEndpoint, lanInbound, nodes, failoverProbeEndpoints, coreTun
             ))
             add(
                 "outbounds",
@@ -636,8 +635,7 @@ class SingBoxConfigGenerator {
         lanInbound: LanInboundSettings,
         nodes: List<Node> = emptyList(),
         failoverProbeEndpoints: Map<String, LocalSocksEndpoint> = emptyMap(),
-        coreTun: TunnelSpec? = null,
-        coreTunStack: String? = null
+        coreTun: TunnelSpec? = null
     ): JsonArray {
         return JsonArray().apply {
             // 这个环回入口供应用内探测使用，HEV 模式也通过它转发流量。
@@ -663,7 +661,7 @@ class SingBoxConfigGenerator {
                     addProperty("type", "tun")
                     addProperty("tag", CORE_TUN_INBOUND_TAG)
                     addProperty("mtu", tunnel.mtu)
-                    addProperty("stack", requireNotNull(coreTunStack))
+                    // 省略已弃用的 stack 字段，使用 sing-tun 原生协议栈。
                     addProperty("auto_route", false)
                     add("address", JsonArray().apply { tunnel.addresses.forEach { add(it.cidr) } })
                 })
