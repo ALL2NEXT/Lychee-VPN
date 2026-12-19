@@ -197,3 +197,9 @@ func (s *interfaceMonitorStub) MyInterface() string {
 func (s *interfaceMonitorStub) MyInterfaces() []string {
 	return nil
 }
+
+func (*platformInterfaceStub) UnderAppStore() bool           { return false }
+func (*platformInterfaceStub) UsePlatformAutoRedirect() bool { return false }
+func (*platformInterfaceStub) CreateAutoRedirect(adapter.AutoRedirectOptions) (adapter.AutoRedirectSession, error) {
+	return nil, os.ErrInvalid
+}

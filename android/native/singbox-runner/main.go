@@ -31,7 +31,18 @@ func loadConfig(ctx context.Context, path string) (option.Options, error) {
 	if err != nil {
 		return option.Options{}, err
 	}
-	return singjson.UnmarshalExtendedContext[option.Options](ctx, content)
+	options, err := singjson.UnmarshalExtendedContext[option.Options](ctx, content)
+	if err != nil {
+		return option.Options{}, err
+	}
+	for _, endpoint := range options.Endpoints {
+		if client, ok := endpoint.Options.(*option.MASQUEClientEndpointOptions); ok && client.Headers.Build().Get("Cf-Connect-Proto") == "cf-connect-ip" {
+			if err := configureWarpCertificate(client.TLS); err != nil {
+				return option.Options{}, err
+			}
+		}
+	}
+	return options, nil
 }
 
 func runnerContext(ctx context.Context, directory string, checkOnly ...bool) context.Context {

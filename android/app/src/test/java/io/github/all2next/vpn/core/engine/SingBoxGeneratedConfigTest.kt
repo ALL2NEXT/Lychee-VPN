@@ -195,6 +195,10 @@ class SingBoxGeneratedConfigTest {
         assertEquals("dns-direct", rule.get("server").asString)
         assertEquals("public.example.com", rule.getAsJsonArray("domain")[0].asString)
         assertFalse(rule.has("query_type"))
+        assertTrue(json.getAsJsonObject("dns").getAsJsonArray("rules").none { it.asJsonObject.has("strategy") })
+        val resolver = json.getAsJsonObject("route").getAsJsonObject("default_domain_resolver")
+        assertEquals("dns-direct", resolver["server"].asString)
+        assertTrue(resolver.has("strategy"))
         assertFalse(outbound(sample).getAsJsonObject("tls").getAsJsonObject("ech").has("config"))
         export("ech-dns", sample)
     }

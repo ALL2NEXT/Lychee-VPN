@@ -120,7 +120,7 @@ val singBoxBuildTags = listOf(
     "ts_omit_webclient", "ts_omit_doctor", "ts_omit_capture", "ts_omit_kube",
     "ts_omit_aws", "ts_omit_synology", "ts_omit_bird"
 ).joinToString(",")
-val singBoxCoreVersion = "1.14.8"
+val singBoxCoreVersion = "1.15.0-beta.3"
 val xraySourceDir = rootProject.file("../core/xray-core")
 val xrayRunnerDir = rootProject.file("native/xray-runner")
 val generatedXrayJniDir = layout.buildDirectory.dir("generated/xray/jniLibs")
@@ -184,6 +184,7 @@ val buildSingBoxCore = tasks.register<NativeBinaryBuildTask>("buildSingBoxCore")
     outputDirectory.set(generatedSingBoxJniDir)
 
     inputs.files(fileTree(singBoxSourceDir) {
+        exclude("clients/**") // Upstream app submodules are not used by the Go runner.
         exclude(".git/**")
         exclude("build/**")
         exclude("bin/**")

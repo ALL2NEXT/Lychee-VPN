@@ -28,7 +28,7 @@ import java.util.concurrent.TimeUnit
 internal class SingBoxBackend : CoreBackend {
     override val id = ProxyCore.SING_BOX
     override val capabilities = CoreCapabilities(
-        NodeType.entries.filterNot { it == NodeType.UNKNOWN || it == NodeType.MASQUE }.toSet()
+        NodeType.entries.filterNot { it == NodeType.UNKNOWN }.toSet()
     )
 
     override suspend fun prepare(context: Context, request: CoreRequest): PreparedCore = withContext(Dispatchers.IO) {

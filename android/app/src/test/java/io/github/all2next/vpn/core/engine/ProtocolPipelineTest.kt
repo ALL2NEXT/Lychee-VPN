@@ -1,6 +1,7 @@
 package io.github.all2next.vpn.core.engine
 
 import com.google.gson.JsonParser
+import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 import io.github.all2next.vpn.core.engine.singbox.SingBoxConfigGenerator
 import io.github.all2next.vpn.core.engine.xray.XrayConfigGenerator
 import io.github.all2next.vpn.modules.subscription.importer.*
@@ -137,6 +138,23 @@ class ProtocolPipelineTest {
         val xr = File("build/native-config-fixtures").apply { mkdirs() }
         File(xr, "warp-generated.json").writeText(xray)
         val dir = File("build/singbox-config-fixtures").apply { mkdirs() }
+        assertEquals(ProxyCore.SING_BOX, CoreBackends.registry.resolve(warp).id)
+        val generator = SingBoxConfigGenerator()
+        val config = generator.generateTestConfig(warp, 20800)
+        val endpoint = JsonParser.parseString(config).asJsonObject.getAsJsonArray("endpoints").single().asJsonObject
+        assertEquals("masque-client", endpoint["type"].asString)
+        assertEquals("192.0.2.1/32", endpoint.getAsJsonArray("address").single().asString)
+        assertEquals(2, endpoint["version"].asInt)
+        assertFalse(endpoint["capsule_include_context_id"].asBoolean)
+        assertEquals("cf-connect-ip", endpoint.getAsJsonObject("headers")["Cf-Connect-Proto"].asString)
+        val pin = java.security.MessageDigest.getInstance("SHA-256").digest(keys.public.encoded)
+        assertEquals(encode(pin), endpoint.getAsJsonObject("tls").getAsJsonArray("certificate_public_key_sha256").single().asString)
+        File(dir, "warp-generated.json").writeText(config)
+        val local = LocalSocksEndpoint.unauthenticated(20800)
+        File(dir, "warp-vpn.json").writeText(generator.generateConfig(
+            listOf(warp), warp.id, ProxyMode.GLOBAL, internalSocksEndpoint = local
+        ))
+        File(dir, "warp-batch.json").writeText(generator.generateUrlTestBatchConfig(listOf(warp), listOf(local)))
         val extra = mapOf(
             "nondefault-time" to "anytls://test@edge.example:443?idle_session_timeout=75&idle_session_check_interval=45s&min_idle_session=1",
             "hopping" to "hy2://test@[2001:db8::1]:443,5000-6000?hopInterval=30s&up=30Mbps&down=80Mbps",

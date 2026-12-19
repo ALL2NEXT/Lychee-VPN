@@ -123,6 +123,7 @@ class SingBoxConfigGenerator {
                     nodeIPs,
                     smartRoutingSettings,
                     dnsSettings.dnsRoutingEnabled,
+                    resolveDnsStrategy(dnsSettings.directDomainStrategy, ipFamilySettings),
                     smartInboundTags,
                     routingInboundTags,
                     nodes,
@@ -496,10 +497,6 @@ class SingBoxConfigGenerator {
             rules.add(JsonObject().apply {
                 add("domain", JsonArray().apply { nodeDomains.forEach { add(it) } })
                 addProperty("server", "dns-direct")
-                addProperty("strategy", resolveDnsStrategy(
-                    dnsSettings.directDomainStrategy,
-                    ipFamilySettings
-                ))
             })
         }
 
@@ -535,20 +532,12 @@ class SingBoxConfigGenerator {
                     add("inbound", JsonArray().apply { smartInboundTags.forEach(::add) })
                     add("domain", JsonArray().apply { customDirectDomains.forEach(::add) })
                     addProperty("server", "dns-direct")
-                    addProperty("strategy", resolveDnsStrategy(
-                        dnsSettings.directDomainStrategy,
-                        ipFamilySettings
-                    ))
                 })
             }
             rules.add(JsonObject().apply {
                 add("inbound", JsonArray().apply { smartInboundTags.forEach(::add) })
                 add("rule_set", JsonArray().apply { add("geosite-cn") })
                 addProperty("server", "dns-direct")
-                addProperty("strategy", resolveDnsStrategy(
-                    dnsSettings.directDomainStrategy,
-                    ipFamilySettings
-                ))
             })
         }
 
@@ -716,6 +705,7 @@ class SingBoxConfigGenerator {
         nodeIPs: List<String>,
         smartRoutingSettings: SmartRoutingSettings,
         dnsRoutingEnabled: Boolean,
+        directStrategy: String,
         smartInboundTags: List<String>,
         routingInboundTags: List<String>,
         nodes: List<Node>,
@@ -922,7 +912,10 @@ class SingBoxConfigGenerator {
             
             // Android assigns the routes and excludes the shared app and core UID.
             addProperty("final", "proxy")
-            addProperty("default_domain_resolver", "dns-direct")
+            add("default_domain_resolver", JsonObject().apply {
+                addProperty("server", "dns-direct")
+                addProperty("strategy", directStrategy)
+            })
         }
     }
 

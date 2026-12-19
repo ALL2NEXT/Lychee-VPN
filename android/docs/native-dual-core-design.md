@@ -1,6 +1,8 @@
 # Android 多内核中间层
 
-实现日期：2026-09-05 至 2026-09-06；Xray 接入于 2026-10-14。每次 VPN 连接运行一个内核，由节点协议固定决定。VLESS 使用 Xray，其他协议使用 sing-box。若对应内核不支持节点参数或协议（如 MASQUE），连接会失败，不会改用另一内核。
+实现日期：2026-09-05 至 2026-09-06；Xray 接入于 2026-10-14。每次 VPN 连接运行一个内核，由节点协议固定决定。VLESS 使用 Xray，其他协议使用 sing-box。若对应内核不支持节点参数或协议，连接会失败，不会改用另一内核。
+
+Cloudflare WARP 节点使用 sing-box 的 `masque-client` 端点和 HTTP/2 CONNECT。运行器从节点的 PKCS#8 私钥生成短期客户端证书，并使用服务端公钥的 SHA-256 摘要校验对端。
 
 ## 架构与选择理由
 
@@ -35,9 +37,9 @@ HEV（默认）：Android TUN → HEV tun2socks → 核心 loopback SOCKS5 → �
 
 ## 固定版本与双核心原生接入
 
-- sing-box：`b5576563db0e9cd475f2140d40c269e99dab0085`，`v1.14.8`。
+- sing-box：`360da27441c6ce16619b2aeb743be3e26b521e55`，`v1.15.0-beta.3`。
 - Xray：`676eaf66f8f05d4d558ee7a74b4736623d3feeb9`，官方发布 `v26.11.9`。
-- sing-box runner 依赖 `github.com/sagernet/sing` `v0.9.7-0.20261206004712-46da6330808e` 与 `github.com/sagernet/sing-tun` `v0.9.7-0.20261206003813-5ecc80f39d21`；Xray runner 继续依赖 `github.com/sagernet/sing` `v0.5.1`，使用 Go 1.27.3 工具链，维持独立 Go 构建。
+- sing-box runner 依赖 `github.com/sagernet/sing` `v0.9.7-0.20261219001901-c2d2d0790875` 与 `github.com/sagernet/sing-tun` `v0.9.7-0.20261217104837-1f4fbb5fdec8`；Xray runner 继续依赖 `github.com/sagernet/sing` `v0.5.1`，使用 Go 1.27.3 工具链，维持独立 Go 构建。
 
 `libsingbox.so` 和 `libxray.so` 都是打包到 `nativeLibraryDir` 的 Android PIE 可执行文件，通过
 `ProcessBuilder` 在独立进程中运行。回环 SOCKS5 入口供应用内探测使用，也承接 HEV 模式的流量。
@@ -85,7 +87,7 @@ URL 测速不再依赖正在运行的 VPN 或 Clash API，每个节点通过协�
 
 ## 验证与构建
 
-Android 构建需要 JDK 17、Go 1.26、Android SDK 35 和 NDK `28.0.13004108`。sing-box 官方构建器检查 JDK 主版本，JDK 21 不能代替此处的 JDK 17。构建前初始化固定子模块。
+Android 构建需要 JDK 17、Go（允许按各运行器的 go.mod 自动选择工具链，sing-box 至少需要 1.26.11）、Android SDK 35 和 NDK `28.0.13004108`。sing-box 官方构建器检查 JDK 主版本，JDK 21 不能代替此处的 JDK 17。构建前初始化固定子模块。
 
 进程管理经 [NativeProcess](../app/src/main/java/io/github/all2next/vpn/core/platform/process/NativeProcess.kt) 兼容 Android 7；`Process.isAlive`、超时 `waitFor` 和 `destroyForcibly` 从 API 26 才提供，不能无条件调用。参见 [Android Process API](https://developer.android.com/reference/java/lang/Process)。
 

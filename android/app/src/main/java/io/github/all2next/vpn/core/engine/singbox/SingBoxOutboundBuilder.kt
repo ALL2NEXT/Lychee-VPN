@@ -1,5 +1,6 @@
 package io.github.all2next.vpn.core.engine.singbox
 
+import okio.ByteString.Companion.decodeBase64
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
@@ -65,10 +66,9 @@ internal class SingBoxOutboundBuilder {
 
     internal fun completeConfig(config: JsonObject, nodes: List<Node>): JsonObject {
         val outbounds = config.getAsJsonArray("outbounds") ?: return config
-        // WireGuard became an endpoint in sing-box 1.13; selectors and route
-        // rules still address it using the same node tag.
+        // Both endpoint types retain their original tags for selectors and routes.
         val endpoints = JsonArray()
-        outbounds.filter { it.asJsonObject.get("type")?.asString == "wireguard" }
+        outbounds.filter { it.asJsonObject.get("type")?.asString in setOf("wireguard", "masque-client") }
             .forEach { endpoints.add(it) }
         if (endpoints.size() > 0) {
             endpoints.forEach { outbounds.remove(it) }
@@ -219,7 +219,28 @@ internal class SingBoxOutboundBuilder {
                 p.path?.let { addProperty("path", it) }
                 p.host?.let { add("headers", JsonObject().apply { addProperty("Host", it) }) }
             }
-            is Masque -> error("MASQUE 需要 Xray")
+            is Masque -> {
+                addProperty("type", "masque-client")
+                addProperty("on_demand", true)
+                add("address", array(p.addresses.map {
+                    when {
+                        '/' in it -> it
+                        ':' in it -> "$it/128"
+                        else -> "$it/32"
+                    }
+                }))
+                // WARP uses plain HTTP/2 CONNECT and capsules without a context ID.
+                addProperty("version", 2)
+                addProperty("http2_connect_mode", "plain")
+                addProperty("capsule_include_context_id", false)
+                addProperty("path", p.path ?: "/")
+                add("headers", JsonObject().apply {
+                    val host = p.host ?: "cloudflareaccess.com"
+                    addProperty("Host", if (':' in host) host else "$host:443")
+                    addProperty("Cf-Connect-Proto", "cf-connect-ip")
+                    addProperty("Pq-Enabled", "false")
+                })
+            }
         }
         spec.extensions.singBoxMux?.let { mux ->
             add("multiplex", JsonObject().apply {
@@ -254,6 +275,15 @@ internal class SingBoxOutboundBuilder {
                 addProperty("enabled", true)
                 addProperty("fingerprint", s.fingerprint ?: "chrome")
             })
+        }
+        val warp = spec.protocol as? Masque
+        if (warp != null) {
+            val key = requireNotNull(warp.privateKey.decodeBase64()) { "Invalid WARP private key" }
+            val peer = requireNotNull(warp.publicKey.decodeBase64()) { "Invalid WARP public key" }
+            addProperty("server_name", s.sni ?: "www.cloudflare.com")
+            add("alpn", array(listOf("h2")))
+            addProperty("client_key", "-----BEGIN PRIVATE KEY-----\n${key.base64()}\n-----END PRIVATE KEY-----")
+            add("certificate_public_key_sha256", array(listOf(peer.sha256().base64())))
         }
         s.ca?.let { addProperty("certificate", it) }
         if (s.publicKeyPins.isNotEmpty()) add("certificate_public_key_sha256", array(s.publicKeyPins))

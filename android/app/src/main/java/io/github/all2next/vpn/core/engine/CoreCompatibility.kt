@@ -48,7 +48,12 @@ internal object CoreCompatibility {
                 if ((s.reality != null || s.fingerprint != null) && "with_utls" !in features) reject("with_utls")
                 if (spec.extensions.xrayMux != null) reject("xrayMux")
                 if (spec.extensions.singBoxMux != null && p !is Vless && p !is Vmess && p !is Trojan && p !is Shadowsocks) reject("singBoxMux")
-                if (p is Masque) reject("masque", "UNSUPPORTED_PROTOCOL")
+                if (p is Masque) {
+                    if (p.profile != null && !p.profile.equals("cloudflare", true)) reject("profile")
+                    if ("with_gvisor" !in features) reject("with_gvisor")
+                    if (s.alpn.isNotEmpty() && "h2" !in s.alpn) reject("masque.alpn")
+                    if (s.publicKeyPins.isNotEmpty() || s.insecure == true || s.ca != null) reject("masque.tls")
+                }
                 if (t?.network in listOf(Network.XHTTP, Network.KCP)) reject("network", "UNSUPPORTED_TRANSPORT")
                 if (t?.authority != null || t?.mode == "multi") reject("grpc")
                 if (p is Vless && p.encryption != null && !p.encryption.equals("none", true)) reject("encryption")

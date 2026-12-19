@@ -1,3 +1,8 @@
+## 5.12.0 - sing-box 测试版与 MASQUE 支持
+
+- 随包 sing-box 升级至 1.15.0-beta.3。新增通过 sing-box 的 masque-client 端点加载 Cloudflare WARP 节点，使用 HTTP/2 和客户端证书。VLESS 仍使用 Xray。
+- 将直连 DNS 策略迁移到默认域名解析器，避免新版内核因旧版 DNS 规则字段拒绝启动。
+
 ## 5.11.2 - 固定协议对应的核心
 
 - 移除按协议选择核心的设置和自动回退逻辑。连接、测速和节点标签统一使用固定映射，VLESS 使用 Xray，其余协议使用 sing-box。当前 sing-box 不支持 MASQUE。
