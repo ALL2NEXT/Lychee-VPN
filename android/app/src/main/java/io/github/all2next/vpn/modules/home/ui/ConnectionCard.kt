@@ -3,10 +3,8 @@ package io.github.all2next.vpn.modules.home.ui
 import io.github.all2next.vpn.shared.model.AutoSelectionPlan
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
 import io.github.all2next.vpn.shared.ui.DialogAction
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -16,7 +14,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -69,13 +66,6 @@ internal fun HomeSelectionCard(
     val connected = vpnState == VpnState.CONNECTED
     val connecting = vpnState == VpnState.PREPARING || vpnState == VpnState.CONNECTING
     val idle = (connected || vpnState == VpnState.DISCONNECTED) && !autoSelecting
-    val status = when {
-        connecting -> if (vpnState == VpnState.PREPARING) "准备连接" else "连接中"
-        vpnState == VpnState.DISCONNECTING -> "断开中"
-        autoSelecting -> if (connected) "已连接 · 优选中" else "正在优选"
-        connected -> "已连接"
-        else -> "未连接"
-    }
     val sharedAction = when {
         vpnState == VpnState.DISCONNECTING -> "断开中" to onDisconnect
         connected -> "断开连接" to onDisconnect
@@ -118,16 +108,6 @@ internal fun HomeSelectionCard(
     }
     val cards: @Composable (Modifier) -> Unit = { card ->
         SelectionTile(card, Icons.Outlined.Layers, "分组", name, groupType ?: "选择分组后优选", onGroupSwitchClick, true) {
-            Row(Modifier.heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (connecting || autoSelecting || vpnState == VpnState.DISCONNECTING) {
-                    CircularProgressIndicator(Modifier.size(12.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
-                } else {
-                    Box(Modifier.size(7.dp).background(
-                        if (connected) Color(0xFF7BE4B0) else LocalContentColor.current.copy(alpha = 0.6f), CircleShape
-                    ))
-                }
-                Text(status, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelMedium)
-            }
             actionButton(true)
         }
         SelectionTile(

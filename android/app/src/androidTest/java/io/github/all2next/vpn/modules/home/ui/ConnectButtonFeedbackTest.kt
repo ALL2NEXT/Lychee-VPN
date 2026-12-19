@@ -139,10 +139,10 @@ class ConnectButtonFeedbackTest {
 
         val samples = List(11) {
             compose.onNodeWithText("直接连接").performTouchInput { click() }
-            compose.onNodeWithText("准备连接").assertIsDisplayed()
+            compose.onAllNodesWithText("准备连接").assertCountEquals(0)
             val cancel = compose.onAllNodesWithText("取消连接")
             cancel.assertCountEquals(2)
-            repeat(2) { cancel[it].assertIsEnabled() }
+            repeat(2) { cancel[it].assertIsDisplayed().assertIsEnabled() }
             compose.waitUntil(timeoutMillis = 2_000) { drawn.get() > 0 }
             val elapsedMs = (drawn.get() - clicked.get()) / 1_000_000.0
             compose.runOnIdle {
