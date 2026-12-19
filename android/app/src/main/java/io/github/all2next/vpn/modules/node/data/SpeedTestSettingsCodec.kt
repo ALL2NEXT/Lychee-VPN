@@ -6,7 +6,6 @@ import androidx.datastore.preferences.core.Preferences
 import org.json.JSONArray
 import org.json.JSONObject
 import io.github.all2next.vpn.shared.model.BandwidthTestTargets
-import io.github.all2next.vpn.shared.model.SpeedTestSelectionMode
 import io.github.all2next.vpn.shared.model.SpeedTestSettings
 import io.github.all2next.vpn.shared.model.UrlTestTargets
 import io.github.all2next.vpn.shared.model.UnlockTestCatalog
@@ -23,15 +22,11 @@ internal object SpeedTestSettingsCodec {
         return runCatching {
             val item = JSONObject(stored)
             SpeedTestSettings(
-                tcpingEnabled = item.optBoolean("tcpingEnabled", defaults.tcpingEnabled),
-                urlTestEnabled = item.optBoolean("urlTestEnabled", defaults.urlTestEnabled),
-                packetLossEnabled = item.optBoolean("packetLossEnabled", defaults.packetLossEnabled),
                 packetLossCount = item.optInt("packetLossCount", defaults.packetLossCount),
                 packetLossIntervalMs = item.optInt("packetLossIntervalMs", defaults.packetLossIntervalMs),
                 packetLossTimeoutMs = item.optInt("packetLossTimeoutMs", defaults.packetLossTimeoutMs),
                 packetLossPayloadBytes = item.optInt("packetLossPayloadBytes", defaults.packetLossPayloadBytes),
                 packetLossConcurrency = item.optInt("packetLossConcurrency", defaults.packetLossConcurrency),
-                bandwidthEnabled = item.optBoolean("bandwidthEnabled", defaults.bandwidthEnabled),
                 unlockTestIds = item.optJSONArray("unlockTestIds")?.let { ids ->
                     buildSet {
                         repeat(ids.length()) { index ->
@@ -48,42 +43,6 @@ internal object SpeedTestSettingsCodec {
                 unlockTestRequestConcurrency = item.optInt(
                     "unlockTestRequestConcurrency",
                     defaults.unlockTestRequestConcurrency
-                ),
-                tcpingSelectionMode = readSelectionMode(
-                    item,
-                    "tcpingSelectionMode",
-                    defaults.tcpingSelectionMode
-                ),
-                tcpingSelectionValue = item.optInt(
-                    "tcpingSelectionValue",
-                    defaults.tcpingSelectionValue
-                ),
-                urlTestSelectionMode = readSelectionMode(
-                    item,
-                    "urlTestSelectionMode",
-                    defaults.urlTestSelectionMode
-                ),
-                urlTestSelectionValue = item.optInt(
-                    "urlTestSelectionValue",
-                    defaults.urlTestSelectionValue
-                ),
-                packetLossSelectionMode = readSelectionMode(
-                    item,
-                    "packetLossSelectionMode",
-                    defaults.packetLossSelectionMode
-                ),
-                packetLossSelectionValue = item.optInt(
-                    "packetLossSelectionValue",
-                    defaults.packetLossSelectionValue
-                ),
-                bandwidthSelectionMode = readSelectionMode(
-                    item,
-                    "bandwidthSelectionMode",
-                    defaults.bandwidthSelectionMode
-                ),
-                bandwidthSelectionValue = item.optInt(
-                    "bandwidthSelectionValue",
-                    defaults.bandwidthSelectionValue
                 ),
                 tcpingTimeoutMs = item.optLong("tcpingTimeoutMs", defaults.tcpingTimeoutMs),
                 urlTestWarmupTimeoutMs = item.optLong(
@@ -126,26 +85,14 @@ internal object SpeedTestSettingsCodec {
     internal fun encodeSpeedTestSettings(settings: SpeedTestSettings): String {
         val normalized = settings.normalized()
         return JSONObject().apply {
-            put("tcpingEnabled", normalized.tcpingEnabled)
-            put("urlTestEnabled", normalized.urlTestEnabled)
-            put("packetLossEnabled", normalized.packetLossEnabled)
             put("packetLossCount", normalized.packetLossCount)
             put("packetLossIntervalMs", normalized.packetLossIntervalMs)
             put("packetLossTimeoutMs", normalized.packetLossTimeoutMs)
             put("packetLossPayloadBytes", normalized.packetLossPayloadBytes)
             put("packetLossConcurrency", normalized.packetLossConcurrency)
-            put("bandwidthEnabled", normalized.bandwidthEnabled)
             put("unlockTestIds", JSONArray(normalized.unlockTestIds.sorted()))
             put("unlockTestConcurrency", normalized.unlockTestConcurrency)
             put("unlockTestRequestConcurrency", normalized.unlockTestRequestConcurrency)
-            put("tcpingSelectionMode", normalized.tcpingSelectionMode.name)
-            put("tcpingSelectionValue", normalized.tcpingSelectionValue)
-            put("urlTestSelectionMode", normalized.urlTestSelectionMode.name)
-            put("urlTestSelectionValue", normalized.urlTestSelectionValue)
-            put("packetLossSelectionMode", normalized.packetLossSelectionMode.name)
-            put("packetLossSelectionValue", normalized.packetLossSelectionValue)
-            put("bandwidthSelectionMode", normalized.bandwidthSelectionMode.name)
-            put("bandwidthSelectionValue", normalized.bandwidthSelectionValue)
             put("tcpingTimeoutMs", normalized.tcpingTimeoutMs)
             put("urlTestWarmupTimeoutMs", normalized.urlTestWarmupTimeoutMs)
             put("urlTestMeasurementTimeoutMs", normalized.urlTestMeasurementTimeoutMs)
@@ -157,22 +104,6 @@ internal object SpeedTestSettingsCodec {
             put("urlTestConcurrency", normalized.urlTestConcurrency)
             put("bandwidthTestConcurrency", normalized.bandwidthTestConcurrency)
         }.toString()
-    }
-
-    private fun readSelectionMode(
-        item: JSONObject,
-        key: String,
-        default: SpeedTestSelectionMode
-    ): SpeedTestSelectionMode = runCatching {
-        SpeedTestSelectionMode.valueOf(item.optString(key))
-    }.getOrDefault(default)
-
-    private fun normalizeSelectionValue(
-        mode: SpeedTestSelectionMode,
-        value: Int
-    ): Int = when (mode) {
-        SpeedTestSelectionMode.PERCENT -> value.coerceIn(1, 100)
-        SpeedTestSelectionMode.COUNT -> value.coerceAtLeast(1)
     }
 
     private fun canonicalUnlockTestId(id: String): String = when (id) {
@@ -188,22 +119,6 @@ internal object SpeedTestSettingsCodec {
         packetLossConcurrency = packetLossConcurrency.coerceIn(TestLimits.packetLossConcurrency),
         unlockTestIds = unlockTestIds.map(::canonicalUnlockTestId).toSet().intersect(
             UnlockTestCatalog.definitions.mapTo(mutableSetOf()) { it.id }
-        ),
-        tcpingSelectionValue = normalizeSelectionValue(
-            tcpingSelectionMode,
-            tcpingSelectionValue
-        ),
-        urlTestSelectionValue = normalizeSelectionValue(
-            urlTestSelectionMode,
-            urlTestSelectionValue
-        ),
-        packetLossSelectionValue = normalizeSelectionValue(
-            packetLossSelectionMode,
-            packetLossSelectionValue
-        ),
-        bandwidthSelectionValue = normalizeSelectionValue(
-            bandwidthSelectionMode,
-            bandwidthSelectionValue
         ),
         unlockTestConcurrency = unlockTestConcurrency.coerceIn(TestLimits.unlockTestConcurrency),
         unlockTestRequestConcurrency = unlockTestRequestConcurrency.coerceIn(TestLimits.unlockTestRequestConcurrency),

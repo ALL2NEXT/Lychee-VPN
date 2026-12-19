@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -41,30 +39,20 @@ private fun SpeedTestSettingsPage(
     onSave: (SpeedTestSettings) -> Unit,
     onBack: () -> Unit
 ) {
-    var editingRules by rememberSaveable { mutableStateOf(false) }
     var editingStage by rememberSaveable { mutableStateOf<SpeedTestStage?>(null) }
     val scrollState = rememberScrollState()
     val stageEditor = editingStage
-    val detailTitle = when {
-        editingRules -> "自动优选规则"
-        else -> stageEditor?.title
-    }
+    val detailTitle = stageEditor?.title
     // 每个子页单独持有导航栏的返回状态，列表滚动状态留在外层。
     key(detailTitle) {
         AppScreenScaffold(
             title = detailTitle ?: "测试设置",
             contentPadding = PaddingValues(0.dp),
             onBack = {
-                when {
-                    editingRules -> editingRules = false
-                    stageEditor != null -> editingStage = null
-                    else -> onBack()
-                }
+                if (stageEditor != null) editingStage = null else onBack()
             }
         ) {
-            if (editingRules) {
-                AutoSelectionRules(settings, onSave)
-            } else if (stageEditor != null) {
+            if (stageEditor != null) {
                 SpeedTestSettingsEditorContent(
                     settings = settings,
                     stage = stageEditor,
@@ -73,13 +61,6 @@ private fun SpeedTestSettingsPage(
                 )
             } else {
                 Column(Modifier.fillMaxSize().verticalScroll(scrollState).padding(bottom = 24.dp)) {
-                    SettingsListSectionHeader("自动优选")
-                    SettingsListRow(
-                        icon = Icons.Outlined.Tune,
-                        title = "自动优选规则",
-                        subtitle = "",
-                        onClick = { editingRules = true }
-                    )
                     SpeedTestCategory.entries.forEach { category ->
                         SettingsListSectionHeader(category.title)
                         SpeedTestStage.entries.filter { it.category == category }.forEach { stage ->

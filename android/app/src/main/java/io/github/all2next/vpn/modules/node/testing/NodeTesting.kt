@@ -1,5 +1,6 @@
 package io.github.all2next.vpn.modules.node.testing
 
+import io.github.all2next.vpn.shared.model.AutoSelectionPlan
 import io.github.all2next.vpn.modules.node.testing.data.NodeTestResultsStore
 import io.github.all2next.vpn.modules.node.data.NodeRepository
 import android.content.Context
@@ -169,8 +170,8 @@ internal class NodeTesting(
 
     override val isAutoSelecting = nodeTestCoordinator.isAutoSelecting
 
-    override fun startHomeSpeedTest(onUnavailable: (String) -> Unit, onConnectBest: (Node) -> Unit) =
-        nodeTestCoordinator.startHomeSpeedTest(onUnavailable, onConnectBest)
+    override fun startHomeSpeedTest(plan: AutoSelectionPlan, onUnavailable: (String) -> Unit, onConnectBest: (Node) -> Unit) =
+        nodeTestCoordinator.startHomeSpeedTest(plan, onUnavailable, onConnectBest)
 
     override fun clearNodeTestResults(
         groupNodes: List<Node>,

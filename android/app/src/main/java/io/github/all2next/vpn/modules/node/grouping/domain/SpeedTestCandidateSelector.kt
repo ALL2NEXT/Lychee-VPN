@@ -1,65 +1,57 @@
 package io.github.all2next.vpn.modules.node.grouping.domain
 
-import io.github.all2next.vpn.shared.model.SpeedTestSelectionMode
-import io.github.all2next.vpn.shared.model.SpeedTestSettings
+import io.github.all2next.vpn.shared.model.AutoSelectionPlan
 import io.github.all2next.vpn.shared.model.SpeedTestStage
-import io.github.all2next.vpn.shared.model.SpeedTestStageScope
-import io.github.all2next.vpn.shared.model.inputScopeFor
-import io.github.all2next.vpn.shared.model.isStageEnabled
-import io.github.all2next.vpn.shared.model.selectionFor
 
-/** Resolves stage inputs and retains the best ordered results for later stages. */
+/** 只接收本轮各阶段返回的数值，不读取节点上的历史测速字段。 */
 internal object SpeedTestCandidateSelector {
-    /** 前项结果已经按本项测试结果筛选并排序；当前阶段不在测试前截断候选节点。 */
-    fun <T> candidatesForStage(
-        settings: SpeedTestSettings,
-        stage: SpeedTestStage,
-        currentGroupCandidates: List<T>,
-        previousResults: Map<SpeedTestStage, List<T>>
-    ): List<T> {
-        require(settings.isStageEnabled(stage)) { "测试阶段未开启：$stage" }
-        val candidates = when (val scope = settings.inputScopeFor(stage)) {
-            SpeedTestStageScope.CurrentGroup -> currentGroupCandidates
-            is SpeedTestStageScope.PreviousResult -> checkNotNull(previousResults[scope.stage]) {
-                "前项测试尚未完成：${scope.stage}"
+    suspend fun select(
+        plan: AutoSelectionPlan,
+        nodeIds: Collection<String>,
+        measure: suspend (SpeedTestStage, List<String>) -> Map<String, Double>
+    ): String? {
+        if (nodeIds.isEmpty()) return null
+        // 分组的显示顺序可能取决于历史测速，初始平局用稳定 ID 打破。
+        var candidates = nodeIds.sorted()
+        suspend fun latency(stage: SpeedTestStage): Map<String, Double> {
+            val results = measure(stage, candidates)
+            val valid = candidates.filter { id -> results[id]?.let { it.isFinite() && it > 0 } == true }
+            candidates = if (plan == AutoSelectionPlan.FULL) valid
+                else valid.sortedBy(results::getValue).take((valid.size + 1) / 2)
+            return results
+        }
+
+        val tcp = latency(SpeedTestStage.TCPING)
+        if (candidates.isEmpty()) return null
+        val url = latency(SpeedTestStage.URL_TEST)
+        if (candidates.isEmpty()) return null
+
+        val loss = measure(SpeedTestStage.PACKET_LOSS, candidates)
+        candidates = candidates.filter { id -> loss[id]?.let { it >= 0 && it < 100 } == true }
+        if (candidates.isEmpty()) return null
+        if (plan == AutoSelectionPlan.QUICK) return candidates.minByOrNull(loss::getValue)
+
+        val speed = measure(SpeedTestStage.BANDWIDTH, candidates)
+        val finalists = candidates.filter { id -> speed[id]?.let { it.isFinite() && it > 0 } == true }
+        if (finalists.isEmpty()) return null
+        if (plan == AutoSelectionPlan.BALANCED) return finalists.maxByOrNull(speed::getValue)
+
+        // 归一化范围只包含完成全部测试的节点。相同数值贡献相同分数。
+        val scores = finalists.associateWith { 0.0 }.toMutableMap()
+        fun addMetric(values: Map<String, Double>, weight: Int, lowerIsBetter: Boolean) {
+            val low = finalists.minOf(values::getValue)
+            val high = finalists.maxOf(values::getValue)
+            if (high == low) return
+            for (id in finalists) {
+                val value = values.getValue(id)
+                val distance = if (lowerIsBetter) high - value else value - low
+                scores[id] = scores.getValue(id) + weight * (distance / (high - low))
             }
-            SpeedTestStageScope.ConnectedNode -> error("当前测速方案不能用单个连接节点作为批量筛选输入")
         }
-        return candidates
-    }
-
-    fun <T> retainResultsForStage(
-        settings: SpeedTestSettings,
-        stage: SpeedTestStage,
-        orderedResults: List<T>
-    ): List<T> {
-        require(settings.isStageEnabled(stage)) { "测试阶段未开启：$stage" }
-        val selection = settings.selectionFor(stage)
-        return takeTop(orderedResults, selection.mode, selection.value)
-    }
-
-    /** 丢包率越低越好，同分按上一轮顺序，未响应和失败排在有效结果之后。 */
-    fun <T> retainPacketLoss(results: List<Pair<T, Float>>, settings: SpeedTestSettings): List<T> {
-        val ranked = results.sortedBy { (_, loss) -> loss.takeIf { it in 0f..100f } ?: Float.POSITIVE_INFINITY }
-        return retainResultsForStage(settings, SpeedTestStage.PACKET_LOSS, ranked).map { it.first }
-    }
-
-    fun <T> takeTop(
-        items: List<T>,
-        mode: SpeedTestSelectionMode,
-        value: Int
-    ): List<T> {
-        if (items.isEmpty()) return emptyList()
-
-        val normalizedValue = value.coerceAtLeast(1)
-        val count = when (mode) {
-            SpeedTestSelectionMode.PERCENT ->
-                ((items.size.toLong() * normalizedValue + 99L) / 100L)
-                    .toInt()
-                    .coerceIn(1, items.size)
-
-            SpeedTestSelectionMode.COUNT -> normalizedValue.coerceAtMost(items.size)
-        }
-        return items.take(count)
+        addMetric(tcp, 10, lowerIsBetter = true)
+        addMetric(url, 35, lowerIsBetter = true)
+        addMetric(loss, 20, lowerIsBetter = true)
+        addMetric(speed, 35, lowerIsBetter = false)
+        return finalists.maxByOrNull(scores::getValue)
     }
 }

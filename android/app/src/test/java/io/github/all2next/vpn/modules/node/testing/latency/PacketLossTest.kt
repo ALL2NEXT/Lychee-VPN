@@ -1,9 +1,6 @@
 package io.github.all2next.vpn.modules.node.testing.latency
 
 import io.github.all2next.vpn.modules.node.api.PacketLoss
-import io.github.all2next.vpn.modules.node.grouping.domain.SpeedTestCandidateSelector
-import io.github.all2next.vpn.shared.model.SpeedTestSelectionMode
-import io.github.all2next.vpn.shared.model.SpeedTestSettings
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -30,16 +27,5 @@ class PacketLossTest {
         assertEquals("无响应", PacketLoss.label(samples.percent()))
         repeat(5) { samples.reply(it, 100) }
         assertEquals("0.0%", PacketLoss.label(samples.percent()))
-    }
-
-    @Test fun lossRankingKeepsTiesStableAndUnknownsLast() {
-        val results = listOf("a" to PacketLoss.NO_REPLY, "b" to 5f, "c" to 10f,
-            "d" to 0f, "e" to 5f, "f" to PacketLoss.FAILED)
-        val defaults = SpeedTestSettings.default()
-        assertEquals(listOf("d", "b", "e"), SpeedTestCandidateSelector.retainPacketLoss(results, defaults))
-        val percent = defaults.copy(packetLossSelectionMode = SpeedTestSelectionMode.PERCENT, packetLossSelectionValue = 60)
-        assertEquals(listOf("d", "b", "e", "c"), SpeedTestCandidateSelector.retainPacketLoss(results, percent))
-        assertEquals(listOf("d", "b", "e", "c", "a", "f"),
-            SpeedTestCandidateSelector.retainPacketLoss(results, defaults.copy(packetLossSelectionValue = 10)))
     }
 }

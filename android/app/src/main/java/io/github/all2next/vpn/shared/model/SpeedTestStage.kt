@@ -6,12 +6,12 @@ enum class SpeedTestCategory(val title: String) {
     IP_QUALITY("IP 质量测试")
 }
 
-enum class SpeedTestStage(val number: Int, val title: String, val category: SpeedTestCategory) {
-    TCPING(1, "TCPing（可达性）", SpeedTestCategory.LINK_QUALITY),
-    URL_TEST(2, "204 URL（连通性）", SpeedTestCategory.LINK_QUALITY),
-    PACKET_LOSS(3, "丢包率（ICMP）", SpeedTestCategory.LINK_QUALITY),
-    BANDWIDTH(4, "带宽测速", SpeedTestCategory.LINK_QUALITY),
-    IP_QUALITY(5, "解锁测试", SpeedTestCategory.IP_QUALITY);
+enum class SpeedTestStage(val title: String, val category: SpeedTestCategory) {
+    TCPING("TCPing（可达性）", SpeedTestCategory.LINK_QUALITY),
+    URL_TEST("204 URL（连通性）", SpeedTestCategory.LINK_QUALITY),
+    PACKET_LOSS("丢包率（ICMP）", SpeedTestCategory.LINK_QUALITY),
+    BANDWIDTH("带宽测速", SpeedTestCategory.LINK_QUALITY),
+    IP_QUALITY("解锁测试", SpeedTestCategory.IP_QUALITY);
 
     val shortTitle: String
         get() = when (this) {
@@ -22,12 +22,3 @@ enum class SpeedTestStage(val number: Int, val title: String, val category: Spee
             IP_QUALITY -> "IP 质量"
         }
 }
-
-/** 每项测试的输入范围由执行顺序推导，避免保存可互相矛盾的阶段作用域配置。 */
-sealed interface SpeedTestStageScope {
-    data object CurrentGroup : SpeedTestStageScope
-    data class PreviousResult(val stage: SpeedTestStage) : SpeedTestStageScope
-    data object ConnectedNode : SpeedTestStageScope
-}
-
-data class SpeedTestStageSelection(val mode: SpeedTestSelectionMode, val value: Int)

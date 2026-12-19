@@ -1,5 +1,6 @@
 package io.github.all2next.vpn.modules.node.testing
 
+import io.github.all2next.vpn.shared.model.AutoSelectionPlan
 import io.github.all2next.vpn.modules.node.testing.data.NodeTestResultsStore
 import io.github.all2next.vpn.modules.node.data.NodeRepository
 import io.github.all2next.vpn.shared.model.ManualGroupTestStage
@@ -7,7 +8,6 @@ import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
 import io.github.all2next.vpn.shared.model.SpeedTestSettings
 import io.github.all2next.vpn.shared.model.SpeedTestStage
-import io.github.all2next.vpn.shared.model.enabledQualityStages
 import io.github.all2next.vpn.modules.node.api.SpeedTestProgress
 import io.github.all2next.vpn.modules.node.api.UnlockTestUiState
 import io.github.all2next.vpn.shared.tasks.GlobalTestExecution
@@ -247,18 +247,64 @@ internal class NodeTestCoordinator(
         }
     }
 
-    /** 按自动优选线路设置筛选节点并连接测速结果最好的节点。 */
-    fun startHomeSpeedTest(onUnavailable: (String) -> Unit, onConnectBest: (Node) -> Unit) {
+    private suspend fun measureSelectionStage(
+        stage: SpeedTestStage,
+        nodes: List<Node>,
+        settings: SpeedTestSettings,
+        title: String
+    ): Map<String, Double> {
+        if (stage == SpeedTestStage.PACKET_LOSS) {
+            return testPacketLoss(nodes, settings, title).associate { (node, loss) -> node.id to loss.toDouble() }
+        }
+        val label = when (stage) {
+            SpeedTestStage.TCPING -> "TCPing"
+            SpeedTestStage.URL_TEST -> "URL Test"
+            SpeedTestStage.BANDWIDTH -> "带宽测速"
+            else -> error("不支持的优选阶段：$stage")
+        }
+        fun progress(completed: Int, total: Int) = updateSpeedTestProgress(title, label, completed, total)
+        progress(0, nodes.size)
+        if (stage == SpeedTestStage.BANDWIDTH) {
+            val speeds = mutableMapOf<String, Double>()
+            for (batch in nodes.chunked(settings.bandwidthTestConcurrency)) {
+                coroutineScope {
+                    batch.map { node ->
+                        async {
+                            val speed = testNodeDownloadBandwidthMbps(
+                                node, settings.bandwidthTestDurationMs, settings.bandwidthTestUrl
+                            )
+                            node.id to speed.toDouble()
+                        }
+                    }.awaitAll().forEach { (id, speed) -> speeds[id] = speed }
+                }
+                progress(speeds.size, nodes.size)
+            }
+            _lastTestResultSortMode.value = NodeTestResultSortMode.DOWNLOAD_BANDWIDTH
+            return speeds
+        }
+        val results = if (stage == SpeedTestStage.TCPING) {
+            executor.internalTestNodes(
+                nodes, settings.tcpingConcurrency, settings.tcpingTimeoutMs, onProgress = ::progress
+            )
+        } else {
+            executor.runUrlTestNodes(
+                nodes, settings.urlTestConcurrency, settings.urlTestWarmupTimeoutMs,
+                settings.urlTestMeasurementTimeoutMs, settings.urlTestUrl, settings.urlTestBackupUrl,
+                onProgress = ::progress
+            ).also { _lastTestResultSortMode.value = NodeTestResultSortMode.URL_TEST_LATENCY }
+        }
+        // 拒绝连接能证明主机可达，但该端口不能用于优选连接。
+        return results.filter { it.isAvailable && !it.connectionRefused }
+            .associate { it.nodeId to it.latency.toDouble() }
+    }
+
+    fun startHomeSpeedTest(plan: AutoSelectionPlan, onUnavailable: (String) -> Unit, onConnectBest: (Node) -> Unit) {
         scope.launch {
             if (GlobalTestExecution.isFetching()) {
                 onUnavailable("正在更新线路，请稍后重试")
                 return@launch
             }
             val settings = speedTestSettings.value
-            if (settings.enabledQualityStages.isEmpty()) {
-                onUnavailable("请先启用优选检测项，或使用直接连接")
-                return@launch
-            }
             if (!GlobalTestExecution.tryStart("自动优选线路")) {
                 onUnavailable("已有检测正在进行，请稍后重试")
                 return@launch
@@ -272,7 +318,7 @@ internal class NodeTestCoordinator(
                 currentCoroutineContext().ensureActive()
                 onUnavailable("当前分组没有符合优选条件的线路")
             }
-            val progressTitle = "自动优选线路"
+            val progressTitle = "自动优选线路 · ${plan.title}"
             updateSpeedTestProgress(progressTitle, "准备测试")
             try {
                 val allNodes = currentNodeListSnapshot()
@@ -283,156 +329,11 @@ internal class NodeTestCoordinator(
                 }
 
                 val nodesById = allNodes.associateBy { it.id }
-                val stageResults = mutableMapOf<SpeedTestStage, List<Node>>()
-
-                fun stageCandidates(stage: SpeedTestStage) = SpeedTestCandidateSelector.candidatesForStage(
-                    settings = settings, stage = stage, currentGroupCandidates = allNodes,
-                    previousResults = stageResults
-                )
-
-                // 阶段顺序固定为 1 -> 2 -> 3；关闭任一阶段时跳过，但不改变后续顺序。
-                if (settings.tcpingEnabled) {
-                    val tcpingNodes = stageCandidates(SpeedTestStage.TCPING)
-                    updateSpeedTestProgress(
-                        title = progressTitle,
-                        stage = "TCPing",
-                        total = tcpingNodes.size
-                    )
-                    val tcpingResults = executor.internalTestNodes(
-                        currentNodes = tcpingNodes,
-                        concurrency = settings.tcpingConcurrency,
-                        timeoutMs = settings.tcpingTimeoutMs,
-                        onProgress = { completed, total ->
-                            updateSpeedTestProgress(
-                                title = progressTitle,
-                                stage = "TCPing",
-                                completed = completed,
-                                total = total
-                            )
-                        }
-                    )
-                    val candidates = tcpingResults
-                        .filter { it.isAvailable && it.latency > 0 }
-                        .sortedBy { it.latency }
-                        .mapNotNull { nodesById[it.nodeId] }
-                    val retainedResults = SpeedTestCandidateSelector.retainResultsForStage(
-                        settings, SpeedTestStage.TCPING, candidates
-                    )
-                    stageResults[SpeedTestStage.TCPING] = retainedResults
-                    if (retainedResults.isEmpty()) {
-                        return@launch noMatch()
-                    }
-                }
-
-                if (settings.urlTestEnabled) {
-                    val urlTestNodes = stageCandidates(SpeedTestStage.URL_TEST)
-                    updateSpeedTestProgress(
-                        title = progressTitle,
-                        stage = "URL Test",
-                        total = urlTestNodes.size
-                    )
-                    val urlTestResults = executor.runUrlTestNodes(
-                        nodes = urlTestNodes,
-                        concurrency = settings.urlTestConcurrency,
-                        warmupTimeoutMs = settings.urlTestWarmupTimeoutMs,
-                        measurementTimeoutMs = settings.urlTestMeasurementTimeoutMs,
-                        targetUrl = settings.urlTestUrl,
-                        fallbackUrl = settings.urlTestBackupUrl,
-                        onProgress = { completed, total ->
-                            updateSpeedTestProgress(
-                                title = progressTitle,
-                                stage = "URL Test",
-                                completed = completed,
-                                total = total
-                            )
-                        }
-                    )
-                    _lastTestResultSortMode.value = NodeTestResultSortMode.URL_TEST_LATENCY
-                    val candidates = urlTestResults
-                        .filter { it.isAvailable && it.latency > 0 }
-                        .sortedBy { it.latency }
-                        .mapNotNull { nodesById[it.nodeId] }
-                    val retainedResults = SpeedTestCandidateSelector.retainResultsForStage(
-                        settings, SpeedTestStage.URL_TEST, candidates
-                    )
-                    stageResults[SpeedTestStage.URL_TEST] = retainedResults
-                    if (retainedResults.isEmpty()) {
-                        return@launch noMatch()
-                    }
-                }
-
-                if (settings.packetLossEnabled) {
-                    val stage = SpeedTestStage.PACKET_LOSS
-                    val measured = testPacketLoss(stageCandidates(stage), settings, progressTitle)
-                    val retained = SpeedTestCandidateSelector.retainPacketLoss(measured, settings)
-                    if (retained.isEmpty()) return@launch noMatch()
-                    stageResults[stage] = retained
-                }
-
-                val eligibleNodes = if (settings.bandwidthEnabled) {
-                    val speedTestNodes = stageCandidates(SpeedTestStage.BANDWIDTH)
-                    updateSpeedTestProgress(
-                        title = progressTitle,
-                        stage = "带宽测速",
-                        total = speedTestNodes.size
-                    )
-                    var completedBandwidthNodes = 0
-                    val speedResults = speedTestNodes
-                        .chunked(
-                            settings.bandwidthTestConcurrency
-                        )
-                        .flatMap { batch ->
-                            val results = coroutineScope {
-                                batch.map { node ->
-                                    async {
-                                        val speedMbps = testNodeDownloadBandwidthMbps(
-                                            node = node,
-                                            durationMs = settings.bandwidthTestDurationMs,
-                                            downloadUrl = settings.bandwidthTestUrl
-                                        )
-                                        node to speedMbps
-                                    }
-                                }.awaitAll()
-                            }
-                            completedBandwidthNodes += batch.size
-                            updateSpeedTestProgress(
-                                title = progressTitle,
-                                stage = "带宽测速",
-                                completed = completedBandwidthNodes,
-                                total = speedTestNodes.size
-                            )
-                            results
-                        }
-                    _lastTestResultSortMode.value =
-                        NodeTestResultSortMode.DOWNLOAD_BANDWIDTH
-                    val orderedSpeedResults = speedResults
-                        .sortedWith(
-                            compareByDescending<Pair<Node, Float>> { it.second }
-                                .thenBy { it.first.latency }
-                        )
-                    val retainedNodes = SpeedTestCandidateSelector.retainResultsForStage(
-                        settings,
-                        SpeedTestStage.BANDWIDTH,
-                        orderedSpeedResults
-                    ).map { it.first }
-                    stageResults[SpeedTestStage.BANDWIDTH] = retainedNodes
-                    retainedNodes
-                } else {
-                    settings.enabledQualityStages.lastOrNull()
-                        ?.let { stageResults[it] }
-                        ?: allNodes
-                }
-
-                val bestNode = eligibleNodes.firstOrNull()
-                if (bestNode == null) {
-                    return@launch noMatch()
-                }
-
-                Log.i(
-                    "NodeTestCoordinator",
-                    "Speed test filters retained ${eligibleNodes.size} routes; " +
-                        "requesting a connection for the best route"
-                )
+                val winner = SpeedTestCandidateSelector.select(plan, nodesById.keys) { stage, ids ->
+                    currentCoroutineContext().ensureActive()
+                    measureSelectionStage(stage, ids.map(nodesById::getValue), settings, progressTitle)
+                } ?: return@launch noMatch()
+                val bestNode = nodesById.getValue(winner)
                 currentCoroutineContext().ensureActive()
                 onConnectBest(bestNode)
             } catch (cancelled: CancellationException) {
@@ -440,7 +341,7 @@ internal class NodeTestCoordinator(
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
                 onUnavailable("线路优选失败，请重试")
-                Log.e("NodeTestCoordinator", "Speed test settings failed", e)
+                Log.e("NodeTestCoordinator", "Automatic selection failed", e)
             } finally {
                 if (activeTestJob === testJob) activeTestJob = null
                 _isAutoSelecting.value = false

@@ -1,114 +1,135 @@
 package io.github.all2next.vpn.modules.node.grouping.domain
 
-import io.github.all2next.vpn.shared.model.SpeedTestSelectionMode
-import io.github.all2next.vpn.shared.model.SpeedTestSettings
+import io.github.all2next.vpn.shared.model.AutoSelectionPlan
 import io.github.all2next.vpn.shared.model.SpeedTestStage
+import io.github.all2next.vpn.shared.model.SpeedTestStage.*
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SpeedTestCandidateSelectorTest {
-    @Test
-    fun defaultRulesNarrowCandidatesAtEachStage() {
-        val settings = SpeedTestSettings.default()
-        val selector = SpeedTestCandidateSelector
-        val tcp = selector.retainResultsForStage(settings, SpeedTestStage.TCPING, (1..21).toList())
-        val url = selector.retainResultsForStage(settings, SpeedTestStage.URL_TEST, tcp)
-        val loss = selector.retainPacketLoss(url.map { it to (20 - it).toFloat() }, settings)
-        val fastest = selector.retainResultsForStage(settings, SpeedTestStage.BANDWIDTH, loss.sorted())
-        assertEquals(11, tcp.size)
-        assertEquals(6, url.size)
-        assertEquals(listOf(6, 5, 4), loss)
-        assertEquals(listOf(4), fastest)
+    private val stages = listOf(TCPING, URL_TEST, PACKET_LOSS, BANDWIDTH)
+
+    @Test fun bothLatencyCutsUseOnlyValidResultsAndRoundUp() = runBlocking {
+        val ids = ('a'..'l').map { it.toString() }
+        val winner = SpeedTestCandidateSelector.select(AutoSelectionPlan.QUICK, ids) { stage, input ->
+            when (stage) {
+                TCPING -> {
+                    assertEquals(ids, input)
+                    ids.associateWith { 10.0 - ids.indexOf(it) }
+                }
+                URL_TEST -> {
+                    assertEquals(listOf("j", "i", "h", "g", "f"), input)
+                    mapOf("j" to -2.0, "i" to 20.0, "h" to 10.0, "g" to 5.0)
+                }
+                PACKET_LOSS -> {
+                    assertEquals(listOf("g", "h"), input)
+                    mapOf("h" to 0.0, "g" to 1.0)
+                }
+                else -> error("Unexpected stage $stage")
+            }
+        }
+        assertEquals("h", winner)
     }
 
-    @Test
-    fun `percentage retains top previous test results for the next stage`() {
-        val initial = (1..100).toList()
-        val tcpingResults = (81..100).toList()
-        val scheme = SpeedTestSettings.default().copy(
-            urlTestSelectionMode = SpeedTestSelectionMode.PERCENT, urlTestSelectionValue = 50
-        )
-        val candidates = SpeedTestCandidateSelector.candidatesForStage(
-            scheme, SpeedTestStage.URL_TEST, initial,
-            mapOf(SpeedTestStage.TCPING to tcpingResults)
-        )
-        assertEquals(tcpingResults, candidates)
-        assertEquals((81..90).toList(), SpeedTestCandidateSelector.retainResultsForStage(
-            scheme, SpeedTestStage.URL_TEST, candidates
-        ))
+    @Test fun balancedTestsAllResponsiveNodesAndRejectsBadSpeeds() = runBlocking {
+        val ids = (10..34).map { it.toString() }
+        val winner = SpeedTestCandidateSelector.select(AutoSelectionPlan.BALANCED, ids) { stage, input ->
+            when (stage) {
+                TCPING, URL_TEST -> input.associateWith { it.toDouble() }
+                PACKET_LOSS -> {
+                    assertEquals(ids.take(7), input)
+                    input.zip(listOf(-1.0, -2.0, 0.0, 5.0, 8.0, 10.0, 30.0)).toMap()
+                }
+                BANDWIDTH -> {
+                    assertEquals(ids.subList(2, 7), input)
+                    input.zip(listOf(0.0, Double.POSITIVE_INFINITY, Double.NaN, 2.0, 8.0)).toMap()
+                }
+                else -> error("Unexpected stage")
+            }
+        }
+        assertEquals("16", winner)
     }
 
-    @Test
-    fun `skipped URL stage lets bandwidth retain from TCPing results`() {
-        val scheme = SpeedTestSettings.default().copy(
-            urlTestEnabled = false, packetLossEnabled = false, bandwidthEnabled = true,
-            bandwidthSelectionMode = SpeedTestSelectionMode.COUNT, bandwidthSelectionValue = 2
-        )
-        val candidates = SpeedTestCandidateSelector.candidatesForStage(
-            scheme, SpeedTestStage.BANDWIDTH, (1..100).toList(),
-            mapOf(SpeedTestStage.TCPING to listOf(90, 30, 10))
-        )
-        assertEquals(listOf(90, 30, 10), candidates)
-        assertEquals(listOf(90, 30), SpeedTestCandidateSelector.retainResultsForStage(
-            scheme, SpeedTestStage.BANDWIDTH, candidates
-        ))
+    @Test fun singleCandidateStillCompletesEveryRequiredStage() = runBlocking {
+        for (plan in AutoSelectionPlan.entries) {
+            val visited = mutableListOf<SpeedTestStage>()
+            val winner = SpeedTestCandidateSelector.select(plan, listOf("x")) { stage, _ ->
+                visited.add(stage)
+                mapOf("x" to 1.0)
+            }
+            assertEquals("x", winner)
+            assertEquals(if (plan == AutoSelectionPlan.QUICK) stages.take(3) else stages, visited)
+        }
     }
 
-    @Test
-    fun `URL as first stage tests all initial candidates before retention`() {
-        val scheme = SpeedTestSettings.default().copy(
-            tcpingEnabled = false, urlTestSelectionMode = SpeedTestSelectionMode.PERCENT, urlTestSelectionValue = 50
-        )
-        assertEquals(listOf(1, 2, 3, 4, 5), SpeedTestCandidateSelector.candidatesForStage(
-            scheme, SpeedTestStage.URL_TEST, listOf(1, 2, 3, 4, 5), emptyMap()
-        ))
+    @Test fun stopsAtFirstEmptyStageWithoutReusingPreviousResults() = runBlocking {
+        for ((index, failed) in stages.withIndex()) {
+            val visited = mutableListOf<SpeedTestStage>()
+            val winner = SpeedTestCandidateSelector.select(AutoSelectionPlan.FULL, listOf("x")) { stage, _ ->
+                visited.add(stage)
+                mapOf("x" to if (stage == failed) -1.0 else 1.0)
+            }
+            assertNull(winner)
+            assertEquals(stages.take(index + 1), visited)
+        }
+        assertNull(SpeedTestCandidateSelector.select(AutoSelectionPlan.QUICK, emptyList()) { _, _ -> error("empty") })
     }
 
-    @Test(expected = IllegalStateException::class)
-    fun `missing predecessor results never silently expand to the initial group`() {
-        SpeedTestCandidateSelector.candidatesForStage(
-            SpeedTestSettings.default(), SpeedTestStage.URL_TEST, listOf(1, 2, 3), emptyMap()
-        )
+    @Test fun fullNormalizesOnlyFinalistsAndDoesNotTruncate() = runBlocking {
+        val ids = listOf("a", "b", "c", "d")
+        val winner = SpeedTestCandidateSelector.select(AutoSelectionPlan.FULL, ids) { stage, input ->
+            assertEquals(ids, input)
+            val values = when (stage) {
+                TCPING -> listOf(1.0, 100.0, 100.0, 1.0)
+                URL_TEST -> listOf(90.0, 10.0, 90.0, 9999.0)
+                PACKET_LOSS -> listOf(0.0, 1.0, 1.0, 0.0)
+                BANDWIDTH -> listOf(1.0, 5.0, 11.0, 0.0)
+                else -> error("Unexpected stage")
+            }
+            ids.zip(values).toMap()
+        }
+        // a = 30, b = 35 + 14, c = 35。带宽失败的 d 不参与 204 的归一化。
+        assertEquals("b", winner)
     }
 
-    @Test(expected = IllegalArgumentException::class)
-    fun `unlock tests cannot participate in automatic selection`() {
-        SpeedTestCandidateSelector.candidatesForStage(
-            SpeedTestSettings.default().copy(unlockTestIds = setOf("netflix")),
-            SpeedTestStage.IP_QUALITY, listOf(1, 2, 3), mapOf(SpeedTestStage.URL_TEST to listOf(3, 1))
-        )
+    @Test fun fullEliminatesFailuresBeforeEachNextStage() = runBlocking {
+        val ids = listOf("a", "b", "c", "d", "e")
+        val winner = SpeedTestCandidateSelector.select(AutoSelectionPlan.FULL, ids) { stage, input ->
+            assertEquals(ids.drop(stages.indexOf(stage)), input)
+            input.associateWith { id ->
+                if (id != input.first()) 1.0 else when (stage) {
+                    TCPING -> 0.0
+                    URL_TEST -> -2.0
+                    PACKET_LOSS -> -1.0
+                    BANDWIDTH -> 0.0
+                    else -> error("Unexpected stage")
+                }
+            }
+        }
+        assertEquals("e", winner)
     }
 
-    @Test
-    fun `percentage selects the first rounded up portion`() {
-        val result = SpeedTestCandidateSelector.takeTop(
-            items = listOf(1, 2, 3, 4, 5),
-            mode = SpeedTestSelectionMode.PERCENT,
-            value = 50
-        )
-
-        assertEquals(listOf(1, 2, 3), result)
+    @Test fun cancellationPropagatesWithoutTryingAnotherStage() = runBlocking {
+        val cancelled = kotlin.coroutines.cancellation.CancellationException("stop")
+        try {
+            SpeedTestCandidateSelector.select(AutoSelectionPlan.FULL, listOf("x")) { stage, _ ->
+                assertEquals(TCPING, stage)
+                throw cancelled
+            }
+            error("Cancellation was ignored")
+        } catch (error: kotlin.coroutines.cancellation.CancellationException) {
+            assertEquals(cancelled, error)
+        }
     }
 
-    @Test
-    fun `count selects the first requested number`() {
-        val result = SpeedTestCandidateSelector.takeTop(
-            items = listOf(1, 2, 3, 4, 5),
-            mode = SpeedTestSelectionMode.COUNT,
-            value = 2
-        )
-
-        assertEquals(listOf(1, 2), result)
-    }
-
-    @Test
-    fun `count never exceeds the available nodes`() {
-        val result = SpeedTestCandidateSelector.takeTop(
-            items = listOf(1, 2),
-            mode = SpeedTestSelectionMode.COUNT,
-            value = 10
-        )
-
-        assertEquals(listOf(1, 2), result)
+    @Test fun tiesDoNotDependOnCachedSortOrder() = runBlocking {
+        for (plan in AutoSelectionPlan.entries) {
+            val winner = SpeedTestCandidateSelector.select(plan, listOf("z", "a")) { _, ids ->
+                ids.associateWith { 1.0 }
+            }
+            assertEquals("a", winner)
+        }
     }
 }

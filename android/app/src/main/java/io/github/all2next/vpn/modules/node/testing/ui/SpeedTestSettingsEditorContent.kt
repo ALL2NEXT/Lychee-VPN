@@ -2,15 +2,11 @@ package io.github.all2next.vpn.modules.node.testing.ui
 
 import io.github.all2next.vpn.shared.model.snap
 import io.github.all2next.vpn.shared.model.TestLimits
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -25,13 +21,9 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.ui.graphics.vector.ImageVector
 import io.github.all2next.vpn.shared.ui.components.SettingsListRow
 import io.github.all2next.vpn.shared.ui.components.SettingsListSectionHeader
-import io.github.all2next.vpn.shared.ui.components.SettingsListSwitchRow
 import androidx.compose.material3.Checkbox
-import io.github.all2next.vpn.shared.ui.AppDropdownMenu
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
 import io.github.all2next.vpn.shared.ui.DialogAction
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -55,13 +47,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.painterResource
 import io.github.all2next.vpn.shared.model.BandwidthTestTargets
-import io.github.all2next.vpn.shared.model.SpeedTestSelectionMode
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 import io.github.all2next.vpn.shared.model.SpeedTestSettings
-import io.github.all2next.vpn.shared.model.SpeedTestCategory
-import io.github.all2next.vpn.shared.model.autoSelectionStages
-import io.github.all2next.vpn.shared.model.isStageEnabled
-import io.github.all2next.vpn.shared.model.selectionFor
 import io.github.all2next.vpn.shared.model.UrlTestTargets
 import io.github.all2next.vpn.shared.model.UnlockTestCatalog
 import io.github.all2next.vpn.modules.node.api.ui.unlockTestIconResource
@@ -174,125 +161,6 @@ internal fun SpeedTestStage.settingsIcon(): ImageVector = when (this) {
     SpeedTestStage.PACKET_LOSS -> Icons.Outlined.SignalCellularAlt
     SpeedTestStage.BANDWIDTH -> Icons.Outlined.Speed
     SpeedTestStage.IP_QUALITY -> Icons.Outlined.PlayArrow
-}
-
-@Composable
-internal fun AutoSelectionRules(settings: SpeedTestSettings, onSave: (SpeedTestSettings) -> Unit) {
-    var draft by remember(settings) { mutableStateOf(settings) }
-    fun save(updated: SpeedTestSettings) {
-        draft = updated
-        onSave(updated)
-    }
-
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-        SettingsListSectionHeader(SpeedTestCategory.LINK_QUALITY.title)
-        autoSelectionStages.forEach { stage ->
-            val enabled = draft.isStageEnabled(stage)
-            SettingsListSwitchRow(
-                icon = stage.settingsIcon(),
-                title = "${stage.number}. ${stage.title}",
-                subtitle = "",
-                checked = enabled,
-                onCheckedChange = { checked ->
-                    save(when (stage) {
-                        SpeedTestStage.TCPING -> draft.copy(tcpingEnabled = checked)
-                        SpeedTestStage.URL_TEST -> draft.copy(urlTestEnabled = checked)
-                        SpeedTestStage.PACKET_LOSS -> draft.copy(packetLossEnabled = checked)
-                        SpeedTestStage.BANDWIDTH -> draft.copy(bandwidthEnabled = checked)
-                        SpeedTestStage.IP_QUALITY -> error("解锁测试不参与自动优选")
-                    })
-                }
-            )
-            if (enabled) {
-                val selection = draft.selectionFor(stage)
-                var input by remember(stage, selection) { mutableStateOf(selection.value.toString()) }
-                fun retain(mode: SpeedTestSelectionMode, value: Int) {
-                    save(when (stage) {
-                        SpeedTestStage.TCPING -> draft.copy(tcpingSelectionMode = mode, tcpingSelectionValue = value)
-                        SpeedTestStage.URL_TEST -> draft.copy(urlTestSelectionMode = mode, urlTestSelectionValue = value)
-                        SpeedTestStage.PACKET_LOSS -> draft.copy(packetLossSelectionMode = mode, packetLossSelectionValue = value)
-                        SpeedTestStage.IP_QUALITY -> error("解锁测试不参与自动优选")
-                        SpeedTestStage.BANDWIDTH -> draft.copy(bandwidthSelectionMode = mode, bandwidthSelectionValue = value)
-                    })
-                }
-                ResultRetentionInput(
-                    label = "保留排名靠前的线路",
-                    mode = selection.mode,
-                    value = input,
-                    onModeChange = { mode ->
-                        if (mode != selection.mode) {
-                            val defaults = SpeedTestSettings.default().selectionFor(stage)
-                            val value = when {
-                                mode == defaults.mode -> defaults.value
-                                mode == SpeedTestSelectionMode.COUNT -> SpeedTestSettings.DEFAULT_COUNT
-                                else -> 50
-                            }
-                            retain(mode, value)
-                        }
-                    },
-                    onValueChange = { text ->
-                        val max = if (selection.mode == SpeedTestSelectionMode.PERCENT) 100 else Int.MAX_VALUE
-                        if (text.isEmpty()) input = text
-                        text.toIntOrNull()?.takeIf { it in 1..max }?.let {
-                            input = it.toString()
-                            retain(selection.mode, it)
-                        }
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ResultRetentionInput(
-    label: String,
-    mode: SpeedTestSelectionMode,
-    value: String,
-    onModeChange: (SpeedTestSelectionMode) -> Unit,
-    onValueChange: (String) -> Unit
-) {
-    var unitMenuExpanded by remember { mutableStateOf(false) }
-    val unit = if (mode == SpeedTestSelectionMode.PERCENT) "%" else "个"
-
-    OutlinedTextField(
-        value = value,
-        onValueChange = { onValueChange(it.filter(Char::isDigit)) },
-        label = { Text(label) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        trailingIcon = {
-            Box {
-                Text(
-                    text = unit,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .clickable { unitMenuExpanded = true }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                )
-                AppDropdownMenu(
-                    expanded = unitMenuExpanded,
-                    onDismissRequest = { unitMenuExpanded = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("%") },
-                        onClick = {
-                            unitMenuExpanded = false
-                            onModeChange(SpeedTestSelectionMode.PERCENT)
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("个") },
-                        onClick = {
-                            unitMenuExpanded = false
-                            onModeChange(SpeedTestSelectionMode.COUNT)
-                        }
-                    )
-                }
-            }
-        },
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp)
-    )
 }
 
 @Composable

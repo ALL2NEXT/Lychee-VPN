@@ -8,13 +8,8 @@ enum class ManualGroupTestStage {
     IP_QUALITY
 }
 
-/** How many nodes a speed-test stage should take from its upstream result. */
-enum class SpeedTestSelectionMode {
-    PERCENT,
-    COUNT
-}
-
-fun formatSpeedTestSelection(mode: SpeedTestSelectionMode, value: Int): String = when (mode) {
-    SpeedTestSelectionMode.PERCENT -> "$value%"
-    SpeedTestSelectionMode.COUNT -> "$value 个"
+enum class AutoSelectionPlan(val title: String) {
+    QUICK("快速测试"),
+    BALANCED("均衡测试"),
+    FULL("全量测试")
 }

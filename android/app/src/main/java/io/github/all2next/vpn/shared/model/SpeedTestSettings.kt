@@ -1,27 +1,15 @@
 package io.github.all2next.vpn.shared.model
 
-/** 首页、分组和优选共用测试参数，启用开关只控制优选流程。 */
+/** 首页、分组和优选共用测试参数。 */
 data class SpeedTestSettings(
-    val tcpingEnabled: Boolean = true,
-    val urlTestEnabled: Boolean = true,
-    val packetLossEnabled: Boolean = true,
     val packetLossCount: Int = 20,
     val packetLossIntervalMs: Int = 200,
     val packetLossTimeoutMs: Int = 1000,
     val packetLossPayloadBytes: Int = 32,
     val packetLossConcurrency: Int = 8,
-    val bandwidthEnabled: Boolean = true,
     val unlockTestIds: Set<String> = emptySet(),
     val unlockTestConcurrency: Int = 3,
     val unlockTestRequestConcurrency: Int = 4,
-    val tcpingSelectionMode: SpeedTestSelectionMode = SpeedTestSelectionMode.PERCENT,
-    val tcpingSelectionValue: Int = 50,
-    val urlTestSelectionMode: SpeedTestSelectionMode = SpeedTestSelectionMode.PERCENT,
-    val urlTestSelectionValue: Int = 50,
-    val packetLossSelectionMode: SpeedTestSelectionMode = SpeedTestSelectionMode.COUNT,
-    val packetLossSelectionValue: Int = 3,
-    val bandwidthSelectionMode: SpeedTestSelectionMode = SpeedTestSelectionMode.COUNT,
-    val bandwidthSelectionValue: Int = 1,
     val tcpingTimeoutMs: Long = 2_000L,
     val urlTestWarmupTimeoutMs: Long = 4_000L,
     val urlTestMeasurementTimeoutMs: Long = 2_000L,
@@ -35,48 +23,8 @@ data class SpeedTestSettings(
 ) {
     companion object {
         fun default() = SpeedTestSettings()
-
-        const val DEFAULT_COUNT = 10
     }
 }
-
-fun SpeedTestSettings.isStageEnabled(stage: SpeedTestStage): Boolean = when (stage) {
-    SpeedTestStage.TCPING -> tcpingEnabled
-    SpeedTestStage.URL_TEST -> urlTestEnabled
-    SpeedTestStage.PACKET_LOSS -> packetLossEnabled
-    SpeedTestStage.BANDWIDTH -> bandwidthEnabled
-    SpeedTestStage.IP_QUALITY -> false
-}
-
-val autoSelectionStages = SpeedTestStage.entries.filter { it.category == SpeedTestCategory.LINK_QUALITY }
-
-val SpeedTestSettings.enabledQualityStages: List<SpeedTestStage>
-    get() = autoSelectionStages.filter { isStageEnabled(it) }
-
-/** 跳过关闭的测试项，后续阶段承接最近一项已开启测试筛选后的线路。 */
-fun SpeedTestSettings.inputScopeFor(stage: SpeedTestStage): SpeedTestStageScope {
-    val previousStage = autoSelectionStages
-        .asSequence()
-        .filter { it.number < stage.number && isStageEnabled(it) }
-        .maxByOrNull { it.number }
-    return previousStage?.let { SpeedTestStageScope.PreviousResult(it) }
-        ?: SpeedTestStageScope.CurrentGroup
-}
-
-fun SpeedTestSettings.selectionFor(stage: SpeedTestStage): SpeedTestStageSelection = when (stage) {
-    SpeedTestStage.TCPING -> SpeedTestStageSelection(tcpingSelectionMode, tcpingSelectionValue)
-    SpeedTestStage.URL_TEST -> SpeedTestStageSelection(urlTestSelectionMode, urlTestSelectionValue)
-    SpeedTestStage.PACKET_LOSS -> SpeedTestStageSelection(packetLossSelectionMode, packetLossSelectionValue)
-    SpeedTestStage.BANDWIDTH -> SpeedTestStageSelection(bandwidthSelectionMode, bandwidthSelectionValue)
-    else -> error("线路筛选阶段使用检测条件，不使用前 N 个保留数")
-}
-
-fun SpeedTestSettings.inputScopeLabel(stage: SpeedTestStage): String = when (val input = inputScopeFor(stage)) {
-    SpeedTestStageScope.CurrentGroup -> "当前组"
-    is SpeedTestStageScope.PreviousResult -> "${input.stage.number}. ${input.stage.shortTitle} 的可用结果"
-    SpeedTestStageScope.ConnectedNode -> "连接后的当前节点（1 个）"
-}
-
 
 internal object TestLimits {
     val tcpingConcurrency = 1..256

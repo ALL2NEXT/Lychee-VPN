@@ -1,5 +1,6 @@
 package io.github.all2next.vpn.modules.home.ui
 
+import io.github.all2next.vpn.shared.model.AutoSelectionPlan
 import android.os.SystemClock
 import android.util.Log
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +34,30 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ConnectButtonFeedbackTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun preferredConnectionWaitsForAnExplicitPlan() {
+        val selected = mutableListOf<AutoSelectionPlan>()
+        compose.setContent {
+            MaterialTheme {
+                HomeSelectionCard(
+                    name = "测试分组", groupType = "地区组", node = null,
+                    vpnState = VpnState.DISCONNECTED, autoSelecting = false, running = false,
+                    onPreferred = { selected.add(it) }, onDirect = { error("Unexpected direct connection") },
+                    onCancelSelection = {}, onCancelConnection = {}, onDisconnect = {},
+                    onGroupSwitchClick = {}, onNodeClick = {}
+                )
+            }
+        }
+        compose.onNodeWithText("优选连接").performClick()
+        compose.onNodeWithText("取消").performClick()
+        compose.runOnIdle { assertTrue(selected.isEmpty()) }
+        for (plan in AutoSelectionPlan.entries) {
+            compose.onNodeWithText("优选连接").performClick()
+            compose.onNodeWithText(plan.title).performClick()
+            compose.runOnIdle { org.junit.Assert.assertEquals(plan, selected.last()) }
+        }
+        compose.runOnIdle { org.junit.Assert.assertEquals(AutoSelectionPlan.entries.toList(), selected) }
+    }
 
     @Test fun navigationRemainsAvailableDuringSelectionAndConnectionChanges() {
         val actions = mutableListOf<String>()

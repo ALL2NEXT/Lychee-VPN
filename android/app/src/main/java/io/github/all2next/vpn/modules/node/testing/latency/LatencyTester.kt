@@ -89,7 +89,7 @@ class LatencyTester {
                 
                 if (e.message?.contains("refused") == true) {
                     debugNode { "<<< TCPing REFUSED (Available): ${node.name}, ${finalLatency}ms" }
-                    LatencyResult(node.id, finalLatency, true)
+                    LatencyResult(node.id, finalLatency, true, connectionRefused = true)
                 } else {
                     throw e
                 }

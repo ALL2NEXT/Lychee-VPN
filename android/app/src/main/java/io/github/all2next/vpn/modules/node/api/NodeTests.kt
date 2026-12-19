@@ -1,5 +1,6 @@
 package io.github.all2next.vpn.modules.node.api
 
+import io.github.all2next.vpn.shared.model.AutoSelectionPlan
 import io.github.all2next.vpn.shared.model.ManualGroupTestStage
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.SpeedTestSettings
@@ -19,7 +20,7 @@ internal interface NodeTests {
     val speedTestSettings: StateFlow<SpeedTestSettings>
 
     fun startCurrentNodeDataTest(displayStages: List<SpeedTestStage>)
-    fun startHomeSpeedTest(onUnavailable: (String) -> Unit, onConnectBest: (Node) -> Unit)
+    fun startHomeSpeedTest(plan: AutoSelectionPlan, onUnavailable: (String) -> Unit, onConnectBest: (Node) -> Unit)
     fun runManualGroupTest(groupNodes: List<Node>, stage: ManualGroupTestStage)
     fun clearNodeTestResults(groupNodes: List<Node>, onComplete: (String, Boolean) -> Unit = { _, _ -> })
     fun setSpeedTestSettings(settings: SpeedTestSettings)

@@ -1,5 +1,8 @@
 package io.github.all2next.vpn.modules.home.ui
 
+import io.github.all2next.vpn.shared.model.AutoSelectionPlan
+import io.github.all2next.vpn.shared.ui.AppAlertDialog
+import io.github.all2next.vpn.shared.ui.DialogAction
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -52,7 +55,7 @@ internal fun HomeSelectionCard(
     vpnState: VpnState,
     autoSelecting: Boolean,
     running: Boolean,
-    onPreferred: () -> Unit,
+    onPreferred: (AutoSelectionPlan) -> Unit,
     onDirect: () -> Unit,
     onCancelSelection: () -> Unit,
     onCancelConnection: () -> Unit,
@@ -78,8 +81,19 @@ internal fun HomeSelectionCard(
         connecting -> "取消连接" to onCancelConnection
         else -> null
     }
+    val choosingPlan = remember(name, groupType, vpnState, running, autoSelecting) { mutableStateOf(false) }
+    val openPlans = { choosingPlan.value = true }
+    if (choosingPlan.value) {
+        SelectionPlanDialog(
+            onDismiss = { choosingPlan.value = false },
+            onSelect = {
+                choosingPlan.value = false
+                onPreferred(it)
+            }
+        )
+    }
     val actionButton: @Composable (Boolean) -> Unit = { group ->
-        val action = sharedAction ?: if (group) "优选连接" to onPreferred else "直接连接" to onDirect
+        val action = sharedAction ?: if (group) "优选连接" to openPlans else "直接连接" to onDirect
         val enabled = if (sharedAction != null) vpnState != VpnState.DISCONNECTING
             else idle && (if (group) groupType != null && !running else node != null)
         val colors = MaterialTheme.colorScheme
@@ -165,4 +179,35 @@ private fun SelectionTile(
             actions()
         }
     }
+}
+
+@Composable
+private fun SelectionPlanDialog(onDismiss: () -> Unit, onSelect: (AutoSelectionPlan) -> Unit) {
+    AppAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("选择优选方案") },
+        confirmButton = { DialogAction(onClick = onDismiss) { Text("取消") } },
+        text = {
+            Column {
+                AutoSelectionPlan.entries.forEachIndexed { index, plan ->
+                    if (index > 0) HorizontalDivider()
+                    Column(
+                        Modifier.fillMaxWidth().clickable(role = Role.Button) { onSelect(plan) }
+                            .padding(vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(plan.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(
+                            when (plan) {
+                                AutoSelectionPlan.QUICK -> "TCPing 和 204 各保留延迟最低的 50%，连接丢包率最低的线路。"
+                                AutoSelectionPlan.BALANCED -> "TCPing 和 204 各保留前 50%，检测丢包后连接下载带宽最高的线路。"
+                                AutoSelectionPlan.FULL -> "所有有效线路参与四项测试，按 TCPing 10%、204 35%、丢包率 20%、下载带宽 35% 综合评分。"
+                            },
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+        }
+    )
 }
