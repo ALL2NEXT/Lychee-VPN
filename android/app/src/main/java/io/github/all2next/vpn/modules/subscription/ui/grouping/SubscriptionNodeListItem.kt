@@ -172,20 +172,6 @@ internal fun NodeListItem(
             isTestRunning = isTestRunning
         )
     }
-    val previousMetrics = remember(testResult, isTestRunning) {
-        if (isTestRunning || testResult == null) emptyList() else buildList {
-            val last = testResult.lastTestStage
-            if (last != ManualGroupTestStage.TCPING.name && last != ManualGroupTestStage.PACKET_LOSS.name &&
-                testResult.packetLossPercent != null) {
-                val tcp = testResult.tcpingLatency.takeIf { it > 0 }?.let { "TCP $it ms · " }.orEmpty()
-                add("${tcp}入口丢包 ${PacketLoss.label(testResult.packetLossPercent)}")
-            }
-            if (last != ManualGroupTestStage.URL_TEST.name && testResult.linkLossPercent != null) {
-                val delay = testResult.urlTestLatency.takeIf { it > 0 }?.let { "$it ms" } ?: "失败"
-                add("204 $delay · 链路丢包 ${PacketLoss.label(testResult.linkLossPercent)} · 抖动 ${testResult.jitterMs ?: "—"} ms")
-            }
-        }
-    }
     val regionMarker = node.getRegionMarker().takeUnless { it == "🌐" }
     val serverAddress = if (node.server.contains(':') && !node.server.startsWith('[')) {
         "[${node.server}]"
@@ -390,6 +376,7 @@ internal fun NodeListItem(
                             result.text?.let { text ->
                                 Text(
                                     text = text,
+                                    textAlign = TextAlign.End,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (result.isError) {
                                         nodeListResultErrorColor
@@ -402,9 +389,6 @@ internal fun NodeListItem(
                             }
                         }
                     }
-                }
-                previousMetrics.forEach { summary ->
-                    Text(summary, style = MaterialTheme.typography.bodySmall, color = nodeListResultColor)
                 }
             }
         }
