@@ -72,6 +72,31 @@ class SingBoxGeneratedConfigTest {
     }
 
     @Test
+    fun remoteRuleSetsUseAnExplicitDirectHttpClientOnlyWhenMissingLocally() {
+        val sample = node("socks://proxy.example:1080#sample")
+        val url = "https://rules.example/geosite-cn.srs"
+        val config = generator.generateConfig(
+            nodes = listOf(sample), selectedNodeId = sample.id, proxyMode = ProxyMode.SMART,
+            internalSocksEndpoint = LocalSocksEndpoint.unauthenticated(20800),
+            smartRoutingSettings = smartRoutingSettings, ruleSetUrls = mapOf("geosite-cn" to url)
+        )
+        fun ruleSet(json: String) = JsonParser.parseString(json).asJsonObject
+            .getAsJsonObject("route").getAsJsonArray("rule_set").single().asJsonObject
+        val remote = ruleSet(config)
+        assertEquals("remote", remote["type"].asString)
+        assertEquals(url, remote["url"].asString)
+        assertFalse(remote.has("download_detour"))
+        val client = remote.getAsJsonObject("http_client")
+        assertEquals("dns-direct", client["domain_resolver"].asString)
+        assertFalse(client.has("detour"))
+        val local = ruleSet(smartConfig(sample))
+        assertEquals("local", local["type"].asString)
+        assertFalse(local.has("http_client"))
+        val directory = File("build/remote-rule-set-fixtures").apply { mkdirs() }
+        File(directory, "smart.json").writeText(config)
+    }
+
+    @Test
     fun exitIpChecksPrecedeSmartDirectRules() {
         val node = node("socks://proxy.example:1080#sample")
         val config = JsonParser.parseString(smartConfig(node)).asJsonObject

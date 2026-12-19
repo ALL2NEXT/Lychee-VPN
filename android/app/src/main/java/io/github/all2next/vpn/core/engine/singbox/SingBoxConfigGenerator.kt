@@ -901,7 +901,11 @@ class SingBoxConfigGenerator {
                                     ruleSetUrls[tag] ?:
                                         "https://testingcf.jsdelivr.net/gh/SagerNet/$family@rule-set/$tag.srs"
                                 )
-                                addProperty("download_detour", "direct")
+                                // sing-box 1.15 rejects download_detour at startup. An inline
+                                // HTTP client dials directly without routing through the proxy.
+                                add("http_client", JsonObject().apply {
+                                    addProperty("domain_resolver", "dns-direct")
+                                })
                             }
                         })
                     }

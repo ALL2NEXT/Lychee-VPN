@@ -1,3 +1,7 @@
+## 5.13.1 - 修复 sing-box 远程规则集启动失败
+
+- 本地缺少分流规则集时，使用新版 HTTP 客户端配置直连下载，修复 sing-box 1.15 因旧版 download_detour 字段在启动时退出的问题。
+
 ## 5.13.0 - sing-tun 原生入站
 
 - sing-box 的 VPN 入站可选 HEV 或 sing-tun。移除 System、Mixed 和 gVisor 选项，原先选择这三种模式的用户自动使用 sing-tun。HEV 默认设置和 Xray 入站保持不变。
