@@ -1,6 +1,5 @@
 package io.github.all2next.vpn.modules.home.api
 
-import io.github.all2next.vpn.shared.model.SpeedTestCategory
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 
 /** 首页模块的显示和自动测试开关。 */
@@ -12,10 +11,7 @@ data class HomeModuleSettings(
 ) {
     internal fun automaticStages(displayed: List<SpeedTestStage>, hasUnlockServices: Boolean) =
         displayed.filter { stage ->
-            when (stage.category) {
-                SpeedTestCategory.LINK_QUALITY -> autoLinkTest
-                SpeedTestCategory.IP_QUALITY -> autoIpTest && hasUnlockServices
-            }
+            autoLinkTest && (stage != SpeedTestStage.IP_QUALITY || hasUnlockServices)
         }
 
     companion object {

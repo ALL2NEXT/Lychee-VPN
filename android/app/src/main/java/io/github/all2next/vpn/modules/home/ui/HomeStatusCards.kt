@@ -18,7 +18,6 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.sp
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.*
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
 import io.github.all2next.vpn.shared.ui.DialogAction
@@ -38,7 +37,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.all2next.vpn.shared.model.SpeedTestCategory
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 import io.github.all2next.vpn.shared.model.VpnState
 import io.github.all2next.vpn.R
@@ -63,8 +61,6 @@ internal fun HomeTestsCard(
     val ipTestState by viewModel.unlockTestState.collectAsStateWithLifecycle()
     val progress by viewModel.speedTestProgress.collectAsStateWithLifecycle()
     var showUnlockDetails by remember { mutableStateOf(false) }
-    val linkStages = displayStages.filter { it.category == SpeedTestCategory.LINK_QUALITY }
-    val ipStages = displayStages.filter { it.category == SpeedTestCategory.IP_QUALITY }
     val canStart = !running && (vpnState == VpnState.CONNECTED || vpnState == VpnState.DISCONNECTED)
     val tcping = node?.tcpingLatency ?: -1
     val urlTest = node?.urlTestLatency ?: -1
@@ -82,32 +78,29 @@ internal fun HomeTestsCard(
         ipTestState.items.any { it.state == UnlockTestState.TESTING } ||
         (isTesting && progressStage == SpeedTestStage.IP_QUALITY.title)
     val canStop = running && !autoSelecting
-    val hasIpPanel = ipStages.isNotEmpty() || showExit || showEntry
-    val stopInIpPanel = hasIpPanel && (linkStages.isEmpty() || isUnlockTesting ||
-        (activeLink == null && progressStage != "准备测试"))
     val unlockSummary = if (ipTestState.items.isEmpty()) {
         "未测"
     } else {
         ipTestState.items.count { it.state == UnlockTestState.UNLOCKED }.toString() +
             "/" + ipTestState.items.size
     }
-    if (linkStages.isNotEmpty()) {
+    if (displayStages.isNotEmpty()) {
         QualityPanel(
-            title = "链路质量",
+            title = "测试项",
             autoTest = options.autoLinkTest,
             onAutoTest = { viewModel.setAutoTest(link = true, enabled = it) },
             enabled = canStart,
-            onStart = { viewModel.startCurrentNodeDataTest(linkStages) },
-            onStop = if (canStop && !stopInIpPanel) viewModel::stopCurrentTest else null
+            onStart = { viewModel.startCurrentNodeDataTest(displayStages) },
+            onStop = if (canStop) viewModel::stopCurrentTest else null
         ) {
-            val loss = if (SpeedTestStage.PACKET_LOSS in linkStages) {
+            val loss = if (SpeedTestStage.PACKET_LOSS in displayStages) {
                 viewModel.homePacketLoss.collectAsStateWithLifecycle().value
             } else null
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                linkStages.forEach { stage ->
+                displayStages.forEach { stage ->
                     val value = when (stage) {
                         SpeedTestStage.TCPING -> tcping.homeLatencyValue() + tcping.homeLatencyUnit()
                         SpeedTestStage.URL_TEST -> urlTest.homeLatencyValue() + urlTest.homeLatencyUnit()
@@ -116,45 +109,34 @@ internal fun HomeTestsCard(
                             val speed = node?.downloadMbps ?: 0f
                             if (speed > 0f) "${speed.homeSpeedValue()} Mbps" else "未测"
                         }
-                        SpeedTestStage.IP_QUALITY -> error("IP 质量不属于链路指标")
+                        SpeedTestStage.IP_QUALITY -> unlockSummary
                     }
-                    LinkMetric(stage, activeLink == stage, value, loss)
+                    val unlock = stage == SpeedTestStage.IP_QUALITY
+                    TestMetric(stage, if (unlock) isUnlockTesting else activeLink == stage, value, loss,
+                        if (unlock) Modifier.clickable(role = Role.Button, onClickLabel = "查看解锁测试详情") {
+                            showUnlockDetails = true
+                        } else Modifier)
                 }
             }
         }
     }
-    if (hasIpPanel) {
-        val unlockAction: @Composable () -> Unit = {
-            if (SpeedTestStage.IP_QUALITY in ipStages) {
-                Row(Modifier.clickable { showUnlockDetails = true }.padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text("解锁测试 " + if (isUnlockTesting) "进行中" else unlockSummary,
-                        maxLines = 1, softWrap = false,
-                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    Icon(Icons.Outlined.ChevronRight, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                }
-            }
-        }
+    if (showExit || showEntry) {
         QualityPanel(
             title = "IP 质量",
             autoTest = options.autoIpTest,
             onAutoTest = { viewModel.setAutoTest(link = false, enabled = it) },
             enabled = canStart,
-            onStart = { viewModel.startCurrentNodeDataTest(ipStages, includeExit = showExit, includeEntry = showEntry) },
-            onStop = if (canStop && stopInIpPanel) viewModel::stopCurrentTest else null
+            onStart = { viewModel.startCurrentNodeDataTest(emptyList(), includeExit = showExit, includeEntry = showEntry) },
+            onStop = null
         ) {
-            if (!showExit) Row(Modifier.padding(horizontal = 14.dp)) { unlockAction() }
-            if (showExit || showEntry) {
-                val entry by viewModel.entrySnapshot.collectAsStateWithLifecycle()
-                val state by viewModel.ipAddressDetectionState.collectAsStateWithLifecycle()
-                val metadata by viewModel.originalAndEntryMetadata.collectAsStateWithLifecycle()
-                val exitMetadata by viewModel.exitMetadata.collectAsStateWithLifecycle()
-                HomeAddressRows(
-                    state.takeIf { showExit }, entry.takeIf { showEntry },
-                    IpAddressTestSettings.DEFAULT, metadata, exitMetadata, vpnState == VpnState.CONNECTED,
-                    exitAction = unlockAction
-                )
-            }
+            val entry by viewModel.entrySnapshot.collectAsStateWithLifecycle()
+            val state by viewModel.ipAddressDetectionState.collectAsStateWithLifecycle()
+            val metadata by viewModel.originalAndEntryMetadata.collectAsStateWithLifecycle()
+            val exitMetadata by viewModel.exitMetadata.collectAsStateWithLifecycle()
+            HomeAddressRows(
+                state.takeIf { showExit }, entry.takeIf { showEntry },
+                IpAddressTestSettings.DEFAULT, metadata, exitMetadata, vpnState == VpnState.CONNECTED
+            )
         }
     }
     if (showUnlockDetails) {
@@ -225,7 +207,7 @@ private fun QualityPanel(
 }
 
 @Composable
-private fun RowScope.LinkMetric(stage: SpeedTestStage, testing: Boolean, value: String, loss: Float?) {
+private fun RowScope.TestMetric(stage: SpeedTestStage, testing: Boolean, value: String, loss: Float?, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val number = value.takeWhile { it.isDigit() || it == '.' }
     val accent = when {
@@ -243,12 +225,16 @@ private fun RowScope.LinkMetric(stage: SpeedTestStage, testing: Boolean, value: 
     Surface(Modifier.weight(1f).fillMaxHeight(), shape = RoundedCornerShape(14.dp),
         color = if (testing) colors.primaryContainer else colors.surfaceVariant.copy(alpha = 0.48f)) {
         Column(
-            Modifier.padding(horizontal = 3.dp, vertical = 8.dp),
+            modifier.padding(horizontal = 3.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             BasicText(
-                text = if (stage == SpeedTestStage.URL_TEST) "204" else stage.shortTitle,
+                text = when (stage) {
+                    SpeedTestStage.URL_TEST -> "204"
+                    SpeedTestStage.IP_QUALITY -> stage.title
+                    else -> stage.shortTitle
+                },
                 style = MaterialTheme.typography.labelMedium.copy(color = colors.onSurfaceVariant),
                 autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 12.sp),
                 maxLines = 1

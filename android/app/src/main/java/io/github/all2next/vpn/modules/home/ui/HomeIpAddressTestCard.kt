@@ -48,8 +48,7 @@ internal fun HomeAddressRows(
     settings: IpAddressTestSettings,
     metadata: Map<String, IpMetadata>,
     exitMetadata: Map<String, IpMetadata>,
-    connected: Boolean,
-    exitAction: @Composable () -> Unit
+    connected: Boolean
 ) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 10.dp),
@@ -59,7 +58,7 @@ internal fun HomeAddressRows(
         if (entry != null) AddressRow("入口", entry, settings, metadata)
         if (state != null) {
             AddressRow("出口", state.after, settings, exitMetadata, disconnected = !connected,
-                isExit = true, trailingAction = exitAction)
+                isExit = true)
         }
     }
 }
@@ -71,8 +70,7 @@ private fun AddressRow(
     settings: IpAddressTestSettings,
     metadata: Map<String, IpMetadata>,
     disconnected: Boolean = false,
-    isExit: Boolean = false,
-    trailingAction: @Composable () -> Unit = {}
+    isExit: Boolean = false
 ) {
     var showDetails by remember { mutableStateOf(false) }
     val results = remember(snapshot, settings, disconnected) {
@@ -108,11 +106,8 @@ private fun AddressRow(
                 maxLines = 1, softWrap = false)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (results.isEmpty()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(status, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1, softWrap = false)
-                        trailingAction()
-                    }
+                    Text(status, style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1, softWrap = false)
                 }
                 results.forEachIndexed { index, result ->
                     if (index > 0) HorizontalDivider(
@@ -138,17 +133,13 @@ private fun AddressRow(
                             maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        BasicText(
-                            text = result.address.orEmpty().trim(),
-                            modifier = Modifier.fillMaxWidth(),
-                            style = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
-                            autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 14.sp),
-                            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis
-                        )
-                        if (index == results.lastIndex) trailingAction()
-                    }
+                    BasicText(
+                        text = result.address.orEmpty().trim(),
+                        modifier = Modifier.fillMaxWidth(),
+                        style = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
+                        autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 14.sp),
+                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
