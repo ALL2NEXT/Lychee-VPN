@@ -19,11 +19,15 @@ internal fun ProxyModeToggle(isGlobalMode: Boolean, onModeChange: (Boolean) -> U
             listOf(false, true).forEach { global ->
                 val selected = global == isGlobalMode
                 Surface(
-                    modifier = Modifier.weight(1f).selectable(selected, role = Role.RadioButton) { onModeChange(global) },
+                    modifier = Modifier.weight(1f),
                     shape = CircleShape,
                     color = if (selected) colors.surface else androidx.compose.ui.graphics.Color.Transparent
                 ) {
-                    Box(Modifier.heightIn(min = 30.dp), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(min = 30.dp)
+                            .selectable(selected, role = Role.RadioButton) { onModeChange(global) },
+                        contentAlignment = Alignment.Center
+                    ) {
                         Text(if (global) "全局" else "智能", style = MaterialTheme.typography.labelMedium)
                     }
                 }

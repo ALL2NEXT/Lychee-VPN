@@ -102,10 +102,7 @@ internal fun SideExpandableActionMenu(
         }
 
         Surface(
-            modifier = Modifier
-                .width(28.dp)
-                .height(56.dp)
-                .clickable(role = Role.Button) { expanded = !expanded },
+            modifier = Modifier.width(28.dp).height(56.dp),
             shape = RoundedCornerShape(
                 topStart = 16.dp,
                 bottomStart = 16.dp,
@@ -115,7 +112,10 @@ internal fun SideExpandableActionMenu(
             color = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
         ) {
-            Box(contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier.clickable(role = Role.Button) { expanded = !expanded },
+                contentAlignment = Alignment.Center
+            ) {
                 Icon(
                     imageVector = if (expanded) {
                         Icons.Rounded.ChevronRight

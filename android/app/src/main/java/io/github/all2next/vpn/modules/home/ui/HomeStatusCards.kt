@@ -181,6 +181,7 @@ private fun QualityPanel(
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Row(
                     modifier = Modifier.heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(50))
                         .toggleable(autoTest, role = Role.Switch, onValueChange = onAutoTest)
                         .semantics { contentDescription = "$title，自动测试" },
                     verticalAlignment = Alignment.CenterVertically
