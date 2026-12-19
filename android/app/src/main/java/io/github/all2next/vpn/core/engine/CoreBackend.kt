@@ -9,7 +9,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
-import io.github.all2next.vpn.shared.model.CoreSelectionMode
+import io.github.all2next.vpn.shared.model.proxyCore
 import io.github.all2next.vpn.shared.model.ProxyCore
 import io.github.all2next.vpn.shared.model.VpnInboundMode
 import io.github.all2next.vpn.core.engine.VpnRuntimeSettings
@@ -74,9 +74,7 @@ internal data class CoreRequest(
         settings?.takeIf { inboundMode(core).usesCoreTun }?.let { vpnTunnelSpec(it.ipFamilySettings) }
 }
 
-internal data class PreparedCore(val core: ProxyCore, val request: CoreRequest, val config: String,
-    val previousFailures: List<String> = emptyList()
-) {
+internal data class PreparedCore(val core: ProxyCore, val request: CoreRequest, val config: String) {
     override fun toString() = "PreparedCore($core)"
     val inboundMode = request.inboundMode(core)
     val coreTun = request.coreTun(core)
@@ -132,19 +130,10 @@ internal class CoreRegistry(backends: List<CoreBackend>) {
     fun backend(id: ProxyCore): CoreBackend = entries[id]
         ?: error("${id.displayName} 内核尚未安装")
 
-    private fun candidates(mode: CoreSelectionMode) =
-        mode.core?.let { listOf(it) } ?: listOf(ProxyCore.SING_BOX, ProxyCore.XRAY)
-
-    fun selectedCore(mode: CoreSelectionMode, node: Node): ProxyCore = resolve(mode, node).id
-
-    fun resolve(mode: CoreSelectionMode, node: Node): CoreBackend {
-        val failures = mutableListOf<String>()
-        for (id in candidates(mode)) {
-            val backend = entries[id]
-            if (backend != null && backend.supports(node)) return backend
-            failures += rejection(id, node)
-        }
-        throw CoreSelectionFailure(failures)
+    fun resolve(node: Node): CoreBackend {
+        val id = node.type.proxyCore
+        return entries[id]?.takeIf { it.supports(node) }
+            ?: throw CoreSelectionFailure(rejection(id, node))
     }
 
     private fun rejection(core: ProxyCore, node: Node): String {
@@ -152,41 +141,27 @@ internal class CoreRegistry(backends: List<CoreBackend>) {
         if (core !in entries) return "$prefix $core CORE_UNAVAILABLE"
         val reason = runCatching { CoreCompatibility.evaluate(node.spec, core).reason() }
             .getOrElse { core.displayName + " " + core.version + " INVALID_PARAMETER(nodeSpec)" }
-        return "$prefix $reason，请检查节点参数或选择其他核心"
+        return "$prefix $reason，请检查节点参数"
     }
 
-    /** No started session exists at this point. Never retry startup, network or authentication errors. */
-    suspend fun prepare(context: Context, mode: CoreSelectionMode, request: CoreRequest): PreparedCore {
-        val failures = mutableListOf<String>()
-        for (id in candidates(mode)) {
-            currentCoroutineContext().ensureActive()
-            val backend = entries[id]
-            if (backend == null || !backend.supports(request.node)) {
-                failures += rejection(id, request.node)
-                continue
-            }
-            try {
-                return prepareCandidates(context, backend, request).copy(previousFailures = failures.toList())
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: ConfigFailure) {
-                failures += request.node.diagnosticId() + " " + request.node.type.protocol + " " + failure.message
-                android.util.Log.w("CoreRegistry", failures.last())
-            }
+    suspend fun prepare(context: Context, request: CoreRequest): PreparedCore {
+        currentCoroutineContext().ensureActive()
+        val backend = resolve(request.node)
+        return try {
+            prepareCandidates(context, backend, request)
+        } catch (failure: ConfigFailure) {
+            throw CoreSelectionFailure(request.node.diagnosticId() + " " + request.node.type.protocol + " " + failure.message)
         }
-        throw CoreSelectionFailure(failures)
     }
 
     private suspend fun prepareCandidates(context: Context, backend: CoreBackend, request: CoreRequest): PreparedCore {
         if (request.outboundNodes.size <= 1) return backend.prepare(context, request)
         val accepted = mutableListOf(request.node)
         val primary = backend.prepare(context, request.copy(outboundNodes = listOf(request.node), failoverProbeEndpoints = emptyMap()))
-        val preferences = requireNotNull(request.settings).protocolCoreSettings
         for (candidate in request.outboundNodes.distinctBy(Node::id)) {
             if (candidate.id == request.node.id) continue
             currentCoroutineContext().ensureActive()
-            val mode = preferences.selectionModeFor(candidate.type)
-            if (mode.core != null && mode.core != backend.id) continue
+            if (candidate.type.proxyCore != backend.id) continue
             if (!backend.supports(candidate)) {
                 android.util.Log.w("CoreRegistry", "备用节点未载入 " + rejection(backend.id, candidate))
                 continue
@@ -224,17 +199,8 @@ internal class CoreRegistry(backends: List<CoreBackend>) {
             return best
         }
     }
-
-    fun availableFor(type: NodeType): List<ProxyCore> = entries.values
-        .filter { type in it.capabilities.protocols }.map { it.id }
-
-    fun resolve(id: ProxyCore, node: Node): CoreBackend {
-        val selected = backend(id)
-        require(selected.supports(node)) { rejection(id, node) }
-        return selected
-    }
 }
 
-internal class CoreSelectionFailure(val failures: List<String>) : IllegalArgumentException(failures.joinToString("；"))
+internal class CoreSelectionFailure(message: String) : IllegalArgumentException(message)
 
 private fun Node.diagnosticId() = id.hashCode().toUInt().toString(16)

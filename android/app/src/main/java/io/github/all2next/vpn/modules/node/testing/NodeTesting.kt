@@ -18,7 +18,6 @@ import io.github.all2next.vpn.modules.node.testing.latency.LatencyTester
 import io.github.all2next.vpn.shared.model.ManualGroupTestStage
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.modules.node.api.NodeTestResultDisplaySelection
-import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
 import io.github.all2next.vpn.shared.model.SpeedTestSettings
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 import kotlinx.coroutines.CoroutineScope
@@ -36,7 +35,6 @@ internal class NodeTesting(
     currentNodeListSnapshot: suspend () -> List<Node>,
     currentNode: StateFlow<Node?>,
     activeConnectionNode: StateFlow<Node?>,
-    private val protocolCoreSettings: StateFlow<ProtocolCoreSettings>,
     private val hysteriaUpMbps: StateFlow<Int>,
     private val hysteriaDownMbps: StateFlow<Int>,
 ) : NodeTests {
@@ -87,7 +85,6 @@ internal class NodeTesting(
         onNodeTestingChanged = ::updateNodeTestingState,
         hysteriaUpMbps = hysteriaUpMbps,
         hysteriaDownMbps = hysteriaDownMbps,
-        protocolCoreSettings = protocolCoreSettings,
     )
     private val nodeTestCoordinator = NodeTestCoordinator(
         applicationContext = application.applicationContext,
@@ -98,7 +95,6 @@ internal class NodeTesting(
         currentNodeListSnapshot = currentNodeListSnapshot,
         activeConnectionNode = activeConnectionNode,
         speedTestSettings = speedTestSettings,
-        protocolCoreSettings = protocolCoreSettings,
         hysteriaUpMbps = hysteriaUpMbps,
         hysteriaDownMbps = hysteriaDownMbps,
         cancelRequests = ::cancelRequests,
@@ -206,6 +202,6 @@ internal class NodeTesting(
             durationMs,
             hysteriaUpMbps.value,
             hysteriaDownMbps.value,
-            protocolCoreSettings.value.selectionModeFor(node.type), minimum
+            minimum
         )
 }

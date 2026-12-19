@@ -12,8 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import io.github.all2next.vpn.core.engine.*
-import io.github.all2next.vpn.shared.model.Node
-import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
+import io.github.all2next.vpn.shared.model.XRAY_CAPABLE_PROTOCOLS
 import io.github.all2next.vpn.shared.model.ProxyCore
 import io.github.all2next.vpn.core.engine.assets.RoutingAssetsRepository
 import io.github.all2next.vpn.core.platform.vpn.TunProvider
@@ -23,7 +22,7 @@ import java.util.concurrent.TimeUnit
 
 internal class XrayBackend : CoreBackend {
     override val id = ProxyCore.XRAY
-    override val capabilities = CoreCapabilities(ProtocolCoreSettings.XRAY_CAPABLE_PROTOCOLS.toSet())
+    override val capabilities = CoreCapabilities(XRAY_CAPABLE_PROTOCOLS)
 
     override suspend fun prepare(context: Context, request: CoreRequest): PreparedCore = withContext(Dispatchers.IO) {
         val config = generateChecked(id) { XrayVpnConfig.generate(request) }

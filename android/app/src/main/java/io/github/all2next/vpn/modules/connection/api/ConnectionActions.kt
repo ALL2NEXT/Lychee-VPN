@@ -7,9 +7,6 @@ import io.github.all2next.vpn.shared.model.FailoverTransferStrategy
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeGroupKey
-import io.github.all2next.vpn.shared.model.NodeType
-import io.github.all2next.vpn.shared.model.CoreSelectionMode
-import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
 import io.github.all2next.vpn.shared.model.ProxyCore
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.VpnInboundMode
@@ -30,7 +27,6 @@ internal interface ConnectionActions {
     val hysteriaUpMbps: StateFlow<Int>
     val hysteriaDownMbps: StateFlow<Int>
     val isHysteriaBandwidthAdapting: StateFlow<Boolean>
-    val protocolCoreSettings: StateFlow<ProtocolCoreSettings>
     val ipAddressDetectionState: StateFlow<IpAddressDetectionState>
     val feedback: StateFlow<ConnectionFeedback?>
     val permissionRequest: StateFlow<Long?>
@@ -50,7 +46,6 @@ internal interface ConnectionActions {
     fun selectAndConnectNode(node: Node, group: NodeGroupKey)
     fun connectTestWinner(node: Node, expectedRevision: Long)
     fun setProxyMode(mode: ProxyMode)
-    fun setProtocolCore(nodeType: NodeType, mode: CoreSelectionMode)
     fun setVpnInboundMode(core: ProxyCore, mode: VpnInboundMode)
     fun setLanInboundEnabled(enabled: Boolean)
     fun setLanInboundDetails(port: Int, username: String, password: String)

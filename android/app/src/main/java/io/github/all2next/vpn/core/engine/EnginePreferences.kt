@@ -4,14 +4,10 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import io.github.all2next.vpn.core.datastore.settingsDataStore
-import io.github.all2next.vpn.shared.model.NodeType
-import io.github.all2next.vpn.shared.model.CoreSelectionMode
-import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
 import io.github.all2next.vpn.shared.model.ProxyCore
 import io.github.all2next.vpn.shared.model.VpnInboundMode
 import io.github.all2next.vpn.shared.model.VpnInboundSettings
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 internal class EnginePreferences(
@@ -22,7 +18,6 @@ internal class EnginePreferences(
         private val LEGACY_VPN_INBOUND_MODE = stringPreferencesKey("vpn_inbound_mode")
         private val SING_BOX_VPN_INBOUND_MODE = stringPreferencesKey("sing_box_vpn_inbound_mode")
         private val XRAY_VPN_INBOUND_MODE = stringPreferencesKey("xray_vpn_inbound_mode")
-        private val CORE_ASSIGNMENTS = stringSetPreferencesKey("protocol_core_assignments")
     }
 
     val vpnInboundSettings: Flow<VpnInboundSettings> = store.data.map(::decodeVpnInboundSettings)
@@ -48,39 +43,6 @@ internal class EnginePreferences(
             singBox = modeFor(ProxyCore.SING_BOX, VpnInboundMode.SING_BOX_GVISOR),
             xray = modeFor(ProxyCore.XRAY, VpnInboundMode.XRAY_TUN)
         )
-    }
-
-    val protocolCoreSettings: Flow<ProtocolCoreSettings> = store.data.map(::decodeProtocolCoreSettings)
-
-    fun decodeProtocolCoreSettings(snapshot: Preferences): ProtocolCoreSettings =
-        decodeProtocolCoreSettings(snapshot[CORE_ASSIGNMENTS])
-
-    suspend fun setProtocolCore(nodeType: NodeType, mode: CoreSelectionMode) {
-        val availableCores = CoreBackends.registry.availableFor(nodeType)
-        require(
-            if (mode == CoreSelectionMode.AUTO) availableCores.size > 1
-            else mode.core?.let(availableCores::contains) == true
-        )
-        store.edit { preferences ->
-            val current = decodeProtocolCoreSettings(preferences[CORE_ASSIGNMENTS])
-                .assignments.toMutableMap()
-            current[nodeType] = mode
-            preferences[CORE_ASSIGNMENTS] = current.mapTo(mutableSetOf()) { (type, selected) ->
-                "${type.protocol}=${selected.name}"
-            }
-        }
-    }
-
-    private fun decodeProtocolCoreSettings(entries: Set<String>?): ProtocolCoreSettings {
-        val assignments = entries.orEmpty().mapNotNull { entry ->
-            val pair = entry.split('=', limit = 2)
-            if (pair.size != 2) return@mapNotNull null
-            val type = NodeType.entries.firstOrNull { it.protocol == pair[0] } ?: return@mapNotNull null
-            val selected = runCatching { CoreSelectionMode.valueOf(pair[1]) }.getOrNull()
-                ?: return@mapNotNull null
-            type to selected
-        }.toMap()
-        return ProtocolCoreSettings(assignments = assignments)
     }
 
     private inline fun <reified T : Enum<T>> enumValueOrDefault(

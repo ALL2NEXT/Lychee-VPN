@@ -83,7 +83,6 @@ internal fun AppNavigation(
     val grouping = remember(client) {
         NodeGroupingScreenState(
             client.nodes, client.nodeTests, client.subscriptions, client.settings.skinSettings,
-            client.connection.protocolCoreSettings
         )
     }
     val skinSettings by client.settings.skinSettings.collectAsStateWithLifecycle()
@@ -502,8 +501,6 @@ internal fun AppNavigation(
 
                     composable(AppRoute.CORE_SETTINGS) {
                         CoreSettingsScreen(
-                            coreSettingsFlow = client.connection.protocolCoreSettings,
-                            onCoreChanged = client.connection::setProtocolCore,
                             vpnInboundContent = {
                                 VpnInboundSettingsContent(
                                     settingsFlow = client.connection.vpnInboundSettings,

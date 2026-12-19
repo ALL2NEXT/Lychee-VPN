@@ -21,9 +21,10 @@ class CorePreparationTest {
     private val request = CoreRequest(primary, 20800)
     private class RecordingBackend(override val id: ProxyCore) : CoreBackend {
         override fun validate(context: Context, config: String) = error("No native runner in registry tests")
-        override val capabilities = CoreCapabilities(setOf(NodeType.SOCKS))
+        override val capabilities = CoreCapabilities(setOf(NodeType.SOCKS, NodeType.VLESS))
         var failure: Throwable? = null
         var calls = 0
+        override fun supports(node: Node) = node.type in capabilities.protocols
         override suspend fun prepare(context: Context, request: CoreRequest): PreparedCore {
             calls++
             failure?.let { throw it }
@@ -37,25 +38,24 @@ class CorePreparationTest {
             tunProvider: TunProvider?, onFailure: (String) -> Unit): CoreSession = error("prepare started a session")
     }
 
-    @Test fun onlyAutoRetriesConfigurationFailures() = runBlocking {
+    @Test fun neverRetriesOnAnotherCore() = runBlocking {
         val a = RecordingBackend(ProxyCore.SING_BOX)
         val b = RecordingBackend(ProxyCore.XRAY)
         val registry = CoreRegistry(listOf(a, b))
         a.failure = ConfigFailure(a.id, "CONFIG_VALIDATION_FAILED", "invalid password: test-secret")
-        assertEquals(b.id, registry.prepare(context, CoreSelectionMode.AUTO, request).core)
-        assertEquals(1, a.calls)
-        val manual = runCatching { registry.prepare(context, CoreSelectionMode.SING_BOX, request) }.exceptionOrNull()
-        assertTrue(manual!!.message!!.contains("CONFIG_VALIDATION_FAILED"))
-        assertFalse(manual.message!!.contains("test-secret"))
+        val failure = runCatching { registry.prepare(context, request) }.exceptionOrNull()
+        assertTrue(failure!!.message!!.contains("CONFIG_VALIDATION_FAILED"))
+        assertFalse(failure.message!!.contains("test-secret"))
         a.failure = java.net.SocketTimeoutException()
-        assertTrue(runCatching { registry.prepare(context, CoreSelectionMode.AUTO, request) }.exceptionOrNull() is java.net.SocketTimeoutException)
-        assertEquals(1, b.calls)
+        assertTrue(runCatching { registry.prepare(context, request) }.exceptionOrNull() is java.net.SocketTimeoutException)
+        assertEquals(0, b.calls)
     }
 
     @Test fun isolateBadAndConflictingBackupsAndKeepProbeMapping() = runBlocking {
         val backend = RecordingBackend(ProxyCore.SING_BOX)
-        val settings = VpnRuntimeSettings(ProxyMode.GLOBAL, IpFamilyRoutingSettings(), 0, 0, ProtocolCoreSettings())
-        val backups = listOf("bad", "valid", "conflict").map { primary.copy(id = it) }
+        val settings = VpnRuntimeSettings(ProxyMode.GLOBAL, IpFamilyRoutingSettings(), 0, 0)
+        val backups = listOf("bad", "valid", "conflict").map { primary.copy(id = it) } +
+            primary.copy(id = "other-core", type = NodeType.VLESS)
         val factory = VpnSessionFactory(CoreRegistry(listOf(backend)))
         val prepared = factory.prepare(context, primary, settings, backups)
         try {

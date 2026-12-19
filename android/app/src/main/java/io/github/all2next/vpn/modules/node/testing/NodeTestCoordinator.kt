@@ -5,7 +5,6 @@ import io.github.all2next.vpn.modules.node.testing.data.NodeTestResultsStore
 import io.github.all2next.vpn.modules.node.data.NodeRepository
 import io.github.all2next.vpn.shared.model.ManualGroupTestStage
 import io.github.all2next.vpn.shared.model.Node
-import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
 import io.github.all2next.vpn.shared.model.SpeedTestSettings
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 import io.github.all2next.vpn.modules.node.api.SpeedTestProgress
@@ -38,7 +37,6 @@ internal class NodeTestCoordinator(
     private val currentNodeListSnapshot: suspend () -> List<Node>,
     private val activeConnectionNode: kotlinx.coroutines.flow.StateFlow<Node?>,
     private val speedTestSettings: kotlinx.coroutines.flow.StateFlow<SpeedTestSettings>,
-    private val protocolCoreSettings: kotlinx.coroutines.flow.StateFlow<ProtocolCoreSettings>,
     private val hysteriaUpMbps: kotlinx.coroutines.flow.StateFlow<Int>,
     private val hysteriaDownMbps: kotlinx.coroutines.flow.StateFlow<Int>,
     private val cancelRequests: () -> Unit,
@@ -53,7 +51,6 @@ internal class NodeTestCoordinator(
     private val candidateTestRunner = HomeCandidateTestRunner(
         applicationContext = applicationContext,
         resultsStore = resultsStore,
-        protocolCoreSettings = protocolCoreSettings,
         hysteriaUpMbps = hysteriaUpMbps,
         hysteriaDownMbps = hysteriaDownMbps,
         onNodeTestingChanged = onNodeTestingChanged,

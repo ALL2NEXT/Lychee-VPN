@@ -3,7 +3,6 @@ package io.github.all2next.vpn.modules.node.testing
 import io.github.all2next.vpn.modules.node.testing.data.NodeTestResultsStore
 import io.github.all2next.vpn.modules.node.testing.latency.LatencyResult
 import io.github.all2next.vpn.shared.model.Node
-import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
 import android.util.Log
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -16,7 +15,6 @@ internal class NodeTestExecutor(
     private val latencyTester: LatencyTester,
     private val hysteriaUpMbps: kotlinx.coroutines.flow.StateFlow<Int>,
     private val hysteriaDownMbps: kotlinx.coroutines.flow.StateFlow<Int>,
-    private val protocolCoreSettings: kotlinx.coroutines.flow.StateFlow<ProtocolCoreSettings>,
     private val onNodeTestingChanged: (String, Boolean) -> Unit,
 ) {
     internal suspend fun runUrlTestNodes(
@@ -36,7 +34,7 @@ internal class NodeTestExecutor(
         require(nodes.isNotEmpty())
         try {
             io.github.all2next.vpn.modules.node.testing.latency.UrlTestManager.start(
-                applicationContext, nodes, hysteriaUpMbps.value, hysteriaDownMbps.value, protocolCoreSettings.value
+                applicationContext, nodes, hysteriaUpMbps.value, hysteriaDownMbps.value
             )
             return block()
         } finally {

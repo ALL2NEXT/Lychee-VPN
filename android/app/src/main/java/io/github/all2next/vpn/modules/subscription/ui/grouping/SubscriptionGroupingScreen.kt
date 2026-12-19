@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MoreVert
 import io.github.all2next.vpn.shared.ui.AppDropdownMenu
@@ -35,7 +34,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,14 +46,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeDisplaySettings
 import io.github.all2next.vpn.shared.model.ManualGroupTestStage
-import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
 import io.github.all2next.vpn.modules.node.api.NodeTestResult
 import io.github.all2next.vpn.modules.node.api.UnlockTestState
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
@@ -72,7 +68,6 @@ internal fun SubscriptionGroupingScreen(
     displayedTestStage: ManualGroupTestStage,
     testingNodeIds: Set<String>,
     nodeDisplaySettings: NodeDisplaySettings,
-    protocolCoreSettings: ProtocolCoreSettings,
     onStopTest: () -> Unit,
     onRunManualGroupTest: (ManualGroupTestStage) -> Unit,
     onRunManualNodeTest: (Node, ManualGroupTestStage) -> Unit,
@@ -275,7 +270,6 @@ internal fun SubscriptionGroupingScreen(
                 selectedNodeId = selectedNodeId,
                 isTesting = isTesting,
                 nodeDisplaySettings = nodeDisplaySettings,
-                protocolCoreSettings = protocolCoreSettings,
                 onNodeSelected = handleNodeSelected,
                 onRunManualNodeTest = onRunManualNodeTest,
                 onShareNode = { node ->
@@ -574,7 +568,6 @@ private fun NodeListContent(
     selectedNodeId: String?,
     isTesting: Boolean,
     nodeDisplaySettings: NodeDisplaySettings,
-    protocolCoreSettings: ProtocolCoreSettings,
     onNodeSelected: (Node) -> Unit,
     onRunManualNodeTest: (Node, ManualGroupTestStage) -> Unit,
     onShareNode: (Node) -> Unit,
@@ -652,7 +645,6 @@ private fun NodeListContent(
                                     isSelected = selected,
                                     enabled = interactionEnabled,
                                     displaySettings = nodeDisplaySettings,
-                                    coreSettings = protocolCoreSettings,
                                     testResult = testResults[node.id],
                                     testStage = testStage,
                                     isTestRunning = isTesting &&

@@ -8,7 +8,6 @@ import com.google.gson.JsonParser
 import io.github.all2next.vpn.core.engine.singbox.SingBoxConfigGenerator
 import io.github.all2next.vpn.core.engine.xray.XrayVpnConfig
 import io.github.all2next.vpn.shared.model.IpFamilyRoutingSettings
-import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
 import io.github.all2next.vpn.shared.model.ProxyCore
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.SmartRoutingRuleAction
@@ -39,7 +38,6 @@ class CoreTunConfigTest {
         ipFamilySettings = IpFamilyRoutingSettings(ipv6Enabled = true),
         hysteriaUpMbps = 0,
         hysteriaDownMbps = 0,
-        protocolCoreSettings = ProtocolCoreSettings(),
         smartRoutingSettings = SmartRoutingSettings(rules = listOf(
             SmartRoutingSettings.custom(
                 "Blocked domains",

@@ -49,7 +49,6 @@ import io.github.all2next.vpn.modules.node.api.PacketLoss
 import io.github.all2next.vpn.shared.model.ManualGroupTestStage
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeDisplaySettings
-import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
 import io.github.all2next.vpn.modules.node.api.UnlockTestState
 import io.github.all2next.vpn.modules.node.api.ui.unlockTestIconResource
 import io.github.all2next.vpn.modules.node.api.ui.nodeListProtocolLabel
@@ -144,7 +143,6 @@ internal fun NodeListItem(
     isSelected: Boolean,
     enabled: Boolean,
     displaySettings: NodeDisplaySettings,
-    coreSettings: ProtocolCoreSettings,
     testResult: NodeTestResult?,
     testStage: ManualGroupTestStage,
     isTestRunning: Boolean,
@@ -156,8 +154,8 @@ internal fun NodeListItem(
     onClick: () -> Unit
 ) {
     var testMenuExpanded by remember(node.id) { mutableStateOf(false) }
-    val protocolLabel = remember(node.type, node.rawLink, displaySettings, coreSettings) {
-        node.nodeListProtocolLabel(displaySettings, coreSettings)
+    val protocolLabel = remember(node.type, node.rawLink, displaySettings) {
+        node.nodeListProtocolLabel(displaySettings)
     }
     val displayedTestResult = remember(
         node,

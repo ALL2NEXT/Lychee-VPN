@@ -14,7 +14,7 @@ import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
 import io.github.all2next.vpn.shared.model.LanInboundSettings
-import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
+import io.github.all2next.vpn.shared.model.XRAY_CAPABLE_PROTOCOLS
 import io.github.all2next.vpn.core.platform.vpn.TunnelSpec
 
 /** Builds a single-node native Xray configuration with a local probe/API entry. */
@@ -427,7 +427,7 @@ class XrayConfigGenerator {
         }
 
     companion object {
-        val XRAY_SUPPORTED_TYPES: Set<NodeType> = ProtocolCoreSettings.XRAY_CAPABLE_PROTOCOLS.toSet()
+        val XRAY_SUPPORTED_TYPES: Set<NodeType> = XRAY_CAPABLE_PROTOCOLS
         private const val DEFAULT_MASQUE_SNI = "www.cloudflare.com"
         private const val DIRECT_TAG = "direct"
         private const val BLOCK_TAG = "block"

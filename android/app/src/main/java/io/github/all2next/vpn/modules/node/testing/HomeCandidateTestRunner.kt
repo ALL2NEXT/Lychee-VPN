@@ -5,7 +5,6 @@ import io.github.all2next.vpn.modules.node.testing.data.NodeTestResultsStore
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 
 import io.github.all2next.vpn.shared.model.Node
-import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
 import io.github.all2next.vpn.shared.model.SpeedTestSettings
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 import io.github.all2next.vpn.modules.node.api.UnlockTestUiState
@@ -34,7 +33,6 @@ import io.github.all2next.vpn.modules.node.api.UnlockTestState
 internal class HomeCandidateTestRunner(
     private val applicationContext: android.content.Context,
     private val resultsStore: NodeTestResultsStore,
-    private val protocolCoreSettings: kotlinx.coroutines.flow.StateFlow<ProtocolCoreSettings>,
     private val hysteriaUpMbps: kotlinx.coroutines.flow.StateFlow<Int>,
     private val hysteriaDownMbps: kotlinx.coroutines.flow.StateFlow<Int>,
     private val onNodeTestingChanged: (String, Boolean) -> Unit,
@@ -87,7 +85,6 @@ internal class HomeCandidateTestRunner(
                             node = node,
                             hysteriaUpMbps = hysteriaUpMbps.value,
                             hysteriaDownMbps = hysteriaDownMbps.value,
-                            selectionMode = protocolCoreSettings.value.selectionModeFor(node.type)
                         )
                         proxySession = session
                         val started = withTimeoutOrNull(PRE_VPN_TEST_SESSION_START_TIMEOUT_MS) {

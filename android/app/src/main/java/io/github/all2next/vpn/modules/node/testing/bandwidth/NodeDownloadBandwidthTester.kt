@@ -22,7 +22,6 @@ import okhttp3.Request
 import okhttp3.Call
 import java.util.concurrent.ConcurrentHashMap
 import io.github.all2next.vpn.shared.model.Node
-import io.github.all2next.vpn.shared.model.CoreSelectionMode
 
 /** 通过临时节点代理，以多条独立连接在固定计时窗口内统计下载流量。 */
 internal class NodeDownloadBandwidthTester(private val context: Context) {
@@ -39,7 +38,6 @@ internal class NodeDownloadBandwidthTester(private val context: Context) {
         durationMs: Long,
         hysteriaUpMbps: Int,
         hysteriaDownMbps: Int,
-        selectionMode: CoreSelectionMode,
         minimum: Float? = null
     ): Float = withContext(Dispatchers.IO) {
         var session: NodeTestProxyManager.Session? = null
@@ -47,7 +45,7 @@ internal class NodeDownloadBandwidthTester(private val context: Context) {
         try {
             val port = io.github.all2next.vpn.modules.node.testing.latency.UrlTestManager.sharedPort(node.id) ?: run {
                 val created = NodeTestProxyManager.createSession(
-                    context, node, hysteriaUpMbps, hysteriaDownMbps, selectionMode
+                    context, node, hysteriaUpMbps, hysteriaDownMbps
                 )
                 session = created
                 if (kotlinx.coroutines.withTimeoutOrNull(20_000) { created.start() } != true) return@withContext 0f

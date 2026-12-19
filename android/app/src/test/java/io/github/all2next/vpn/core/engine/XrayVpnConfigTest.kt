@@ -7,7 +7,6 @@ import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.IPv6RoutingMode
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
-import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
 import io.github.all2next.vpn.shared.model.SmartRoutingRuleType
 import io.github.all2next.vpn.shared.model.SmartRoutingRuleAction
 import io.github.all2next.vpn.shared.model.SmartRoutingSettings
@@ -38,7 +37,7 @@ class XrayVpnConfigTest {
     """).asJsonObject
 
     private fun request(mode: ProxyMode, ipv6: IPv6RoutingMode) = CoreRequest(node, 20800,
-        VpnRuntimeSettings(mode, ipv6, 0, 0, ProtocolCoreSettings()))
+        VpnRuntimeSettings(mode, ipv6, 0, 0))
 
     @Test fun vpnUsesHevSocksInboundAndRoutesDnsBeforePrivateNetworks() {
         val result = JsonParser.parseString(XrayVpnConfig.compose(base(), request(ProxyMode.GLOBAL, IPv6RoutingMode.DISABLED))).asJsonObject

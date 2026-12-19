@@ -28,8 +28,14 @@ class ProtocolPipelineTest {
             assertEquals("fixture-$n", node.name)
             val spec = node.spec
             assertEquals(spec, NodeSpecCodec.decode(NodeSpecCodec.encode(spec)))
-            val core = registry.selectedCore(CoreSelectionMode.AUTO, node)
-            assertEquals(if (n == 7) ProxyCore.XRAY else ProxyCore.SING_BOX, core)
+            if (n == 22) {
+                assertTrue(registry.backend(ProxyCore.SING_BOX).supports(node))
+                val failure = assertThrows(CoreSelectionFailure::class.java) { registry.resolve(node) }
+                assertTrue(failure.message.orEmpty().contains("allowInsecure"))
+            } else {
+                val expected = if (node.type == NodeType.VLESS) ProxyCore.XRAY else ProxyCore.SING_BOX
+                assertEquals(expected, registry.resolve(node).id)
+            }
             if (n in listOf(19, 21, 22, 23, 92)) {
                 assertEquals(true, spec.security.insecure)
                 assertFalse(CoreCompatibility.evaluate(spec, ProxyCore.XRAY).supported)
@@ -37,7 +43,7 @@ class ProtocolPipelineTest {
             if (n == 6) assertEquals("2001:db8::6", spec.endpoint.host)
             if (n == 10) assertEquals("2022-blake3-aes-128-gcm", (spec.protocol as Shadowsocks).method)
             val independent = node.copy(rawLink = "unavailable")
-            registry.availableFor(node.type).filter { registry.backend(it).supports(node) }.forEach { id ->
+            ProxyCore.entries.filter { registry.backend(it).supports(node) }.forEach { id ->
                 val sing = id == ProxyCore.SING_BOX
                 val config = if (sing) SingBoxConfigGenerator().generateTestConfig(independent, 20800)
                     else XrayConfigGenerator().generateTestConfig(independent, 20800)

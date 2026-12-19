@@ -74,7 +74,6 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
         currentNodeListSnapshot = catalog::currentNodeListSnapshot,
         currentNode = nodes.currentNode,
         activeConnectionNode = session.activeConnectionNode,
-        protocolCoreSettings = connection.protocolCoreSettings,
         hysteriaUpMbps = connection.hysteriaUpMbps,
         hysteriaDownMbps = connection.hysteriaDownMbps,
     )

@@ -175,7 +175,6 @@ internal class ConnectionPreferences(
             } else {
                 0
             },
-            protocolCoreSettings = engine.decodeProtocolCoreSettings(preferences),
             lanInbound = decodeLanInboundSettings(preferences),
             dnsSettings = routing.dns,
             // VPN 启动时原子读取当前模式对应的规则与应用范围。

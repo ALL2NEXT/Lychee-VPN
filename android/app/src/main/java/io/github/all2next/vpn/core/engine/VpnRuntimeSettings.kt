@@ -7,7 +7,6 @@ import io.github.all2next.vpn.shared.model.IPv6RoutingMode
 import io.github.all2next.vpn.shared.model.IpFamilyRoutingSettings
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.PerAppInboundSettings
-import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
 import io.github.all2next.vpn.shared.model.SmartRoutingSettings
 import io.github.all2next.vpn.shared.model.VpnInboundSettings
 import io.github.all2next.vpn.shared.model.toIpFamilyRoutingSettings
@@ -18,7 +17,6 @@ data class VpnRuntimeSettings(
     val ipFamilySettings: IpFamilyRoutingSettings,
     val hysteriaUpMbps: Int,
     val hysteriaDownMbps: Int,
-    val protocolCoreSettings: ProtocolCoreSettings,
     val lanInbound: LanInboundSettings = LanInboundSettings(),
     val dnsSettings: DnsSettings = DnsSettings(),
     val smartRoutingSettings: SmartRoutingSettings = SmartRoutingSettings(),
@@ -35,7 +33,6 @@ data class VpnRuntimeSettings(
         ipv6RoutingMode: IPv6RoutingMode,
         hysteriaUpMbps: Int,
         hysteriaDownMbps: Int,
-        protocolCoreSettings: ProtocolCoreSettings,
         lanInbound: LanInboundSettings = LanInboundSettings(),
         dnsSettings: DnsSettings = DnsSettings(),
         smartRoutingSettings: SmartRoutingSettings = SmartRoutingSettings(),
@@ -46,7 +43,6 @@ data class VpnRuntimeSettings(
         ipv6RoutingMode.toIpFamilyRoutingSettings(),
         hysteriaUpMbps,
         hysteriaDownMbps,
-        protocolCoreSettings,
         lanInbound,
         dnsSettings,
         smartRoutingSettings,

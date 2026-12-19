@@ -11,7 +11,6 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.shared.model.Node
-import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
 import io.github.all2next.vpn.shared.model.ProxyCore
 import java.util.Collections
 
@@ -19,7 +18,6 @@ import java.util.Collections
 internal object UrlTestManager {
     private data class Batch(
         val context: Context, val nodes: Map<String, Node>, val selectedCores: Map<String, ProxyCore>,
-        val settings: ProtocolCoreSettings,
         val up: Int, val down: Int, val singBox: SingBoxUrlTestBatch?, val xray: XrayUrlTestBatch?
     )
     private val mutex = Mutex()
@@ -33,15 +31,12 @@ internal object UrlTestManager {
         nodes: List<Node>,
         hysteriaUpMbps: Int = AppConfig.HYSTERIA_UP_MBPS,
         hysteriaDownMbps: Int = AppConfig.HYSTERIA_DOWN_MBPS,
-        protocolCoreSettings: ProtocolCoreSettings = ProtocolCoreSettings()
     ) = mutex.withLock {
         check(batch == null) { "A native probe batch is already running" }
         val appContext = context.applicationContext
         val selectedCores = nodes.mapNotNull { node ->
             runCatching {
-                node.id to NodeTestProxyManager.selectedCore(
-                    protocolCoreSettings.selectionModeFor(node.type), node
-                )
+                node.id to NodeTestProxyManager.selectedCore(node)
             }.getOrNull()
         }.toMap()
         val singBoxNodes = nodes.filter {
@@ -67,7 +62,7 @@ internal object UrlTestManager {
             Log.i(TAG, "共享 Xray URL Test 已启动：nodes=${xrayNodes.size}")
         }
         batch = Batch(
-            appContext, nodes.associateBy { it.id }, selectedCores, protocolCoreSettings,
+            appContext, nodes.associateBy { it.id }, selectedCores,
             hysteriaUpMbps, hysteriaDownMbps, singBox, xray
         )
     }
@@ -100,7 +95,6 @@ internal object UrlTestManager {
             try {
                 val created = NodeTestProxyManager.createSession(
                     active.context, node, active.up, active.down,
-                    active.settings.selectionModeFor(node.type)
                 )
                 session = created
                 mutex.withLock {

@@ -41,8 +41,6 @@ internal fun SubscriptionGroupingDestination(
         screenState.nodeTestResultDisplaySelection.collectAsStateWithLifecycle()
     val skinSettings by screenState.skinSettings.collectAsStateWithLifecycle()
     val nodeDisplaySettings = skinSettings.nodeDisplaySettings
-    val protocolCoreSettings by
-        screenState.protocolCoreSettings.collectAsStateWithLifecycle()
     val onImportNodeUris: ((String, (String, Boolean) -> Unit) -> Unit)? =
         importTargetGroupId?.let { groupId ->
             { input, onComplete ->
@@ -151,7 +149,6 @@ internal fun SubscriptionGroupingDestination(
         displayedTestStage = testResultDisplaySelection.stage,
         testingNodeIds = testingNodeIds,
         nodeDisplaySettings = nodeDisplaySettings,
-        protocolCoreSettings = protocolCoreSettings,
         onStopTest = { screenState.cancelTests {} },
         onRunManualGroupTest = { stage ->
             screenState.runManualGroupTest(sourceNodes, stage)

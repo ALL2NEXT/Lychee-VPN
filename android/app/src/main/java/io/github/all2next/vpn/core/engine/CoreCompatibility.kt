@@ -62,7 +62,7 @@ internal object CoreCompatibility {
             ProxyCore.XRAY -> {
                 if (spec.extensions.xrayMux != null && (p is Hysteria2 || p is Masque || p is WireGuard)) reject("xrayMux")
                 if (spec.extensions.singBoxMux != null) reject("singBoxMux")
-                if (spec.type !in ProtocolCoreSettings.XRAY_CAPABLE_PROTOCOLS) reject("protocol", "UNSUPPORTED_PROTOCOL")
+                if (spec.type !in XRAY_CAPABLE_PROTOCOLS) reject("protocol", "UNSUPPORTED_PROTOCOL")
                 if (t?.network in listOf(Network.HTTP, Network.QUIC)) reject("network", "UNSUPPORTED_TRANSPORT")
                 if (s.kind == Security.REALITY && t?.network !in listOf(Network.TCP, Network.XHTTP, Network.GRPC))
                     reject("reality.network", "UNSUPPORTED_SECURITY")

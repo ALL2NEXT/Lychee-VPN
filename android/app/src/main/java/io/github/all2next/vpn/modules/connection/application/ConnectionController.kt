@@ -24,9 +24,6 @@ import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeGroupKey
-import io.github.all2next.vpn.shared.model.NodeType
-import io.github.all2next.vpn.shared.model.CoreSelectionMode
-import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
 import io.github.all2next.vpn.shared.model.ProxyCore
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.VpnInboundMode
@@ -123,11 +120,6 @@ internal class ConnectionController(
     override val hysteriaBandwidthEnabled = preferences.hysteriaBandwidthEnabled.stateIn(scope, SharingStarted.Eagerly, AppConfig.HYSTERIA_BANDWIDTH_ENABLED)
     override val hysteriaUpMbps = preferences.hysteriaUpMbps.stateIn(scope, SharingStarted.Eagerly, AppConfig.HYSTERIA_UP_MBPS)
     override val hysteriaDownMbps = preferences.hysteriaDownMbps.stateIn(scope, SharingStarted.Eagerly, AppConfig.HYSTERIA_DOWN_MBPS)
-    override val protocolCoreSettings = engine.protocolCoreSettings.stateIn(
-        scope,
-        SharingStarted.Eagerly,
-        ProtocolCoreSettings()
-    )
 
     override fun setHysteriaUpMbps(value: Int) {
         scope.launch {
@@ -149,18 +141,11 @@ internal class ConnectionController(
 
     override fun adaptHysteriaBandwidth() = hysteriaBandwidthAdaptation.start()
 
-    override fun setProtocolCore(nodeType: NodeType, mode: CoreSelectionMode) {
-        if (protocolCoreSettings.value.selectionModeFor(nodeType) == mode) return
-        scope.launch {
-            engine.setProtocolCore(nodeType, mode)
-            restartVpnIfNeeded()
-        }
-    }
 
     suspend fun isNodeCoreConfigCompatible(node: Node): Boolean {
         return try {
             io.github.all2next.vpn.core.engine.CoreBackends.registry.prepare(
-                context, protocolCoreSettings.value.selectionModeFor(node.type),
+                context,
                 io.github.all2next.vpn.core.engine.CoreRequest(node, 10808)
             )
             true

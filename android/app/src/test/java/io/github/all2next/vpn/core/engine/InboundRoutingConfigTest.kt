@@ -7,7 +7,6 @@ import io.github.all2next.vpn.shared.model.IPv6RoutingMode
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
-import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
 import io.github.all2next.vpn.shared.model.SmartRoutingRuleAction
 import io.github.all2next.vpn.shared.model.SmartRoutingRuleType
 import io.github.all2next.vpn.shared.model.SmartRoutingSettings
@@ -45,7 +44,7 @@ class InboundRoutingConfigTest {
     ))
 
     private fun settings(local: ProxyMode, lan: ProxyMode, enabled: Boolean = true) =
-        VpnRuntimeSettings(local, IPv6RoutingMode.DISABLED, 0, 0, ProtocolCoreSettings(),
+        VpnRuntimeSettings(local, IPv6RoutingMode.DISABLED, 0, 0,
             lanInbound = LanInboundSettings(enabled = enabled, password = "secret", proxyMode = lan),
             smartRoutingSettings = routing)
 

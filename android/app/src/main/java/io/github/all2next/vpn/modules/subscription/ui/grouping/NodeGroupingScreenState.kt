@@ -3,7 +3,6 @@ package io.github.all2next.vpn.modules.subscription.ui.grouping
 import io.github.all2next.vpn.modules.node.api.NodeGroups
 import io.github.all2next.vpn.modules.node.api.NodeTests
 import io.github.all2next.vpn.modules.subscription.api.SubscriptionSources
-import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
 import io.github.all2next.vpn.shared.model.SkinSettings
 import kotlinx.coroutines.flow.StateFlow
 
@@ -12,7 +11,6 @@ internal class NodeGroupingScreenState(
     tests: NodeTests,
     sources: SubscriptionSources,
     val skinSettings: StateFlow<SkinSettings>,
-    val protocolCoreSettings: StateFlow<ProtocolCoreSettings>
 ) : NodeGroups by groups, NodeTests by tests, SubscriptionSources by sources {
     fun setCountryGroupingSourceIds(sourceIds: Set<String>) {
         groups.setCountryGroupingSourceIds(sourceIds, userSubscriptionGroups.value.mapTo(mutableSetOf()) { it.id })

@@ -4,13 +4,11 @@ import io.github.all2next.vpn.shared.model.protocol.ProtocolOptions.*
 import io.github.all2next.vpn.shared.model.NodeDisplaySettings
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
-import io.github.all2next.vpn.shared.model.ProtocolCoreSettings
-import io.github.all2next.vpn.shared.model.CoreSelectionMode
+import io.github.all2next.vpn.shared.model.proxyCore
 
-/** 生成“协议+安全层+传输方式+核心选择策略”节点标签，存在的层级始终完整展示。 */
+/** 生成“协议+安全层+传输方式+核心”节点标签，存在的层级始终完整展示。 */
 internal fun Node.protocolDisplayLabel(
     settings: NodeDisplaySettings = NodeDisplaySettings(),
-    coreSettings: ProtocolCoreSettings = ProtocolCoreSettings()
 ): String {
     val protocol = protocolDisplayName(type)
 
@@ -20,14 +18,13 @@ internal fun Node.protocolDisplayLabel(
         protocol.takeIf { settings.showProtocol },
         layers.security?.takeIf { settings.showSecurity },
         layers.transport?.takeIf { settings.showTransport },
-        coreSettings.selectionModeFor(type).displayLabel().takeIf { settings.showCore }
+        type.proxyCore.displayName.lowercase().takeIf { settings.showCore }
     ).joinToString("+")
 }
 
-/** 按节点标签设置生成节点列表中的协议、安全层、传输方式和核心选择策略标签。 */
+/** 按节点标签设置生成节点列表中的协议、安全层、传输方式和核心标签。 */
 internal fun Node.nodeListProtocolLabel(
     settings: NodeDisplaySettings = NodeDisplaySettings(),
-    coreSettings: ProtocolCoreSettings = ProtocolCoreSettings()
 ): String {
     val layers = displayLayers()
     val protocol = if (type == NodeType.SOCKS) {
@@ -39,7 +36,7 @@ internal fun Node.nodeListProtocolLabel(
         protocol.takeIf { settings.showProtocol }?.let(::add)
         layers.transport?.takeIf { settings.showTransport }?.let(::add)
         layers.security?.takeIf { settings.showSecurity }?.let(::add)
-        coreSettings.selectionModeFor(type).displayLabel().takeIf { settings.showCore }?.let(::add)
+        type.proxyCore.displayName.lowercase().takeIf { settings.showCore }?.let(::add)
     }.joinToString(" / ")
 }
 
@@ -70,12 +67,6 @@ private fun Node.displayLayers(): DisplayLayers {
         is Naive -> DisplayLayers(security, if (p.quic == true) "quic" else "h2")
         else -> DisplayLayers(security, normalizeTransport(config.transport?.network?.name) ?: "tcp")
     }
-}
-
-private fun CoreSelectionMode.displayLabel(): String = when (this) {
-    CoreSelectionMode.AUTO -> "auto"
-    CoreSelectionMode.SING_BOX -> "sing-box"
-    CoreSelectionMode.XRAY -> "xray"
 }
 
 private data class DisplayLayers(
