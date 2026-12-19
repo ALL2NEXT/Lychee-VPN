@@ -122,7 +122,7 @@ internal fun HomeTestsCard(
     }
     if (showExit || showEntry) {
         QualityPanel(
-            title = "IP 质量",
+            title = "IP 信息",
             autoTest = options.autoIpTest,
             onAutoTest = { viewModel.setAutoTest(link = false, enabled = it) },
             enabled = canStart,

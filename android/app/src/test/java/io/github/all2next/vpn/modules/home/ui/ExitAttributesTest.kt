@@ -1,18 +1,22 @@
 package io.github.all2next.vpn.modules.home.ui
 
-import io.github.all2next.vpn.modules.home.data.IpMetadata
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ExitAttributesTest {
-    @Test fun summaryUsesReportedOriginAndEnterpriseInDisplayOrder() {
-        val info = IpMetadata("HK", 123, "网络组织", mapOf(
-            "标签" to "原生 IP（us） · 家宽IP", "使用场景" to "住宅",
-            "IP评分" to "72/100", "企业" to "示例企业", "代理检测" to "是"
+    @Test fun allFourAttributesRemainSeparate() {
+        val attributes = exitAttributes(mapOf(
+            "标签" to "原生 IP（us） · 数据中心", "使用场景" to "数据中心",
+            "IP评分" to "100/100", "企业" to "示例企业", "代理检测" to "是"
         ))
-        assertEquals("原生IP (US) · 住宅 · 72/100 · 示例企业", exitSummary(info))
-        assertEquals("广播IP (HK) · 网络组织", exitSummary(info.copy(ipLarkFields = mapOf("标签" to "广播IP"))))
+        assertEquals(ExitAttributes("数据中心", "原生 IP（us）", "是代理", 100), attributes)
+    }
+
+    @Test fun unavailableProxyDoesNotCreateAnAttribute() {
+        for (value in listOf("检测失败", "检测超时", "检测中", "n/a", "null", " -- ")) {
+            assertNull(exitAttributes(mapOf("代理检测" to value)).proxy)
+        }
     }
 
     @Test fun repeatedLabelsAndSceneYieldOneTypeAndOrigin() {

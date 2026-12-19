@@ -2,8 +2,7 @@ package io.github.all2next.vpn.modules.home.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
@@ -29,7 +28,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -96,50 +99,42 @@ private fun AddressRow(
         shape = RoundedCornerShape(14.dp),
         color = if (isExit) colors.primaryContainer.copy(alpha = 0.55f) else colors.surfaceVariant.copy(alpha = 0.48f)
     ) {
-        Row(
+        Column(
             Modifier.clickable(role = Role.Button, onClickLabel = "查看${label}地址详情") { showDetails = true }
-                .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
         ) {
-            Text(label, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant,
-                maxLines = 1, softWrap = false)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (results.isEmpty()) {
-                    Text(status, style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1, softWrap = false)
-                }
-                results.forEachIndexed { index, result ->
-                    if (index > 0) HorizontalDivider(
-                        Modifier.padding(vertical = 4.dp), color = colors.outlineVariant
-                    )
-                    val info = result.normalizedAddress?.let { metadata[it] }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        val code = CountryCodeResolver.normalizeRegionCode(info?.country)
-                        Text(CountryCodeResolver.flagEmoji(code) ?: "🌐", fontSize = 17.sp,
-                            maxLines = 1, softWrap = false)
-                        Text(code ?: "--", style = MaterialTheme.typography.titleSmall,
-                            maxLines = 1, softWrap = false)
-                        BasicText(
-                            text = remember(info, isExit) {
-                                if (isExit) exitSummary(info) else info?.organization?.trim().orEmpty().ifBlank { "组织未知" }
-                            },
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant
-                            ),
-                            autoSize = if (isExit) TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 12.sp) else null,
-                            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    BasicText(
-                        text = result.address.orEmpty().trim(),
-                        modifier = Modifier.fillMaxWidth(),
-                        style = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
-                        autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 14.sp),
-                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis
-                    )
+            if (results.isEmpty()) {
+                Text("$label   $status", style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant)
+            }
+            results.forEachIndexed { index, result ->
+                if (index > 0) HorizontalDivider(Modifier.padding(vertical = 6.dp), color = colors.outlineVariant)
+                val info = result.normalizedAddress?.let { metadata[it] }
+                val code = CountryCodeResolver.normalizeRegionCode(info?.country)
+                val typography = MaterialTheme.typography
+                Text(
+                    buildAnnotatedString {
+                        withStyle(typography.labelLarge.toSpanStyle().copy(
+                            color = if (isExit) colors.primary else colors.onSurfaceVariant
+                        )) { append(label) }
+                        withStyle(SpanStyle(fontSize = 17.sp)) {
+                            append("  " + (CountryCodeResolver.flagEmoji(code) ?: "🌐"))
+                        }
+                        withStyle(typography.titleSmall.toSpanStyle().copy(
+                            color = colors.onSurface, fontWeight = FontWeight.SemiBold
+                        )) { append(" " + (code ?: "--")) }
+                        append("   " + info?.organization?.trim().orEmpty().ifBlank { "组织未知" })
+                    },
+                    style = typography.bodySmall, color = colors.onSurfaceVariant
+                )
+                Text(
+                    result.address.orEmpty().trim(), modifier = Modifier.fillMaxWidth(),
+                    style = typography.bodyMedium, color = colors.onSurface,
+                    fontWeight = if (isExit) FontWeight.SemiBold else FontWeight.Normal
+                )
+                if (isExit && info != null) {
+                    ExitAttributeGrid(remember(info) { exitAttributes(info.ipLarkFields) })
                 }
             }
         }
@@ -166,7 +161,8 @@ private val exitOrigin = Regex("""(非原生|原生|广播|非广播)(?:\s*IP)?(
 private val exitScore = Regex("""(\d{1,3})(?:\s*/\s*100)?""")
 
 private fun Map<String, String>.exitValue(key: String) = get(key)?.trim()?.takeUnless {
-        it.isBlank() || it in setOf("-", "--", "未知", "暂无", "未检测", "检测中", "N/A")
+    it.isBlank() || it.uppercase() in setOf("-", "--", "未知", "暂无", "未检测", "检测中",
+        "检测失败", "检测超时", "N/A", "NULL")
 }
 
 internal fun exitAttributes(fields: Map<String, String>): ExitAttributes {
@@ -185,20 +181,55 @@ internal fun exitAttributes(fields: Map<String, String>): ExitAttributes {
     return ExitAttributes(type, origin, proxy, score)
 }
 
-internal fun exitSummary(info: IpMetadata?): String {
-    val fields = info?.ipLarkFields.orEmpty()
-    val attributes = exitAttributes(fields)
-    val origin = attributes.origin?.let { exitOrigin.matchEntire(it) }?.let { match ->
-        val code = match.groups[2]?.value?.uppercase() ?: CountryCodeResolver.normalizeRegionCode(info?.country)
-        match.groupValues[1] + "IP" + (code?.let { " ($it)" } ?: "")
+@Composable
+private fun ExitAttributeGrid(attributes: ExitAttributes) {
+    val cells = remember(attributes) {
+        buildList {
+            attributes.origin?.let { add("原生属性" to it) }
+            attributes.type?.let { add("IP 类型" to it) }
+            attributes.score?.let { add("IP 评分" to it.toString()) }
+            attributes.proxy?.let { add("代理属性" to it) }
+        }
     }
-    val scene = fields.exitValue("使用场景")?.takeUnless(exitOrigin::matches) ?: attributes.type
-    return listOfNotNull(
-        origin,
-        scene,
-        attributes.score?.let { "$it/100" },
-        fields.exitValue("企业") ?: info?.organization
-    ).joinToString(" · ").replace(Regex("""\s+"""), " ").ifEmpty { "组织未知" }
+    if (cells.isEmpty()) return
+    HorizontalDivider(Modifier.padding(vertical = 5.dp), color = MaterialTheme.colorScheme.outlineVariant)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val minWidth = with(LocalDensity.current) { 76.sp.toDp() }
+        val columns = (maxWidth / minWidth).toInt().coerceIn(1, cells.size)
+        // 四项放不下一行时优先排成两行，每行两项。
+        val perRow = if (cells.size == 4 && columns == 3) 2 else columns
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            cells.chunked(perRow).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    row.forEach { (name, value) ->
+                        ExitAttribute(name, value, name == "IP 评分", Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExitAttribute(name: String, value: String, isScore: Boolean, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(name, style = typography.labelSmall, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+        Text(
+            buildAnnotatedString {
+                append(value)
+                if (isScore) {
+                    withStyle(typography.labelSmall.toSpanStyle().copy(color = colors.onSurfaceVariant)) {
+                        append("/100")
+                    }
+                }
+            },
+            style = if (isScore) typography.titleMedium else typography.titleSmall,
+            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+            color = if (isScore) colors.primary else colors.onPrimaryContainer
+        )
+    }
 }
 
 @Composable
