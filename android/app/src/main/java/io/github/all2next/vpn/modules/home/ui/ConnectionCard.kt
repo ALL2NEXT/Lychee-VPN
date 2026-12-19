@@ -18,6 +18,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -159,19 +161,26 @@ private fun SelectionTile(
     actions: @Composable () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    Surface(modifier, shape = RoundedCornerShape(22.dp),
+    Surface(
+        onClick = onSelect,
+        modifier = modifier.semantics { role = Role.Button },
+        shape = RoundedCornerShape(22.dp),
         color = if (emphasized) colors.primary else colors.surface,
         contentColor = if (emphasized) colors.onPrimary else colors.onSurface) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onSelect)
-                .padding(vertical = 6.dp)) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(icon, null, Modifier.size(18.dp), tint = if (emphasized) colors.onPrimary else colors.primary)
                     Text(label, Modifier.weight(1f).padding(start = 6.dp), style = MaterialTheme.typography.labelLarge)
                     Icon(Icons.Outlined.ChevronRight, null, Modifier.size(18.dp))
                 }
-                Text(value, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (emphasized) {
+                    Text(value, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else {
+                    Text(value, Modifier.fillMaxWidth().padding(top = 8.dp),
+                        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                }
                 Text(detail, style = MaterialTheme.typography.bodySmall, maxLines = 1,
                     color = LocalContentColor.current.copy(alpha = 0.8f), overflow = TextOverflow.Ellipsis)
             }
