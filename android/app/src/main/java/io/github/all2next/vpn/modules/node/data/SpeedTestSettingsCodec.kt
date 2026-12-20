@@ -22,11 +22,6 @@ internal object SpeedTestSettingsCodec {
         return runCatching {
             val item = JSONObject(stored)
             SpeedTestSettings(
-                packetLossCount = item.optInt("packetLossCount", defaults.packetLossCount),
-                packetLossIntervalMs = item.optInt("packetLossIntervalMs", defaults.packetLossIntervalMs),
-                packetLossTimeoutMs = item.optInt("packetLossTimeoutMs", defaults.packetLossTimeoutMs),
-                packetLossPayloadBytes = item.optInt("packetLossPayloadBytes", defaults.packetLossPayloadBytes),
-                packetLossConcurrency = item.optInt("packetLossConcurrency", defaults.packetLossConcurrency),
                 unlockTestIds = item.optJSONArray("unlockTestIds")?.let { ids ->
                     buildSet {
                         repeat(ids.length()) { index ->
@@ -85,11 +80,6 @@ internal object SpeedTestSettingsCodec {
     internal fun encodeSpeedTestSettings(settings: SpeedTestSettings): String {
         val normalized = settings.normalized()
         return JSONObject().apply {
-            put("packetLossCount", normalized.packetLossCount)
-            put("packetLossIntervalMs", normalized.packetLossIntervalMs)
-            put("packetLossTimeoutMs", normalized.packetLossTimeoutMs)
-            put("packetLossPayloadBytes", normalized.packetLossPayloadBytes)
-            put("packetLossConcurrency", normalized.packetLossConcurrency)
             put("unlockTestIds", JSONArray(normalized.unlockTestIds.sorted()))
             put("unlockTestConcurrency", normalized.unlockTestConcurrency)
             put("unlockTestRequestConcurrency", normalized.unlockTestRequestConcurrency)
@@ -112,11 +102,6 @@ internal object SpeedTestSettingsCodec {
     }
 
     private fun SpeedTestSettings.normalized(): SpeedTestSettings = copy(
-        packetLossCount = packetLossCount.coerceIn(TestLimits.packetLossCount),
-        packetLossIntervalMs = TestLimits.lossInterval.snap(packetLossIntervalMs.toLong()).toInt(),
-        packetLossTimeoutMs = TestLimits.lossTimeout.snap(packetLossTimeoutMs.toLong()).toInt(),
-        packetLossPayloadBytes = packetLossPayloadBytes.coerceIn(TestLimits.packetLossPayloadBytes),
-        packetLossConcurrency = packetLossConcurrency.coerceIn(TestLimits.packetLossConcurrency),
         unlockTestIds = unlockTestIds.map(::canonicalUnlockTestId).toSet().intersect(
             UnlockTestCatalog.definitions.mapTo(mutableSetOf()) { it.id }
         ),

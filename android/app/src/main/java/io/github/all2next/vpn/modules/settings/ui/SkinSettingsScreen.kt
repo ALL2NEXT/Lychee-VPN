@@ -146,13 +146,12 @@ fun SkinSettingsScreen(
             SettingsListSectionHeader("首页测试面板展示项")
             SettingsListSwitchRow(
                 icon = Icons.Outlined.Dns,
-                title = "入口测试",
+                title = SpeedTestStage.TCPING.title,
                 subtitle = "",
-                checked = settings.homeTestDisplayStages.any { it == SpeedTestStage.TCPING || it == SpeedTestStage.PACKET_LOSS },
+                checked = SpeedTestStage.TCPING in settings.homeTestDisplayStages,
                 onCheckedChange = { enabled ->
                     updateGlobalSettings {
                         withHomeTestStageVisible(SpeedTestStage.TCPING, enabled)
-                            .withHomeTestStageVisible(SpeedTestStage.PACKET_LOSS, enabled)
                     }
                 }
             )

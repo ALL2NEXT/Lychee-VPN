@@ -34,8 +34,5 @@ internal data class NodeTestResult(
     val lastTestStage: String?,
     val updatedAt: Long,
     val unlockTests: UnlockTestUiState?,
-    val packetLossPercent: Float? = null,
-    val linkLossPercent: Float? = null,
-    val jitterMs: Int? = null,
     val bandwidthLowerBound: Boolean = false
 )

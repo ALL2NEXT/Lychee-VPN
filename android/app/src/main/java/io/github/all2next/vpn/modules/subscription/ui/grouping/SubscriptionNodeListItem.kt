@@ -1,5 +1,6 @@
 package io.github.all2next.vpn.modules.subscription.ui.grouping
 
+import io.github.all2next.vpn.shared.model.SpeedTestStage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -45,7 +46,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.all2next.vpn.modules.node.api.NodeTestResult
-import io.github.all2next.vpn.modules.node.api.PacketLoss
 import io.github.all2next.vpn.shared.model.ManualGroupTestStage
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeDisplaySettings
@@ -84,22 +84,22 @@ private fun nodeTestResultDisplay(
         ?: stage
 
     return when (latestStage) {
-        ManualGroupTestStage.TCPING, ManualGroupTestStage.PACKET_LOSS -> {
+        ManualGroupTestStage.TCPING -> {
             val ms = stored?.tcpingLatency ?: node.tcpingLatency
-            if (ms == -1 && stored?.packetLossPercent == null) return null
+            if (ms == -1) return null
             val tcp = when {
                 !node.supportsTcping() -> "不适用"
                 ms > 0 -> "$ms ms"
                 ms == -1 -> "未测"
                 else -> "超时"
             }
-            NodeTestResultDisplay("TCP $tcp\n入口丢包 ${PacketLoss.label(stored?.packetLossPercent)}")
+            NodeTestResultDisplay("TCP $tcp")
         }
         ManualGroupTestStage.URL_TEST -> {
             val ms = stored?.urlTestLatency ?: node.urlTestLatency
-            if (ms == -1 && stored?.linkLossPercent == null) return null
+            if (ms == -1) return null
             val delay = if (ms > 0) "$ms ms" else "失败"
-            NodeTestResultDisplay("204 $delay\n链路丢包 ${PacketLoss.label(stored?.linkLossPercent)} · 抖动 ${stored?.jitterMs ?: "—"} ms",
+            NodeTestResultDisplay("204 $delay",
                 isError = ms < -1)
         }
 
@@ -266,7 +266,7 @@ internal fun NodeListItem(
                                         expanded = testMenuExpanded,
                                         onDismissRequest = { testMenuExpanded = false }
                                     ) {
-                                        ManualGroupTestStage.entries.filterNot { it == ManualGroupTestStage.PACKET_LOSS }.forEach { stage ->
+                                        ManualGroupTestStage.entries.forEach { stage ->
                                             DropdownMenuItem(
                                                 text = { Text(stage.displayName()) },
                                                 onClick = {
@@ -394,9 +394,8 @@ internal fun NodeListItem(
 }
 
 private fun ManualGroupTestStage.displayName(): String = when (this) {
-    ManualGroupTestStage.TCPING -> "入口测试"
+    ManualGroupTestStage.TCPING -> SpeedTestStage.TCPING.title
     ManualGroupTestStage.URL_TEST -> "204 链路测试"
-    ManualGroupTestStage.PACKET_LOSS -> "入口测试"
     ManualGroupTestStage.BANDWIDTH -> "带宽测速"
     ManualGroupTestStage.IP_QUALITY -> "解锁测试"
 }

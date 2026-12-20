@@ -1,5 +1,6 @@
 package io.github.all2next.vpn.modules.subscription.ui.grouping
 
+import io.github.all2next.vpn.shared.model.SpeedTestStage
 import io.github.all2next.vpn.modules.node.api.NodeTestResultSortMode
 import android.content.ClipboardManager
 import android.content.Context
@@ -159,7 +160,7 @@ internal fun SubscriptionGroupingScreen(
                         Divider()
                     }
                     DropdownMenuItem(
-                        text = { Text("入口测试") },
+                        text = { Text(SpeedTestStage.TCPING.title) },
                         onClick = {
                             manualTestMenuExpanded = false
                             onRunManualGroupTest(ManualGroupTestStage.TCPING)
@@ -222,11 +223,8 @@ internal fun SubscriptionGroupingScreen(
                     )
                     Divider()
                     for ((label, mode) in listOf(
-                        "TCPing" to NodeTestResultSortMode.TCPING_LATENCY,
-                        "入口丢包" to NodeTestResultSortMode.PACKET_LOSS,
+                        SpeedTestStage.TCPING.title to NodeTestResultSortMode.TCPING_LATENCY,
                         "204 延迟" to NodeTestResultSortMode.URL_TEST_LATENCY,
-                        "链路丢包" to NodeTestResultSortMode.LINK_LOSS,
-                        "抖动" to NodeTestResultSortMode.JITTER
                     )) {
                         DropdownMenuItem(
                             text = { Text("按${label}排序") },
@@ -544,7 +542,6 @@ private fun Node.hasUnqualifiedLatestResult(
             latency != null && latency < 0
         }
 
-        ManualGroupTestStage.PACKET_LOSS -> false
         ManualGroupTestStage.BANDWIDTH ->
             result?.let {
                 it.lastTestStage == ManualGroupTestStage.BANDWIDTH.name &&

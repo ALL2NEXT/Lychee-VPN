@@ -8,15 +8,15 @@ import org.junit.Test
 
 class SpeedTestCandidateSelectorTest {
     private val selector = SpeedTestCandidateSelector
-    private val good = Sample("a", "JP", 80, 0f, 8)
+    private val good = Sample("a", "JP", 80)
 
     @Test fun bestWaitsForAllThenRanksAndRetries() = runBlocking {
         val tested = mutableListOf<String>()
         val attempts = mutableListOf<String>()
         var done = false
         assertTrue(selector.select(AutoSelectionPlan.BEST, 2, { emit ->
-            emit(good.copy(id = "bad", loss = 100f))
-            emit(good.copy(id = "b", jitter = 100))
+            emit(good.copy(id = "bad", ms = -2))
+            emit(good.copy(id = "b", ms = 180))
             yield()
             emit(good)
             done = true
@@ -52,7 +52,6 @@ class SpeedTestCandidateSelectorTest {
             emit(good)
             emit(good.copy(id = "slow", ms = 300))
             emit(good.copy(id = "far", region = "US", ms = 300))
-            emit(good.copy(id = "unstable", loss = 60f))
         }, { id, _ -> tested.add(id); 2f }, { it == "a" }))
         assertEquals(listOf("a", "far"), tested)
     }

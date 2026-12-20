@@ -195,18 +195,6 @@ internal class NodeCatalog(
         )
     }
 
-    /** 供线路信息页根据最后完成的测试阶段排列节点。 */
-    private suspend fun sortNodesByTestResult(
-        list: List<Node>,
-        mode: NodeTestResultSortMode
-    ): List<Node> = NodeTestResultOrdering.sort(
-        list, mode, when (mode) {
-            NodeTestResultSortMode.PACKET_LOSS, NodeTestResultSortMode.LINK_LOSS,
-            NodeTestResultSortMode.JITTER -> repository.testMetricResults(mode)
-            else -> emptyMap()
-        }
-    )
-
     /** 仅在用户从节点列表手动触发时，按测试结果保存节点顺序。 */
     override fun sortNodesByTestResults(
         nodes: List<Node>,
@@ -219,7 +207,7 @@ internal class NodeCatalog(
             } else {
                 repository.forPersonalGroup(groupId).first()
             }
-            val orderedNodeIds = sortNodesByTestResult(nodesToSort, mode).map(Node::id)
+            val orderedNodeIds = NodeTestResultOrdering.sort(nodesToSort, mode).map(Node::id)
             if (orderedNodeIds.isEmpty()) return@launch
             try {
                 withContext(Dispatchers.IO) {

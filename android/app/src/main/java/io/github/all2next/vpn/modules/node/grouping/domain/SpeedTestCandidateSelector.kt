@@ -7,17 +7,13 @@ import kotlinx.coroutines.launch
 
 internal object SpeedTestCandidateSelector {
     const val MIN_MBPS = 5f
-    private const val MAX_LOSS = 20f
-    private const val MAX_JITTER = 60
     private const val LATENCY_WEIGHT = 30
-    private const val LOSS_WEIGHT = 30
-    private const val JITTER_WEIGHT = 15
     private const val SPEED_WEIGHT = 25
 
-    data class Sample(val id: String, val region: String?, val ms: Int, val loss: Float, val jitter: Int?) {
+    data class Sample(val id: String, val region: String?, val ms: Int) {
         fun score(speed: Float): Double =
-            LATENCY_WEIGHT / (1 + ms / 150.0) + LOSS_WEIGHT * (1 - loss / 100.0) +
-                JITTER_WEIGHT / (1 + (jitter ?: 1000) / 40.0) + SPEED_WEIGHT * speed / (speed + 20.0)
+            LATENCY_WEIGHT / (1 + ms / 150.0) +
+                SPEED_WEIGHT * speed / (speed + 20.0)
     }
 
     // 用本轮同地区最快值估算线路基础往返时间。首条样本也受上下限约束。
@@ -47,11 +43,10 @@ internal object SpeedTestCandidateSelector {
         val scheduler = launch {
             if (!fast) producer.join()
             for (sample in samples) {
-                if (sample.ms <= 0 || sample.loss !in 0f..<100f) continue
+                if (sample.ms <= 0) continue
                 val base = minOf(baselines[sample.region] ?: sample.ms, sample.ms)
                 baselines[sample.region] = base
-                if (fast && (sample.ms > latencyLimit(base) || sample.loss > MAX_LOSS ||
-                        sample.jitter == null || sample.jitter > MAX_JITTER)) {
+                if (fast && sample.ms > latencyLimit(base)) {
                     fallback.add(sample to 0f)
                 } else queue.send(sample)
             }

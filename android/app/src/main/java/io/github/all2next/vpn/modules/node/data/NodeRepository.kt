@@ -1,6 +1,5 @@
 package io.github.all2next.vpn.modules.node.data
 
-import io.github.all2next.vpn.modules.node.api.NodeTestResultSortMode
 import io.github.all2next.vpn.core.database.NodeDao
 import io.github.all2next.vpn.core.database.NodeLocationUpdate
 import io.github.all2next.vpn.modules.node.api.OfficialNodeInventory
@@ -43,14 +42,6 @@ internal class NodeRepository(private val openDao: suspend () -> NodeDao) : Offi
     override suspend fun replaceOfficialNodes(nodes: List<Node>) {
         openDao().replaceSubscriptionNodes(nodes)
     }
-
-
-    suspend fun testMetricResults(mode: NodeTestResultSortMode) = openDao().observeAllHomeNodeTestResults().first()
-        .associate { it.nodeId to when (mode) {
-            NodeTestResultSortMode.LINK_LOSS -> it.linkLossPercent
-            NodeTestResultSortMode.JITTER -> it.jitterMs?.toFloat()
-            else -> it.packetLossPercent
-        } }
 
     suspend fun reorder(nodeIds: List<String>, groupId: String?) = openDao().reorderNodesByTestResults(nodeIds, groupId)
 

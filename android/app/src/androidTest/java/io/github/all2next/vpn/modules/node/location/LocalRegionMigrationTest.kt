@@ -21,7 +21,7 @@ class LocalRegionMigrationTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "region-test-${UUID.randomUUID()}.db"
         fun open() = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(AppDatabase.MIGRATION_19_20, AppDatabase.MIGRATION_20_21).build()
+            .addMigrations(AppDatabase.MIGRATION_19_20, AppDatabase.MIGRATION_20_22).build()
         val original = Node("old", "🇯🇵 日本", NodeType.VLESS, "127.0.0.1", 443, "",
             country = "JP", countryName = "日本", latency = 123)
         try {
@@ -36,9 +36,9 @@ class LocalRegionMigrationTest {
                         urlTestLatency INTEGER NOT NULL, downloadMbps REAL NOT NULL,
                         linkTypeResultJson TEXT NOT NULL, unlockTestResultJson TEXT NOT NULL,
                         lastTestStage TEXT DEFAULT NULL, updatedAt INTEGER NOT NULL,
-                        packetLossPercent REAL DEFAULT NULL)""")
+                        obsoleteMetric REAL DEFAULT NULL)""")
                     execSQL("DROP TABLE previous_results")
-                    execSQL("INSERT INTO home_node_test_results VALUES ('old',10,42,1,'','','PACKET_LOSS',1,8)")
+                    execSQL("INSERT INTO home_node_test_results VALUES ('old',10,42,1,'','','OBSOLETE',1,8)")
                     version = 19
                 }
             } finally {
@@ -50,18 +50,12 @@ class LocalRegionMigrationTest {
                 val repository = NodeRepository { db.nodeDao() }
                 val migrated = repository.all.first().single()
                 val history = requireNotNull(db.nodeDao().getHomeNodeTestResults("old"))
-                assertEquals(8f, history.packetLossPercent)
-                assertNull(history.linkLossPercent)
-                assertNull(history.jitterMs)
+                assertEquals("TCPING", history.lastTestStage)
                 assertFalse(history.bandwidthLowerBound)
                 val dao = db.nodeDao()
-                dao.updateUrlTestResults(listOf(NodeLatencyUpdate("old", 51, true, 20f, 7)), 2)
+                dao.updateUrlTestResults(listOf(NodeLatencyUpdate("old", 51, true)), 2)
                 dao.updateTcpingResults(listOf(NodeLatencyUpdate("old", -2, false)), 3)
-                dao.savePacketLoss("old", -1f)
                 val latest = requireNotNull(dao.getHomeNodeTestResults("old"))
-                assertEquals(20f, latest.linkLossPercent)
-                assertEquals(7, latest.jitterMs)
-                assertEquals(-1f, latest.packetLossPercent)
                 assertEquals(-2, latest.tcpingLatency)
                 assertTrue(repository.all.first().single().isAvailable)
                 assertEquals(51, repository.all.first().single().latency)
@@ -81,6 +75,38 @@ class LocalRegionMigrationTest {
                 assertNotEquals(Node.UNKNOWN_COUNTRY, codes.single())
             } finally {
                 job.cancelAndJoin()
+                db.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test fun upgradeFrom21KeepsBandwidthAndLatestStage() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "results-test-${UUID.randomUUID()}.db"
+        fun open() = Room.databaseBuilder(context, AppDatabase::class.java, name)
+            .addMigrations(AppDatabase.MIGRATION_21_22).build()
+        try {
+            val seed = open()
+            try {
+                seed.openHelper.writableDatabase.apply {
+                    execSQL("ALTER TABLE home_node_test_results ADD COLUMN obsoleteMetric REAL")
+                    execSQL("""INSERT INTO home_node_test_results VALUES
+                        ('old',10,42,12.5,'','','BANDWIDTH',123,1,7)""")
+                    version = 21
+                }
+            } finally {
+                seed.close()
+            }
+            val db = open()
+            try {
+                val result = requireNotNull(db.nodeDao().getHomeNodeTestResults("old"))
+                assertEquals("BANDWIDTH", result.lastTestStage)
+                assertEquals(12.5f, result.downloadMbps)
+                assertTrue(result.bandwidthLowerBound)
+                assertEquals(42, result.urlTestLatency)
+            } finally {
                 db.close()
             }
         } finally {

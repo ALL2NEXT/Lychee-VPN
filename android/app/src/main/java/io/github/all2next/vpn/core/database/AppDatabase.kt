@@ -20,7 +20,7 @@ import java.io.File
         NodeGroupMemberEntity::class,
         HomeNodeTestResultsEntity::class
     ],
-    version = 21,
+    version = 22,
     exportSchema = false
 )
 @TypeConverters(NodeTypeConverter::class)
@@ -32,11 +32,25 @@ internal abstract class AppDatabase : RoomDatabase() {
         private const val DB_NAME = "vpn.db"
         private val DB_SIDECAR_SUFFIXES = listOf("-wal", "-shm", "-journal")
 
-        internal val MIGRATION_20_21 = object : Migration(20, 21) {
+        internal val MIGRATION_20_22 = resultsMigration(20)
+        internal val MIGRATION_21_22 = resultsMigration(21)
+
+        private fun resultsMigration(from: Int) = object : Migration(from, 22) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE home_node_test_results ADD COLUMN linkLossPercent REAL DEFAULT NULL")
-                db.execSQL("ALTER TABLE home_node_test_results ADD COLUMN jitterMs INTEGER DEFAULT NULL")
-                db.execSQL("ALTER TABLE home_node_test_results ADD COLUMN bandwidthLowerBound INTEGER NOT NULL DEFAULT 0")
+                val lowerBound = if (from == 21) "bandwidthLowerBound" else "0"
+                db.execSQL("""CREATE TABLE new_results (
+                    nodeId TEXT NOT NULL PRIMARY KEY, tcpingLatency INTEGER NOT NULL,
+                    urlTestLatency INTEGER NOT NULL, downloadMbps REAL NOT NULL,
+                    linkTypeResultJson TEXT NOT NULL, unlockTestResultJson TEXT NOT NULL,
+                    lastTestStage TEXT DEFAULT NULL, updatedAt INTEGER NOT NULL,
+                    bandwidthLowerBound INTEGER NOT NULL DEFAULT 0)""")
+                db.execSQL("""INSERT INTO new_results SELECT nodeId, tcpingLatency, urlTestLatency,
+                    downloadMbps, linkTypeResultJson, unlockTestResultJson,
+                    CASE WHEN lastTestStage IS NULL OR lastTestStage IN ('TCPING','URL_TEST','BANDWIDTH','IP_QUALITY')
+                         THEN lastTestStage WHEN tcpingLatency != -1 THEN 'TCPING' END,
+                    updatedAt, $lowerBound FROM home_node_test_results""")
+                db.execSQL("DROP TABLE home_node_test_results")
+                db.execSQL("ALTER TABLE new_results RENAME TO home_node_test_results")
             }
         }
 
@@ -75,7 +89,10 @@ internal abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        internal val MIGRATION_18_19 = object : Migration(18, 19) {
+        internal val MIGRATION_18_19 = nodeSpecMigration(18)
+        private val MIGRATION_17_19 = nodeSpecMigration(17)
+
+        private fun nodeSpecMigration(from: Int) = object : Migration(from, 19) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE nodes ADD COLUMN nodeSpecJson TEXT")
                 // Page by rowid to bound memory and avoid modifying an open cursor.
@@ -98,12 +115,6 @@ internal abstract class AppDatabase : RoomDatabase() {
                         db.execSQL("UPDATE nodes SET nodeSpecJson = ? WHERE rowid = ?", arrayOf<Any>(json, row))
                     }
                 }
-            }
-        }
-
-        private val MIGRATION_17_18 = object : Migration(17, 18) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE `home_node_test_results` ADD COLUMN `packetLossPercent` REAL DEFAULT NULL")
             }
         }
 
@@ -156,7 +167,7 @@ internal abstract class AppDatabase : RoomDatabase() {
                 DB_NAME
             )
                 .openHelperFactory(factory)
-                .addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21)
+                .addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_19, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_22, MIGRATION_21_22)
                 .build()
         }
 

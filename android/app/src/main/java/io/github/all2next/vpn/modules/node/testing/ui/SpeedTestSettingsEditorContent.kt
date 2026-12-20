@@ -13,11 +13,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.SignalCellularAlt
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.ui.graphics.vector.ImageVector
 import io.github.all2next.vpn.shared.ui.components.SettingsListRow
 import io.github.all2next.vpn.shared.ui.components.SettingsListSectionHeader
@@ -72,33 +70,17 @@ internal fun SpeedTestSettingsEditorContent(
     Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         SettingsListSectionHeader("测试参数")
         when (stage) {
-            SpeedTestStage.TCPING, SpeedTestStage.PACKET_LOSS -> {
-                SettingsListSectionHeader("TCPing · 仅检测适用的传输协议")
+            SpeedTestStage.TCPING -> {
+                SettingsListSectionHeader("${SpeedTestStage.TCPING.title} · 仅检测适用的传输协议")
                 SliderInput("超时", settings.tcpingTimeoutMs, TestLimits.tcpingTimeout) { value ->
                     persistSettings { it.copy(tcpingTimeoutMs = value) }
                 }
                 ConcurrencyInput("并发", settings.tcpingConcurrency, TestLimits.tcpingConcurrency) { value ->
                     persistSettings { it.copy(tcpingConcurrency = value) }
                 }
-                SettingsListSectionHeader("入口丢包 · ICMP 无响应不代表线路不可用")
-                RangeInput("检测次数", settings.packetLossCount, TestLimits.packetLossCount) { value ->
-                    persistSettings { it.copy(packetLossCount = value) }
-                }
-                SliderInput("发包间隔", settings.packetLossIntervalMs.toLong(), TestLimits.lossInterval) { value ->
-                    persistSettings { it.copy(packetLossIntervalMs = value.toInt()) }
-                }
-                SliderInput("单包超时", settings.packetLossTimeoutMs.toLong(), TestLimits.lossTimeout) { value ->
-                    persistSettings { it.copy(packetLossTimeoutMs = value.toInt()) }
-                }
-                RangeInput("数据包大小 (B)", settings.packetLossPayloadBytes, TestLimits.packetLossPayloadBytes) { value ->
-                    persistSettings { it.copy(packetLossPayloadBytes = value) }
-                }
-                ConcurrencyInput("并发服务器数", settings.packetLossConcurrency, TestLimits.packetLossConcurrency) { value ->
-                    persistSettings { it.copy(packetLossConcurrency = value) }
-                }
             }
             SpeedTestStage.URL_TEST -> {
-                Text("预热后连续请求 ${io.github.all2next.vpn.modules.node.testing.latency.UrlTestSamplePolicy.COUNT} 次，统计 204 延迟中位数和抖动。链路丢包为 HTTP 请求失败率，并非底层数据包丢包率。", Modifier.padding(16.dp))
+                Text("预热后连续请求 ${io.github.all2next.vpn.modules.node.testing.latency.UrlTestSamplePolicy.COUNT} 次，统计 204 延迟中位数。", Modifier.padding(16.dp))
                 SliderInput("预热建连超时", settings.urlTestWarmupTimeoutMs, TestLimits.urlWarmup) { value ->
                     persistSettings { it.copy(urlTestWarmupTimeoutMs = value) }
                 }
@@ -159,7 +141,6 @@ internal fun SpeedTestSettingsEditorContent(
 internal fun SpeedTestStage.settingsIcon(): ImageVector = when (this) {
     SpeedTestStage.TCPING -> Icons.Outlined.Wifi
     SpeedTestStage.URL_TEST -> Icons.Outlined.Public
-    SpeedTestStage.PACKET_LOSS -> Icons.Outlined.SignalCellularAlt
     SpeedTestStage.BANDWIDTH -> Icons.Outlined.Speed
     SpeedTestStage.IP_QUALITY -> Icons.Outlined.PlayArrow
 }
@@ -240,26 +221,15 @@ internal fun SliderInput(
 }
 
 @Composable
-private fun RangeInput(label: String, value: Int, range: IntRange, onChange: (Int) -> Unit) {
-    TestValueRow(
-        title = label,
-        value = value.toString(),
-        normalize = { it.toIntOrNull()?.takeIf { number -> number in range }?.toString() },
-        range = range
-    ) { onChange(it.toInt()) }
-}
-
-@Composable
 private fun TestValueRow(
     title: String,
     value: String,
     normalize: (String) -> String?,
-    range: IntRange? = null,
     onSave: (String) -> Unit
 ) {
     var editing by remember { mutableStateOf(false) }
     SettingsListRow(
-        icon = if (range == null) Icons.Outlined.Link else Icons.Outlined.Tune,
+        icon = Icons.Outlined.Link,
         title = title, subtitle = value.ifBlank { "未设置" },
         onClick = { editing = true }
     )
@@ -273,10 +243,10 @@ private fun TestValueRow(
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
-                    label = { Text(if (range == null) "URL" else "${range.first}–${range.last}") },
+                    label = { Text("URL") },
                     isError = normalized == null,
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = if (range == null) KeyboardType.Uri else KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth()
                 )
             },

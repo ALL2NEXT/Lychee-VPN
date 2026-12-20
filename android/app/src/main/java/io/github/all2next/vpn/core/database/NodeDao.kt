@@ -12,8 +12,6 @@ data class NodeLatencyUpdate(
     val nodeId: String,
     val latency: Int,
     val isAvailable: Boolean,
-    val linkLossPercent: Float? = null,
-    val jitterMs: Int? = null
 )
 
 data class NodeLocationUpdate(
@@ -384,8 +382,6 @@ internal interface NodeDao {
             saveHomeNodeTestResults(
                 stored.copy(
                     urlTestLatency = update.latency,
-                    linkLossPercent = update.linkLossPercent,
-                    jitterMs = update.jitterMs,
                     lastTestStage = ManualGroupTestStage.URL_TEST.name,
                     updatedAt = testedAt
                 )
@@ -453,17 +449,6 @@ internal interface NodeDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveHomeNodeTestResults(results: HomeNodeTestResultsEntity)
-
-    @Transaction
-    suspend fun savePacketLoss(nodeId: String, percent: Float) {
-        if (getNodeById(nodeId) == null) return
-        val stored = getHomeNodeTestResults(nodeId) ?: HomeNodeTestResultsEntity(nodeId = nodeId)
-        saveHomeNodeTestResults(stored.copy(
-            packetLossPercent = percent,
-            lastTestStage = ManualGroupTestStage.PACKET_LOSS.name,
-            updatedAt = System.currentTimeMillis()
-        ))
-    }
 
     @Transaction
     suspend fun saveUnlockTestResult(nodeId: String, resultJson: String) {

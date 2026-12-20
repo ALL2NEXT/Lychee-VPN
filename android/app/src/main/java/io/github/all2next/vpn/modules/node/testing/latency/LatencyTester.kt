@@ -163,7 +163,7 @@ class LatencyTester {
         ) {
             "Native probe batch has not started"
         }
-        return UrlTestAttemptResult(LatencyResult(node.id, probe.delayMs, probe.delayMs > 0, linkLossPercent = probe.loss, jitterMs = probe.jitter), probe.retryable)
+        return UrlTestAttemptResult(LatencyResult(node.id, probe.delayMs, probe.delayMs > 0), probe.retryable)
     }
 
     private suspend fun urlTestNode(

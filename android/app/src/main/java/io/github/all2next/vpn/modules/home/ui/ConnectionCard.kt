@@ -189,8 +189,8 @@ private fun SelectionPlanDialog(onDismiss: () -> Unit, onSelect: (AutoSelectionP
                         Text(plan.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                         Text(
                             when (plan) {
-                                AutoSelectionPlan.QUALIFIED -> "默认 · 滚动检测延迟、链路丢包、抖动和最低带宽，首条达标即连接。"
-                                AutoSelectionPlan.BEST -> "测试全部线路，综合 204 延迟、链路丢包、抖动和下载带宽排名连接。"
+                                AutoSelectionPlan.QUALIFIED -> "默认 · 滚动检测延迟和最低带宽，首条达标即连接。"
+                                AutoSelectionPlan.BEST -> "测试全部线路，综合 204 延迟和下载带宽排名连接。"
                             },
                             style = MaterialTheme.typography.bodySmall
                         )

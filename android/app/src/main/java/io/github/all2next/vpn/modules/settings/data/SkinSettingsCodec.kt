@@ -53,9 +53,8 @@ internal object SkinSettingsCodec {
                 showNodePort = storedSettings.optBoolean("showNodePort", defaults.showNodePort),
                 homeTestDisplayStages = storedSettings.optJSONArray("homeTestDisplayStages")?.let { array ->
                     val storedStages = (0 until array.length()).map { array.optString(it) }.toSet()
-                    val knownCount = storedSettings.optInt("homeStageCount", 4)
                     SpeedTestStage.entries.filter {
-                        it.name in storedStages || (knownCount < 5 && it == SpeedTestStage.PACKET_LOSS)
+                        it.name in storedStages
                     }
                 } ?: defaults.homeTestDisplayStages
             )
@@ -75,7 +74,6 @@ internal object SkinSettingsCodec {
         put("showNodeCore", settings.showNodeCore)
         put("showNodeAddress", settings.showNodeAddress)
         put("showNodePort", settings.showNodePort)
-        put("homeStageCount", SpeedTestStage.entries.size)
         put("homeTestDisplayStages", JSONArray(settings.homeTestDisplayStages.map { it.name }))
     }.toString()
 

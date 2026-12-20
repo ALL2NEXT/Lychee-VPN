@@ -19,8 +19,5 @@ data class HomeNodeTestResultsEntity(
     /** 记录该节点最近一次测试类型，供节点卡片独立选择展示结果。 */
     @ColumnInfo(defaultValue = "NULL") val lastTestStage: String? = null,
     val updatedAt: Long = 0L,
-    @ColumnInfo(defaultValue = "NULL") val packetLossPercent: Float? = null,
-    @ColumnInfo(defaultValue = "NULL") val linkLossPercent: Float? = null,
-    @ColumnInfo(defaultValue = "NULL") val jitterMs: Int? = null,
     @ColumnInfo(defaultValue = "0") val bandwidthLowerBound: Boolean = false
 )

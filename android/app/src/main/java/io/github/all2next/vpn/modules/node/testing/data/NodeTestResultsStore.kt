@@ -25,7 +25,6 @@ internal class NodeTestResultsStore(private val openDao: suspend () -> NodeDao) 
 
     suspend fun backfillLastStage(stage: String) = openDao().initializeMissingLastTestStages(stage)
 
-    suspend fun savePacketLoss(nodeId: String, percent: Float) = openDao().savePacketLoss(nodeId, percent)
 
     suspend fun updateDownloadMbps(nodeId: String, result: Float, lowerBound: Boolean) =
         openDao().updateDownloadMbps(nodeId, result, lowerBound)
@@ -40,5 +39,5 @@ internal class NodeTestResultsStore(private val openDao: suspend () -> NodeDao) 
         openDao().saveUnlockTestResult(nodeId, HomeTestResultCodec.encodeUnlockTests(result))
     }
 
-    private fun LatencyResult.toUpdate() = NodeLatencyUpdate(nodeId, latency, isAvailable, linkLossPercent, jitterMs)
+    private fun LatencyResult.toUpdate() = NodeLatencyUpdate(nodeId, latency, isAvailable)
 }
