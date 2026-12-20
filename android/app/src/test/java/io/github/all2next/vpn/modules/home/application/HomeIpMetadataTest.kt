@@ -1,7 +1,6 @@
 package io.github.all2next.vpn.modules.home.application
 
 import io.github.all2next.vpn.shared.model.IpAddressTestSettings
-import io.github.all2next.vpn.shared.model.IpAddressProbeSource
 import io.github.all2next.vpn.modules.connection.api.IpAddressDetectionState
 import io.github.all2next.vpn.modules.connection.api.IpAddressProbeResult
 import io.github.all2next.vpn.modules.connection.api.IpAddressSnapshot
@@ -16,30 +15,30 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HomeIpMetadataTest {
-    @Test fun larkOnlyReceivesExitAddresses() = runBlocking {
+    @Test fun tracksAllAddressesAndRemovesDisconnectedExit() = runBlocking {
         fun snapshot(ip: String) = IpAddressSnapshot(ipv4Results = listOf(IpAddressProbeResult("test", ip)))
         val output = MutableStateFlow(emptyMap<String, IpMetadata>())
-        val detail = IpMetadata("US", 123L, "Lark", mapOf("IP评分" to "72/100"))
+        val detail = IpMetadata("US", 123L, "Remote")
         val state = MutableStateFlow(IpAddressDetectionState(snapshot("1.1.1.1"), snapshot("8.8.8.8")))
         val job = launch {
             collectHomeMetadata(state, flowOf(snapshot("8.8.4.4")), flowOf(IpAddressTestSettings()),
-                { assertEquals("8.8.8.8", it); detail }, output, IpAddressProbeSource.IPLARK)
+                { detail }, output)
         }
         withTimeout(5000) {
-            assertEquals(mapOf("8.8.8.8" to detail), output.first { it.isNotEmpty() })
+            assertEquals(setOf("1.1.1.1", "8.8.8.8", "8.8.4.4"), output.first { it.size == 3 }.keys)
             state.value = IpAddressDetectionState(snapshot("1.1.1.1"), IpAddressSnapshot())
-            output.first { it.isEmpty() }
+            output.first { it.keys == setOf("1.1.1.1", "8.8.4.4") }
         }
         job.cancelAndJoin()
     }
 
-    @Test fun ipWhoSharesOriginalAndEntryAndSkipsExit() = runBlocking {
+    @Test fun sharesLookupAcrossAllPositions() = runBlocking {
         fun snapshot(ip: String) = IpAddressSnapshot(ipv4Results = listOf(IpAddressProbeResult("test", ip)))
         val output = MutableStateFlow(emptyMap<String, IpMetadata>())
         val calls = mutableListOf<String>()
         val task = launch {
             collectHomeMetadata(
-                flowOf(IpAddressDetectionState(snapshot("1.1.1.1"), snapshot("8.8.8.8"))),
+                flowOf(IpAddressDetectionState(snapshot("1.1.1.1"), snapshot("1.1.1.1"))),
                 flowOf(snapshot("1.1.1.1")), flowOf(IpAddressTestSettings()),
                 { calls.add(it); IpMetadata("JP", 123L, "Remote") }, output
             )

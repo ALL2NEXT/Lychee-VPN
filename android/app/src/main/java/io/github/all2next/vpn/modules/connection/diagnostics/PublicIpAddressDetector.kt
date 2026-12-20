@@ -4,14 +4,11 @@ import android.net.Network
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import io.github.all2next.vpn.modules.connection.api.IpAddressProbeResult
-import io.github.all2next.vpn.shared.model.IpAddressProbeSource
+import io.github.all2next.vpn.shared.model.ExitIpTestTargets.HOST
 import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 import io.github.all2next.vpn.core.network.socks.Socks5HttpProbe
@@ -37,35 +34,22 @@ internal data class PublicIpAddressLookup(
 
 internal suspend fun probeAddresses(
     settings: IpAddressTestSettings,
-    isExit: Boolean,
-    query: suspend (IpAddressProbeSource, Boolean) -> IpAddressProbeResult?
-): PublicIpAddressLookup = coroutineScope {
-    val families = listOf(false, true).filter { if (it) settings.ipv6Enabled else settings.ipv4Enabled }
-    val source = if (isExit) IpAddressProbeSource.IPLARK else IpAddressProbeSource.IPWHOIS
-    // ipwho.is 自动识别地址族，双栈只请求一次。
-    val targets = if (isExit) families else families.take(1)
-    val replies = targets.map { ipv6 -> async { query(source, ipv6) } }.awaitAll()
-    fun addresses(ipv6: Boolean) = replies.filterNotNull()
-        .filter { ipv6 in families && it.address?.contains(':') == ipv6 }
-    val v4 = addresses(false)
-    val v6 = addresses(true)
-    PublicIpAddressLookup(v4, v6, v4.isEmpty() && v6.isEmpty() && replies.any { it == null })
+    query: suspend () -> IpAddressProbeResult?
+): PublicIpAddressLookup {
+    val reply = query()
+    val address = reply?.address
+    val v4 = if (settings.ipv4Enabled && address != null && ':' !in address) listOfNotNull(reply) else emptyList()
+    val v6 = if (settings.ipv6Enabled && address != null && ':' in address) listOfNotNull(reply) else emptyList()
+    return PublicIpAddressLookup(v4, v6, timedOut = reply == null)
 }
 
-internal fun probeAddressText(source: IpAddressProbeSource, body: String): String? = when (source) {
-    IpAddressProbeSource.IPLARK -> body.trim()
-    IpAddressProbeSource.IPWHOIS -> runCatching {
-        val json = JsonParser.parseString(body).asJsonObject
-        json["ip"]?.asString?.takeIf { json["success"]?.asBoolean == true }
-    }.getOrNull()
-}
+internal fun probeAddressText(body: String): String? = runCatching {
+    val json = JsonParser.parseString(body).asJsonObject
+    json["ip"]?.asString?.takeIf { json["success"]?.asBoolean == true }
+}.getOrNull()
 
 internal object PublicIpAddressDetector {
-    private data class ProbeEndpoint(
-        val source: IpAddressProbeSource,
-        val url: String,
-        val isIpv6: Boolean
-    )
+    private const val URL = "https://$HOST/?fields=ip,success"
 
     private data class ParsedAddress(
         val display: String,
@@ -98,25 +82,14 @@ internal object PublicIpAddressDetector {
                 }
             }
             .build()
-        probeAddresses(normalized, isExit = socksEndpoint != null) { source, ipv6 ->
-            val probe = ProbeEndpoint(source, endpointUrl(source, ipv6), ipv6)
+        probeAddresses(normalized) {
             withTimeoutOrNull(timeoutMs) {
-                queryAddress(probe, socksEndpoint, client, timeoutMs)
+                queryAddress(socksEndpoint, client, timeoutMs)
             }
         }
     }
 
-    private fun endpointUrl(source: IpAddressProbeSource, isIpv6: Boolean): String = when (source) {
-        IpAddressProbeSource.IPWHOIS -> "https://ipwho.is/?fields=ip,success"
-        IpAddressProbeSource.IPLARK -> if (isIpv6) {
-            "https://6.iplark.com/ip"
-        } else {
-            "https://iplark.com/ipapi/public/ip"
-        }
-    }
-
     private suspend fun queryAddress(
-        probe: ProbeEndpoint,
         endpoint: LocalSocksEndpoint?,
         client: OkHttpClient,
         timeoutMs: Long,
@@ -125,25 +98,25 @@ internal object PublicIpAddressDetector {
             val value = if (endpoint != null) {
                 val response = Socks5HttpProbe.fetch(
                     endpoint = endpoint,
-                    targetUrl = probe.url,
+                    targetUrl = URL,
                     timeoutMs = timeoutMs,
                     followRedirects = false,
                     maxBodyBytes = 2_048
                 )
                 response.body.takeIf { response.statusCode == 200 }
             } else {
-                val request = Request.Builder().url(probe.url).get().build()
+                val request = Request.Builder().url(URL).get().build()
                 client.newCall(request).readAddress()
             }
-            val parsed = value?.let { probeAddressText(probe.source, it) }?.let { parseAddress(it, if (probe.source == IpAddressProbeSource.IPWHOIS) ':' in it else probe.isIpv6) }
-                ?: return IpAddressProbeResult(probe.source.displayName, null)
+            val parsed = value?.let(::probeAddressText)?.let(::parseAddress)
+                ?: return IpAddressProbeResult(HOST, null)
             IpAddressProbeResult(
-                probe.source.displayName, parsed.display, InetAddress.getByAddress(parsed.bytes).hostAddress
+                HOST, parsed.display, InetAddress.getByAddress(parsed.bytes).hostAddress
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            IpAddressProbeResult(probe.source.displayName, null)
+            IpAddressProbeResult(HOST, null)
         }
     }
 
@@ -161,10 +134,10 @@ internal object PublicIpAddressDetector {
         })
     }
 
-    /** 校验响应地址族并生成去重键，避免把探针响应当作任意主机名解析。 */
-    private fun parseAddress(value: String, isIpv6: Boolean): ParsedAddress? {
-        if (isIpv6) {
-            if (':' !in value || !value.matches(Regex("[0-9a-fA-F:.]+"))) return null
+    /** 只接受数字地址，避免将探测响应当作主机名解析。 */
+    private fun parseAddress(value: String): ParsedAddress? {
+        if (':' in value) {
+            if (!value.matches(Regex("[0-9a-fA-F:.]+"))) return null
             val address = runCatching { InetAddress.getByName(value) as? Inet6Address }.getOrNull()
                 ?: return null
             return ParsedAddress(value, address.address)

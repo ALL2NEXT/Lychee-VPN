@@ -1,14 +1,11 @@
 package io.github.all2next.vpn.modules.home.ui
 
 import io.github.all2next.vpn.shared.model.AutoSelectionPlan
-import android.app.Application
 import io.github.all2next.vpn.shared.model.VpnState
 import io.github.all2next.vpn.modules.connection.api.ConnectionProblem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
-import io.github.all2next.vpn.modules.home.data.IpLarkLookup
-import io.github.all2next.vpn.shared.model.IpAddressProbeSource
 import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -45,7 +42,6 @@ internal class HomeViewModel(
     subscriptions: SubscriptionSources,
     private val homeSettings: HomeDisplaySettings,
     val skinSettings: StateFlow<SkinSettings>,
-    application: Application,
     private val ipLocationLookup: IpWhoLookup = IpWhoLookup()
 ) : ViewModel() {
     val proxyMode = connection.proxyMode
@@ -54,9 +50,7 @@ internal class HomeViewModel(
     val vpnState = connection.vpnState
     val ipAddressDetectionState = connection.ipAddressDetectionState
     private val whoMetadata = MutableStateFlow<Map<String, IpMetadata>>(emptyMap())
-    private val larkMetadata = MutableStateFlow<Map<String, IpMetadata>>(emptyMap())
-    val originalAndEntryMetadata = whoMetadata.asStateFlow()
-    val exitMetadata = larkMetadata.asStateFlow()
+    val ipMetadata = whoMetadata.asStateFlow()
     val isHysteriaBandwidthAdapting = connection.isHysteriaBandwidthAdapting
     val currentNode = nodes.currentNode
     val selectedNodeGroupId = nodes.selectedNodeGroupId
@@ -93,23 +87,12 @@ internal class HomeViewModel(
                 ipLocationLookup::lookup, whoMetadata
             )
         }
-        viewModelScope.launch {
-            val lark = IpWhoLookup(fetch = IpLarkLookup(application)::request)
-            collectHomeMetadata(
-                ipAddressDetectionState, entrySnapshot, flowOf(IpAddressTestSettings.DEFAULT),
-                lark::lookup, larkMetadata, IpAddressProbeSource.IPLARK
-            )
-        }
     }
 
-    fun setAutoTest(link: Boolean, enabled: Boolean) = homeSettings.setAutoTest(link, enabled)
+    fun setAutoLinkTest(enabled: Boolean) = homeSettings.setAutoLinkTest(enabled)
 
     private suspend fun runConnectedTests() {
         val options = homeModuleSettings.value
-        if (options.autoIpTest) {
-            if (options.showEntryTest) connection.refreshEntry()
-            if (options.showIpAddressTest) connection.refreshExit()
-        }
         val stages = options.automaticStages(
             skinSettings.value.homeTestDisplayStages,
             hasUnlockServices = tests.speedTestSettings.value.unlockTestIds.isNotEmpty()
@@ -148,19 +131,17 @@ internal class HomeViewModel(
 
     fun cancelConnection() = connection.cancelConnection()
 
-    fun startCurrentNodeDataTest(stages: List<SpeedTestStage>, includeExit: Boolean = false, includeEntry: Boolean = false) {
-        if (includeEntry) connection.refreshEntry()
-        if (includeExit) connection.refreshExit()
+    fun startCurrentNodeDataTest(stages: List<SpeedTestStage>) {
         if (stages.isEmpty()) return
         if (homeTestNode.value == null) {
-            if (!includeExit && !includeEntry) _selectionMessage.value = "请先选择或连接一条线路"
+            _selectionMessage.value = "请先选择或连接一条线路"
             return
         }
         val runnable = stages.filterNot {
             it == SpeedTestStage.IP_QUALITY && tests.speedTestSettings.value.unlockTestIds.isEmpty()
         }
         if (runnable.isEmpty()) {
-            if (!includeExit && !includeEntry) _selectionMessage.value = "请先在测试设置中选择解锁服务"
+            _selectionMessage.value = "请先在测试设置中选择解锁服务"
             return
         }
         tests.startCurrentNodeDataTest(runnable)

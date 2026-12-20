@@ -13,6 +13,7 @@ import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import io.github.all2next.vpn.shared.model.ExitIpTestTargets
 import java.io.IOException
 import java.net.InetAddress
 import java.util.concurrent.TimeUnit
@@ -22,7 +23,6 @@ internal data class IpMetadata(
     val country: String?,
     val asn: Long?,
     val organization: String?,
-    val ipLarkFields: Map<String, String> = emptyMap()
 )
 
 /** 首页按 IP 共享查询结果，失败时短暂缓存。 */
@@ -84,7 +84,7 @@ internal class IpWhoLookup(
 
         private suspend fun request(address: InetAddress): IpMetadata? {
             val ip = address.hostAddress ?: return null
-            val url = HttpUrl.Builder().scheme("https").host("ipwho.is").addPathSegment(ip).build()
+            val url = HttpUrl.Builder().scheme("https").host(ExitIpTestTargets.HOST).addPathSegment(ip).build()
             val call = client.newCall(Request.Builder().url(url).build())
             return suspendCancellableCoroutine { continuation ->
                 continuation.invokeOnCancellation { call.cancel() }

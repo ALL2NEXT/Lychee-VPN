@@ -24,9 +24,9 @@ class HomePreferencesTest {
         }
         val prefs = HomePreferences(RuntimeEnvironment.getApplication(), store)
         assertEquals(false, prefs.homeModuleSettings.first().showIpAddressTest)
-        prefs.setAutoTest(link = false, enabled = true)
+        prefs.setAutoLinkTest(enabled = true)
         val saved = prefs.homeModuleSettings.first()
         assertEquals(false, saved.showIpAddressTest)
-        assertEquals(true, saved.autoIpTest)
+        assertEquals(true, saved.autoLinkTest)
     }
 }

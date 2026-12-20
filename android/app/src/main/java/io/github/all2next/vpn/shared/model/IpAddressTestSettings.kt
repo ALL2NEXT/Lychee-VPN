@@ -1,10 +1,5 @@
 package io.github.all2next.vpn.shared.model
 
-enum class IpAddressProbeSource(val displayName: String) {
-    IPWHOIS("ipwho.is"),
-    IPLARK("IPLark")
-}
-
 /** 入口和出口共用地址类型和超时。 */
 data class IpAddressTestSettings(
     val ipv4Enabled: Boolean = true,

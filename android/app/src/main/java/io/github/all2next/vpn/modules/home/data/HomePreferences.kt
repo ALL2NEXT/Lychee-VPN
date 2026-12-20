@@ -24,11 +24,11 @@ internal class HomePreferences(
 
     val homeModuleSettings: Flow<HomeModuleSettings> = store.data.map(::decodeHomeModuleSettings)
 
-    suspend fun setAutoTest(link: Boolean, enabled: Boolean) {
+    suspend fun setAutoLinkTest(enabled: Boolean) {
         store.edit { preferences ->
             val current = decodeHomeModuleSettings(preferences)
             preferences[HOME_MODULE_SETTINGS_JSON] = encodeHomeModuleSettings(
-                if (link) current.copy(autoLinkTest = enabled) else current.copy(autoIpTest = enabled)
+                current.copy(autoLinkTest = enabled)
             )
         }
     }
@@ -37,7 +37,7 @@ internal class HomePreferences(
         store.edit { preferences ->
             val current = decodeHomeModuleSettings(preferences)
             preferences[HOME_MODULE_SETTINGS_JSON] = encodeHomeModuleSettings(
-                settings.copy(autoLinkTest = current.autoLinkTest, autoIpTest = current.autoIpTest)
+                settings.copy(autoLinkTest = current.autoLinkTest)
             )
             preferences.remove(LEGACY_MANUAL_IP_ADDRESS_TEST_PANEL_ENABLED)
         }
@@ -61,7 +61,6 @@ internal class HomePreferences(
         }.getOrNull() ?: return defaults
         return HomeModuleSettings(
             autoLinkTest = json.optBoolean("autoLinkTest", defaults.autoLinkTest),
-            autoIpTest = json.optBoolean("autoIpTest", defaults.autoIpTest),
             showEntryTest = json.optBoolean("showEntryTest", defaults.showEntryTest),
             showIpAddressTest = json.optBoolean("showIpAddressTest", defaults.showIpAddressTest),
         )
@@ -70,7 +69,6 @@ internal class HomePreferences(
     private fun encodeHomeModuleSettings(settings: HomeModuleSettings): String =
         JSONObject().apply {
             put("autoLinkTest", settings.autoLinkTest)
-            put("autoIpTest", settings.autoIpTest)
             put("showEntryTest", settings.showEntryTest)
             put("showIpAddressTest", settings.showIpAddressTest)
         }.toString()

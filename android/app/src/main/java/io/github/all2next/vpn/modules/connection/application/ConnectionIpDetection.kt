@@ -22,6 +22,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,7 +37,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal class ConnectionIpDetection(
     context: Context,
     private val scope: CoroutineScope,
-    private val autoExitTest: () -> Boolean
+    ipAddressVisible: Flow<Boolean>
 ) {
     private data class PhysicalLink(val network: Network, val properties: LinkProperties?, val validated: Boolean)
 
@@ -50,6 +51,7 @@ internal class ConnectionIpDetection(
     private val after = MutableStateFlow(IpAddressSnapshot())
     val state = combine(before.snapshot, after, ::IpAddressDetectionState)
         .stateIn(scope, SharingStarted.Eagerly, IpAddressDetectionState())
+    private var visible = false
     private var afterJob: Job? = null
 
     private val defaultCallback = networkCallback()
@@ -66,10 +68,14 @@ internal class ConnectionIpDetection(
             combine(
                 connection.vpnState,
                 connection.currentNode.map { it?.id }.distinctUntilChanged(),
-                ServiceManager.networkRevision
-            ) { state, _, _ -> state }.collect { state ->
-                refreshBeforeConnection()
-                if (state != VpnState.CONNECTED) {
+                ServiceManager.networkRevision,
+                ipAddressVisible
+            ) { state, _, _, enabled -> state to enabled }.collect { (state, enabled) ->
+                visible = enabled
+                if (enabled) refreshBeforeConnection() else before.clear()
+                if (enabled && state == VpnState.CONNECTED) {
+                    startAfterDetection()
+                } else {
                     afterJob?.cancel()
                     after.value = IpAddressSnapshot()
                 }
@@ -77,25 +83,16 @@ internal class ConnectionIpDetection(
         }
     }
 
-    fun refreshExit() {
-        if (connection.vpnState.value == VpnState.CONNECTED) {
-            if (afterJob?.isActive != true) startAfterDetection()
-        } else if (canProbeDirectly()) {
-            if (before.snapshot.value.status != IpAddressDetectionStatus.CHECKING) before.clear()
-            refreshBeforeConnection(manual = true)
-        }
-    }
-
-    fun refreshBeforeConnection(manual: Boolean = false) {
+    fun refreshBeforeConnection() {
+        if (!visible) return
         val config = IpAddressTestSettings.DEFAULT
         before.invalidateIfChanged(config)
-        if (!manual) return
         val link = physicalLink(connectivity.activeNetwork) ?: return
         if (canProbeDirectly()) before.refresh(link, config)
     }
 
     suspend fun awaitBeforeConnection() {
-        if (!autoExitTest()) return
+        if (!visible) return
         val link = physicalLink(connectivity.activeNetwork) ?: return
         if (canProbeDirectly()) before.await(link, IpAddressTestSettings.DEFAULT)
     }

@@ -1,7 +1,6 @@
 package io.github.all2next.vpn.modules.home.application
 
 import io.github.all2next.vpn.shared.model.IpAddressTestSettings
-import io.github.all2next.vpn.shared.model.IpAddressProbeSource
 import io.github.all2next.vpn.modules.connection.api.IpAddressDetectionState
 import io.github.all2next.vpn.modules.connection.api.IpAddressSnapshot
 import io.github.all2next.vpn.modules.home.data.IpMetadata
@@ -23,7 +22,6 @@ private fun requests(
     state: IpAddressDetectionState,
     entry: IpAddressSnapshot,
     settings: IpAddressTestSettings,
-    source: IpAddressProbeSource
 ): Set<String> = buildSet {
     fun addSnapshot(snapshot: IpAddressSnapshot) {
         val probes = snapshot.ipv4Results.filter { settings.ipv4Enabled } +
@@ -34,13 +32,9 @@ private fun requests(
             add(ip)
         }
     }
-    when (source) {
-        IpAddressProbeSource.IPWHOIS -> {
-            addSnapshot(state.before)
-            addSnapshot(entry)
-        }
-        IpAddressProbeSource.IPLARK -> addSnapshot(state.after)
-    }
+    addSnapshot(state.before)
+    addSnapshot(entry)
+    addSnapshot(state.after)
 }
 
 internal suspend fun collectHomeMetadata(
@@ -49,14 +43,13 @@ internal suspend fun collectHomeMetadata(
     settings: Flow<IpAddressTestSettings>,
     lookup: suspend (String) -> IpMetadata,
     output: MutableStateFlow<Map<String, IpMetadata>>,
-    source: IpAddressProbeSource = IpAddressProbeSource.IPWHOIS
 ) = coroutineScope {
     val concurrency = Semaphore(4)
     val jobs = mutableMapOf<String, Job>()
     combine(state, entry, settings) { current, node, options ->
-        requests(current, node, options, source)
+        requests(current, node, options)
     }.flowOn(Dispatchers.Default).distinctUntilChanged().collect { addresses ->
-        // 只取消消失的地址，同一来源共享相同 IP 的任务。
+        // 同一地址只查询一次，所有位置都不再使用时取消任务。
         val stale = jobs.keys - addresses
         val cancelled = stale.mapNotNull { jobs.remove(it) }
         cancelled.forEach { it.cancel() }

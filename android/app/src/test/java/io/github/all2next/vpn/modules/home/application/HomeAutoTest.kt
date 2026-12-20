@@ -10,13 +10,11 @@ class HomeAutoTest {
     private val ip = listOf(SpeedTestStage.IP_QUALITY)
     private val displayed = link + ip
 
-    @Test fun independentSwitchesRespectDisplayedStages() {
+    @Test fun automaticLinkTestsRespectDisplayedStages() {
         val defaults = HomeModuleSettings.DEFAULT
         assertEquals(emptyList<SpeedTestStage>(), defaults.automaticStages(displayed, true))
-        assertEquals(displayed, defaults.copy(autoLinkTest = true).automaticStages(displayed, true))
-        assertEquals(emptyList<SpeedTestStage>(), defaults.copy(autoIpTest = true).automaticStages(displayed, true))
-        val both = defaults.copy(autoLinkTest = true, autoIpTest = true)
-        assertEquals(displayed, both.automaticStages(displayed, true))
-        assertEquals(link, both.automaticStages(displayed, false))
+        val enabled = defaults.copy(autoLinkTest = true)
+        assertEquals(displayed, enabled.automaticStages(displayed, true))
+        assertEquals(link, enabled.automaticStages(displayed, false))
     }
 }

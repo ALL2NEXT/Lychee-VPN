@@ -15,8 +15,10 @@ internal class HomeDisplaySettings(private val scope: CoroutineScope, context: C
         HomeModuleSettings.DEFAULT
     )
 
-    fun setAutoTest(link: Boolean, enabled: Boolean) {
-        scope.launch { preferences.setAutoTest(link, enabled) }
+    val ipAddressVisible = preferences.homeModuleSettings.map { it.showIpAddressTest }.distinctUntilChanged()
+
+    fun setAutoLinkTest(enabled: Boolean) {
+        scope.launch { preferences.setAutoLinkTest(enabled) }
     }
 
     fun setHomeModuleSettings(settings: HomeModuleSettings) {

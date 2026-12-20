@@ -6,8 +6,7 @@ import io.github.all2next.vpn.shared.model.SpeedTestStage
 data class HomeModuleSettings(
     val showIpAddressTest: Boolean = true,
     val showEntryTest: Boolean = true,
-    val autoLinkTest: Boolean = false,
-    val autoIpTest: Boolean = false
+    val autoLinkTest: Boolean = false
 ) {
     internal fun automaticStages(displayed: List<SpeedTestStage>, hasUnlockServices: Boolean) =
         displayed.filter { stage ->

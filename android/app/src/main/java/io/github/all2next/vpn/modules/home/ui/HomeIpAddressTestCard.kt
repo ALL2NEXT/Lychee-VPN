@@ -2,7 +2,6 @@ package io.github.all2next.vpn.modules.home.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
@@ -28,10 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -50,7 +47,6 @@ internal fun HomeAddressRows(
     entry: IpAddressSnapshot?,
     settings: IpAddressTestSettings,
     metadata: Map<String, IpMetadata>,
-    exitMetadata: Map<String, IpMetadata>,
     connected: Boolean
 ) {
     Column(
@@ -60,7 +56,7 @@ internal fun HomeAddressRows(
         if (state != null) AddressRow("原始", state.before, settings, metadata)
         if (entry != null) AddressRow("入口", entry, settings, metadata)
         if (state != null) {
-            AddressRow("出口", state.after, settings, exitMetadata, disconnected = !connected,
+            AddressRow("出口", state.after, settings, metadata, disconnected = !connected,
                 isExit = true)
         }
     }
@@ -133,102 +129,11 @@ private fun AddressRow(
                     style = typography.bodyMedium, color = colors.onSurface,
                     fontWeight = if (isExit) FontWeight.SemiBold else FontWeight.Normal
                 )
-                if (isExit && info != null) {
-                    ExitAttributeGrid(remember(info) { exitAttributes(info.ipLarkFields) })
-                }
             }
         }
     }
     if (showDetails) {
-        IpAddressDetailsDialog(label, results, status, metadata,
-            showIpLark = isExit
-        ) { showDetails = false }
-    }
-}
-
-internal data class ExitAttributes(
-    val type: String?,
-    val origin: String?,
-    val proxy: String?,
-    val score: Int?
-) {
-    fun title(country: String?) = origin ?: country ?: "未知"
-    val tags get() = listOfNotNull(type, proxy).distinct()
-}
-
-private val exitType = Regex("""(?:家庭宽带|家庭住宅|住宅|家宽|数据中心|机房|商宽|商业宽带|移动网络|移动数据|蜂窝网络|企业专线|教育网|托管|IDC|ISP)(?:型)?(?:\s*IP)?""", RegexOption.IGNORE_CASE)
-private val exitOrigin = Regex("""(非原生|原生|广播|非广播)(?:\s*IP)?(?:\s*[(（]\s*([A-Z]{2})\s*[)）])?""", RegexOption.IGNORE_CASE)
-private val exitScore = Regex("""(\d{1,3})(?:\s*/\s*100)?""")
-
-private fun Map<String, String>.exitValue(key: String) = get(key)?.trim()?.takeUnless {
-    it.isBlank() || it.uppercase() in setOf("-", "--", "未知", "暂无", "未检测", "检测中",
-        "检测失败", "检测超时", "N/A", "NULL")
-}
-
-internal fun exitAttributes(fields: Map<String, String>): ExitAttributes {
-    val labels = listOfNotNull(fields.exitValue("标签"), fields.exitValue("使用场景"))
-        .flatMap { it.split('·', '，', ',', '|', '、', '\n') }.map(String::trim)
-    val type = labels.firstNotNullOfOrNull { exitType.matchEntire(it)?.value }
-    val origin = labels.filter(exitOrigin::matches).maxByOrNull { '(' in it || '（' in it }
-    val proxy = when (val raw = fields.exitValue("代理检测")) {
-        "已开启代理/VPN" -> "代理/VPN"
-        "是" -> "是代理"
-        "否" -> "非代理"
-        else -> raw
-    }
-    val score = fields.exitValue("IP评分")?.let { exitScore.matchEntire(it) }
-        ?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it <= 100 }
-    return ExitAttributes(type, origin, proxy, score)
-}
-
-@Composable
-private fun ExitAttributeGrid(attributes: ExitAttributes) {
-    val cells = remember(attributes) {
-        buildList {
-            attributes.origin?.let { add("原生属性" to it) }
-            attributes.type?.let { add("IP 类型" to it) }
-            attributes.score?.let { add("IP 评分" to it.toString()) }
-            attributes.proxy?.let { add("代理属性" to it) }
-        }
-    }
-    if (cells.isEmpty()) return
-    HorizontalDivider(Modifier.padding(vertical = 5.dp), color = MaterialTheme.colorScheme.outlineVariant)
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val minWidth = with(LocalDensity.current) { 76.sp.toDp() }
-        val columns = (maxWidth / minWidth).toInt().coerceIn(1, cells.size)
-        // 四项放不下一行时优先排成两行，每行两项。
-        val perRow = if (cells.size == 4 && columns == 3) 2 else columns
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            cells.chunked(perRow).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    row.forEach { (name, value) ->
-                        ExitAttribute(name, value, name == "IP 评分", Modifier.weight(1f))
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ExitAttribute(name: String, value: String, isScore: Boolean, modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
-    val typography = MaterialTheme.typography
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(name, style = typography.labelSmall, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
-        Text(
-            buildAnnotatedString {
-                append(value)
-                if (isScore) {
-                    withStyle(typography.labelSmall.toSpanStyle().copy(color = colors.onSurfaceVariant)) {
-                        append("/100")
-                    }
-                }
-            },
-            style = if (isScore) typography.titleMedium else typography.titleSmall,
-            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-            color = if (isScore) colors.primary else colors.onPrimaryContainer
-        )
+        IpAddressDetailsDialog(label, results, status, metadata) { showDetails = false }
     }
 }
 
@@ -238,7 +143,6 @@ private fun IpAddressDetailsDialog(
     results: List<IpAddressProbeResult>,
     status: String,
     metadata: Map<String, IpMetadata>,
-    showIpLark: Boolean,
     onDismiss: () -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
@@ -269,12 +173,6 @@ private fun IpAddressDetailsDialog(
                         val detailStyle = MaterialTheme.typography.bodyMedium
                         Text("ASN：${info?.asn?.let { "AS$it" } ?: "未知"}", style = detailStyle)
                         Text("所属组织：${info?.organization ?: "未知"}", style = detailStyle)
-                        if (showIpLark) {
-                            Text("IPLark", style = MaterialTheme.typography.labelSmall)
-                            val fields = info?.ipLarkFields.orEmpty()
-                            if (fields.isEmpty()) Text("暂无网页数据", style = detailStyle)
-                            fields.forEach { (name, value) -> Text("$name：$value", style = detailStyle) }
-                        }
                         TextButton(onClick = { clipboard.setText(AnnotatedString(result.address.orEmpty())) }) {
                             Text("复制地址")
                         }

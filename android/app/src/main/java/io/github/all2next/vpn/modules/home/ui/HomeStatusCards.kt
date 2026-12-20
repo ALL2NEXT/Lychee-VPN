@@ -86,14 +86,11 @@ internal fun HomeTestsCard(
             color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 12.dp))
     }
     if (displayStages.isNotEmpty()) {
-        QualityPanel(
-            title = "测试项",
-            autoTest = options.autoLinkTest,
-            onAutoTest = { viewModel.setAutoTest(link = true, enabled = it) },
-            enabled = canStart,
-            onStart = { viewModel.startCurrentNodeDataTest(displayStages) },
-            onStop = if (canStop) viewModel::stopCurrentTest else null
-        ) {
+        QualityPanel("测试项", actions = {
+            TestActions(options.autoLinkTest, viewModel::setAutoLinkTest, canStart,
+                { viewModel.startCurrentNodeDataTest(displayStages) },
+                if (canStop) viewModel::stopCurrentTest else null)
+        }) {
             val metrics by viewModel.homeMetrics.collectAsStateWithLifecycle()
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(IntrinsicSize.Min),
@@ -121,21 +118,13 @@ internal fun HomeTestsCard(
         }
     }
     if (showExit || showEntry) {
-        QualityPanel(
-            title = "IP 信息",
-            autoTest = options.autoIpTest,
-            onAutoTest = { viewModel.setAutoTest(link = false, enabled = it) },
-            enabled = canStart,
-            onStart = { viewModel.startCurrentNodeDataTest(emptyList(), includeExit = showExit, includeEntry = showEntry) },
-            onStop = null
-        ) {
+        QualityPanel("IP 信息") {
             val entry by viewModel.entrySnapshot.collectAsStateWithLifecycle()
             val state by viewModel.ipAddressDetectionState.collectAsStateWithLifecycle()
-            val metadata by viewModel.originalAndEntryMetadata.collectAsStateWithLifecycle()
-            val exitMetadata by viewModel.exitMetadata.collectAsStateWithLifecycle()
+            val metadata by viewModel.ipMetadata.collectAsStateWithLifecycle()
             HomeAddressRows(
                 state.takeIf { showExit }, entry.takeIf { showEntry },
-                IpAddressTestSettings.DEFAULT, metadata, exitMetadata, vpnState == VpnState.CONNECTED
+                IpAddressTestSettings.DEFAULT, metadata, vpnState == VpnState.CONNECTED
             )
         }
     }
@@ -165,45 +154,52 @@ internal fun HomeTestsCard(
 @Composable
 private fun QualityPanel(
     title: String,
-    autoTest: Boolean,
-    onAutoTest: (Boolean) -> Unit,
-    enabled: Boolean,
-    onStart: () -> Unit,
-    onStop: (() -> Unit)?,
+    actions: @Composable () -> Unit = {},
     content: @Composable () -> Unit
 ) {
     Surface(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(bottom = 10.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 14.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Row(
-                    modifier = Modifier.heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(50))
-                        .toggleable(autoTest, role = Role.Switch, onValueChange = onAutoTest)
-                        .semantics { contentDescription = "$title，自动测试" },
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("自动测试", style = MaterialTheme.typography.labelSmall)
-                    Box(Modifier.width(42.dp), contentAlignment = Alignment.Center) {
-                        Switch(
-                            checked = autoTest,
-                            onCheckedChange = null,
-                            modifier = Modifier.wrapContentSize(unbounded = true).scale(0.68f)
-                        )
-                    }
-                }
-                if (onStop != null) {
-                    TextButton(onClick = onStop) { Text("停止检测") }
-                } else IconButton(onClick = onStart, enabled = enabled) {
-                    Icon(Icons.Outlined.PlayCircle, contentDescription = "检测$title",
-                        tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
-                }
+                actions()
             }
             content()
         }
+    }
+}
+
+@Composable
+private fun TestActions(
+    autoTest: Boolean,
+    onAutoTest: (Boolean) -> Unit,
+    enabled: Boolean,
+    onStart: () -> Unit,
+    onStop: (() -> Unit)?
+) {
+    Row(
+        modifier = Modifier.heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(50))
+            .toggleable(autoTest, role = Role.Switch, onValueChange = onAutoTest)
+            .semantics { contentDescription = "测试项，自动测试" },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("自动测试", style = MaterialTheme.typography.labelSmall)
+        Box(Modifier.width(42.dp), contentAlignment = Alignment.Center) {
+            Switch(
+                checked = autoTest,
+                onCheckedChange = null,
+                modifier = Modifier.wrapContentSize(unbounded = true).scale(0.68f)
+            )
+        }
+    }
+    if (onStop != null) {
+        TextButton(onClick = onStop) { Text("停止检测") }
+    } else IconButton(onClick = onStart, enabled = enabled) {
+        Icon(Icons.Outlined.PlayCircle, contentDescription = "检测测试项",
+            tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
     }
 }
 

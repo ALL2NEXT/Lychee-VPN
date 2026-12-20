@@ -42,7 +42,7 @@ internal class ConnectionController(
     nodes: NodeSelection,
     bandwidthDuration: StateFlow<Long>,
     bandwidthUrl: StateFlow<String>,
-    autoExitTest: () -> Boolean
+    ipAddressVisible: Flow<Boolean>
 ) : ConnectionActions {
     private val tag = "ConnectionController"
     private val preferences = ConnectionPreferences(context)
@@ -85,14 +85,12 @@ internal class ConnectionController(
     )
     override val failoverRuntimeStatus = ServiceManager.failoverStatus
 
-    private val entryRefresh = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
-    override fun refreshEntry() { entryRefresh.trySend(Unit) }
-
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    override val entryDetection = nodes.currentNode.map { it?.server.orEmpty() }.distinctUntilChanged()
-        .flatMapLatest { server ->
-            entryRefresh.receiveAsFlow().map { server }.onStart { emit("") }
-        }.transformLatest { server ->
+    override val entryDetection = combine(
+        nodes.currentNode.map { it?.server.orEmpty() }.distinctUntilChanged(),
+        ServiceManager.connection.vpnState.map { it == VpnState.CONNECTED }.distinctUntilChanged(),
+        ServiceManager.networkRevision
+    ) { server, _, _ -> server }.transformLatest { server ->
         if (server.isBlank()) {
             emit(IpAddressSnapshot())
             return@transformLatest
@@ -105,7 +103,7 @@ internal class ConnectionController(
         })
     }
 
-    private val ipDetection = ConnectionIpDetection(context, scope, autoExitTest)
+    private val ipDetection = ConnectionIpDetection(context, scope, ipAddressVisible)
     override val ipAddressDetectionState = ipDetection.state
     private val requests = ConnectionRequests(
         scope, lifecycle, nodes,
@@ -222,7 +220,6 @@ internal class ConnectionController(
     override fun retryConnection(feedback: ConnectionFeedback) = requests.retry(feedback)
     override fun dismissFeedback(feedback: ConnectionFeedback) = lifecycle.dismiss(feedback)
     override fun resolveVpnPermission(id: Long, problem: ConnectionProblem?) = requests.permissionResolved(id, problem)
-    override fun refreshExit() = ipDetection.refreshExit()
     override fun refreshOriginalIp() = ipDetection.refreshBeforeConnection()
 
     override fun selectAndConnectNode(node: Node, group: NodeGroupKey) = requests.selectNode(node, group)
