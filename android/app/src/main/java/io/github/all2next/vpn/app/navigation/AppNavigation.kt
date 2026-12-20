@@ -322,20 +322,15 @@ internal fun AppNavigation(
                                             navigateTo(AppRoute.SPEED_TEST_SETTINGS)
                                         },
                                         onOpenAppearanceSettings = { navigateTo(AppRoute.SKIN) },
-                                        onOpenCurrentGroupDetails = { groupKey, groupName ->
-                                            if (groupKey == null) {
-                                                selectedGroupDetailRequest = null
-                                                selectedDestination = HomeDestination.SUBSCRIPTION_GROUPING
+                                        onOpenCurrentGroupDetails = { groupKey, groupName, node ->
+                                            val request = NodeGroupingDetailRequest.forCurrentNode(
+                                                groupKey, groupName, node, grouping.countryGroupingNodes.value
+                                            )
+                                            selectedGroupDetailRequest = request
+                                            selectedDestination = if (request?.groupKey is NodeGroupKey.Country) {
+                                                HomeDestination.NODE_GROUPING
                                             } else {
-                                                selectedGroupDetailRequest = NodeGroupingDetailRequest(
-                                                    groupKey = groupKey,
-                                                    groupName = groupName
-                                                )
-                                                selectedDestination = when (groupKey) {
-                                                    is NodeGroupKey.Country -> HomeDestination.NODE_GROUPING
-                                                    is NodeGroupKey.Subscription,
-                                                    is NodeGroupKey.Imported -> HomeDestination.SUBSCRIPTION_GROUPING
-                                                }
+                                                HomeDestination.SUBSCRIPTION_GROUPING
                                             }
                                         },
                                         bottomNavigationDestination =

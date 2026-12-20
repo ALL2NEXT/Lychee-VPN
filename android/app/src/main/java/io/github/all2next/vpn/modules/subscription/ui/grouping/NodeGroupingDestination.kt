@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeGroupKey
+import io.github.all2next.vpn.shared.model.NodeSource
 import io.github.all2next.vpn.shared.model.PersonalSourceUserAgentMode
 import io.github.all2next.vpn.shared.model.NodeGroupingMode
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -19,8 +20,31 @@ import kotlinx.coroutines.flow.Flow
 
 data class NodeGroupingDetailRequest(
     val groupKey: NodeGroupKey,
-    val groupName: String
-)
+    val groupName: String,
+    val nodeId: String?
+) {
+    companion object {
+        fun forCurrentNode(
+            group: NodeGroupKey?, name: String, node: Node?, countryNodes: List<Node>
+        ): NodeGroupingDetailRequest? {
+            // 首页切换优选范围后，正在使用的线路仍可能属于原来的源。
+            val sourceId = node?.subscriptionSourceId?.takeIf { it.isNotBlank() }
+            if (node != null && sourceId != null) {
+                val inRegion = group is NodeGroupKey.Country && countryNodes.any {
+                    it.id == node.id && it.getCountryCode() == group.countryCode
+                }
+                val source = when (node.source) {
+                    NodeSource.SUBSCRIPTION -> NodeGroupKey.Subscription(sourceId)
+                    NodeSource.LOCAL_GROUP -> NodeGroupKey.Imported(sourceId)
+                }
+                if (!inRegion && group != source) {
+                    return NodeGroupingDetailRequest(source, node.getConnectionGroupName(), node.id)
+                }
+            }
+            return group?.let { NodeGroupingDetailRequest(it, name, node?.id) }
+        }
+    }
+}
 
 private sealed interface NodeGroupingDetail {
     data class Country(
@@ -114,8 +138,14 @@ internal fun NodeGroupingDestination(
         groupingMode,
         stateSaver = NodeGroupingDetailSaver
     ) { mutableStateOf<NodeGroupingDetail?>(null) }
+    var pendingNodeId by rememberSaveable { mutableStateOf<String?>(null) }
+    val closeDetail = {
+        pendingNodeId = null
+        detail = null
+    }
     LaunchedEffect(detailRequest, groupingMode) {
         val request = detailRequest ?: return@LaunchedEffect
+        pendingNodeId = request.nodeId
         detail = when (val groupKey = request.groupKey) {
             is NodeGroupKey.Country -> NodeGroupingDetail.Country(
                 countryCode = groupKey.countryCode,
@@ -144,9 +174,11 @@ internal fun NodeGroupingDestination(
             SubscriptionGroupingDestination(
                 screenState = screenState,
                 nodesOverride = countryNodes,
+                targetNodeId = pendingNodeId,
+                onTargetHandled = { pendingNodeId = null },
                 screenTitle = currentDetail.countryName,
                 onNodeSelected = { node -> onNodeSelected(node, currentDetail.toGroupKey()) },
-                onBack = { detail = null },
+                onBack = closeDetail,
                 showBackNavigation = true,
                 bottomContentPadding = bottomContentPadding,
                 reselectEvents = reselectEvents
@@ -164,9 +196,11 @@ internal fun NodeGroupingDestination(
             SubscriptionGroupingDestination(
                 screenState = screenState,
                 nodesOverride = subscriptionNodes,
+                targetNodeId = pendingNodeId,
+                onTargetHandled = { pendingNodeId = null },
                 screenTitle = currentDetail.sourceName,
                 onNodeSelected = { node -> onNodeSelected(node, currentDetail.toGroupKey()) },
-                onBack = { detail = null },
+                onBack = closeDetail,
                 showBackNavigation = true,
                 bottomContentPadding = bottomContentPadding,
                 reselectEvents = reselectEvents
@@ -180,10 +214,12 @@ internal fun NodeGroupingDestination(
             SubscriptionGroupingDestination(
                 screenState = screenState,
                 nodesOverride = groupNodes,
+                targetNodeId = pendingNodeId,
+                onTargetHandled = { pendingNodeId = null },
                 screenTitle = currentDetail.groupName,
                 importTargetGroupId = currentDetail.groupId,
                 onNodeSelected = { node -> onNodeSelected(node, currentDetail.toGroupKey()) },
-                onBack = { detail = null },
+                onBack = closeDetail,
                 showBackNavigation = true,
                 bottomContentPadding = bottomContentPadding,
                 reselectEvents = reselectEvents

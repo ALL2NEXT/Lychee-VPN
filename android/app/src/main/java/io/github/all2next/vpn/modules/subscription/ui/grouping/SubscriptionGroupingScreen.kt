@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -63,6 +64,8 @@ import kotlinx.coroutines.flow.Flow
 internal fun SubscriptionGroupingScreen(
     nodes: List<Node>,
     selectedNodeId: String?,
+    targetNodeId: String?,
+    onTargetHandled: () -> Unit,
     isTesting: Boolean,
     testProgress: SpeedTestProgress?,
     testResults: Map<String, NodeTestResult>,
@@ -102,6 +105,19 @@ internal fun SubscriptionGroupingScreen(
     var isDeletingUnqualifiedNodes by rememberSaveable { mutableStateOf(false) }
     var pendingUnqualifiedNodes by remember { mutableStateOf<List<Node>>(emptyList()) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    val listState = rememberLazyListState()
+    LaunchedEffect(targetNodeId, nodes, searchQuery) {
+        val id = targetNodeId ?: return@LaunchedEffect
+        if (searchQuery.isNotEmpty()) {
+            searchQuery = ""
+            return@LaunchedEffect
+        }
+        val index = nodes.indexOfFirst { it.id == id }
+        if (index >= 0) {
+            listState.scrollToItem(index)
+            onTargetHandled()
+        }
+    }
     val unqualifiedNodes = remember(nodes, testResults, displayedTestStage) {
         nodes.filter { node ->
             node.hasUnqualifiedLatestResult(
@@ -250,7 +266,10 @@ internal fun SubscriptionGroupingScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            GroupSearchField(searchQuery, "搜索节点名称或服务器地址") { searchQuery = it }
+            GroupSearchField(searchQuery, "搜索节点名称或服务器地址") {
+                if (targetNodeId != null) onTargetHandled()
+                searchQuery = it
+            }
             testProgress?.takeIf { it.isManualGroupTest }?.let { progress ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     val count = if (progress.total > 0) "  ${progress.completed} / ${progress.total}" else ""
@@ -260,6 +279,7 @@ internal fun SubscriptionGroupingScreen(
             }
             Spacer(Modifier.height(14.dp))
             NodeListContent(
+                listState = listState,
                 nodes = nodes,
                 searchQuery = searchQuery,
                 testResults = testResults,
@@ -557,6 +577,7 @@ private fun Node.hasUnqualifiedLatestResult(
 
 @Composable
 private fun NodeListContent(
+    listState: LazyListState,
     nodes: List<Node>,
     searchQuery: String,
     testResults: Map<String, NodeTestResult>,
@@ -577,7 +598,6 @@ private fun NodeListContent(
     onEditNode: (Node) -> Unit,
     onDeleteNode: (Node) -> Unit
 ) {
-    val listState = rememberLazyListState()
     LaunchedEffect(reselectEvents) {
         reselectEvents.collect { listState.animateScrollToItem(0) }
     }

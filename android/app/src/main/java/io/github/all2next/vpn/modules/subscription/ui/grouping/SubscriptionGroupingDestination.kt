@@ -25,6 +25,8 @@ internal fun SubscriptionGroupingDestination(
     showBackNavigation: Boolean = true,
     bottomContentPadding: Dp = 16.dp,
     nodesOverride: List<Node>? = null,
+    targetNodeId: String?,
+    onTargetHandled: () -> Unit,
     screenTitle: String = "仓库源",
     importTargetGroupId: String? = null
 ) {
@@ -143,6 +145,8 @@ internal fun SubscriptionGroupingDestination(
     SubscriptionGroupingScreen(
         nodes = nodes,
         selectedNodeId = selectedNodeId,
+        targetNodeId = targetNodeId,
+        onTargetHandled = onTargetHandled,
         isTesting = isTesting,
         testProgress = speedTestProgress,
         testResults = testResults,

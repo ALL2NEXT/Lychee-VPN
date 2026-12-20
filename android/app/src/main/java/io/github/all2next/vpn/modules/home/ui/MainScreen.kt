@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.collect
 import io.github.all2next.vpn.R
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.ProxyMode
+import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeGroupKey
 
 import io.github.all2next.vpn.shared.ui.theme.MonetThemeOverlay
@@ -55,7 +56,7 @@ internal fun MainScreen(
     onOpenFailoverSettings: () -> Unit = {},
     onOpenNodeTests: () -> Unit = {},
     onOpenAppearanceSettings: () -> Unit = {},
-    onOpenCurrentGroupDetails: (NodeGroupKey?, String) -> Unit = { _, _ -> },
+    onOpenCurrentGroupDetails: (NodeGroupKey?, String, Node?) -> Unit = { _, _, _ -> },
     bottomNavigationDestination: HomeDestination,
     onBottomNavigationDestinationSelected: (HomeDestination) -> Unit,
     onNavigationModalVisibilityChanged: (Boolean) -> Unit
@@ -287,7 +288,7 @@ internal fun MainScreen(
                             )
                         },
                         onNodeClick = {
-                            onOpenCurrentGroupDetails(selectedGroup, selectedGroupName)
+                            onOpenCurrentGroupDetails(selectedGroup, selectedGroupName, currentNode)
                         },
                     )
                 }
