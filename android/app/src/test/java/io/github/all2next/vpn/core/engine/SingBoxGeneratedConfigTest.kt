@@ -4,6 +4,7 @@ import io.github.all2next.vpn.shared.model.protocol.*
 import io.github.all2next.vpn.modules.subscription.importer.toStandardUris
 import android.app.Application
 import android.net.Uri
+import io.github.all2next.vpn.BuildConfig
 import com.google.gson.JsonParser
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 import io.github.all2next.vpn.core.engine.singbox.SingBoxConfigGenerator
@@ -93,6 +94,7 @@ class SingBoxGeneratedConfigTest {
         assertEquals("local", local["type"].asString)
         assertFalse(local.has("http_client"))
         val directory = File("build/remote-rule-set-fixtures").apply { mkdirs() }
+        File(directory, "singbox-version.txt").writeText(BuildConfig.SING_BOX_CORE_VERSION)
         File(directory, "smart.json").writeText(config)
     }
 

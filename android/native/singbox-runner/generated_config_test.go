@@ -15,17 +15,35 @@ import (
 // Exercise the exact URI-generated configurations with the pinned core, including
 // startup: parsing alone does not catch invalid DNS dependencies and TLS options.
 func TestKotlinConfigurationFixtures(t *testing.T) {
-	// An "unknown" version only warns about removed configuration fields;
-	// match the actual Android build so these regressions fail here too.
-	originalVersion := C.Version
-	C.Version = "1.15.0-beta.3"
-	defer func() { C.Version = originalVersion }()
 	files, err := filepath.Glob("../../app/build/singbox-config-fixtures/*.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(files) == 0 {
 		t.Skip("run :app:testDebugUnitTest to export Kotlin configuration fixtures")
+	}
+	// An "unknown" version only warns about removed configuration fields.
+	version, err := os.ReadFile("../../app/build/remote-rule-set-fixtures/singbox-version.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	originalVersion := C.Version
+	C.Version = strings.TrimSpace(string(version))
+	defer func() { C.Version = originalVersion }()
+	// Use the runner's --check path without opening a TUN or downloading rules.
+	checks := []string{
+		"../../app/build/core-tun-config-fixtures/sing-tun.json",
+		"../../app/build/remote-rule-set-fixtures/smart.json",
+	}
+	for _, modes := range []string{"GLOBAL-GLOBAL", "GLOBAL-SMART", "SMART-GLOBAL", "SMART-SMART"} {
+		checks = append(checks, "../../app/build/inbound-routing-fixtures/singbox-"+modes+".json")
+	}
+	for _, path := range checks {
+		t.Run(filepath.Base(path), func(t *testing.T) {
+			if err := validate(path, t.TempDir()); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 	ruleSetDirectory, err := filepath.Abs("../../app/src/main/assets/rule-sets")
 	if err != nil {

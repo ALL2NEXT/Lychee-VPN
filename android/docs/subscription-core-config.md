@@ -59,10 +59,17 @@ ImportReport 记录失败位置和字段，兼容性结果区分错误与提示�
 ProtocolPipelineTest 读取替换服务器、名称、密钥和认证信息的 92 条样例。两套配置分别位于 app/build/singbox-config-fixtures 和 app/build/native-config-fixtures。运行原生测试时使用独立目录，只放入本次生成的合成配置，并保持上述目录与 app/src/main/assets/rule-sets、app/src/test/resources/routes-cn.json 的相对位置。Windows 主机不含 Android Naive 运行库，Naive 应使用 Android 编译产物校验。不要把工作区历史私人配置加入夹具。
 
 ~~~powershell
-# 分别在 native/singbox-runner 和 native/xray-runner 构建 Windows 测试程序
-go test -c '-tags=with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_conntrack' '-ldflags=-checklinkname=0'
-go test -c
+# 在全新检出且已初始化两个内核子模块的 android 目录运行
+.\gradlew.bat --no-build-cache :app:testDebugUnitTest
+Push-Location native/singbox-runner
+go test -count=1 '-tags=with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_conntrack' '-ldflags=-checklinkname=0' .
+Pop-Location
+Push-Location native/xray-runner
+go test -count=1 .
+Pop-Location
 ~~~
+
+Android CI 在单元测试后依次运行两个内核，避免监听端口冲突。除了协议样例，还需保留同一次测试生成的 core-tun-config-fixtures、inbound-routing-fixtures 和 remote-rule-set-fixtures。后者包含从 BuildConfig 导出的 sing-box 版本，供内核判断已移除的配置字段。TUN、手机与局域网分流组合、远程规则集仅做配置构建检查，不创建设备或下载规则。
 
 配置校验、核心启动、端到端连通分别记录。主机测试不会建立 Android VPN，也不证明远程节点可连接。
 

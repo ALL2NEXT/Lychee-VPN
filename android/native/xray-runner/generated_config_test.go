@@ -25,6 +25,10 @@ func TestKotlinConfigurationFixtures(t *testing.T) {
 	if len(files) == 0 {
 		t.Skip("run :app:testDebugUnitTest first to export Kotlin fixtures")
 	}
+	files = append(files, "../../app/build/core-tun-config-fixtures/xray.json")
+	for _, modes := range []string{"GLOBAL-GLOBAL", "GLOBAL-SMART", "SMART-GLOBAL", "SMART-SMART"} {
+		files = append(files, "../../app/build/inbound-routing-fixtures/xray-"+modes+".json")
+	}
 	for _, path := range files {
 		t.Run(filepath.Base(path), func(t *testing.T) {
 			config, err := loadConfig(path)
