@@ -12,14 +12,10 @@ import io.github.all2next.vpn.modules.connection.api.ConnectionActions
 import io.github.all2next.vpn.modules.connection.api.ConnectionFeedback
 import io.github.all2next.vpn.modules.connection.api.ConnectionProblem
 import io.github.all2next.vpn.modules.connection.data.ConnectionPreferences
-import io.github.all2next.vpn.modules.connection.data.FailoverPreferences
 import io.github.all2next.vpn.modules.connection.session.BoxVpnService
 import io.github.all2next.vpn.modules.connection.session.ServiceManager
 import io.github.all2next.vpn.modules.connection.session.VpnCommands
 import io.github.all2next.vpn.modules.node.api.NodeSelection
-import io.github.all2next.vpn.shared.model.FailoverDetectionSettings
-import io.github.all2next.vpn.shared.model.FailoverSettings
-import io.github.all2next.vpn.shared.model.FailoverTransferStrategy
 import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.Node
@@ -46,7 +42,6 @@ internal class ConnectionController(
 ) : ConnectionActions {
     private val tag = "ConnectionController"
     private val preferences = ConnectionPreferences(context)
-    private val failover = FailoverPreferences(context)
     private val engine = EnginePreferences(context)
     override val cellularWarning = ServiceManager.cellularWarning
     private val lifecycle = ServiceManager.connection
@@ -77,13 +72,6 @@ internal class ConnectionController(
         SharingStarted.Eagerly,
         LanInboundSettings()
     )
-
-    override val failoverSettings = failover.failoverSettings.stateIn(
-        scope,
-        SharingStarted.Eagerly,
-        FailoverSettings()
-    )
-    override val failoverRuntimeStatus = ServiceManager.failoverStatus
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override val entryDetection = combine(
@@ -189,18 +177,6 @@ internal class ConnectionController(
             // 端口和认证信息属于核心启动配置，保存后立即应用到运行中的 VPN。
             restartVpnIfNeeded()
         }
-    }
-
-    override fun setFailoverDetection(settings: FailoverDetectionSettings) {
-        scope.launch { failover.setFailoverDetection(settings) }
-    }
-
-    override fun setFailoverDetectionEnabled(enabled: Boolean) {
-        scope.launch { failover.setFailoverDetectionEnabled(enabled) }
-    }
-
-    override fun setFailoverTransferStrategy(strategy: FailoverTransferStrategy?) {
-        scope.launch { failover.setFailoverTransferStrategy(strategy) }
     }
 
     override fun setLanInboundProxyMode(mode: ProxyMode) {

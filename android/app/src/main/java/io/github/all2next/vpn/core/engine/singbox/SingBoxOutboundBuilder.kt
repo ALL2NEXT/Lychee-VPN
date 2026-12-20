@@ -13,33 +13,13 @@ import io.github.all2next.vpn.shared.model.ProxyCore
 
 internal class SingBoxOutboundBuilder {
     internal fun createOutbounds(
-        nodes: List<Node>,
-        selectedNodeId: String?,
+        node: Node,
         hysteriaUpMbps: Int,
         hysteriaDownMbps: Int
     ): JsonArray {
         val outbounds = JsonArray()
 
-        // 核心只保留手动选择器；备用节点由服务在主节点超时时按需预检。
-        val selectorGroup = JsonObject().apply {
-            addProperty("type", "selector")
-            addProperty("tag", "proxy")
-            val outboundTags = JsonArray()
-            nodes.forEach { outboundTags.add(it.id) } // 添加所有节点ID
-            add("outbounds", outboundTags)
-
-            // 连接指定节点时默认使用该节点；没有指定节点时回退到列表第一个节点。
-            val defaultNodeId = selectedNodeId?.takeIf { id -> nodes.any { it.id == id } } ?: nodes.first().id
-            addProperty("default", defaultNodeId)
-        }
-        outbounds.add(selectorGroup)
-
-        // 2. 各节点独立出站
-        nodes.forEach { node ->
-            outbounds.add(createNodeOutbound(node, node.id, hysteriaUpMbps, hysteriaDownMbps))
-        }
-
-        // 3. 其他出站（直连、阻断和 DNS）
+        outbounds.add(createNodeOutbound(node, "proxy", hysteriaUpMbps, hysteriaDownMbps))
         outbounds.add(JsonObject().apply {
             addProperty("type", "direct")
             addProperty("tag", "direct")

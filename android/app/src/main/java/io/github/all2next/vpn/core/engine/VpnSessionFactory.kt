@@ -28,35 +28,23 @@ internal class VpnSessionFactory(
         context: Context,
         node: Node,
         settings: VpnRuntimeSettings,
-        failoverNodes: List<Node> = emptyList()
     ): PreparedVpnSession = withContext(Dispatchers.IO) {
-        val outboundNodes = (listOf(node) + failoverNodes).distinctBy(Node::id)
-        val reservations = mutableListOf(PortReservation())
+        val reservation = PortReservation()
         try {
             val endpoint = LocalSocksEndpoint(
                 LocalSocksEndpoint.LOOPBACK,
-                reservations.first().port,
+                reservation.port,
                 SocksCredentials("vpn", UUID.randomUUID().toString().replace("-", ""))
             )
-            val failoverProbeEndpoints = if (outboundNodes.size > 1) {
-                outboundNodes.associate { candidate ->
-                    val reservation = PortReservation().also(reservations::add)
-                    candidate.id to LocalSocksEndpoint(LocalSocksEndpoint.LOOPBACK, reservation.port)
-                }
-            } else {
-                emptyMap()
-            }
             val request = CoreRequest(
                 node = node,
                 endpoint = endpoint,
                 settings = settings,
-                outboundNodes = outboundNodes,
-                failoverProbeEndpoints = failoverProbeEndpoints
             )
             val prepared = registry.prepare(context, request)
-            PreparedVpnSession(registry.backend(prepared.core), prepared, reservations, prepared.request.outboundNodes)
+            PreparedVpnSession(registry.backend(prepared.core), prepared, reservation)
         } catch (error: Throwable) {
-            reservations.forEach(PortReservation::close)
+            reservation.close()
             throw error
         }
     }
@@ -93,14 +81,13 @@ internal class VpnSessionFactory(
 internal class PreparedVpnSession(
     internal val backend: CoreBackend,
     internal val core: PreparedCore,
-    private val reservations: List<PortReservation>,
-    val outboundNodes: List<Node>
+    private val reservation: PortReservation
 ) : AutoCloseable {
     val selectedCore: ProxyCore get() = backend.id
     val endpoint: LocalSocksEndpoint get() = core.request.endpoint
 
-    internal fun releasePortForBinding() = reservations.forEach(PortReservation::close)
-    override fun close() = reservations.forEach(PortReservation::close)
+    internal fun releasePortForBinding() = reservation.close()
+    override fun close() = reservation.close()
 }
 
 internal class PortReservation : AutoCloseable {

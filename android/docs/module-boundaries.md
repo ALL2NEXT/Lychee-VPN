@@ -5,9 +5,9 @@
 | 模块 | 所有权 | API 与组装入口 |
 | --- | --- | --- |
 | `account` | 本地账号资料、设备标识、登录会话、凭证存储和轮换、离线模式、账户和会员操作 | `AccountAccess` 提供请求归属与同步。`AccountSession` 提供账户状态和操作。应用和后台任务共用进程内会话，HTTP 层经 `BackendSessionAccess` 注入凭证。 |
-| `connection` | 前台 VPN 会话、连接与重连动作、故障转移、流量、当前出口探测 | `ConnectionActions` 提供状态和连接操作。`isVpnRunning()` 供进程启动使用。`VpnNotificationDestination` 由应用提供。 |
+| `connection` | 前台 VPN 会话、连接与重连动作、流量、当前出口探测 | `ConnectionActions` 提供状态和连接操作。`isVpnRunning()` 供进程启动使用。`VpnNotificationDestination` 由应用提供。 |
 | `home` | 首页展示聚合、交互转发、面板和 IP 检测显示偏好 | `HomeViewModel` 和 `MainScreen` 是应用组装的首页入口。`HomeModuleSettings` 供外观页面编辑面板。 |
-| `node` | 节点索引和选择、地区分组、测试与结果、地区查询 | `NodeGroups` 提供分组和节点选择，`NodeSourceSelection` 接收订阅变更，`OfficialNodeInventory` 管理官方节点集合，`ConnectionNodeInventory` 提供启动与备用节点查询，`NodeTests` 提供测试操作和结果。 |
+| `node` | 节点索引和选择、地区分组、测试与结果、地区查询 | `NodeGroups` 提供分组和节点选择，`NodeSourceSelection` 接收订阅变更，`OfficialNodeInventory` 管理官方节点集合，`ConnectionNodeInventory` 提供启动时的节点查询，`NodeTests` 提供测试操作和结果。 |
 | `notification` | 公告列表、刷新、未读及已读状态 | `Notifications` 提供只读状态和已读动作。`NotificationCenter` 由应用组装，数据请求使用账户身份。 |
 | `routing` | DNS、IP 地址族、智能与全局规则、分应用范围、规则资源 | `RoutingSettingsController` 供路由页面执行读写。`RoutingSnapshotReader` 仅在 VPN 启动组合时读取已捕获的快照。分应用入站与规则资源各有页面控制器。 |
 | `security` | 风险报告过滤、去重、持久化队列及发送重试 | `createSecurityFindingSink()` 供进程入口创建报告器。JNI 通过 `core/platform/security` 路由到应用提供的回调。 |

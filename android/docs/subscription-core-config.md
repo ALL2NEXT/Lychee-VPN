@@ -8,7 +8,7 @@
 2. ProtocolInput.uri 读取分享链接。ClashYamlParser 与 JsonSubscriptionParser 从结构化字段创建 ProtocolInput。StructuredInput.export 生成分享链接和既有 MD5 标识，不参与运行参数解析。
 3. shared/model/protocol 供上层共同依赖。Parameters 处理别名、数字、布尔、时长、带宽、传输与 TLS。NodeSpec 持有 Endpoint、独立 ProtocolOptions、可选传输、安全、原生扩展与来源。协议自带传输时没有额外的 V2Ray 传输层。未设置值用 null 表达，默认值由映射层决定。
 4. NodeValidator 与 core/engine/CoreCompatibility 分别检查节点自身约束和核心限制。CoreRegistry 在 AUTO 下先尝试 sing-box，再尝试 Xray。手动选择只检查指定核心。启动、网络、认证和握手失败不触发核心重选。
-5. SingBoxOutboundBuilder 和 XrayConfigGenerator 生成协议出站，SingBoxConfigGenerator 和 XrayVpnConfig 组合 DNS、分流和入站。CoreBackend 调用真实运行器执行 --check。主节点、可共用进程的备用节点和组合配置分别预检。组合失败时逐个尝试加入备用节点，保留上一次通过校验的组合。不同手动核心的候选不会混入同一进程。
+5. SingBoxOutboundBuilder 和 XrayConfigGenerator 生成协议出站，SingBoxConfigGenerator 和 XrayVpnConfig 组合 DNS、分流和入站。CoreBackend 调用真实运行器执行 --check。VPN 仅为选定的单条线路生成和校验配置。
 6. VpnSessionFactory 管理端口预留、原生会话、TUN 和 HEV。单节点测速、带宽和 IP 检查通过 NodeTestProxyManager。批量测速按核心分组，校验合并配置后再启动，批次失败时沿用有界逐节点回退。
 
 ## 能力矩阵

@@ -9,6 +9,17 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class RuntimeTrafficSamplerTest {
+    @Test fun sessionTotalSurvivesMissingSamplesAndCounterRestart() {
+        val counter = SessionTrafficTotal()
+        val first = CoreTrafficSample(CoreTraffic(200, 500), 1000, 1000, 0)
+        assertNull(counter.update(null))
+        assertEquals(first.total, counter.update(first))
+        assertEquals(first.total, counter.update(null))
+        val next = CoreTrafficSample(CoreTraffic(40, 60), 2000, 2000, 1)
+        assertEquals(CoreTraffic(240, 560), counter.update(next))
+        assertEquals(CoreTraffic(240, 560), counter.update(next))
+    }
+
     @Test fun ratesUseEachInboundsActualIntervalAndIgnoreRepeatedSnapshots() {
         val sampler = RuntimeTrafficSampler()
         val first = CoreTrafficSamples(

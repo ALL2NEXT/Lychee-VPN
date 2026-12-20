@@ -38,8 +38,7 @@ internal class SingBoxBackend : CoreBackend {
                 RuleManager.ensureRuleSets(context)
                 val settings = request.settings!!
                 generator.generateConfig(
-                    request.outboundNodes.ifEmpty { listOf(request.node) },
-                    request.node.id,
+                    request.node,
                     settings.proxyMode,
                     ipFamilySettings = settings.ipFamilySettings,
                     internalSocksEndpoint = request.endpoint,
@@ -50,7 +49,6 @@ internal class SingBoxBackend : CoreBackend {
                     hysteriaDownMbps = request.hysteriaDownMbps,
                     ruleSetDirectory = RuleManager.ruleSetDirectory(context),
                     ruleSetUrls = RuleManager.ruleSetUrls(),
-                    failoverProbeEndpoints = request.failoverProbeEndpoints,
                     coreTun = request.coreTun(id)
                 )
             } else {

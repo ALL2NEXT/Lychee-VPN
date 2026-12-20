@@ -24,7 +24,6 @@ internal interface NodeGroups : NodeSelection {
     val subscriptionGroups: StateFlow<List<SubscriptionGroup>>
 
     fun observeNodeGroupNodes(groupId: String): Flow<List<Node>>
-    fun observeFailoverTargetGroupNodes(groupId: String): Flow<List<Node>>
     fun selectNodeGroup(group: NodeGroupKey)
     fun setCountryGroupingSourceIds(sourceIds: Set<String>, personalGroupIds: Set<String>)
     fun sortNodesByTestResults(

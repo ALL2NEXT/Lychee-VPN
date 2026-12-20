@@ -53,24 +53,6 @@ internal class RoomConnectionNodeInventory(private val context: Context) : Conne
             ?: error("没有可用节点")
     }
 
-    private suspend fun dao(): NodeDao = AppDatabase.getInstance(context).nodeDao()
-
-    override suspend fun findById(id: String): Node? = dao().getNodeById(id)
-
-    override suspend fun allNodes(): List<Node> = dao().getAllNodes().first()
-
-    override suspend fun nodesInGroup(group: NodeGroupKey): List<Node> {
-        val dao = dao()
-        return when (group) {
-            is NodeGroupKey.Subscription -> dao.getSubscriptionNodes().first()
-                .filter { it.subscriptionSourceId == group.sourceId }
-            is NodeGroupKey.Imported -> dao.getNodesByGroup(group.groupId).first()
-            is NodeGroupKey.Country -> countryGroupingNodes(
-                dao, dao.getAllNodes().first(), settings.countryGroupingSourceIds.first()
-            ).filter { it.getCountryCode() == group.countryCode }
-        }
-    }
-
     private suspend fun countryGroupingNodes(
         dao: NodeDao,
         allNodes: List<Node>,

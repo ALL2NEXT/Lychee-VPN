@@ -43,13 +43,10 @@ class SingBoxConfigGenerator {
     
     /**
      * 生成完整的sing-box配置
-     * @param nodes 所有可用节点列表
-     * @param selectedNodeId 当前选择的节点ID（如果为null则默认选择auto）
      * @param ipv6Mode 兼容旧调用方的 IPv6 路由模式。
      */
     internal fun generateConfig(
-        nodes: List<Node>,
-        selectedNodeId: String?,
+        node: Node,
         proxyMode: ProxyMode,
         ipv6Mode: IPv6RoutingMode = IPv6RoutingMode.DISABLED,
         dnsSettings: DnsSettings = DnsSettings(),
@@ -60,15 +57,9 @@ class SingBoxConfigGenerator {
         smartRoutingSettings: SmartRoutingSettings = SmartRoutingSettings(),
         ruleSetDirectory: File? = null,
         ruleSetUrls: Map<String, String> = emptyMap(),
-        failoverProbeEndpoints: Map<String, LocalSocksEndpoint> = emptyMap(),
         ipFamilySettings: IpFamilyRoutingSettings = ipv6Mode.toIpFamilyRoutingSettings(),
         coreTun: TunnelSpec? = null
     ): String {
-        // 如果没有节点，生成一个空配置防止崩溃
-        if (nodes.isEmpty()) {
-            return generateEmptyConfig()
-        }
-
         val phoneInboundTags = buildList {
             add("internal-socks-in")
             if (coreTun != null) add(CORE_TUN_INBOUND_TAG)
@@ -85,9 +76,7 @@ class SingBoxConfigGenerator {
 
         val config = JsonObject().apply {
             // 从节点中提取唯一域名（忽略 IP 地址），以防止路由环路/DNS 死锁
-            // 提取唯一域名和 IP 地址
-            val uniqueServers = nodes.map { it.spec.endpoint.host }.distinct()
-            val (nodeIPs, nodeDomains) = uniqueServers.partition {
+            val (nodeIPs, nodeDomains) = listOf(node.spec.endpoint.host).partition {
                 IPV4_ADDRESS.matches(it) || it.contains(":")
             }
                 
@@ -104,13 +93,12 @@ class SingBoxConfigGenerator {
                 )
             )
             add("inbounds", createInbounds(
-                internalSocksEndpoint, lanInbound, nodes, failoverProbeEndpoints, coreTun
+                internalSocksEndpoint, lanInbound, coreTun
             ))
             add(
                 "outbounds",
                 outboundBuilder.createOutbounds(
-                    nodes,
-                    selectedNodeId,
+                    node,
                     hysteriaUpMbps,
                     hysteriaDownMbps
                 )
@@ -125,32 +113,13 @@ class SingBoxConfigGenerator {
                     resolveDnsStrategy(dnsSettings.directDomainStrategy, ipFamilySettings),
                     smartInboundTags,
                     routingInboundTags,
-                    nodes,
-                    failoverProbeEndpoints,
                     ruleSetDirectory,
                     ruleSetUrls
                 )
             )
             add("experimental", createExperimental())
         }
-        return gson.toJson(outboundBuilder.completeConfig(config, nodes))
-    }
-    
-    private fun generateEmptyConfig(): String {
-        val config = JsonObject().apply {
-            add("log", createLogConfig())
-            add(
-                "inbounds",
-                createInbounds(null, LanInboundSettings())
-            )
-            add("outbounds", JsonArray().apply {
-                add(JsonObject().apply {
-                    addProperty("type", "direct")
-                    addProperty("tag", "direct")
-                })
-            })
-        }
-        return gson.toJson(config)
+        return gson.toJson(outboundBuilder.completeConfig(config, listOf(node)))
     }
     
     /**
@@ -627,14 +596,9 @@ class SingBoxConfigGenerator {
         forServerAddress: Boolean = false
     ): String = ipFamilySettings.resolveDnsStrategy(strategy, forServerAddress).configValue
     
-    private fun createInbounds(endpoint: LocalSocksEndpoint?): JsonArray =
-        createInbounds(endpoint, LanInboundSettings())
-
     private fun createInbounds(
         endpoint: LocalSocksEndpoint?,
         lanInbound: LanInboundSettings,
-        nodes: List<Node> = emptyList(),
-        failoverProbeEndpoints: Map<String, LocalSocksEndpoint> = emptyMap(),
         coreTun: TunnelSpec? = null
     ): JsonArray {
         return JsonArray().apply {
@@ -667,17 +631,6 @@ class SingBoxConfigGenerator {
                 })
             }
 
-            // 仅在当前出站首次探测超时时，才通过专属入口对备用节点做一次预检。
-            nodes.forEachIndexed { index, node ->
-                val probeEndpoint = failoverProbeEndpoints[node.id] ?: return@forEachIndexed
-                add(JsonObject().apply {
-                    addProperty("type", "socks")
-                    addProperty("tag", failoverProbeInboundTag(index))
-                    addProperty("listen", probeEndpoint.address)
-                    addProperty("listen_port", probeEndpoint.port)
-                })
-            }
-
             // 局域网入站不经过 HEV TUN，直接复用当前核心的出站和分流规则。
             if (lanInbound.enabled) {
                 add(JsonObject().apply {
@@ -706,23 +659,11 @@ class SingBoxConfigGenerator {
         directStrategy: String,
         smartInboundTags: List<String>,
         routingInboundTags: List<String>,
-        nodes: List<Node>,
-        failoverProbeEndpoints: Map<String, LocalSocksEndpoint>,
         ruleSetDirectory: File?,
         ruleSetUrls: Map<String, String>
     ): JsonObject {
         val rules = JsonArray()
 
-        // 预检入站固定走对应节点，避免探测请求被主出站选择器接管。
-        nodes.forEachIndexed { index, node ->
-            if (node.id !in failoverProbeEndpoints) return@forEachIndexed
-            rules.add(JsonObject().apply {
-                add("inbound", JsonArray().apply { add(failoverProbeInboundTag(index)) })
-                addProperty("action", "route")
-                addProperty("outbound", node.id)
-            })
-        }
-        
         // 1. 劫持 DNS 流量
         rules.add(JsonObject().apply {
             // HEV 会原样转发所有 DNS 记录类型，因此按端口匹配，避免依赖协议嗅探。
@@ -976,11 +917,6 @@ class SingBoxConfigGenerator {
     private fun createExperimental(): JsonObject {
         return JsonObject().apply {
             add("cache_file", JsonObject().apply { addProperty("enabled", true) })
-            add("clash_api", JsonObject().apply { addProperty("external_controller", "127.0.0.1:9090") })
         }
     }
-
-    private fun failoverProbeInboundTag(index: Int): String = "vpn-failover-probe-$index"
-
-
 }

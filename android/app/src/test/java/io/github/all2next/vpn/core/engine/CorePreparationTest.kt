@@ -28,9 +28,6 @@ class CorePreparationTest {
         override suspend fun prepare(context: Context, request: CoreRequest): PreparedCore {
             calls++
             failure?.let { throw it }
-            if (request.node.id == "bad" || request.outboundNodes.any { it.id == "conflict" }) {
-                throw ConfigFailure(id, "CONFIG_VALIDATION_FAILED", "invalid password: test-secret")
-            }
             return PreparedCore(id, request, id.name)
         }
 
@@ -49,20 +46,5 @@ class CorePreparationTest {
         a.failure = java.net.SocketTimeoutException()
         assertTrue(runCatching { registry.prepare(context, request) }.exceptionOrNull() is java.net.SocketTimeoutException)
         assertEquals(0, b.calls)
-    }
-
-    @Test fun isolateBadAndConflictingBackupsAndKeepProbeMapping() = runBlocking {
-        val backend = RecordingBackend(ProxyCore.SING_BOX)
-        val settings = VpnRuntimeSettings(ProxyMode.GLOBAL, IpFamilyRoutingSettings(), 0, 0)
-        val backups = listOf("bad", "valid", "conflict").map { primary.copy(id = it) } +
-            primary.copy(id = "other-core", type = NodeType.VLESS)
-        val factory = VpnSessionFactory(CoreRegistry(listOf(backend)))
-        val prepared = factory.prepare(context, primary, settings, backups)
-        try {
-            assertEquals(listOf("main", "valid"), prepared.outboundNodes.map(Node::id))
-            assertEquals(setOf("main", "valid"), prepared.core.request.failoverProbeEndpoints.keys)
-        } finally {
-            prepared.releasePortForBinding()
-        }
     }
 }

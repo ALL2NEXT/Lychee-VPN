@@ -54,7 +54,6 @@ import io.github.all2next.vpn.modules.routing.inbound.ui.PerAppInboundScreen
 import io.github.all2next.vpn.modules.routing.inbound.ui.PerAppInboundViewModel
 import io.github.all2next.vpn.modules.routing.ui.CoreRoutingScreen
 import io.github.all2next.vpn.modules.routing.ui.DnsSettingsScreen
-import io.github.all2next.vpn.modules.connection.ui.FailoverSettingsScreen
 import io.github.all2next.vpn.modules.connection.api.ConnectionProblem
 import io.github.all2next.vpn.modules.connection.ui.HysteriaBandwidthSettingsContent
 import io.github.all2next.vpn.modules.connection.ui.LanSharingScreen
@@ -77,7 +76,9 @@ import kotlinx.coroutines.flow.map
 @Composable
 internal fun AppNavigation(
     activity: ComponentActivity,
-    client: ClientViewModel
+    client: ClientViewModel,
+    openHome: Boolean,
+    onHomeOpened: () -> Unit
 ) {
     val home: HomeViewModel = viewModel { client.createHomeViewModel() }
     val grouping = remember(client) {
@@ -98,6 +99,11 @@ internal fun AppNavigation(
             color = MonetThemeOverlay.screenBackground
         ) {
             val navController = rememberNavController()
+            LaunchedEffect(openHome, startupAccountAuthenticated) {
+                if (openHome && startupAccountAuthenticated && navController.currentDestination?.route != AppRoute.MAIN) {
+                    navController.popBackStack(AppRoute.MAIN, inclusive = false)
+                }
+            }
             var scannedSubscriptionText by rememberSaveable { mutableStateOf<String?>(null) }
             var scannedRoutingAssetUrl by rememberSaveable { mutableStateOf<String?>(null) }
             var routingAssetQrScanTarget by rememberSaveable { mutableStateOf(false) }
@@ -242,6 +248,12 @@ internal fun AppNavigation(
                         var selectedDestination by rememberSaveable {
                             mutableStateOf(HomeDestination.HOME)
                         }
+                        LaunchedEffect(openHome) {
+                            if (openHome) {
+                                selectedDestination = HomeDestination.HOME
+                                onHomeOpened()
+                            }
+                        }
                         val tabReselectEvents = remember {
                             MutableSharedFlow<HomeDestination>(extraBufferCapacity = 1)
                         }
@@ -314,9 +326,6 @@ internal fun AppNavigation(
                                         },
                                         onOpenLanSharing = {
                                             navigateTo(AppRoute.LAN_SHARING)
-                                        },
-                                        onOpenFailoverSettings = {
-                                            navigateTo(AppRoute.FAILOVER_SETTINGS)
                                         },
                                         onOpenNodeTests = {
                                             navigateTo(AppRoute.SPEED_TEST_SETTINGS)
@@ -522,15 +531,6 @@ internal fun AppNavigation(
                     composable(AppRoute.LAN_SHARING) {
                         LanSharingScreen(
                             connection = client.connection,
-                            onBack = { navController.popBackStack() }
-                        )
-                    }
-
-                    composable(AppRoute.FAILOVER_SETTINGS) {
-                        FailoverSettingsScreen(
-                            connection = client.connection,
-                            nodes = client.nodes,
-                            userSubscriptionGroups = client.subscriptions.userSubscriptionGroups,
                             onBack = { navController.popBackStack() }
                         )
                     }

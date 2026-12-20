@@ -2,6 +2,7 @@ package io.github.all2next.vpn.app
 
 import android.Manifest
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
@@ -13,6 +14,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -30,6 +32,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
 
     private val client: ClientViewModel by viewModels()
+    private val openHome = mutableStateOf(false)
     private var launchedVpnPermission: Long? = null
 
     private val vpnPermissionLauncher = registerForActivityResult(
@@ -56,7 +59,8 @@ class MainActivity : ComponentActivity() {
 
         launchedVpnPermission = savedInstanceState?.takeIf { it.containsKey(VPN_PERMISSION_REQUEST) }
             ?.getLong(VPN_PERMISSION_REQUEST)
-        setContent { AppNavigation(this, client) }
+        openHome.value = savedInstanceState == null && intent.action == ACTION_SHOW_VPN
+        setContent { AppNavigation(this, client, openHome.value) { openHome.value = false } }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 client.connection.refreshOriginalIp()
@@ -64,6 +68,11 @@ class MainActivity : ComponentActivity() {
                 launch { client.connection.vpnState.collect { if (it == VpnState.CONNECTED) offerNotifications() } }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == ACTION_SHOW_VPN) openHome.value = true
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -118,8 +127,9 @@ class MainActivity : ComponentActivity() {
         insetsController.isAppearanceLightNavigationBars = !isDarkTheme
     }
 
-    private companion object {
-        const val VPN_PERMISSION_REQUEST = "vpnPermissionRequest"
-        const val NOTIFICATION_PERMISSION_OFFERED = "notificationPermissionOffered"
+    companion object {
+        internal const val ACTION_SHOW_VPN = "io.github.all2next.vpn.SHOW_VPN"
+        private const val VPN_PERMISSION_REQUEST = "vpnPermissionRequest"
+        private const val NOTIFICATION_PERMISSION_OFFERED = "notificationPermissionOffered"
     }
 }

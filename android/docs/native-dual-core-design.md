@@ -59,7 +59,7 @@ HEV（默认）：Android TUN → HEV tun2socks → 核心 loopback SOCKS5 → �
 
 ## DNS、IPv6、规则与统计
 
-[XrayVpnConfig](../app/src/main/java/io/github/all2next/vpn/core/engine/xray/XrayVpnConfig.kt) 将 VPN 入站加入 DNS、分流和故障转移规则。DNS 53 端口拦截排在私网直连前。节点域名使用独立直连 DNS bootstrap，远程 DoH 经代理出站。两种入站模式共用 Android VpnService 的地址、路由和分应用设置。
+[XrayVpnConfig](../app/src/main/java/io/github/all2next/vpn/core/engine/xray/XrayVpnConfig.kt) 将 VPN 入站加入 DNS 和分流规则。DNS 53 端口拦截排在私网直连前。节点域名使用独立直连 DNS bootstrap，远程 DoH 经代理出站。两种入站模式共用 Android VpnService 的地址、路由和分应用设置。
 
 智能分流使用当前下载的 `geoip-cn.srs` 和 `geosite-cn.srs`，与 sing-box 共用数据源。规则转换仅在源内容 SHA-256 改变时运行，快照写入应用私有目录。下载替换使用同目录原子 rename，避免旧文件删除与新文件落地之间的空窗。
 

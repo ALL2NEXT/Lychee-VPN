@@ -50,7 +50,7 @@ class InboundRoutingConfigTest {
 
     private fun singBox(settings: VpnRuntimeSettings): JsonObject = JsonParser.parseString(
         SingBoxConfigGenerator().generateConfig(
-            listOf(node), node.id, settings.proxyMode,
+            node, settings.proxyMode,
             dnsSettings = settings.dnsSettings,
             internalSocksEndpoint = LocalSocksEndpoint.unauthenticated(20800),
             lanInbound = settings.lanInbound,

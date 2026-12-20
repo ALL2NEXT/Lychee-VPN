@@ -1,9 +1,5 @@
 package io.github.all2next.vpn.modules.connection.api
 
-import io.github.all2next.vpn.shared.model.FailoverDetectionSettings
-import io.github.all2next.vpn.shared.model.FailoverRuntimeStatus
-import io.github.all2next.vpn.shared.model.FailoverSettings
-import io.github.all2next.vpn.shared.model.FailoverTransferStrategy
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeGroupKey
@@ -21,8 +17,6 @@ internal interface ConnectionActions {
     val proxyMode: StateFlow<ProxyMode>
     val vpnInboundSettings: StateFlow<VpnInboundSettings>
     val lanInboundSettings: StateFlow<LanInboundSettings>
-    val failoverSettings: StateFlow<FailoverSettings>
-    val failoverRuntimeStatus: StateFlow<FailoverRuntimeStatus>
     val hysteriaBandwidthEnabled: StateFlow<Boolean>
     val hysteriaUpMbps: StateFlow<Int>
     val hysteriaDownMbps: StateFlow<Int>
@@ -48,9 +42,6 @@ internal interface ConnectionActions {
     fun setLanInboundEnabled(enabled: Boolean)
     fun setLanInboundDetails(port: Int, username: String, password: String)
     fun setLanInboundProxyMode(mode: ProxyMode)
-    fun setFailoverDetection(settings: FailoverDetectionSettings)
-    fun setFailoverDetectionEnabled(enabled: Boolean)
-    fun setFailoverTransferStrategy(strategy: FailoverTransferStrategy?)
     fun adaptHysteriaBandwidth()
     fun cancelHysteriaBandwidthAdaptation()
     fun setHysteriaBandwidthEnabled(enabled: Boolean)

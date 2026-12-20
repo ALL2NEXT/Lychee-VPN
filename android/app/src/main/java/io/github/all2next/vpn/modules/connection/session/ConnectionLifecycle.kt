@@ -100,10 +100,6 @@ internal class ConnectionLifecycle(private val scope: CoroutineScope) {
         return true
     }
 
-    fun updateRunningNode(id: Long, node: Node) {
-        if (readyRequest == id && vpnState.value != VpnState.DISCONNECTING) _currentNode.value = node
-    }
-
     fun cancelConnection() {
         if (vpnState.value == VpnState.PREPARING || vpnState.value == VpnState.CONNECTING) {
             stopConnection(revision, ConnectionProblem.CANCELLED)

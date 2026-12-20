@@ -1,5 +1,6 @@
 package io.github.all2next.vpn.modules.connection.session
 
+import android.app.Notification
 import android.content.Intent
 import android.net.VpnService
 import android.os.SystemClock
@@ -9,8 +10,6 @@ import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.core.platform.vpn.AndroidVpnHost
 import io.github.all2next.vpn.core.platform.vpn.VpnInterfaceException
-import io.github.all2next.vpn.modules.connection.failover.VpnFailoverMonitor
-import io.github.all2next.vpn.modules.connection.failover.resolveFailoverCandidates
 import io.github.all2next.vpn.modules.connection.notification.VpnNotificationFactory
 import io.github.all2next.vpn.modules.connection.traffic.LocalTrafficUsageStore
 import io.github.all2next.vpn.modules.account.api.readAccountIdentity
@@ -21,15 +20,12 @@ import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.modules.connection.api.VpnNotificationDestination
 import io.github.all2next.vpn.modules.connection.api.ConnectionProblem
 import io.github.all2next.vpn.modules.connection.data.ConnectionPreferences
-import io.github.all2next.vpn.modules.connection.data.FailoverPreferences
 import io.github.all2next.vpn.modules.node.api.persistedConnectionNodes
 import io.github.all2next.vpn.shared.model.NodeSource
-import io.github.all2next.vpn.shared.model.FailoverRuntimeState
 import io.github.all2next.vpn.shared.model.ProxyCore
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.VpnState
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -41,10 +37,6 @@ class BoxVpnService : VpnService() {
         private val operations = Mutex()
         @Volatile private var owner: BoxVpnService? = null
         @Volatile var isRunning = false
-            private set
-        @Volatile var currentNodeName: String? = null
-            private set
-        @Volatile var currentNodeGroupName: String? = null
             private set
         @Volatile var currentCore: ProxyCore? = null
             private set
@@ -67,7 +59,6 @@ class BoxVpnService : VpnService() {
     private val controller = CoreSessionController()
     private val connection = ServiceManager.connection
     private val runtimeOwner = Any()
-    private val failoverMonitor = VpnFailoverMonitor(this, controller, { activeNode }, ::updateActiveFailoverNode)
     private val sessionFactory = VpnSessionFactory()
     private val notificationFactory by lazy {
         VpnNotificationFactory(this) {
@@ -79,13 +70,11 @@ class BoxVpnService : VpnService() {
     private var lastStartId = 0
     private var foregroundActive = false
     private var trafficJob: Job? = null
-    private var failoverJob: Job? = null
     private var host: AndroidVpnHost? = null
     @Volatile private var activeNode: Node? = null
     private var persistedUpload = 0L
     private var persistedDownload = 0L
     private var lastPersistAt = 0L
-    @Volatile private var failoverPrimaryNode: Node? = null
     @Volatile private var destroyed = false
 
     override fun onCreate() {
@@ -133,29 +122,35 @@ class BoxVpnService : VpnService() {
     private fun acknowledgeObsoleteStart() {
         // A cancelled startForegroundService call may still be delivered by Android.
         if (!foregroundActive) {
-            runCatching { foreground("正在停止…", null, ProxyMode.SMART, Long.MIN_VALUE) }
+            runCatching { foreground(notificationFactory.connecting("正在停止…", null, null)) }
                 .onFailure { logFailure("Foreground acknowledgement", it) }
         }
         if (serviceRequestId == null) stopForegroundAndSelf()
     }
 
-    private fun foreground(name: String, group: String?, mode: ProxyMode, id: Long) {
+    private fun foreground(notification: Notification) {
         if (!foregroundActive) notificationFactory.createChannel()
-        startForeground(AppConfig.NOTIFICATION_ID, notificationFactory.build(name, group, mode, id))
+        startForeground(AppConfig.NOTIFICATION_ID, notification)
         foregroundActive = true
     }
 
     private fun restart(mode: ProxyMode?) {
-        val node = failoverPrimaryNode ?: connection.currentNode.value ?: return
+        val node = connection.currentNode.value ?: return
         val id = connection.beginServiceStart(restore = false) ?: return
-        startConnection(id, node, mode, preserveFailoverState = true)
+        startConnection(id, node, mode, restarting = true)
     }
 
-    private fun startConnection(id: Long, node: Node?, mode: ProxyMode?, preserveFailoverState: Boolean = false) {
+    private fun startConnection(id: Long, node: Node?, mode: ProxyMode?, restarting: Boolean = false) {
         serviceRequestId = id
         try {
-            foreground(node?.name ?: "恢复连接…", node?.getConnectionGroupName(), mode ?: ProxyMode.SMART, id)
-            connect(id, mode, node, preserveFailoverState)
+            val status = when {
+                node == null -> "正在恢复连接…"
+                restarting && mode != null -> "正在切换分流模式…"
+                restarting -> "正在重连…"
+                else -> "正在连接…"
+            }
+            foreground(notificationFactory.connecting(status, node?.name, id))
+            connect(id, mode, node)
         } catch (cancelled: CancellationException) {
             connection.stopService(id)
             throw cancelled
@@ -169,8 +164,7 @@ class BoxVpnService : VpnService() {
     private fun connect(
         id: Long,
         mode: ProxyMode?,
-        knownNode: Node? = null,
-        preserveFailoverState: Boolean = false
+        knownNode: Node?
     ) {
         val ticket = controller.invalidate()
         ServiceManager.runtimeMonitor.stop(runtimeOwner)
@@ -197,28 +191,9 @@ class BoxVpnService : VpnService() {
                     val settingsRepo = ConnectionPreferences(applicationContext)
                     if (mode != null) settingsRepo.setProxyMode(mode)
                     val settings = settingsRepo.getVpnRuntimeSettings()
-                    val nodes = persistedConnectionNodes(applicationContext)
-                    val node = knownNode ?: nodes.findNode("", "自动选择")
-                    val failoverPreferences = FailoverPreferences(applicationContext)
-                    if (!preserveFailoverState) failoverPrimaryNode = node
-                    val failoverSettings = failoverPreferences.failoverSettings.first()
-                    val failoverCandidates = if (failoverSettings.detection.enabled) {
-                        resolveFailoverCandidates(
-                            nodes,
-                            failoverSettings.transfer.strategy,
-                            node.id
-                        )
-                            .filterNot { it.id == node.id }
-                    } else {
-                        emptyList()
-                    }
+                    val node = knownNode ?: persistedConnectionNodes(applicationContext).findNode("", "自动选择")
                     problem = ConnectionProblem.CORE_INIT_FAILED
-                    val prepared = sessionFactory.prepare(
-                        applicationContext,
-                        node,
-                        settings,
-                        failoverCandidates
-                    )
+                    val prepared = sessionFactory.prepare(applicationContext, node, settings)
                     try {
                         ensureActive()
                         problem = ConnectionProblem.VPN_INIT_FAILED
@@ -250,14 +225,12 @@ class BoxVpnService : VpnService() {
                         persistedUpload = 0
                         persistedDownload = 0
                         lastPersistAt = 0
-                        currentNodeName = node.name
-                        currentNodeGroupName = node.getConnectionGroupName()
                         currentCore = prepared.selectedCore
                         internalSocksEndpoint = session.endpoint
                         withContext(Dispatchers.Main) {
                             if (!controller.isCurrent(ticket) || destroyed) throw CancellationException()
                             problem = ConnectionProblem.SERVICE_START_FAILED
-                            foreground(node.name, currentNodeGroupName, settings.proxyMode, id)
+                            foreground(notificationFactory.connected(node.name, settings.proxyMode, id))
                             ServiceManager.runtimeMonitor.start(runtimeOwner, ticket)
                             isRunning = true
                             if (!connection.connected(id, node)) {
@@ -265,18 +238,6 @@ class BoxVpnService : VpnService() {
                                 throw CancellationException()
                             }
                         }
-                        failoverJob?.cancel()
-                        failoverJob = failoverMonitor.start(
-                            serviceScope,
-                            failoverPreferences,
-                            ticket,
-                            node,
-                            prepared.outboundNodes,
-                            settings.proxyMode,
-                            prepared.selectedCore,
-                            failoverSettings,
-                            prepared.core.request.failoverProbeEndpoints
-                        )
                         TrafficReporter.reportPendingAsync(applicationContext, "vpn_connect")
                         trafficJob = serviceScope.launch {
                             var nextReportAt = SystemClock.elapsedRealtime() + TRAFFIC_REPORT_INTERVAL_MS
@@ -292,16 +253,10 @@ class BoxVpnService : VpnService() {
                                     nextReportAt = SystemClock.elapsedRealtime() + TRAFFIC_REPORT_INTERVAL_MS
                                 }
                                 if (controller.isCurrent(ticket)) {
-                                    val trafficRate = ServiceManager.runtimeMonitor.sampleTraffic(runtimeOwner, ticket, session)
+                                    val traffic = ServiceManager.runtimeMonitor.sampleTraffic(runtimeOwner, ticket, session)
                                     withContext(Dispatchers.Main) {
-                                        if (isRunning && controller.isCurrent(ticket)) {
-                                            notificationFactory.update(
-                                                currentNodeName ?: node.name,
-                                                currentNodeGroupName,
-                                                settings.proxyMode,
-                                                id,
-                                                trafficRate
-                                            )
+                                        if (traffic != null && isRunning && controller.isCurrent(ticket)) {
+                                            notificationFactory.updateTraffic(traffic)
                                         }
                                     }
                                 }
@@ -336,19 +291,6 @@ class BoxVpnService : VpnService() {
         }
     }
 
-    private suspend fun updateActiveFailoverNode(node: Node, proxyMode: ProxyMode, ticket: Long) {
-        withContext(Dispatchers.Main) {
-            val id = serviceRequestId ?: return@withContext
-            if (!controller.isCurrent(ticket) || !isRunning) return@withContext
-            if (activeNode?.id != node.id) ServiceManager.runtimeMonitor.outboundChanged(runtimeOwner, ticket)
-            activeNode = node
-            currentNodeName = node.name
-            currentNodeGroupName = node.getConnectionGroupName()
-            connection.updateRunningNode(id, node)
-            runCatching { foreground(node.name, currentNodeGroupName, proxyMode, id) }
-                .onFailure { logFailure("Failover notification update", it) }
-        }
-    }
 
     private fun stopVpn(id: Long) {
         val ticket = controller.invalidate()
@@ -381,7 +323,6 @@ class BoxVpnService : VpnService() {
     private fun endService(id: Long, cleaned: Boolean) {
         if (!connection.serviceEnded(id, cleanupFailed = !cleaned)) return
         ServiceManager.clearCellularWarning()
-        ServiceManager.notifyFailoverStatus(FailoverRuntimeState.DISABLED, "VPN 已断开", activeNodeId = null)
     }
 
     private suspend fun cleanupSafely(): Boolean = try {
@@ -395,8 +336,6 @@ class BoxVpnService : VpnService() {
     private suspend fun cleanup() {
         if (owner !== this) return
         ServiceManager.runtimeMonitor.stop(runtimeOwner)
-        failoverJob?.cancelAndJoin()
-        failoverJob = null
         trafficJob?.cancelAndJoin()
         trafficJob = null
         val previous = controller.current
@@ -414,8 +353,6 @@ class BoxVpnService : VpnService() {
             internalSocksEndpoint = null
             isRunning = false
             currentCore = null
-            currentNodeName = null
-            currentNodeGroupName = null
             activeNode = null
             trafficOwner = null
             TrafficReporter.reportPendingAsync(applicationContext, "vpn_disconnect")

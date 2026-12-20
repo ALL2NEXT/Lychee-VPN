@@ -32,7 +32,6 @@ import java.io.File
 class CoreTunConfigTest {
     private val parser = SubscriptionParser()
     private val primary = requireNotNull(parser.parseNodeLink("socks5://proxy.example:1080#Primary"))
-    private val backup = requireNotNull(parser.parseNodeLink("socks5://backup.example:1080#Backup"))
     private val settings = VpnRuntimeSettings(
         proxyMode = ProxyMode.SMART,
         ipFamilySettings = IpFamilyRoutingSettings(ipv6Enabled = true),
@@ -54,8 +53,7 @@ class CoreTunConfigTest {
         val request = CoreRequest(primary, 20800, runtime)
         val tunnel = requireNotNull(request.coreTun(ProxyCore.SING_BOX))
         val config = SingBoxConfigGenerator().generateConfig(
-            nodes = listOf(primary),
-            selectedNodeId = primary.id,
+            node = primary,
             proxyMode = runtime.proxyMode,
             ipFamilySettings = runtime.ipFamilySettings,
             internalSocksEndpoint = request.endpoint,
@@ -81,17 +79,12 @@ class CoreTunConfigTest {
     }
 
     @Test
-    fun xrayTunUsesDnsAndFailoverWithSeparateProbeInbounds() {
+    fun xrayTunUsesDnsAndSeparateSocksInbound() {
         val runtime = settings.copy(vpnInboundSettings = VpnInboundSettings(xray = VpnInboundMode.XRAY_TUN))
         val request = CoreRequest(
             node = primary,
             endpoint = LocalSocksEndpoint.unauthenticated(20800),
             settings = runtime,
-            outboundNodes = listOf(primary, backup),
-            failoverProbeEndpoints = mapOf(
-                primary.id to LocalSocksEndpoint.unauthenticated(20801),
-                backup.id to LocalSocksEndpoint.unauthenticated(20802)
-            )
         )
         assertNull(request.coreTun(ProxyCore.SING_BOX))
         val config = XrayVpnConfig.generate(request)
@@ -105,10 +98,7 @@ class CoreTunConfigTest {
         val rules = json.getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }
         val dns = rules.single { it.get("outboundTag")?.asString == "dns-out" }
         assertEquals(listOf("internal-socks-in", CORE_TUN_INBOUND_TAG), dns.values("inboundTag"))
-        assertTrue(rules.any {
-            it.get("balancerTag")?.asString == "vpn-failover" &&
-                it.values("inboundTag") == listOf("internal-socks-in", CORE_TUN_INBOUND_TAG)
-        })
+        assertEquals(2, json.getAsJsonArray("inbounds").size())
         export("xray", config)
     }
 

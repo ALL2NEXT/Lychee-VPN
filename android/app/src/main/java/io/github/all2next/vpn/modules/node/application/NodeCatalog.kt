@@ -99,17 +99,6 @@ internal class NodeCatalog(
     override fun observeNodeGroupNodes(groupId: String): Flow<List<Node>> =
         repository.forPersonalGroup(groupId)
 
-    /** 按故障转移指定组加载组内节点，避免在线路选择入口展示全部节点。 */
-    override fun observeFailoverTargetGroupNodes(groupId: String): Flow<List<Node>> =
-        when (val group = NodeGroupKey.parse(groupId)) {
-            is NodeGroupKey.Subscription -> repository.forOfficialSource(group.sourceId)
-            is NodeGroupKey.Imported -> repository.forPersonalGroup(group.groupId)
-            is NodeGroupKey.Country -> countryGroupingNodes.map { nodes ->
-                nodes.filter { it.getCountryCode() == group.countryCode }
-            }
-            null -> flowOf(emptyList())
-        }
-
     /** 当前选中私人源的节点；没有选中私人源时不参与主页列表。 */
     private val importedNodes: Flow<List<Node>> = selectedNodeGroupId.flatMapLatest { groupId ->
         val group = NodeGroupKey.parse(groupId) as? NodeGroupKey.Imported

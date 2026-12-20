@@ -57,7 +57,6 @@ private class HevNativeSession(
     private val stopped = AtomicBoolean()
     private val ready = CompletableDeferred<Unit>()
     private val output = NativeProcessOutput()
-    private val control = NativeRunnerControl()
     private val runtimeTraffic = RuntimeTrafficCounter()
     private val connections = Collections.synchronizedSet(mutableSetOf<LocalSocket>())
     private var server: LocalServerSocket? = null
@@ -144,7 +143,7 @@ private class HevNativeSession(
                     header.append(value.toChar())
                 }
                 when (header.toString()) {
-                    "WATCH $token" -> control.watch(socket)
+                    "WATCH $token" -> NativeRunnerControl.watch(socket)
                     "TUN $token" -> tunProvider.sendTunDescriptor(socket)
                     else -> Unit
                 }

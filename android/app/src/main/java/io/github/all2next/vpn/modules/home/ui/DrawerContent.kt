@@ -29,7 +29,6 @@ fun DrawerContent(
     onOpenRoutingAssets: () -> Unit = {},
     onOpenSplitRoutingSettings: () -> Unit = {},
     onOpenLanSharing: () -> Unit = {},
-    onOpenFailoverSettings: () -> Unit = {},
     onOpenNodeTests: () -> Unit = {},
     onOpenAppearanceSettings: () -> Unit = {}
 ) {
@@ -92,11 +91,6 @@ fun DrawerContent(
                 icon = Icons.Outlined.Memory,
                 title = "核心设置",
                 onClick = onOpenCoreSettings
-            )
-            DrawerMenuItem(
-                icon = Icons.Outlined.Refresh,
-                title = "故障恢复",
-                onClick = onOpenFailoverSettings
             )
             DrawerMenuItem(
                 icon = Icons.Outlined.Lan,

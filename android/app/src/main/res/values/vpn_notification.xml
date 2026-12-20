@@ -1,0 +1,11 @@
+<resources>
+    <string name="vpn_connected">已连接</string>
+    <string name="vpn_download">↓ 下载</string>
+    <string name="vpn_upload">↑ 上传</string>
+    <color name="vpn_active_surface">#D9F7E7</color>
+    <color name="vpn_active_text">#09683F</color>
+    <color name="vpn_down_surface">#EAF3FF</color>
+    <color name="vpn_down_text">#075DB8</color>
+    <color name="vpn_up_surface">#DFF7F4</color>
+    <color name="vpn_up_text">#006962</color>
+</resources>

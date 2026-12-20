@@ -26,7 +26,7 @@ import java.util.zip.InflaterInputStream
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
-/** 用于健康检查和延迟测试的轻量 SOCKS5 客户端，支持用户名密码认证。 */
+/** 用于代理请求和延迟测试的轻量 SOCKS5 客户端，支持用户名密码认证。 */
 internal object Socks5HttpProbe {
     private val activeSockets = ConcurrentHashMap.newKeySet<Socket>()
     private val activeCalls = ConcurrentHashMap.newKeySet<Call>()
@@ -110,20 +110,6 @@ internal object Socks5HttpProbe {
         error("HTTP 重定向次数过多")
     }
 
-    fun hasStatus(
-        endpoint: LocalSocksEndpoint,
-        targetUrl: String,
-        expectedStatus: Int,
-        timeoutMs: Long
-    ): Boolean = execute(endpoint, targetUrl, timeoutMs, "GET").statusCode == expectedStatus
-
-    /** One bounded HTTP request for runtime health checks; response bodies are not downloaded. */
-    fun probeHttpStatusCode(
-        endpoint: LocalSocksEndpoint,
-        targetUrl: String,
-        timeoutMs: Long
-    ): Int = execute(endpoint, targetUrl, timeoutMs, "GET").statusCode
-
     /** 首次建连和预热请求、后续暖连接测量请求各自使用独立超时。 */
     fun measureSamples(
         endpoint: LocalSocksEndpoint,
@@ -187,58 +173,6 @@ internal object Socks5HttpProbe {
         } finally {
             client.connectionPool.evictAll()
             client.dispatcher.executorService.shutdown()
-        }
-    }
-
-    private fun execute(
-        endpoint: LocalSocksEndpoint,
-        targetUrl: String,
-        timeoutMs: Long,
-        method: String
-    ): Result {
-        val target = URI(targetUrl)
-        val host = requireNotNull(target.host) { "Probe URL has no host" }
-        val secure = when (target.scheme?.lowercase()) {
-            "http" -> false
-            "https" -> true
-            else -> error("Unsupported probe URL scheme: ${target.scheme}")
-        }
-        val port = if (target.port >= 0) target.port else if (secure) 443 else 80
-        val timeoutNanos = timeoutMs.coerceIn(1, Int.MAX_VALUE.toLong()) * NANOS_PER_MILLISECOND
-        val startedAt = System.nanoTime()
-        val deadline = startedAt + timeoutNanos
-
-        val socket = Socket()
-        try {
-            socket.soTimeout = remainingMillis(deadline)
-            socket.connect(InetSocketAddress(endpoint.address, endpoint.port), remainingMillis(deadline))
-            negotiate(socket, endpoint, host, port)
-
-            val transport = if (secure) {
-                ((SSLSocketFactory.getDefault() as SSLSocketFactory)
-                    .createSocket(socket, host, port, true) as SSLSocket).apply {
-                    soTimeout = remainingMillis(deadline)
-                    sslParameters = sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
-                    startHandshake()
-                }
-            } else {
-                socket
-            }
-            transport.use {
-                it.soTimeout = remainingMillis(deadline)
-                writeRequest(it, target, host, port, secure, method)
-                val statusCode = readStatus(it)
-                val completedAt = System.nanoTime()
-                if (completedAt > deadline) throw SocketTimeoutException("HTTP 探测超时")
-                val delayMs = ((completedAt - startedAt) / NANOS_PER_MILLISECOND)
-                    .coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
-                return Result(statusCode, delayMs)
-            }
-        } catch (error: Exception) {
-            SecurityNetworkPolicy.recordTlsFailure(error)
-            throw error
-        } finally {
-            runCatching { socket.close() }
         }
     }
 
@@ -564,20 +498,6 @@ internal object Socks5HttpProbe {
         uri.port >= 0 -> uri.port
         uri.scheme.equals("https", ignoreCase = true) -> 443
         else -> 80
-    }
-
-    private fun readStatus(socket: Socket): Int {
-        val input = BufferedInputStream(socket.getInputStream())
-        val line = StringBuilder()
-        while (line.length < MAX_STATUS_LINE) {
-            val value = input.read()
-            if (value < 0) throw EOFException("HTTP status line ended early")
-            if (value == '\n'.code) break
-            if (value != '\r'.code) line.append(value.toChar())
-        }
-        require(line.length < MAX_STATUS_LINE) { "HTTP status line is too long" }
-        return line.toString().split(' ').getOrNull(1)?.toIntOrNull()
-            ?: error("Invalid HTTP status line")
     }
 
     private fun InputStream.readExactly(size: Int): ByteArray {

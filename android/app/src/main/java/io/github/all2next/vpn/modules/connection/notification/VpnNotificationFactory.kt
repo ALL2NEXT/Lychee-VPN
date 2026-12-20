@@ -11,9 +11,12 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.R
-import io.github.all2next.vpn.modules.connection.api.RuntimeTrafficRate
+import android.os.SystemClock
+import android.view.View
+import android.widget.RemoteViews
+import io.github.all2next.vpn.modules.connection.session.RuntimeTrafficSnapshot
+import io.github.all2next.vpn.shared.util.TrafficUsageFormatter
 import io.github.all2next.vpn.shared.model.ProxyMode
-import java.util.Locale
 
 internal class VpnNotificationFactory(
     private val service: Context,
@@ -33,79 +36,112 @@ internal class VpnNotificationFactory(
         service.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
-    fun build(
-        nodeName: String,
-        nodeGroupName: String?,
-        proxyMode: ProxyMode,
-        requestId: Long,
-        trafficRate: RuntimeTrafficRate? = null,
-    ): Notification {
+    private data class Content(
+        val route: String,
+        val mode: ProxyMode,
+        val requestId: Long,
+        val startedAt: Long,
+        val down: String = "—",
+        val up: String = "—",
+        val downloaded: String = "—",
+        val uploaded: String = "—"
+    ) {
+        val speeds get() = "↓  $down     ↑  $up"
+    }
+
+    private var last: Content? = null
+
+    private fun builder(): NotificationCompat.Builder {
         val contentIntent = PendingIntent.getActivity(
-            service,
-            0,
+            service, 0,
             notificationIntent().apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val targetProxyMode = proxyMode.opposite()
-        val switchModeIntent = serviceAction(3, VpnServiceIntent.ACTION_SET_PROXY_MODE, requestId) {
-            putExtra(VpnServiceIntent.EXTRA_PROXY_MODE, targetProxyMode.name)
-        }
-        val stopIntent = serviceAction(1, VpnServiceIntent.ACTION_STOP, requestId)
-        val restartIntent = serviceAction(2, VpnServiceIntent.ACTION_RESTART, requestId)
-        val detailLines = listOfNotNull(
-            nodeGroupName?.trim()?.takeIf(String::isNotEmpty)?.let { "订阅组：$it" },
-            "分流规则：${proxyMode.notificationLabel()}"
-        )
-        val trafficLine = trafficRate?.toNotificationText() ?: "↑ —  ↓ —"
         return NotificationCompat.Builder(service, AppConfig.NOTIFICATION_CHANNEL_ID)
-            .setContentTitle(nodeName)
-            .setContentText(trafficLine)
-            .setStyle(NotificationCompat.BigTextStyle().bigText((listOf(trafficLine) + detailLines).joinToString("\n")))
             .setSmallIcon(R.drawable.ic_vpn_key)
             .setContentIntent(contentIntent)
-            .addAction(
-                R.drawable.ic_vpn_key,
-                "切换到${targetProxyMode.notificationLabel()}",
-                switchModeIntent
-            )
-            .addAction(R.drawable.ic_vpn_key, "断开连接", stopIntent)
-            .addAction(R.drawable.ic_vpn_key, "重置连接", restartIntent)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOnlyAlertOnce(true)
+            .setSilent(true)
+    }
+
+    fun connecting(status: String, route: String?, requestId: Long?): Notification {
+        last = null
+        val notification = builder().setContentTitle(status).setContentText(route).setShowWhen(false)
+        if (requestId != null) {
+            notification.setProgress(0, 0, true)
+                .addAction(R.drawable.ic_vpn_key, "取消", serviceAction(1, VpnServiceIntent.ACTION_STOP, requestId))
+        }
+        return notification.build()
+    }
+
+    fun connected(route: String, mode: ProxyMode, requestId: Long): Notification {
+        val content = Content(route, mode, requestId, SystemClock.elapsedRealtime())
+        last = content
+        return render(content)
+    }
+
+    fun updateTraffic(traffic: RuntimeTrafficSnapshot) {
+        val current = last ?: return
+        publish(current.copy(
+            down = traffic.rate?.downloadBytesPerSecond?.displayRate() ?: "—",
+            up = traffic.rate?.uploadBytesPerSecond?.displayRate() ?: "—",
+            downloaded = traffic.total?.download?.let(TrafficUsageFormatter::formatBytes) ?: "—",
+            uploaded = traffic.total?.upload?.let(TrafficUsageFormatter::formatBytes) ?: "—"
+        ))
+    }
+
+    private fun publish(content: Content) {
+        if (content == last) return
+        val manager = service.getSystemService(NotificationManager::class.java)
+        if (manager.areNotificationsEnabled()) {
+            manager.notify(AppConfig.NOTIFICATION_ID, render(content))
+        }
+        last = content
+    }
+
+    private fun render(content: Content): Notification {
+        val target = content.mode.opposite()
+        val id = content.requestId
+        val switch = serviceAction(3, VpnServiceIntent.ACTION_SET_PROXY_MODE, id) {
+            putExtra(VpnServiceIntent.EXTRA_PROXY_MODE, target.name)
+        }
+        val elapsed = SystemClock.elapsedRealtime() - content.startedAt
+        return builder()
+            .setWhen(System.currentTimeMillis() - elapsed)
+            .setUsesChronometer(true)
+            .setSubText(if (content.mode == ProxyMode.SMART) "智能分流" else "全局代理")
+            .setContentTitle(content.route)
+            .setContentText(content.speeds)
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(views(content, expanded = false))
+            .setCustomBigContentView(views(content, expanded = true))
+            .addAction(R.drawable.ic_vpn_key, "切换${target.notificationLabel()}", switch)
+            .addAction(R.drawable.ic_vpn_key, "重连", serviceAction(2, VpnServiceIntent.ACTION_RESTART, id))
+            .addAction(R.drawable.ic_vpn_key, "断开", serviceAction(1, VpnServiceIntent.ACTION_STOP, id))
             .build()
     }
 
-    /** 刷新常驻通知中的实时速度和连接信息。 */
-    fun update(
-        nodeName: String,
-        nodeGroupName: String?,
-        proxyMode: ProxyMode,
-        requestId: Long,
-        trafficRate: RuntimeTrafficRate?
-    ) {
-        val manager = service.getSystemService(NotificationManager::class.java)
-        if (manager.areNotificationsEnabled()) {
-            manager.notify(AppConfig.NOTIFICATION_ID, build(nodeName, nodeGroupName, proxyMode, requestId, trafficRate))
+    private fun views(content: Content, expanded: Boolean) =
+        RemoteViews(service.packageName, R.layout.vpn_notification).apply {
+            setTextViewText(R.id.vpn_route, content.route)
+            setViewVisibility(R.id.vpn_rates, if (expanded) View.GONE else View.VISIBLE)
+            setViewVisibility(R.id.vpn_metrics, if (expanded) View.VISIBLE else View.GONE)
+            if (expanded) {
+                setTextViewText(R.id.vpn_down_rate, content.down)
+                setTextViewText(R.id.vpn_up_rate, content.up)
+                setTextViewText(R.id.vpn_down_total, "本次 ${content.downloaded}")
+                setTextViewText(R.id.vpn_up_total, "本次 ${content.uploaded}")
+            } else {
+                setTextViewText(R.id.vpn_rates, content.speeds)
+            }
         }
-    }
 
-    private fun RuntimeTrafficRate.toNotificationText(): String =
-        "↑ ${uploadBytesPerSecond.toDisplayRate()}  ↓ ${downloadBytesPerSecond.toDisplayRate()}"
-
-    private fun Double.toDisplayRate(): String {
-        val rate = coerceAtLeast(0.0)
-        val (divisor, unit) = when {
-            rate >= 1_000_000_000 -> 1_000_000_000.0 to "GB/s"
-            rate >= 1_000_000 -> 1_000_000.0 to "MB/s"
-            rate >= 1_000 -> 1_000.0 to "KB/s"
-            else -> 1.0 to "B/s"
-        }
-        val format = if (divisor == 1.0) "%.0f" else "%.1f"
-        return "${String.format(Locale.getDefault(), format, rate / divisor)} $unit"
-    }
+    private fun Double.displayRate(): String =
+        TrafficUsageFormatter.formatBytes(toLong()) + "/s"
 
     private fun serviceAction(
         requestCode: Int,

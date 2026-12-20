@@ -52,13 +52,11 @@ internal class NativeCoreSession(
     private val lanCounter = LanTrafficCounter()
     private val runtimeLan = RuntimeTrafficCounter()
     private val runtimeTun = RuntimeTrafficCounter()
-    private val control = NativeRunnerControl()
     private val connections = Collections.synchronizedSet(mutableSetOf<LocalSocket>())
     private var server: LocalServerSocket? = null
     private var process: Process? = null
     private var configFile: File? = null
     @Volatile private var tunProvider: TunProvider? = null
-    @Volatile private var selectedOutboundTag: String? = null
 
     suspend fun start(
         config: String,
@@ -115,7 +113,6 @@ internal class NativeCoreSession(
                         "ready" -> ready.complete(Unit)
                         "lan-traffic" -> runtimeLan.record(event, lanCounter.record(event))
                         "tun-traffic" -> runtimeTun.record(event)
-                        "outbound" -> selectedOutboundTag = event.get("tag")?.asString
                         "error" -> {
                             Log.e(TAG, "$processLabel runner reported a startup error")
                             ready.completeExceptionally(
@@ -160,7 +157,7 @@ internal class NativeCoreSession(
                     header.append(value.toChar())
                 }
                 when (header.toString()) {
-                    "WATCH $token" -> control.watch(socket)
+                    "WATCH $token" -> NativeRunnerControl.watch(socket)
                     "TUN $token" -> tunProvider?.sendTunDescriptor(socket)
                 }
             }
@@ -170,8 +167,6 @@ internal class NativeCoreSession(
             connections.remove(socket)
         }
     }
-
-    fun sendControlCommand(command: String): Boolean = control.send(command)
 
     private fun notifyFailure(message: String) {
         try { onFailure(message) } catch (error: Exception) {
@@ -183,8 +178,6 @@ internal class NativeCoreSession(
     // Keep the existing accounting feed. Raw TUN events feed the local monitor.
     override fun traffic(): CoreTraffic? = lanTraffic()
     override fun runtimeTraffic() = CoreTrafficSamples(runtimeTun.latest, runtimeLan.latest)
-
-    override fun selectedOutboundTag(): String? = selectedOutboundTag
 
     override fun close() {
         if (!stopped.compareAndSet(false, true)) {

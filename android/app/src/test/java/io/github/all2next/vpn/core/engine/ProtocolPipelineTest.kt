@@ -152,7 +152,7 @@ class ProtocolPipelineTest {
         File(dir, "warp-generated.json").writeText(config)
         val local = LocalSocksEndpoint.unauthenticated(20800)
         File(dir, "warp-vpn.json").writeText(generator.generateConfig(
-            listOf(warp), warp.id, ProxyMode.GLOBAL, internalSocksEndpoint = local
+            warp, ProxyMode.GLOBAL, internalSocksEndpoint = local
         ))
         File(dir, "warp-batch.json").writeText(generator.generateUrlTestBatchConfig(listOf(warp), listOf(local)))
         val extra = mapOf(

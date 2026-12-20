@@ -4,7 +4,6 @@ import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 import io.github.all2next.vpn.core.network.socks.SocksCredentials
 
 import android.app.Application
-import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,6 +15,7 @@ import org.robolectric.annotation.Config
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
+import io.github.all2next.vpn.shared.model.ProxyMode
 import com.google.gson.JsonParser
 import io.github.all2next.vpn.core.engine.singbox.SingBoxConfigGenerator
 import io.github.all2next.vpn.core.engine.xray.XrayConfigGenerator
@@ -30,10 +30,15 @@ class LocalSocksAuthenticationTest {
     )
 
     @Test fun singBoxInboundUsesSessionCredentials() {
-        val method = SingBoxConfigGenerator::class.java.getDeclaredMethod(
-            "createInbounds", LocalSocksEndpoint::class.java
-        ).apply { isAccessible = true }
-        val inbound = (method.invoke(SingBoxConfigGenerator(), endpoint) as JsonArray)[0].asJsonObject
+        val node = Node("test", "test", NodeType.SOCKS, "example.org", 1080, "socks://example.org:1080")
+        val config = SingBoxConfigGenerator().generateConfig(
+            node, ProxyMode.GLOBAL, internalSocksEndpoint = endpoint
+        )
+        val json = JsonParser.parseString(config).asJsonObject
+        val inbound = json.getAsJsonArray("inbounds").single().asJsonObject
+        val proxy = json.getAsJsonArray("outbounds").first().asJsonObject
+        assertEquals("proxy", proxy.get("tag").asString)
+        assertEquals("socks", proxy.get("type").asString)
         val user = inbound.getAsJsonArray("users")[0].asJsonObject
         assertEquals("vpn", user.get("username").asString)
         assertEquals("secret", user.get("password").asString)

@@ -77,55 +77,9 @@ internal object XrayVpnConfig {
     internal fun compose(base: JsonObject, request: CoreRequest): String {
         val inbound = base.getAsJsonArray("inbounds")[0].asJsonObject
         inbound.addProperty("tag", "internal-socks-in")
-        val outboundNodes = request.outboundNodes.ifEmpty { listOf(request.node) }
-        val failoverEnabled = request.isVpn && outboundNodes.size > 1 &&
-            request.failoverProbeEndpoints.size == outboundNodes.size
-        val primaryOutboundTag = if (failoverEnabled) failoverOutboundTag(0) else "proxy"
+        val primaryOutboundTag = "proxy"
         base.getAsJsonArray("outbounds")[0].asJsonObject.addProperty("tag", primaryOutboundTag)
-        if (failoverEnabled) {
-            val generator = XrayConfigGenerator()
-            outboundNodes.forEachIndexed { index, node ->
-                val probeEndpoint = request.failoverProbeEndpoints[node.id]
-                    ?: error("Xray 故障预检缺少节点入站")
-                base.getAsJsonArray("inbounds").add(JsonObject().apply {
-                    addProperty("listen", probeEndpoint.address)
-                    addProperty("port", probeEndpoint.port)
-                    addProperty("protocol", "socks")
-                    addProperty("tag", failoverProbeInboundTag(index))
-                    add("settings", JsonObject().apply {
-                        addProperty("auth", "noauth")
-                        addProperty("udp", true)
-                        addProperty("ip", "127.0.0.1")
-                    })
-                })
-            }
-            outboundNodes.drop(1).forEachIndexed { index, node ->
-                val candidateBase = JsonParser.parseString(
-                    generator.generateCoreConfig(
-                        node,
-                        request.endpoint,
-                        request.hysteriaUpMbps,
-                        request.hysteriaDownMbps,
-                        request.settings!!.lanInbound
-                    )
-                ).asJsonObject
-                val candidateOutbound = candidateBase.getAsJsonArray("outbounds")
-                    .firstOrNull()?.asJsonObject?.deepCopy()
-                    ?: error("Xray 备用节点配置缺少出站")
-                candidateOutbound.addProperty("tag", failoverOutboundTag(index + 1))
-                base.getAsJsonArray("outbounds").add(candidateOutbound)
-            }
-        }
         val rules = JsonArray()
-        if (failoverEnabled) {
-            // 预检入站固定路由到对应节点，不触碰当前 VPN 流量使用的 balancer。
-            outboundNodes.forEachIndexed { index, _ ->
-                rules.add(rule(failoverOutboundTag(index)).apply {
-                    add("inboundTag", strings(failoverProbeInboundTag(index)))
-                    addProperty("network", "tcp,udp")
-                })
-            }
-        }
         if (request.isVpn) {
             val settings = request.settings!!
             val ipFamilySettings = settings.ipFamilySettings.normalized()
@@ -145,7 +99,7 @@ internal object XrayVpnConfig {
                 val outbound = element.asJsonObject
                 val tag = outbound.get("tag")?.asString
                 if (outbound.get("protocol").asString == "freedom" ||
-                    tag == "proxy" || tag?.startsWith(FAILOVER_OUTBOUND_PREFIX) == true
+                    tag == "proxy"
                 ) {
                     val stream = outbound.getAsJsonObject("streamSettings") ?: JsonObject().also {
                         outbound.add("streamSettings", it)
@@ -222,13 +176,13 @@ internal object XrayVpnConfig {
                 add("domain", strings(*ExitIpTestTargets.hosts.map { "full:$it" }.toTypedArray()))
             })
             rules.add(rule("direct").apply {
-                add("domain", strings(*outboundNodes.map { "full:${it.spec.endpoint.host}" }.distinct().toTypedArray()))
+                add("domain", strings("full:${request.node.spec.endpoint.host}"))
             })
             rules.add(rule("direct").apply {
                 add("ip", strings("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8",
                     "169.254.0.0/16", "::1/128", "fc00::/7", "fe80::/10"))
             })
-            val localDomains = strings(*outboundNodes.map { "full:${it.spec.endpoint.host}" }.distinct().toTypedArray())
+            val localDomains = strings("full:${request.node.spec.endpoint.host}")
             if (routingInboundTags.isNotEmpty()) {
                 fun scopedRoutingRule(outbound: String) = rule(outbound).apply {
                     add("inboundTag", strings(*routingInboundTags.toTypedArray()))
@@ -324,53 +278,18 @@ internal object XrayVpnConfig {
                     })
                 })
             })
-
-            if (failoverEnabled) {
-                // 代理流量交给 balancer；出站由服务按需预检后显式切换。
-                rules.forEach { element ->
-                    val rule = element.asJsonObject
-                    if (rule.get("outboundTag")?.asString == "proxy") {
-                        rule.remove("outboundTag")
-                        rule.addProperty("balancerTag", FAILOVER_BALANCER_TAG)
-                    }
-                }
-                rules.add(JsonObject().apply {
-                    addProperty("type", "field")
-                    addProperty("balancerTag", FAILOVER_BALANCER_TAG)
-                    add("inboundTag", strings(*routingInboundTags.toTypedArray()))
-                    addProperty("network", "tcp,udp")
-                })
-            }
         }
         // The first outbound is the default proxy. A catch-all rule here would
         // prevent IPIfNonMatch from resolving domains for the SMART geo-IP rules.
         base.add("routing", JsonObject().apply {
             addProperty(
                 "domainStrategy",
-                if (failoverEnabled) "IPOnDemand"
-                else request.settings?.smartRoutingSettings?.domainStrategy?.xrayValue ?: "AsIs"
+                request.settings?.smartRoutingSettings?.domainStrategy?.xrayValue ?: "AsIs"
             )
             add("rules", rules)
-            if (failoverEnabled) {
-                add("balancers", JsonArray().apply {
-                    add(JsonObject().apply {
-                        addProperty("tag", FAILOVER_BALANCER_TAG)
-                        add("selector", strings(FAILOVER_OUTBOUND_PREFIX))
-                        // App 在预检通过后显式覆盖目标；不启用 Observatory 周期探测。
-                        add("strategy", JsonObject().apply { addProperty("type", "roundRobin") })
-                    })
-                })
-            }
         })
         return base.toString()
     }
-
-    internal fun failoverOutboundTag(index: Int): String = "$FAILOVER_OUTBOUND_PREFIX$index"
-
-    private fun failoverProbeInboundTag(index: Int): String = "vpn-failover-probe-in-$index"
-
-    private const val FAILOVER_BALANCER_TAG = "vpn-failover"
-    private const val FAILOVER_OUTBOUND_PREFIX = "vpn-failover-node-"
 
     private fun rule(outbound: String) = JsonObject().apply {
         addProperty("type", "field")

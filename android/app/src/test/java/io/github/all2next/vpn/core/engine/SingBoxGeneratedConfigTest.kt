@@ -47,8 +47,7 @@ class SingBoxGeneratedConfigTest {
     ).asJsonObject.getAsJsonArray("outbounds")[0].asJsonObject
 
     private fun smartConfig(node: Node): String = generator.generateConfig(
-        nodes = listOf(node),
-        selectedNodeId = node.id,
+        node = node,
         proxyMode = ProxyMode.SMART,
         internalSocksEndpoint = LocalSocksEndpoint.unauthenticated(20800),
         smartRoutingSettings = smartRoutingSettings,
@@ -59,7 +58,7 @@ class SingBoxGeneratedConfigTest {
         val directory = File("build/singbox-config-fixtures").apply { mkdirs() }
         File(directory, "$name-probe.json").writeText(generator.generateTestConfig(node, 20800))
         File(directory, "$name-vpn.json").writeText(generator.generateConfig(
-            nodes = listOf(node), selectedNodeId = node.id, proxyMode = ProxyMode.GLOBAL,
+            node = node, proxyMode = ProxyMode.GLOBAL,
             internalSocksEndpoint = LocalSocksEndpoint.unauthenticated(20800)
         ))
         File(directory, "$name-smart-vpn.json").writeText(smartConfig(node))
@@ -77,7 +76,7 @@ class SingBoxGeneratedConfigTest {
         val sample = node("socks://proxy.example:1080#sample")
         val url = "https://rules.example/geosite-cn.srs"
         val config = generator.generateConfig(
-            nodes = listOf(sample), selectedNodeId = sample.id, proxyMode = ProxyMode.SMART,
+            node = sample, proxyMode = ProxyMode.SMART,
             internalSocksEndpoint = LocalSocksEndpoint.unauthenticated(20800),
             smartRoutingSettings = smartRoutingSettings, ruleSetUrls = mapOf("geosite-cn" to url)
         )
@@ -216,7 +215,7 @@ class SingBoxGeneratedConfigTest {
     fun echDnsQueriesBootstrapDirectlyBeforeProxyIsAvailable() {
         val sample = node("vless://$uuid@edge.example.com:443?security=tls&sni=inner.example.com&echEnabled=true&echQueryServerName=public.example.com")
         val json = JsonParser.parseString(generator.generateConfig(
-            listOf(sample), sample.id, ProxyMode.GLOBAL
+            sample, ProxyMode.GLOBAL
         )).asJsonObject
         val rule = json.getAsJsonObject("dns").getAsJsonArray("rules")[0].asJsonObject
         assertEquals("dns-direct", rule.get("server").asString)

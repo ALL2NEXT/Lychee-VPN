@@ -1,0 +1,8 @@
+<resources>
+    <color name="vpn_active_surface">#153E30</color>
+    <color name="vpn_active_text">#85F6BB</color>
+    <color name="vpn_down_surface">#172E49</color>
+    <color name="vpn_down_text">#8AC6FF</color>
+    <color name="vpn_up_surface">#113A39</color>
+    <color name="vpn_up_text">#75E4D7</color>
+</resources>

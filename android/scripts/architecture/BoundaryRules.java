@@ -39,7 +39,7 @@ final class BoundaryRules {
             "subscription/importer/SubscriptionImportService.kt"
         ),
         "app/navigation/AppNavigation.kt", Set.of(
-            "account/ui/StartupAccountScreen.kt", "connection/ui/FailoverSettingsScreen.kt",
+            "account/ui/StartupAccountScreen.kt",
             "connection/ui/HysteriaBandwidthSettingsContent.kt", "connection/ui/LanSharingScreen.kt",
             "connection/ui/VpnInboundSettingsContent.kt",
             "home/ui/HomeViewModel.kt", "home/ui/HomeNavigation.kt", "home/ui/MainScreen.kt",

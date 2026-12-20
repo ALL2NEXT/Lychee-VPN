@@ -29,11 +29,6 @@ internal class XrayNativeSession(
     override fun traffic() = delegate.traffic()
     override fun runtimeTraffic() = delegate.runtimeTraffic()
 
-    override fun selectedOutboundTag() = delegate.selectedOutboundTag()
-
-    override fun selectOutboundTag(tag: String): Boolean =
-        delegate.sendControlCommand("SELECT $tag")
-
     suspend fun start(
         config: String,
         tunProvider: TunProvider? = null,

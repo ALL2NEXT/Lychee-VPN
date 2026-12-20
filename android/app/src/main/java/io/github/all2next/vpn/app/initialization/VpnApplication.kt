@@ -16,7 +16,8 @@ import io.github.all2next.vpn.core.engine.assets.RuleManager
 import io.github.all2next.vpn.core.platform.security.NativeSecurityDetector
 
 class VpnApplication : Application(), VpnNotificationDestination {
-    override fun vpnNotificationIntent(): Intent = Intent(this, MainActivity::class.java)
+    override fun vpnNotificationIntent(): Intent =
+        Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_SHOW_VPN)
 
     
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)

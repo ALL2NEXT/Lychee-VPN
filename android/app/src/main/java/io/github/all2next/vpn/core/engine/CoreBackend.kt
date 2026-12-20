@@ -3,7 +3,6 @@ package io.github.all2next.vpn.core.engine
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 
 import android.content.Context
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
@@ -53,9 +52,6 @@ internal data class CoreRequest(
     val settings: VpnRuntimeSettings? = null,
     val hysteriaUpMbps: Int = settings?.hysteriaUpMbps ?: 0,
     val hysteriaDownMbps: Int = settings?.hysteriaDownMbps ?: 0,
-    val outboundNodes: List<Node> = emptyList(),
-    /** Dedicated local SOCKS inbounds used for one-shot node probes. */
-    val failoverProbeEndpoints: Map<String, LocalSocksEndpoint> = emptyMap()
 ) {
     constructor(
         node: Node,
@@ -102,9 +98,6 @@ internal interface CoreSession : AutoCloseable {
     val socksPort: Int get() = endpoint.port
     fun traffic(): CoreTraffic? = null
     fun runtimeTraffic(): CoreTrafficSamples? = null
-    fun selectedOutboundTag(): String? = null
-    /** Select an already loaded outbound without restarting the core or VPN tunnel. */
-    fun selectOutboundTag(tag: String): Boolean = false
     /** Only LAN ingress; excludes the local SOCKS traffic already counted by HEV. */
     fun lanTraffic(): CoreTraffic? = null
     /** Idempotent; must release native resources before returning. */
@@ -148,55 +141,9 @@ internal class CoreRegistry(backends: List<CoreBackend>) {
         currentCoroutineContext().ensureActive()
         val backend = resolve(request.node)
         return try {
-            prepareCandidates(context, backend, request)
+            backend.prepare(context, request)
         } catch (failure: ConfigFailure) {
             throw CoreSelectionFailure(request.node.diagnosticId() + " " + request.node.type.protocol + " " + failure.message)
-        }
-    }
-
-    private suspend fun prepareCandidates(context: Context, backend: CoreBackend, request: CoreRequest): PreparedCore {
-        if (request.outboundNodes.size <= 1) return backend.prepare(context, request)
-        val accepted = mutableListOf(request.node)
-        val primary = backend.prepare(context, request.copy(outboundNodes = listOf(request.node), failoverProbeEndpoints = emptyMap()))
-        for (candidate in request.outboundNodes.distinctBy(Node::id)) {
-            if (candidate.id == request.node.id) continue
-            currentCoroutineContext().ensureActive()
-            if (candidate.type.proxyCore != backend.id) continue
-            if (!backend.supports(candidate)) {
-                android.util.Log.w("CoreRegistry", "备用节点未载入 " + rejection(backend.id, candidate))
-                continue
-            }
-            try {
-                backend.prepare(context, CoreRequest(candidate, request.endpoint,
-                    hysteriaUpMbps = request.hysteriaUpMbps, hysteriaDownMbps = request.hysteriaDownMbps))
-                accepted += candidate
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                android.util.Log.w("CoreRegistry", "隔离备用节点 " + candidate.diagnosticId() + " " +
-                    (if (error is ConfigFailure) error.message else error.javaClass.simpleName))
-            }
-        }
-        fun subset(nodes: List<Node>): CoreRequest {
-            val ids = nodes.map(Node::id).toSet()
-            return request.copy(outboundNodes = nodes.toList(), failoverProbeEndpoints =
-                if (ids.size == 1) emptyMap() else request.failoverProbeEndpoints.filterKeys(ids::contains))
-        }
-        if (accepted.size == 1) return primary
-        try {
-            return backend.prepare(context, subset(accepted))
-        } catch (failure: ConfigFailure) {
-            // Interactions between individually valid outbounds can still break the merged config.
-            var best = primary
-            for (candidate in accepted.drop(1)) {
-                currentCoroutineContext().ensureActive()
-                try {
-                    best = backend.prepare(context, subset(best.request.outboundNodes + candidate))
-                } catch (invalid: ConfigFailure) {
-                    android.util.Log.w("CoreRegistry", "合并时隔离 " + candidate.diagnosticId() + " " + invalid.message)
-                }
-            }
-            return best
         }
     }
 }

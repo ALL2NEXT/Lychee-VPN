@@ -25,7 +25,7 @@ class Socks5HttpProbeTest {
                 SocksCredentials("vpn", "secret")
             )
 
-            assertTrue(Socks5HttpProbe.hasStatus(endpoint, "http://example.com/generate_204", 204, 2_000))
+            assertEquals(204, Socks5HttpProbe.fetch(endpoint, "http://example.com/generate_204", 2_000).statusCode)
             worker.join(2_000)
             failure.get()?.let { throw AssertionError("Fake SOCKS5 server failed", it) }
         }
