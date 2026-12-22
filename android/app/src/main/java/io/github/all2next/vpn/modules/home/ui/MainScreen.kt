@@ -54,6 +54,7 @@ internal fun MainScreen(
     onOpenSplitRoutingSettings: () -> Unit = {},
     onOpenLanSharing: () -> Unit = {},
     onOpenNodeTests: () -> Unit = {},
+    onOpenPreferredConnectionSettings: () -> Unit = {},
     onOpenAppearanceSettings: () -> Unit = {},
     onOpenCurrentGroupDetails: (NodeGroupKey?, String, Node?) -> Unit = { _, _, _ -> },
     bottomNavigationDestination: HomeDestination,
@@ -186,6 +187,9 @@ internal fun MainScreen(
                     onOpenSplitRoutingSettings = { closeDrawerThen(onOpenSplitRoutingSettings) },
                     onOpenLanSharing = { closeDrawerThen(onOpenLanSharing) },
                     onOpenNodeTests = { closeDrawerThen(onOpenNodeTests) },
+                    onOpenPreferredConnectionSettings = {
+                        closeDrawerThen(onOpenPreferredConnectionSettings)
+                    },
                     onOpenAppearanceSettings = { closeDrawerThen(onOpenAppearanceSettings) }
                 )
             }

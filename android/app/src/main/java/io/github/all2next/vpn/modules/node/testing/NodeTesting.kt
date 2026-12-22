@@ -19,6 +19,7 @@ import io.github.all2next.vpn.shared.model.ManualGroupTestStage
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.modules.node.api.NodeTestResultDisplaySelection
 import io.github.all2next.vpn.shared.model.SpeedTestSettings
+import io.github.all2next.vpn.shared.model.PreferredConnectionSettings
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.*
@@ -78,6 +79,12 @@ internal class NodeTesting(
         SpeedTestSettings.default()
     )
 
+    override val preferredConnectionSettings = preferences.preferredConnectionSettings.stateIn(
+        scope,
+        SharingStarted.Eagerly,
+        PreferredConnectionSettings.default()
+    )
+
     private val nodeTestExecutor = NodeTestExecutor(
         applicationContext = application.applicationContext,
         resultsStore = resultsStore,
@@ -95,6 +102,7 @@ internal class NodeTesting(
         currentNodeListSnapshot = currentNodeListSnapshot,
         activeConnectionNode = activeConnectionNode,
         speedTestSettings = speedTestSettings,
+        preferredConnectionSettings = preferredConnectionSettings,
         hysteriaUpMbps = hysteriaUpMbps,
         hysteriaDownMbps = hysteriaDownMbps,
         cancelRequests = ::cancelRequests,
@@ -176,6 +184,10 @@ internal class NodeTesting(
 
     override fun setSpeedTestSettings(settings: SpeedTestSettings) {
         scope.launch { preferences.setSpeedTestSettings(settings) }
+    }
+
+    override fun setPreferredConnectionSettings(settings: PreferredConnectionSettings) {
+        scope.launch { preferences.setPreferredConnectionSettings(settings) }
     }
 
     override fun cancelTests(cancelAuxiliaryTests: () -> Unit) {

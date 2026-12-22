@@ -48,6 +48,7 @@ import io.github.all2next.vpn.modules.subscription.api.SubscriptionGroupEditResu
 import io.github.all2next.vpn.modules.subscription.ui.grouping.NodeGroupingDestination
 import io.github.all2next.vpn.modules.subscription.ui.grouping.NodeGroupingDetailRequest
 import io.github.all2next.vpn.modules.node.testing.ui.SpeedTestSettingsScreen
+import io.github.all2next.vpn.modules.node.testing.ui.PreferredConnectionSettingsScreen
 import io.github.all2next.vpn.modules.routing.assets.ui.RoutingAssetsScreen
 import io.github.all2next.vpn.modules.routing.assets.ui.RoutingAssetsViewModel
 import io.github.all2next.vpn.modules.routing.inbound.ui.PerAppInboundScreen
@@ -330,6 +331,9 @@ internal fun AppNavigation(
                                         onOpenNodeTests = {
                                             navigateTo(AppRoute.SPEED_TEST_SETTINGS)
                                         },
+                                        onOpenPreferredConnectionSettings = {
+                                            navigateTo(AppRoute.PREFERRED_CONNECTION_SETTINGS)
+                                        },
                                         onOpenAppearanceSettings = { navigateTo(AppRoute.SKIN) },
                                         onOpenCurrentGroupDetails = { groupKey, groupName, node ->
                                             val request = NodeGroupingDetailRequest.forCurrentNode(
@@ -576,6 +580,14 @@ internal fun AppNavigation(
                         SpeedTestSettingsScreen(
                             settingsFlow = client.nodeTests.speedTestSettings,
                             onSettingsChanged = client.nodeTests::setSpeedTestSettings,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(AppRoute.PREFERRED_CONNECTION_SETTINGS) {
+                        PreferredConnectionSettingsScreen(
+                            settingsFlow = client.nodeTests.preferredConnectionSettings,
+                            onSettingsChanged = client.nodeTests::setPreferredConnectionSettings,
                             onBack = { navController.popBackStack() }
                         )
                     }

@@ -6,6 +6,7 @@ import io.github.all2next.vpn.modules.node.data.NodeRepository
 import io.github.all2next.vpn.shared.model.ManualGroupTestStage
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.SpeedTestSettings
+import io.github.all2next.vpn.shared.model.PreferredConnectionSettings
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 import io.github.all2next.vpn.modules.node.api.SpeedTestProgress
 import io.github.all2next.vpn.modules.node.api.UnlockTestUiState
@@ -35,6 +36,7 @@ internal class NodeTestCoordinator(
     private val currentNodeListSnapshot: suspend () -> List<Node>,
     private val activeConnectionNode: kotlinx.coroutines.flow.StateFlow<Node?>,
     private val speedTestSettings: kotlinx.coroutines.flow.StateFlow<SpeedTestSettings>,
+    private val preferredConnectionSettings: kotlinx.coroutines.flow.StateFlow<PreferredConnectionSettings>,
     private val hysteriaUpMbps: kotlinx.coroutines.flow.StateFlow<Int>,
     private val hysteriaDownMbps: kotlinx.coroutines.flow.StateFlow<Int>,
     private val cancelRequests: () -> Unit,
@@ -213,6 +215,7 @@ internal class NodeTestCoordinator(
                 return@launch
             }
             val settings = speedTestSettings.value
+            val preferredSettings = preferredConnectionSettings.value
             if (!GlobalTestExecution.tryStart("自动优选线路")) {
                 onUnavailable("已有检测正在进行，请稍后重试")
                 return@launch
@@ -245,7 +248,7 @@ internal class NodeTestCoordinator(
                 var attempts = 0
                 val connected = executor.withUrlBatch(candidates) {
                     SpeedTestCandidateSelector.select(
-                        plan, settings.bandwidthTestConcurrency,
+                        plan, settings.bandwidthTestConcurrency, preferredSettings,
                         probe = { emit ->
                             executor.sampleBatch(
                                 candidates, settings.urlTestConcurrency, settings.urlTestWarmupTimeoutMs,

@@ -30,6 +30,7 @@ fun DrawerContent(
     onOpenSplitRoutingSettings: () -> Unit = {},
     onOpenLanSharing: () -> Unit = {},
     onOpenNodeTests: () -> Unit = {},
+    onOpenPreferredConnectionSettings: () -> Unit = {},
     onOpenAppearanceSettings: () -> Unit = {}
 ) {
     Column(
@@ -79,6 +80,11 @@ fun DrawerContent(
                 icon = Icons.Outlined.FlashOn,
                 title = "测试基础参数",
                 onClick = onOpenNodeTests
+            )
+            DrawerMenuItem(
+                icon = Icons.Outlined.Tune,
+                title = "优选连接设置",
+                onClick = onOpenPreferredConnectionSettings
             )
             DrawerMenuItem(
                 icon = Icons.Outlined.Palette,

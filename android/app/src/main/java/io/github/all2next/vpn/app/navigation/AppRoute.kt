@@ -11,6 +11,7 @@ object AppRoute {
     const val CORE_ROUTING = "core_routing/{mode}"
     const val ROUTING_ASSETS = "routing_assets"
     const val SPEED_TEST_SETTINGS = "speed_test_settings"
+    const val PREFERRED_CONNECTION_SETTINGS = "preferred_connection_settings"
     const val ACCOUNT_SETTINGS_DETAIL = "account_settings_detail/{page}"
     const val ACCOUNT_DEVICE_DETAIL = "account_device_detail/{deviceId}"
     const val SKIN = "skin"

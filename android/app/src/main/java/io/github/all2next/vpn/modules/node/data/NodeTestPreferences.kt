@@ -10,6 +10,8 @@ import io.github.all2next.vpn.shared.model.BandwidthTestTargets
 import io.github.all2next.vpn.shared.model.ManualGroupTestStage
 import io.github.all2next.vpn.modules.node.api.NodeTestResultDisplaySelection
 import io.github.all2next.vpn.shared.model.SpeedTestSettings
+import io.github.all2next.vpn.shared.model.PreferredConnectionSettings
+import io.github.all2next.vpn.shared.model.PreferredConnectionLimits
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -30,12 +32,48 @@ internal class NodeTestPreferences(
         private val SPEED_TEST_SETTINGS_JSON = stringPreferencesKey("home_speed_test_settings_json")
         private val LEGACY_MANUAL_SETTINGS =
             stringPreferencesKey("group_manual_speed_test_settings_json")
+        private val PREFERRED_MINIMUM_BANDWIDTH = intPreferencesKey("preferred_minimum_bandwidth_mbps")
+        private val PREFERRED_LATENCY_FACTOR = intPreferencesKey("preferred_latency_factor_percent")
+        private val PREFERRED_LATENCY_MARGIN = intPreferencesKey("preferred_latency_margin_ms")
+        private val PREFERRED_LATENCY_WEIGHT = intPreferencesKey("preferred_latency_weight")
+        private val PREFERRED_BANDWIDTH_WEIGHT = intPreferencesKey("preferred_bandwidth_weight")
     }
 
     val speedTestSettings: Flow<SpeedTestSettings> = store.data.map { preferences ->
         // 沿用优选配置的存储键。仅设置过手动测试时，首次保存前读取原手动配置。
         val key = if (SPEED_TEST_SETTINGS_JSON in preferences) SPEED_TEST_SETTINGS_JSON else LEGACY_MANUAL_SETTINGS
         SpeedTestSettingsCodec.decodeSpeedTestSettings(preferences, key)
+    }
+
+    val preferredConnectionSettings: Flow<PreferredConnectionSettings> = store.data.map { preferences ->
+        val defaults = PreferredConnectionSettings.default()
+        PreferredConnectionSettings(
+            minimumBandwidthMbps = (preferences[PREFERRED_MINIMUM_BANDWIDTH] ?: defaults.minimumBandwidthMbps)
+                .coerceIn(PreferredConnectionLimits.minimumBandwidthMbps),
+            latencyFactorPercent = (preferences[PREFERRED_LATENCY_FACTOR] ?: defaults.latencyFactorPercent)
+                .coerceIn(PreferredConnectionLimits.latencyFactorPercent),
+            latencyMarginMs = (preferences[PREFERRED_LATENCY_MARGIN] ?: defaults.latencyMarginMs)
+                .coerceIn(PreferredConnectionLimits.latencyMarginMs),
+            latencyWeight = (preferences[PREFERRED_LATENCY_WEIGHT] ?: defaults.latencyWeight)
+                .coerceIn(PreferredConnectionLimits.weight),
+            bandwidthWeight = (preferences[PREFERRED_BANDWIDTH_WEIGHT] ?: defaults.bandwidthWeight)
+                .coerceIn(PreferredConnectionLimits.weight)
+        )
+    }
+
+    suspend fun setPreferredConnectionSettings(settings: PreferredConnectionSettings) {
+        store.edit { preferences ->
+            preferences[PREFERRED_MINIMUM_BANDWIDTH] =
+                settings.minimumBandwidthMbps.coerceIn(PreferredConnectionLimits.minimumBandwidthMbps)
+            preferences[PREFERRED_LATENCY_FACTOR] =
+                settings.latencyFactorPercent.coerceIn(PreferredConnectionLimits.latencyFactorPercent)
+            preferences[PREFERRED_LATENCY_MARGIN] =
+                settings.latencyMarginMs.coerceIn(PreferredConnectionLimits.latencyMarginMs)
+            preferences[PREFERRED_LATENCY_WEIGHT] =
+                settings.latencyWeight.coerceIn(PreferredConnectionLimits.weight)
+            preferences[PREFERRED_BANDWIDTH_WEIGHT] =
+                settings.bandwidthWeight.coerceIn(PreferredConnectionLimits.weight)
+        }
     }
 
     /** 节点列表当前展示的测试项和本轮起始时间，进程重启后仍可恢复。 */

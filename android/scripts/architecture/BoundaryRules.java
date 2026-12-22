@@ -44,6 +44,8 @@ final class BoundaryRules {
             "connection/ui/VpnInboundSettingsContent.kt",
             "home/ui/HomeViewModel.kt", "home/ui/HomeNavigation.kt", "home/ui/MainScreen.kt",
             "node/testing/ui/SpeedTestSettingsScreen.kt",
+            // Dedicated preference destinations are wired here; data access stays behind NodeTests.
+            "node/testing/ui/PreferredConnectionSettingsScreen.kt",
             "routing/assets/ui/RoutingAssetsScreen.kt", "routing/assets/ui/RoutingAssetsViewModel.kt",
             "routing/inbound/ui/PerAppInboundScreen.kt", "routing/inbound/ui/PerAppInboundViewModel.kt",
             "routing/ui/CoreRoutingScreen.kt", "routing/ui/RoutingConnectionSettings.kt", "routing/ui/SplitRoutingSettingsScreen.kt",
