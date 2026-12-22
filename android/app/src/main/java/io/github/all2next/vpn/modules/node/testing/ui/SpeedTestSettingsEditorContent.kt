@@ -71,7 +71,7 @@ internal fun SpeedTestSettingsEditorContent(
         SettingsListSectionHeader("测试参数")
         when (stage) {
             SpeedTestStage.TCPING -> {
-                SettingsListSectionHeader("${SpeedTestStage.TCPING.title} · 仅检测适用的传输协议")
+                SettingsListSectionHeader(SpeedTestStage.TCPING.title)
                 SliderInput("超时", settings.tcpingTimeoutMs, TestLimits.tcpingTimeout) { value ->
                     persistSettings { it.copy(tcpingTimeoutMs = value) }
                 }

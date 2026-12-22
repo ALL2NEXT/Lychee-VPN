@@ -88,7 +88,6 @@ private fun nodeTestResultDisplay(
             val ms = stored?.tcpingLatency ?: node.tcpingLatency
             if (ms == -1) return null
             val tcp = when {
-                !node.supportsTcping() -> "不适用"
                 ms > 0 -> "$ms ms"
                 ms == -1 -> "未测"
                 else -> "超时"

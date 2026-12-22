@@ -114,18 +114,6 @@ class LatencyTesterProgressTest {
         }
     }
 
-    @Test
-    fun transportDeterminesTcpingSupport() {
-        val node = nodes(443).first()
-        assertTrue(node.supportsTcping())
-        for (transport in listOf("ws", "grpc")) {
-            assertTrue(node.copy(rawLink = node.rawLink.replace("tcp", transport)).supportsTcping())
-        }
-        for (transport in listOf("kcp", "quic")) {
-            assertFalse(node.copy(rawLink = node.rawLink.replace("tcp", transport)).supportsTcping())
-        }
-    }
-
     private fun nodes(port: Int) = (0 until 40).map { index ->
         Node(
             id = "node-$index",

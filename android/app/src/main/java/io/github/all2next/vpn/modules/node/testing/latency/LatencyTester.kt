@@ -67,7 +67,6 @@ class LatencyTester {
      */
     private suspend fun testNodeSimple(node: Node, timeoutMs: Long): LatencyResult {
         currentCoroutineContext().ensureActive()
-        if (!node.supportsTcping()) return LatencyResult(node.id, -1, false)
         return try {
             debugNode { ">>> TCPing: ${node.name} (${node.server}:${node.port})" }
             

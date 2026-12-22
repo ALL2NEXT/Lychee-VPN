@@ -98,8 +98,7 @@ internal fun HomeTestsCard(
             ) {
                 displayStages.forEach { stage ->
                     val value = when (stage) {
-                        SpeedTestStage.TCPING -> if (node?.supportsTcping() == false) "TCP 不适用"
-                            else "TCP " + tcping.homeLatencyValue() + tcping.homeLatencyUnit()
+                        SpeedTestStage.TCPING -> "TCP " + tcping.homeLatencyValue() + tcping.homeLatencyUnit()
                         SpeedTestStage.URL_TEST -> urlTest.homeLatencyValue() + urlTest.homeLatencyUnit()
                         SpeedTestStage.BANDWIDTH -> {
                             val speed = node?.downloadMbps ?: 0f
