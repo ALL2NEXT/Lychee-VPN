@@ -17,6 +17,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,6 +36,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +52,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -112,7 +115,7 @@ internal fun LanSharingScreen(
             SettingsListSwitchRow(
                 icon = Icons.Outlined.Lan,
                 title = "启用共享",
-                subtitle = "$status · VPN 运行后监听 0.0.0.0:${settings.port}，局域网设备通过 SOCKS5 使用核心出站。",
+                subtitle = status,
                 checked = settings.enabled,
                 onCheckedChange = connection::setLanInboundEnabled
             )
@@ -122,15 +125,11 @@ internal fun LanSharingScreen(
                 subtitle = "端口 ${settings.port} · 认证${if (settings.username.isNotBlank() && settings.password.isNotBlank()) "已设置" else "未设置"}",
                 onClick = { showSettingsDialog = true }
             )
-            if (settings.enabled && vpnState == VpnState.CONNECTED && addresses.isNotEmpty()) {
-                androidx.compose.runtime.key(settings, addresses) {
-                    PairDesktop(settings, addresses)
-                }
-            }
-            SettingsListSectionHeader("分享配置")
+            SettingsListSectionHeader("分享方式")
             LanShareUriPanel(
                 settings = settings,
                 addresses = addresses,
+                pairingAvailable = settings.enabled && addresses.isNotEmpty(),
                 onCopy = { uri ->
                     val clipboard = context.getSystemService(ClipboardManager::class.java)
                     clipboard?.setPrimaryClip(ClipData.newPlainText("局域网共享", uri))
@@ -232,6 +231,7 @@ private fun LanSharingSettingsDialog(
 private fun LanShareUriPanel(
     settings: LanInboundSettings,
     addresses: List<String>,
+    pairingAvailable: Boolean,
     onCopy: (String) -> Unit
 ) {
     var qrAddress by remember(settings, addresses) { mutableStateOf<String?>(null) }
@@ -248,42 +248,55 @@ private fun LanShareUriPanel(
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            settings.password.isBlank() -> Text(
-                text = "请先保存局域网共享密码。",
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.error
-            )
             addresses.isEmpty() -> Text(
                 text = "未检测到 Wi-Fi 或以太网 IPv4 地址，请连接局域网后重试。",
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            else -> addresses.forEach { address ->
-                val uri = buildSocksImportUri(address, settings)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+            else -> {
+                if (settings.password.isBlank()) {
                     Text(
-                        text = "SOCKS5 · $address:${settings.port}",
-                        modifier = Modifier.weight(1f),
+                        text = "请先保存局域网共享密码。",
                         fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.error
                     )
-                    androidx.compose.material3.IconButton(onClick = { onCopy(uri) }) {
-                        androidx.compose.material3.Icon(
-                            imageVector = Icons.Outlined.ContentPaste,
-                            contentDescription = "复制 URI"
-                        )
-                    }
-                    androidx.compose.material3.IconButton(onClick = { qrAddress = address }) {
-                        androidx.compose.material3.Icon(
-                            imageVector = Icons.Outlined.QrCode2,
-                            contentDescription = "显示分享二维码"
-                        )
-                    }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                addresses.forEachIndexed { index, address ->
+                    val uri = buildSocksImportUri(address, settings)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "$address:${settings.port}",
+                            modifier = Modifier.weight(1f),
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (index == 0 && pairingAvailable) {
+                            androidx.compose.runtime.key(settings, addresses) {
+                                PairDesktop(settings, addresses)
+                            }
+                        }
+                        if (settings.password.isNotBlank()) {
+                            androidx.compose.material3.IconButton(onClick = { onCopy(uri) }) {
+                                androidx.compose.material3.Icon(
+                                    imageVector = Icons.Outlined.ContentPaste,
+                                    contentDescription = "复制 URI"
+                                )
+                            }
+                            androidx.compose.material3.IconButton(onClick = { qrAddress = address }) {
+                                androidx.compose.material3.Icon(
+                                    imageVector = Icons.Outlined.QrCode2,
+                                    contentDescription = "显示分享二维码"
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
             }
         }
     }
@@ -377,12 +390,12 @@ private fun PairDesktop(settings: LanInboundSettings, addresses: List<String>) {
     LaunchedEffect(lifecycle) {
         if (lifecycle != Lifecycle.State.RESUMED) open = false
     }
-    SettingsListRow(
-        icon = Icons.Outlined.Lan,
-        title = "配对 All2Socks",
-        subtitle = "同一局域网或 USB 共享网络，无需复制配置",
-        onClick = { open = true }
-    )
+    TextButton(
+        onClick = { open = true },
+        contentPadding = PaddingValues(horizontal = 8.dp)
+    ) {
+        Text("配对")
+    }
     if (!open || lifecycle != Lifecycle.State.RESUMED) return
     val approval = remember { CompletableDeferred<Boolean>() }
     var code by remember { mutableStateOf("") }
