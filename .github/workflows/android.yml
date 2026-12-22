@@ -3,7 +3,7 @@ name: Android validation
 on:
   push:
     paths:
-      - "core/**"
+      - "third_party/**"
       - "android/**"
       - "AGENTS.md"
       - "CHANGELOG.md"
@@ -12,7 +12,7 @@ on:
       - ".github/workflows/android.yml"
   pull_request:
     paths:
-      - "core/**"
+      - "third_party/**"
       - "android/**"
       - "AGENTS.md"
       - "CHANGELOG.md"
@@ -32,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Fetch pinned VPN cores
-        run: git submodule update --init --depth 1 -- core/sing-box core/xray-core
+        run: git submodule update --init --depth 1 -- third_party/sing-box third_party/xray-core
         working-directory: .
       - uses: actions/setup-java@v4
         with:

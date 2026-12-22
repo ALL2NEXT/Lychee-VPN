@@ -1,6 +1,6 @@
 # Lychee VPN 工程架构
 
-`android/` 是独立 Android Gradle 工程。`backend/` 同时包含服务端和 Web 管理后台，两个部署入口共用业务模块。`core/` 和 `hev-socks5-tunnel/` 提供构建锁定的内核依赖。`apis/` 存放 APK 与订阅文件的对象存储部署说明。
+`android/` 是独立 Android Gradle 工程。`backend/` 同时包含服务端和 Web 管理后台，两个部署入口共用业务模块。`third_party/` 保存构建锁定的 sing-box、Xray 和 HEV 外部源码。`apis/` 存放 APK 与订阅文件的对象存储部署说明。
 
 ## Android
 

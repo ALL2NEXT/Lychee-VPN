@@ -108,7 +108,7 @@ val targetAbis = listOf("arm64-v8a")
 // The repository root pins the sing-box source revision in this submodule.
 // Android builds the CLI runner directly instead of embedding libbox in the
 // application process.
-val singBoxSourceDir = rootProject.file("../core/sing-box")
+val singBoxSourceDir = rootProject.file("../third_party/sing-box")
 val singBoxRunnerDir = rootProject.file("native/singbox-runner")
 val coreTunFdDir = rootProject.file("native/tunfd")
 val generatedSingBoxJniDir = layout.buildDirectory.dir("generated/singbox/jniLibs")
@@ -121,11 +121,11 @@ val singBoxBuildTags = listOf(
     "ts_omit_aws", "ts_omit_synology", "ts_omit_bird"
 ).joinToString(",")
 val singBoxCoreVersion = "1.15.0-beta.3"
-val xraySourceDir = rootProject.file("../core/xray-core")
+val xraySourceDir = rootProject.file("../third_party/xray-core")
 val xrayRunnerDir = rootProject.file("native/xray-runner")
 val generatedXrayJniDir = layout.buildDirectory.dir("generated/xray/jniLibs")
 val xrayCoreVersion = "26.11.9"
-val hevSourceDir = rootProject.file("../hev-socks5-tunnel")
+val hevSourceDir = rootProject.file("../third_party/hev-socks5-tunnel")
 val hevRunnerDir = rootProject.file("native/hev-runner")
 val generatedHevJniDir = layout.buildDirectory.dir("generated/hev/jniLibs")
 val hevTunnelVersion = "2.16.0"

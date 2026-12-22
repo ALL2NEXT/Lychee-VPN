@@ -19,7 +19,7 @@ Xray `v26.3.27` 已移除 `allowInsecure`。带自签名证书的 Hysteria2/HTTP
 
 ## 构建
 
-Android Gradle 构建为 `arm64-v8a` 生成 `libsingbox.so` 和 `libxray.so`，并随对应 split APK 打包。sing-box 与 Xray 源码分别由根目录的 Git submodule 固定版本。
+Android Gradle 构建为 `arm64-v8a` 生成 `libsingbox.so` 和 `libxray.so`，并随对应 split APK 打包。sing-box、Xray 和 HEV 源码位于根目录 `third_party/`，分别由 Git Submodule 固定版本。
 
 首次拉取仓库后执行：
 

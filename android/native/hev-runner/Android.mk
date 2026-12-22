@@ -1,6 +1,6 @@
 RUNNER_PATH := $(abspath $(call my-dir))
 LOCAL_PATH := $(RUNNER_PATH)
-HEV_ROOT ?= $(RUNNER_PATH)/../../../hev-socks5-tunnel
+HEV_ROOT ?= $(RUNNER_PATH)/../../../third_party/hev-socks5-tunnel
 
 # Reuse the upstream Android builds for yaml, lwIP and the task scheduler.
 include $(HEV_ROOT)/third-part/yaml/Android.mk

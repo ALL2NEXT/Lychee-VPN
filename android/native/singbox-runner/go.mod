@@ -181,6 +181,6 @@ require (
 	zombiezen.com/go/capnproto2 v2.18.2+incompatible // indirect
 )
 
-replace github.com/sagernet/sing-box => ../../../core/sing-box
+replace github.com/sagernet/sing-box => ../../../third_party/sing-box
 
 replace xyz.a202132/mobile/tunfd => ../tunfd
