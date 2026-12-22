@@ -15,12 +15,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.all2next.vpn.shared.model.SpeedTestCategory
 import io.github.all2next.vpn.shared.model.SpeedTestSettings
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
 import io.github.all2next.vpn.shared.ui.components.SettingsListRow
-import io.github.all2next.vpn.shared.ui.components.SettingsListSectionHeader
 import kotlinx.coroutines.flow.StateFlow
 
 @Composable
@@ -46,7 +44,7 @@ private fun SpeedTestSettingsPage(
     // 每个子页单独持有导航栏的返回状态，列表滚动状态留在外层。
     key(detailTitle) {
         AppScreenScaffold(
-            title = detailTitle ?: "测试设置",
+            title = detailTitle ?: "测试基础参数",
             contentPadding = PaddingValues(0.dp),
             onBack = {
                 if (stageEditor != null) editingStage = null else onBack()
@@ -61,16 +59,13 @@ private fun SpeedTestSettingsPage(
                 )
             } else {
                 Column(Modifier.fillMaxSize().verticalScroll(scrollState).padding(bottom = 24.dp)) {
-                    SpeedTestCategory.entries.forEach { category ->
-                        SettingsListSectionHeader(category.title)
-                        SpeedTestStage.entries.filter { it.category == category }.forEach { stage ->
-                            SettingsListRow(
-                                icon = stage.settingsIcon(),
-                                title = stage.title,
-                                subtitle = "",
-                                onClick = { editingStage = stage }
-                            )
-                        }
+                    SpeedTestStage.entries.forEach { stage ->
+                        SettingsListRow(
+                            icon = stage.settingsIcon(),
+                            title = stage.title,
+                            subtitle = "",
+                            onClick = { editingStage = stage }
+                        )
                     }
                 }
             }

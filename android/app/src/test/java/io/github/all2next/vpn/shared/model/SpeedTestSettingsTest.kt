@@ -22,10 +22,4 @@ class SpeedTestSettingsTest {
         assertEquals(SpeedTestSettings(), settings)
     }
 
-    @Test fun categoriesPreserveTestOrder() {
-        assertEquals(listOf(SpeedTestStage.TCPING, SpeedTestStage.URL_TEST, SpeedTestStage.BANDWIDTH),
-            SpeedTestStage.entries.filter { it.category == SpeedTestCategory.LINK_QUALITY })
-        assertEquals(listOf(SpeedTestStage.IP_QUALITY),
-            SpeedTestStage.entries.filter { it.category == SpeedTestCategory.IP_QUALITY })
-    }
 }
