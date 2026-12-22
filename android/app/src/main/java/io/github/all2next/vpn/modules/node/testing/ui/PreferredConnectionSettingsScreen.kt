@@ -46,7 +46,7 @@ fun PreferredConnectionSettingsScreen(
         ) {
             SettingsListSectionHeader("达标连接参数")
             Text(
-                text = "延迟门槛按同地区最快线路计算：基准延迟 × 系数 + 容差，并限制在 160–550 ms。",
+                text = "达标方案的 TCPing 和 204 延迟分别按同地区最快线路计算门槛：各自基准延迟 × 系数 + 容差，范围为 160–550 ms。",
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -62,12 +62,15 @@ fun PreferredConnectionSettingsScreen(
 
             SettingsListSectionHeader("最优方案加权参数")
             Text(
-                text = "最优方案综合 204 延迟与下载带宽评分。提高某项权重会增加该指标对线路排序的影响。",
+                text = "最优方案分别按 TCPing 延迟、204 延迟和下载带宽评分。提高某项权重会增加该指标对线路排序的影响。",
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            SliderInput("延迟权重", draftSettings.latencyWeight.toLong(), 1L..100L, "") { value ->
-                persist { current -> current.copy(latencyWeight = value.toInt()) }
+            SliderInput("TCPing 权重", draftSettings.tcpingWeight.toLong(), 1L..100L, "") { value ->
+                persist { current -> current.copy(tcpingWeight = value.toInt()) }
+            }
+            SliderInput("204 延迟权重", draftSettings.urlTestWeight.toLong(), 1L..100L, "") { value ->
+                persist { current -> current.copy(urlTestWeight = value.toInt()) }
             }
             SliderInput("下载带宽权重", draftSettings.bandwidthWeight.toLong(), 1L..100L, "") { value ->
                 persist { current -> current.copy(bandwidthWeight = value.toInt()) }

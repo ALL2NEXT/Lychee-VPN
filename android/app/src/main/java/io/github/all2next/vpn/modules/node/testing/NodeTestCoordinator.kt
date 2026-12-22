@@ -241,11 +241,20 @@ internal class NodeTestCoordinator(
 
                 val nodesById = allNodes.associateBy { it.id }
                 val candidates = nodesById.values.shuffled()
-                val stage = if (plan == AutoSelectionPlan.BEST) "204 链路测试" else "链路与最低带宽"
+                val stage = if (plan == AutoSelectionPlan.BEST) "204 链路测试" else "延迟与最低带宽达标"
                 val connecting = java.util.concurrent.atomic.AtomicBoolean()
                 val available = java.util.concurrent.atomic.AtomicInteger()
                 val completedBandwidth = java.util.concurrent.atomic.AtomicInteger()
                 var attempts = 0
+                val tcpingLatencies = executor.testTcping(
+                    candidates,
+                    settings.tcpingConcurrency,
+                    settings.tcpingTimeoutMs
+                ) { done, total ->
+                    if (!connecting.get()) {
+                        updateSpeedTestProgress(progressTitle, "TCPing 测试", done, total)
+                    }
+                }.associate { it.nodeId to it.latency }
                 val connected = executor.withUrlBatch(candidates) {
                     SpeedTestCandidateSelector.select(
                         plan, settings.bandwidthTestConcurrency, preferredSettings,
@@ -258,7 +267,10 @@ internal class NodeTestCoordinator(
                                     if (result.isAvailable) {
                                         available.incrementAndGet()
                                         emit(SpeedTestCandidateSelector.Sample(
-                                            node.id, node.country, result.latency
+                                            node.id,
+                                            node.country,
+                                            tcpingLatencies[node.id] ?: -1,
+                                            result.latency
                                         ))
                                     }
                                 },

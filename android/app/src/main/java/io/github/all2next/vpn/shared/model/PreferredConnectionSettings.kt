@@ -4,7 +4,8 @@ data class PreferredConnectionSettings(
     val minimumBandwidthMbps: Int = 5,
     val latencyFactorPercent: Int = 150,
     val latencyMarginMs: Int = 40,
-    val latencyWeight: Int = 30,
+    val tcpingWeight: Int = 15,
+    val urlTestWeight: Int = 15,
     val bandwidthWeight: Int = 25
 ) {
     companion object {

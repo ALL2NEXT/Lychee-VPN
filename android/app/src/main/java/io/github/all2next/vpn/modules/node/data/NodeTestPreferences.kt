@@ -35,7 +35,9 @@ internal class NodeTestPreferences(
         private val PREFERRED_MINIMUM_BANDWIDTH = intPreferencesKey("preferred_minimum_bandwidth_mbps")
         private val PREFERRED_LATENCY_FACTOR = intPreferencesKey("preferred_latency_factor_percent")
         private val PREFERRED_LATENCY_MARGIN = intPreferencesKey("preferred_latency_margin_ms")
-        private val PREFERRED_LATENCY_WEIGHT = intPreferencesKey("preferred_latency_weight")
+        private val PREFERRED_TCPING_WEIGHT = intPreferencesKey("preferred_tcping_weight")
+        private val PREFERRED_204_WEIGHT = intPreferencesKey("preferred_204_weight")
+        private val LEGACY_PREFERRED_LATENCY_WEIGHT = intPreferencesKey("preferred_latency_weight")
         private val PREFERRED_BANDWIDTH_WEIGHT = intPreferencesKey("preferred_bandwidth_weight")
     }
 
@@ -47,6 +49,12 @@ internal class NodeTestPreferences(
 
     val preferredConnectionSettings: Flow<PreferredConnectionSettings> = store.data.map { preferences ->
         val defaults = PreferredConnectionSettings.default()
+        val legacyLatencyWeight = preferences[LEGACY_PREFERRED_LATENCY_WEIGHT]
+            ?.coerceIn(PreferredConnectionLimits.weight)
+        val legacyTcpingWeight = legacyLatencyWeight?.let { (it / 2).coerceAtLeast(1) }
+        val legacyUrlTestWeight = legacyLatencyWeight?.let {
+            (it - (legacyTcpingWeight ?: 0)).coerceAtLeast(1)
+        }
         PreferredConnectionSettings(
             minimumBandwidthMbps = (preferences[PREFERRED_MINIMUM_BANDWIDTH] ?: defaults.minimumBandwidthMbps)
                 .coerceIn(PreferredConnectionLimits.minimumBandwidthMbps),
@@ -54,7 +62,9 @@ internal class NodeTestPreferences(
                 .coerceIn(PreferredConnectionLimits.latencyFactorPercent),
             latencyMarginMs = (preferences[PREFERRED_LATENCY_MARGIN] ?: defaults.latencyMarginMs)
                 .coerceIn(PreferredConnectionLimits.latencyMarginMs),
-            latencyWeight = (preferences[PREFERRED_LATENCY_WEIGHT] ?: defaults.latencyWeight)
+            tcpingWeight = (preferences[PREFERRED_TCPING_WEIGHT] ?: legacyTcpingWeight ?: defaults.tcpingWeight)
+                .coerceIn(PreferredConnectionLimits.weight),
+            urlTestWeight = (preferences[PREFERRED_204_WEIGHT] ?: legacyUrlTestWeight ?: defaults.urlTestWeight)
                 .coerceIn(PreferredConnectionLimits.weight),
             bandwidthWeight = (preferences[PREFERRED_BANDWIDTH_WEIGHT] ?: defaults.bandwidthWeight)
                 .coerceIn(PreferredConnectionLimits.weight)
@@ -69,10 +79,13 @@ internal class NodeTestPreferences(
                 settings.latencyFactorPercent.coerceIn(PreferredConnectionLimits.latencyFactorPercent)
             preferences[PREFERRED_LATENCY_MARGIN] =
                 settings.latencyMarginMs.coerceIn(PreferredConnectionLimits.latencyMarginMs)
-            preferences[PREFERRED_LATENCY_WEIGHT] =
-                settings.latencyWeight.coerceIn(PreferredConnectionLimits.weight)
+            preferences[PREFERRED_TCPING_WEIGHT] =
+                settings.tcpingWeight.coerceIn(PreferredConnectionLimits.weight)
+            preferences[PREFERRED_204_WEIGHT] =
+                settings.urlTestWeight.coerceIn(PreferredConnectionLimits.weight)
             preferences[PREFERRED_BANDWIDTH_WEIGHT] =
                 settings.bandwidthWeight.coerceIn(PreferredConnectionLimits.weight)
+            preferences.remove(LEGACY_PREFERRED_LATENCY_WEIGHT)
         }
     }
 

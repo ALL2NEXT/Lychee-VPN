@@ -7,10 +7,19 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 internal object SpeedTestCandidateSelector {
-    data class Sample(val id: String, val region: String?, val ms: Int) {
-        fun score(speed: Float, latencyWeight: Int, bandwidthWeight: Int): Double =
-            latencyWeight / (1 + ms / 150.0) +
-                bandwidthWeight * speed / (speed + 20.0)
+    data class Sample(
+        val id: String,
+        val region: String?,
+        val tcpingMs: Int,
+        val urlTestMs: Int
+    ) {
+        fun score(speed: Float, settings: PreferredConnectionSettings): Double =
+            settings.tcpingWeight * latencyScore(tcpingMs) +
+                settings.urlTestWeight * latencyScore(urlTestMs) +
+                settings.bandwidthWeight * speed / (speed + 20.0)
+
+        private fun latencyScore(ms: Int) =
+            if (ms > 0) 1.0 / (1 + ms / 150.0) else 0.0
     }
 
     // 用本轮同地区最快值估算线路基础往返时间。首条样本也受上下限约束。
@@ -27,9 +36,7 @@ internal object SpeedTestCandidateSelector {
         connect: suspend (String) -> Boolean
     ): Boolean = coroutineScope {
         val fast = plan == AutoSelectionPlan.QUALIFIED
-        val defaultWeights = PreferredConnectionSettings.default()
-        val latencyWeight = if (fast) defaultWeights.latencyWeight else settings.latencyWeight
-        val bandwidthWeight = if (fast) defaultWeights.bandwidthWeight else settings.bandwidthWeight
+        val scoringSettings = if (fast) PreferredConnectionSettings.default() else settings
         val samples = Channel<Sample>(Channel.UNLIMITED)
         val measured = Channel<Pair<Sample, Float>>(Channel.UNLIMITED)
         val producer = launch {
@@ -40,16 +47,30 @@ internal object SpeedTestCandidateSelector {
             }
         }
         val baselines = mutableMapOf<String?, Int>()
+        val tcpingBaselines = mutableMapOf<String?, Int>()
         val ranked = mutableListOf<Pair<Sample, Float>>()
         val fallback = mutableListOf<Pair<Sample, Float>>()
         val queue = Channel<Sample>(Channel.UNLIMITED)
         val scheduler = launch {
             if (!fast) producer.join()
             for (sample in samples) {
-                if (sample.ms <= 0) continue
-                val base = minOf(baselines[sample.region] ?: sample.ms, sample.ms)
-                baselines[sample.region] = base
-                if (fast && sample.ms > latencyLimit(base, settings)) {
+                if (sample.urlTestMs <= 0) continue
+                val urlBase = minOf(baselines[sample.region] ?: sample.urlTestMs, sample.urlTestMs)
+                baselines[sample.region] = urlBase
+                val tcpingExceeded = if (sample.tcpingMs > 0) {
+                    val tcpingBase = minOf(
+                        tcpingBaselines[sample.region] ?: sample.tcpingMs,
+                        sample.tcpingMs
+                    )
+                    tcpingBaselines[sample.region] = tcpingBase
+                    sample.tcpingMs > latencyLimit(tcpingBase, settings)
+                } else {
+                    true
+                }
+                if (fast && (
+                        sample.urlTestMs > latencyLimit(urlBase, settings) || tcpingExceeded
+                    )
+                ) {
                     fallback.add(sample to 0f)
                 } else queue.send(sample)
             }
@@ -84,7 +105,7 @@ internal object SpeedTestCandidateSelector {
         }
         scheduler.join()
         (ranked + fallback).sortedByDescending { (sample, speed) ->
-            sample.score(speed, latencyWeight, bandwidthWeight)
+            sample.score(speed, scoringSettings)
         }
             .any { connect(it.first.id) }
     }
