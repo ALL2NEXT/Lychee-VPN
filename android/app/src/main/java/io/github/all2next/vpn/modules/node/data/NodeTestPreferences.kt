@@ -32,9 +32,9 @@ internal class NodeTestPreferences(
         private val SPEED_TEST_SETTINGS_JSON = stringPreferencesKey("home_speed_test_settings_json")
         private val LEGACY_MANUAL_SETTINGS =
             stringPreferencesKey("group_manual_speed_test_settings_json")
-        private val PREFERRED_MINIMUM_BANDWIDTH = intPreferencesKey("preferred_minimum_bandwidth_mbps")
-        private val PREFERRED_LATENCY_FACTOR = intPreferencesKey("preferred_latency_factor_percent")
-        private val PREFERRED_LATENCY_MARGIN = intPreferencesKey("preferred_latency_margin_ms")
+        private val LEGACY_QUALIFIED_MINIMUM_BANDWIDTH = intPreferencesKey("preferred_minimum_bandwidth_mbps")
+        private val LEGACY_QUALIFIED_LATENCY_FACTOR = intPreferencesKey("preferred_latency_factor_percent")
+        private val LEGACY_QUALIFIED_LATENCY_MARGIN = intPreferencesKey("preferred_latency_margin_ms")
         private val PREFERRED_TCPING_WEIGHT = intPreferencesKey("preferred_tcping_weight")
         private val PREFERRED_204_WEIGHT = intPreferencesKey("preferred_204_weight")
         private val LEGACY_PREFERRED_LATENCY_WEIGHT = intPreferencesKey("preferred_latency_weight")
@@ -56,12 +56,6 @@ internal class NodeTestPreferences(
             (it - (legacyTcpingWeight ?: 0)).coerceAtLeast(1)
         }
         PreferredConnectionSettings(
-            minimumBandwidthMbps = (preferences[PREFERRED_MINIMUM_BANDWIDTH] ?: defaults.minimumBandwidthMbps)
-                .coerceIn(PreferredConnectionLimits.minimumBandwidthMbps),
-            latencyFactorPercent = (preferences[PREFERRED_LATENCY_FACTOR] ?: defaults.latencyFactorPercent)
-                .coerceIn(PreferredConnectionLimits.latencyFactorPercent),
-            latencyMarginMs = (preferences[PREFERRED_LATENCY_MARGIN] ?: defaults.latencyMarginMs)
-                .coerceIn(PreferredConnectionLimits.latencyMarginMs),
             tcpingWeight = (preferences[PREFERRED_TCPING_WEIGHT] ?: legacyTcpingWeight ?: defaults.tcpingWeight)
                 .coerceIn(PreferredConnectionLimits.weight),
             urlTestWeight = (preferences[PREFERRED_204_WEIGHT] ?: legacyUrlTestWeight ?: defaults.urlTestWeight)
@@ -73,19 +67,34 @@ internal class NodeTestPreferences(
 
     suspend fun setPreferredConnectionSettings(settings: PreferredConnectionSettings) {
         store.edit { preferences ->
-            preferences[PREFERRED_MINIMUM_BANDWIDTH] =
-                settings.minimumBandwidthMbps.coerceIn(PreferredConnectionLimits.minimumBandwidthMbps)
-            preferences[PREFERRED_LATENCY_FACTOR] =
-                settings.latencyFactorPercent.coerceIn(PreferredConnectionLimits.latencyFactorPercent)
-            preferences[PREFERRED_LATENCY_MARGIN] =
-                settings.latencyMarginMs.coerceIn(PreferredConnectionLimits.latencyMarginMs)
             preferences[PREFERRED_TCPING_WEIGHT] =
                 settings.tcpingWeight.coerceIn(PreferredConnectionLimits.weight)
             preferences[PREFERRED_204_WEIGHT] =
                 settings.urlTestWeight.coerceIn(PreferredConnectionLimits.weight)
             preferences[PREFERRED_BANDWIDTH_WEIGHT] =
                 settings.bandwidthWeight.coerceIn(PreferredConnectionLimits.weight)
+            preferences.remove(LEGACY_QUALIFIED_MINIMUM_BANDWIDTH)
+            preferences.remove(LEGACY_QUALIFIED_LATENCY_FACTOR)
+            preferences.remove(LEGACY_QUALIFIED_LATENCY_MARGIN)
             preferences.remove(LEGACY_PREFERRED_LATENCY_WEIGHT)
+        }
+    }
+
+    /** Removes obsolete qualified-connection values and migrates its shared latency weight. */
+    suspend fun migrateObsoletePreferredConnectionSettings() {
+        store.edit { preferences ->
+            val legacyLatencyWeight = preferences[LEGACY_PREFERRED_LATENCY_WEIGHT]
+                ?.coerceIn(PreferredConnectionLimits.weight)
+            if (legacyLatencyWeight != null) {
+                val tcpingWeight = (legacyLatencyWeight / 2).coerceAtLeast(1)
+                val urlTestWeight = (legacyLatencyWeight - tcpingWeight).coerceAtLeast(1)
+                if (PREFERRED_TCPING_WEIGHT !in preferences) preferences[PREFERRED_TCPING_WEIGHT] = tcpingWeight
+                if (PREFERRED_204_WEIGHT !in preferences) preferences[PREFERRED_204_WEIGHT] = urlTestWeight
+            }
+            preferences.remove(LEGACY_PREFERRED_LATENCY_WEIGHT)
+            preferences.remove(LEGACY_QUALIFIED_MINIMUM_BANDWIDTH)
+            preferences.remove(LEGACY_QUALIFIED_LATENCY_FACTOR)
+            preferences.remove(LEGACY_QUALIFIED_LATENCY_MARGIN)
         }
     }
 

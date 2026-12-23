@@ -37,8 +37,7 @@ internal class NodeDownloadBandwidthTester(private val context: Context) {
         downloadUrl: String,
         durationMs: Long,
         hysteriaUpMbps: Int,
-        hysteriaDownMbps: Int,
-        minimum: Float? = null
+        hysteriaDownMbps: Int
     ): Float = withContext(Dispatchers.IO) {
         var session: NodeTestProxyManager.Session? = null
         val clients = mutableListOf<OkHttpClient>()
@@ -53,7 +52,7 @@ internal class NodeDownloadBandwidthTester(private val context: Context) {
             }
             val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", port))
             // 每条测速流使用独立连接池，确保 HTTP/2 也不会把四条流合并到同一条 TCP 连接。
-            clients += List(if (minimum == null) DOWNLOAD_STREAM_COUNT else 1) {
+            clients += List(DOWNLOAD_STREAM_COUNT) {
                 NetworkClient.withUserAgent(OkHttpClient.Builder())
                     .proxy(proxy)
                     .connectTimeout(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
@@ -61,7 +60,7 @@ internal class NodeDownloadBandwidthTester(private val context: Context) {
                     .build()
             }
             val request = Request.Builder().url(downloadUrl).build()
-            val effectiveDurationMs = if (minimum == null) durationMs.coerceAtLeast(MIN_DURATION_MS) else MIN_DURATION_MS
+            val effectiveDurationMs = durationMs.coerceAtLeast(MIN_DURATION_MS)
             val startedAt = System.nanoTime()
             val measuredAt = startedAt + WARM_UP_DURATION_MS * NANOS_PER_MILLISECOND
             val deadline = measuredAt + effectiveDurationMs * NANOS_PER_MILLISECOND
@@ -69,7 +68,7 @@ internal class NodeDownloadBandwidthTester(private val context: Context) {
             val samples = coroutineScope {
                 clients.map { client ->
                     async(Dispatchers.IO) {
-                        downloadStream(client, request, measuredAt, deadline, minimum?.let { (it * BITS_PER_MEGABIT / 8).toLong() })
+                        downloadStream(client, request, measuredAt, deadline)
                     }
                 }.awaitAll()
             }
@@ -81,7 +80,6 @@ internal class NodeDownloadBandwidthTester(private val context: Context) {
             val speedMbps = (
                 totalBytes * 8.0 / elapsedNanos * NANOS_PER_SECOND / BITS_PER_MEGABIT
             ).toFloat()
-            if (minimum != null) return@withContext speedMbps.coerceAtMost(minimum)
             Log.d(
                 TAG,
                 "Download bandwidth finished: node=${node.id}, streams=$DOWNLOAD_STREAM_COUNT, " +
@@ -106,8 +104,7 @@ internal class NodeDownloadBandwidthTester(private val context: Context) {
         client: OkHttpClient,
         request: Request,
         measuredAt: Long,
-        deadline: Long,
-        targetBytes: Long?
+        deadline: Long
     ): DownloadSample {
         var totalBytes = 0L
         // 文件提前下载完后继续请求；同一连接先预热传输，但预热流量不计入结果。
@@ -127,9 +124,6 @@ internal class NodeDownloadBandwidthTester(private val context: Context) {
                         val read = source.read(buffer)
                         if (read == -1) break
                         if (System.nanoTime() >= measuredAt) totalBytes += read
-                        if (targetBytes != null && totalBytes >= targetBytes) {
-                            return DownloadSample(targetBytes, true)
-                        }
                     }
                 }
             } catch (error: IOException) {

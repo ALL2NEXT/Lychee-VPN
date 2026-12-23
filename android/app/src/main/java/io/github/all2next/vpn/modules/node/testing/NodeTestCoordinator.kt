@@ -1,6 +1,5 @@
 package io.github.all2next.vpn.modules.node.testing
 
-import io.github.all2next.vpn.shared.model.AutoSelectionPlan
 import io.github.all2next.vpn.modules.node.testing.data.NodeTestResultsStore
 import io.github.all2next.vpn.modules.node.data.NodeRepository
 import io.github.all2next.vpn.shared.model.ManualGroupTestStage
@@ -40,7 +39,7 @@ internal class NodeTestCoordinator(
     private val hysteriaUpMbps: kotlinx.coroutines.flow.StateFlow<Int>,
     private val hysteriaDownMbps: kotlinx.coroutines.flow.StateFlow<Int>,
     private val cancelRequests: () -> Unit,
-    private val bandwidthTest: suspend (Node, Long, String, Float?) -> Float,
+    private val bandwidthTest: suspend (Node, Long, String) -> Float,
     private val executor: NodeTestExecutor,
     private val onNodeTestingChanged: (String, Boolean) -> Unit,
     private val _isTesting: kotlinx.coroutines.flow.MutableStateFlow<Boolean>,
@@ -63,13 +62,12 @@ internal class NodeTestCoordinator(
     private suspend fun testNodeDownloadBandwidthMbps(
         node: Node,
         durationMs: Long,
-        downloadUrl: String,
-        minimum: Float? = null
+        downloadUrl: String
     ): Float {
         onNodeTestingChanged(node.id, true)
         try {
-            val speedMbps = bandwidthTest(node, durationMs, downloadUrl, minimum)
-            resultsStore.updateDownloadMbps(node.id, speedMbps, minimum != null && speedMbps >= minimum)
+            val speedMbps = bandwidthTest(node, durationMs, downloadUrl)
+            resultsStore.updateDownloadMbps(node.id, speedMbps, false)
             return speedMbps
         } finally {
             onNodeTestingChanged(node.id, false)
@@ -208,7 +206,7 @@ internal class NodeTestCoordinator(
         }
     }
 
-    fun startHomeSpeedTest(plan: AutoSelectionPlan, onUnavailable: (String) -> Unit, onConnectBest: suspend (Node) -> Boolean) {
+    fun startHomeSpeedTest(onUnavailable: (String) -> Unit, onConnectBest: suspend (Node) -> Boolean) {
         scope.launch {
             if (GlobalTestExecution.isFetching()) {
                 onUnavailable("正在更新线路，请稍后重试")
@@ -229,7 +227,7 @@ internal class NodeTestCoordinator(
                 currentCoroutineContext().ensureActive()
                 onUnavailable("当前分组没有符合优选条件的线路")
             }
-            val progressTitle = "自动优选线路 · ${plan.title}"
+            val progressTitle = "自动优选线路"
             updateSpeedTestProgress(progressTitle, "准备测试")
             try {
                 val allNodes = currentNodeListSnapshot()
@@ -241,7 +239,6 @@ internal class NodeTestCoordinator(
 
                 val nodesById = allNodes.associateBy { it.id }
                 val candidates = nodesById.values.shuffled()
-                val stage = if (plan == AutoSelectionPlan.BEST) "204 链路测试" else "延迟与最低带宽达标"
                 val connecting = java.util.concurrent.atomic.AtomicBoolean()
                 val available = java.util.concurrent.atomic.AtomicInteger()
                 val completedBandwidth = java.util.concurrent.atomic.AtomicInteger()
@@ -257,7 +254,7 @@ internal class NodeTestCoordinator(
                 }.associate { it.nodeId to it.latency }
                 val connected = executor.withUrlBatch(candidates) {
                     SpeedTestCandidateSelector.select(
-                        plan, settings.bandwidthTestConcurrency, preferredSettings,
+                        settings.bandwidthTestConcurrency, preferredSettings,
                         probe = { emit ->
                             executor.sampleBatch(
                                 candidates, settings.urlTestConcurrency, settings.urlTestWarmupTimeoutMs,
@@ -268,25 +265,33 @@ internal class NodeTestCoordinator(
                                         available.incrementAndGet()
                                         emit(SpeedTestCandidateSelector.Sample(
                                             node.id,
-                                            node.country,
                                             tcpingLatencies[node.id] ?: -1,
                                             result.latency
                                         ))
                                     }
                                 },
                                 onProgress = { done, total ->
-                                    if (!connecting.get()) updateSpeedTestProgress(progressTitle, stage, done, total)
+                                    if (!connecting.get()) {
+                                        updateSpeedTestProgress(progressTitle, "204 链路测试", done, total)
+                                    }
                                 }
                             )
                         },
-                        bandwidth = { id, minimum ->
-                            val label = if (minimum == null) "带宽测速" else "验证最低带宽"
-                            if (!connecting.get()) updateSpeedTestProgress(progressTitle, label, completedBandwidth.get(), available.get())
+                        bandwidth = { id ->
+                            if (!connecting.get()) {
+                                updateSpeedTestProgress(
+                                    progressTitle, "带宽测速", completedBandwidth.get(), available.get()
+                                )
+                            }
                             testNodeDownloadBandwidthMbps(
-                                nodesById.getValue(id), settings.bandwidthTestDurationMs, settings.bandwidthTestUrl, minimum
+                                nodesById.getValue(id), settings.bandwidthTestDurationMs, settings.bandwidthTestUrl
                             ).also {
                                 completedBandwidth.incrementAndGet()
-                                if (!connecting.get()) updateSpeedTestProgress(progressTitle, label, completedBandwidth.get(), available.get())
+                                if (!connecting.get()) {
+                                    updateSpeedTestProgress(
+                                        progressTitle, "带宽测速", completedBandwidth.get(), available.get()
+                                    )
+                                }
                             }
                         },
                         connect = { id ->

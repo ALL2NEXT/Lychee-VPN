@@ -1,6 +1,5 @@
 package io.github.all2next.vpn.modules.node.testing
 
-import io.github.all2next.vpn.shared.model.AutoSelectionPlan
 import io.github.all2next.vpn.modules.node.testing.data.NodeTestResultsStore
 import io.github.all2next.vpn.modules.node.data.NodeRepository
 import android.content.Context
@@ -146,6 +145,7 @@ internal class NodeTesting(
 
 
     init {
+        scope.launch { preferences.migrateObsoletePreferredConnectionSettings() }
         scope.launch {
             homeTestNodeSelection.collect { stored ->
                 val results = stored?.second
@@ -160,8 +160,8 @@ internal class NodeTesting(
 
     override val isAutoSelecting = nodeTestCoordinator.isAutoSelecting
 
-    override fun startHomeSpeedTest(plan: AutoSelectionPlan, onUnavailable: (String) -> Unit, onConnectBest: suspend (Node) -> Boolean) =
-        nodeTestCoordinator.startHomeSpeedTest(plan, onUnavailable, onConnectBest)
+    override fun startHomeSpeedTest(onUnavailable: (String) -> Unit, onConnectBest: suspend (Node) -> Boolean) =
+        nodeTestCoordinator.startHomeSpeedTest(onUnavailable, onConnectBest)
 
     override fun clearNodeTestResults(
         groupNodes: List<Node>,
@@ -205,15 +205,13 @@ internal class NodeTesting(
     private suspend fun testNodeDownloadBandwidthMbps(
         node: Node,
         durationMs: Long,
-        downloadUrl: String,
-        minimum: Float?
+        downloadUrl: String
     ): Float =
         bandwidthTester.test(
             node,
             downloadUrl,
             durationMs,
             hysteriaUpMbps.value,
-            hysteriaDownMbps.value,
-            minimum
+            hysteriaDownMbps.value
         )
 }

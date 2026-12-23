@@ -44,25 +44,9 @@ fun PreferredConnectionSettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 24.dp)
         ) {
-            SettingsListSectionHeader("达标连接参数")
+            SettingsListSectionHeader("最优连接权重")
             Text(
-                text = "达标方案的 TCPing 和 204 延迟分别按同地区最快线路计算门槛：各自基准延迟 × 系数 + 容差，范围为 160–550 ms。",
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            NumericInput("最低下载带宽", draftSettings.minimumBandwidthMbps.toLong(), 1L..100L, " Mbps") { value ->
-                persist { current -> current.copy(minimumBandwidthMbps = value.toInt()) }
-            }
-            NumericInput("延迟基准系数", draftSettings.latencyFactorPercent.toLong(), 100L..300L step 10L, "%") { value ->
-                persist { current -> current.copy(latencyFactorPercent = value.toInt()) }
-            }
-            NumericInput("额外延迟容差", draftSettings.latencyMarginMs.toLong(), 0L..200L step 10L) { value ->
-                persist { current -> current.copy(latencyMarginMs = value.toInt()) }
-            }
-
-            SettingsListSectionHeader("最优方案加权参数")
-            Text(
-                text = "最优方案分别按 TCPing 延迟、204 延迟和下载带宽评分。提高某项权重会增加该指标对线路排序的影响。",
+                text = "连接方案测试全部线路，再按 TCPing 延迟、204 延迟和下载带宽评分排序。提高某项权重会增加该指标对线路排序的影响。",
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

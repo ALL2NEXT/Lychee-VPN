@@ -6,8 +6,3 @@ enum class ManualGroupTestStage {
     BANDWIDTH,
     IP_QUALITY
 }
-
-enum class AutoSelectionPlan(val title: String) {
-    QUALIFIED("达标"),
-    BEST("最优")
-}

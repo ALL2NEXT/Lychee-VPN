@@ -1,6 +1,5 @@
 package io.github.all2next.vpn.modules.home.ui
 
-import io.github.all2next.vpn.shared.model.AutoSelectionPlan
 import io.github.all2next.vpn.shared.model.VpnState
 import io.github.all2next.vpn.modules.connection.api.ConnectionProblem
 import kotlinx.coroutines.CancellationException
@@ -147,14 +146,13 @@ internal class HomeViewModel(
         tests.startCurrentNodeDataTest(runnable)
     }
 
-    fun connectPreferred(plan: AutoSelectionPlan = AutoSelectionPlan.QUALIFIED) {
+    fun connectPreferred() {
         if (isNetworkTesting.value || isAutoSelecting.value) return
         // 从通知栏断开时连接版本可能不变，不能让迟到的优选结果重新拨号。
         val initialState = vpnState.value
         var revision = connection.connectionRevision
         val group = selectedNodeGroupId.value ?: return
         tests.startHomeSpeedTest(
-            plan = plan,
             onUnavailable = { _selectionMessage.value = it },
             onConnectBest = { winner ->
                 if (vpnState.value != initialState || revision != connection.connectionRevision ||
