@@ -17,12 +17,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -36,7 +34,6 @@ import io.github.all2next.vpn.shared.ui.DialogAction
 import io.github.all2next.vpn.shared.ui.components.SettingsListRow
 import io.github.all2next.vpn.shared.ui.components.SettingsListSwitchRow
 import kotlinx.coroutines.flow.StateFlow
-import kotlin.math.roundToInt
 
 private const val MIN_HYSTERIA_BANDWIDTH_MBPS = 1
 private const val MAX_HYSTERIA_BANDWIDTH_MBPS = 1_000
@@ -115,13 +112,6 @@ private fun HysteriaBandwidthParametersDialog(
     var downloadInput by rememberSaveable(uploadMbps, downloadMbps) {
         mutableStateOf(initialDownload.toString())
     }
-    var uploadSliderValue by rememberSaveable(uploadMbps, downloadMbps) {
-        mutableIntStateOf(initialUpload)
-    }
-    var downloadSliderValue by rememberSaveable(uploadMbps, downloadMbps) {
-        mutableIntStateOf(initialDownload)
-    }
-
     LaunchedEffect(uploadMbps, downloadMbps, isAdapting) {
         if (!isAdapting) {
             val clampedUpload = uploadMbps.coerceIn(
@@ -133,9 +123,7 @@ private fun HysteriaBandwidthParametersDialog(
                 MAX_HYSTERIA_BANDWIDTH_MBPS
             )
             uploadInput = clampedUpload.toString()
-            uploadSliderValue = clampedUpload
             downloadInput = clampedDownload.toString()
-            downloadSliderValue = clampedDownload
         }
     }
 
@@ -165,33 +153,17 @@ private fun HysteriaBandwidthParametersDialog(
                 BandwidthValueControl(
                     title = "上行带宽",
                     input = uploadInput,
-                    sliderValue = uploadSliderValue,
                     enabled = !isAdapting,
                     onInputChange = { value ->
                         uploadInput = value.filter(Char::isDigit).take(4)
-                        uploadInput.toIntOrNull()
-                            ?.takeIf { it in MIN_HYSTERIA_BANDWIDTH_MBPS..MAX_HYSTERIA_BANDWIDTH_MBPS }
-                            ?.let { uploadSliderValue = it }
-                    },
-                    onSliderChange = { value ->
-                        uploadSliderValue = value
-                        uploadInput = value.toString()
                     }
                 )
                 BandwidthValueControl(
                     title = "下行带宽",
                     input = downloadInput,
-                    sliderValue = downloadSliderValue,
                     enabled = !isAdapting,
                     onInputChange = { value ->
                         downloadInput = value.filter(Char::isDigit).take(4)
-                        downloadInput.toIntOrNull()
-                            ?.takeIf { it in MIN_HYSTERIA_BANDWIDTH_MBPS..MAX_HYSTERIA_BANDWIDTH_MBPS }
-                            ?.let { downloadSliderValue = it }
-                    },
-                    onSliderChange = { value ->
-                        downloadSliderValue = value
-                        downloadInput = value.toString()
                     }
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -246,10 +218,8 @@ private fun HysteriaBandwidthParametersDialog(
 private fun BandwidthValueControl(
     title: String,
     input: String,
-    sliderValue: Int,
     enabled: Boolean,
-    onInputChange: (String) -> Unit,
-    onSliderChange: (Int) -> Unit
+    onInputChange: (String) -> Unit
 ) {
     val validValue = input.toIntOrNull()
         ?.takeIf { it in MIN_HYSTERIA_BANDWIDTH_MBPS..MAX_HYSTERIA_BANDWIDTH_MBPS }
@@ -275,12 +245,5 @@ private fun BandwidthValueControl(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
             )
         }
-        Slider(
-            value = sliderValue.toFloat(),
-            onValueChange = { onSliderChange(it.roundToInt().coerceIn(1, 1_000)) },
-            valueRange = MIN_HYSTERIA_BANDWIDTH_MBPS.toFloat()
-                ..MAX_HYSTERIA_BANDWIDTH_MBPS.toFloat(),
-            enabled = enabled
-        )
     }
 }

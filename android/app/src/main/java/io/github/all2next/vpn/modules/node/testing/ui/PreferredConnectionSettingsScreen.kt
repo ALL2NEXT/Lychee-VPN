@@ -50,13 +50,13 @@ fun PreferredConnectionSettingsScreen(
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            SliderInput("最低下载带宽", draftSettings.minimumBandwidthMbps.toLong(), 1L..100L, " Mbps") { value ->
+            NumericInput("最低下载带宽", draftSettings.minimumBandwidthMbps.toLong(), 1L..100L, " Mbps") { value ->
                 persist { current -> current.copy(minimumBandwidthMbps = value.toInt()) }
             }
-            SliderInput("延迟基准系数", draftSettings.latencyFactorPercent.toLong(), 100L..300L step 10L, "%") { value ->
+            NumericInput("延迟基准系数", draftSettings.latencyFactorPercent.toLong(), 100L..300L step 10L, "%") { value ->
                 persist { current -> current.copy(latencyFactorPercent = value.toInt()) }
             }
-            SliderInput("额外延迟容差", draftSettings.latencyMarginMs.toLong(), 0L..200L step 10L) { value ->
+            NumericInput("额外延迟容差", draftSettings.latencyMarginMs.toLong(), 0L..200L step 10L) { value ->
                 persist { current -> current.copy(latencyMarginMs = value.toInt()) }
             }
 
@@ -66,13 +66,13 @@ fun PreferredConnectionSettingsScreen(
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            SliderInput("TCPing 权重", draftSettings.tcpingWeight.toLong(), 1L..100L, "") { value ->
+            NumericInput("TCPing 权重", draftSettings.tcpingWeight.toLong(), 1L..100L, "") { value ->
                 persist { current -> current.copy(tcpingWeight = value.toInt()) }
             }
-            SliderInput("204 延迟权重", draftSettings.urlTestWeight.toLong(), 1L..100L, "") { value ->
+            NumericInput("204 延迟权重", draftSettings.urlTestWeight.toLong(), 1L..100L, "") { value ->
                 persist { current -> current.copy(urlTestWeight = value.toInt()) }
             }
-            SliderInput("下载带宽权重", draftSettings.bandwidthWeight.toLong(), 1L..100L, "") { value ->
+            NumericInput("下载带宽权重", draftSettings.bandwidthWeight.toLong(), 1L..100L, "") { value ->
                 persist { current -> current.copy(bandwidthWeight = value.toInt()) }
             }
         }

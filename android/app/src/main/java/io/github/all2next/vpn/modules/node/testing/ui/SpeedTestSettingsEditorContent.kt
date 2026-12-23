@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -23,24 +24,16 @@ import androidx.compose.material3.Checkbox
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
 import io.github.all2next.vpn.shared.ui.DialogAction
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.painterResource
@@ -50,7 +43,6 @@ import io.github.all2next.vpn.shared.model.SpeedTestSettings
 import io.github.all2next.vpn.shared.model.UrlTestTargets
 import io.github.all2next.vpn.shared.model.UnlockTestCatalog
 import io.github.all2next.vpn.modules.node.api.ui.unlockTestIconResource
-import kotlin.math.roundToLong
 
 @Composable
 internal fun SpeedTestSettingsEditorContent(
@@ -72,22 +64,22 @@ internal fun SpeedTestSettingsEditorContent(
         when (stage) {
             SpeedTestStage.TCPING -> {
                 SettingsListSectionHeader(SpeedTestStage.TCPING.title)
-                SliderInput("超时", settings.tcpingTimeoutMs, TestLimits.tcpingTimeout) { value ->
+                NumericInput("超时", draftSettings.tcpingTimeoutMs, TestLimits.tcpingTimeout) { value ->
                     persistSettings { it.copy(tcpingTimeoutMs = value) }
                 }
-                ConcurrencyInput("并发", settings.tcpingConcurrency, TestLimits.tcpingConcurrency) { value ->
+                ConcurrencyInput("并发", draftSettings.tcpingConcurrency, TestLimits.tcpingConcurrency) { value ->
                     persistSettings { it.copy(tcpingConcurrency = value) }
                 }
             }
             SpeedTestStage.URL_TEST -> {
                 Text("预热后连续请求 ${io.github.all2next.vpn.modules.node.testing.latency.UrlTestSamplePolicy.COUNT} 次，统计 204 延迟中位数。", Modifier.padding(16.dp))
-                SliderInput("预热建连超时", settings.urlTestWarmupTimeoutMs, TestLimits.urlWarmup) { value ->
+                NumericInput("预热建连超时", draftSettings.urlTestWarmupTimeoutMs, TestLimits.urlWarmup) { value ->
                     persistSettings { it.copy(urlTestWarmupTimeoutMs = value) }
                 }
-                SliderInput("延迟测量超时", settings.urlTestMeasurementTimeoutMs, TestLimits.urlMeasurement) { value ->
+                NumericInput("延迟测量超时", draftSettings.urlTestMeasurementTimeoutMs, TestLimits.urlMeasurement) { value ->
                     persistSettings { it.copy(urlTestMeasurementTimeoutMs = value) }
                 }
-                ConcurrencyInput("并发", settings.urlTestConcurrency, TestLimits.urlTestConcurrency) { value ->
+                ConcurrencyInput("并发", draftSettings.urlTestConcurrency, TestLimits.urlTestConcurrency) { value ->
                     persistSettings { it.copy(urlTestConcurrency = value) }
                 }
                 SettingsListSectionHeader("测试地址")
@@ -99,10 +91,10 @@ internal fun SpeedTestSettingsEditorContent(
                 }
             }
             SpeedTestStage.BANDWIDTH -> {
-                SliderInput("测速时长", settings.bandwidthTestDurationMs, TestLimits.bandwidthDuration) { value ->
+                NumericInput("测速时长", draftSettings.bandwidthTestDurationMs, TestLimits.bandwidthDuration) { value ->
                     persistSettings { it.copy(bandwidthTestDurationMs = value) }
                 }
-                ConcurrencyInput("并发", settings.bandwidthTestConcurrency, TestLimits.bandwidthTestConcurrency) { value ->
+                ConcurrencyInput("并发", draftSettings.bandwidthTestConcurrency, TestLimits.bandwidthTestConcurrency) { value ->
                     persistSettings { it.copy(bandwidthTestConcurrency = value) }
                 }
                 SettingsListSectionHeader("测试地址")
@@ -111,10 +103,10 @@ internal fun SpeedTestSettingsEditorContent(
                 }
             }
             SpeedTestStage.IP_QUALITY -> {
-                ConcurrencyInput("节点并发", settings.unlockTestConcurrency, TestLimits.unlockTestConcurrency) { value ->
+                ConcurrencyInput("节点并发", draftSettings.unlockTestConcurrency, TestLimits.unlockTestConcurrency) { value ->
                     persistSettings { it.copy(unlockTestConcurrency = value) }
                 }
-                ConcurrencyInput("服务请求并发", settings.unlockTestRequestConcurrency, TestLimits.unlockTestRequestConcurrency) { value ->
+                ConcurrencyInput("服务请求并发", draftSettings.unlockTestRequestConcurrency, TestLimits.unlockTestRequestConcurrency) { value ->
                     persistSettings { it.copy(unlockTestRequestConcurrency = value) }
                 }
                 UnlockTestCatalog.definitions.forEach { definition ->
@@ -147,11 +139,11 @@ internal fun SpeedTestStage.settingsIcon(): ImageVector = when (this) {
 
 @Composable
 private fun ConcurrencyInput(label: String, value: Int, range: IntRange, onChange: (Int) -> Unit) {
-    SliderInput(label, value.toLong(), range.first.toLong()..range.last.toLong(), unit = "") { onChange(it.toInt()) }
+    NumericInput(label, value.toLong(), range.first.toLong()..range.last.toLong(), unit = "") { onChange(it.toInt()) }
 }
 
 @Composable
-internal fun SliderInput(
+internal fun NumericInput(
     label: String,
     value: Long,
     range: LongProgression,
@@ -159,64 +151,33 @@ internal fun SliderInput(
     onChange: (Long) -> Unit
 ) {
     val hint = "${range.first}–${range.last}"
-    var editing by remember { mutableStateOf(false) }
-    var preview by remember { mutableStateOf<Long?>(null) }
+    var input by remember(value) { mutableStateOf(value.toString()) }
+    val number = input.toLongOrNull()?.takeIf {
+        it in range.first..range.last && it == range.snap(it)
+    }
     Column(Modifier.padding(horizontal = 24.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(label, modifier = Modifier.weight(1f))
-            TextButton(onClick = { editing = true }) {
-                Text("${preview ?: value}$unit", fontWeight = FontWeight.SemiBold)
-            }
+            OutlinedTextField(
+                value = input,
+                onValueChange = { updated ->
+                    if (updated.all(Char::isDigit)) {
+                        input = updated
+                        updated.toLongOrNull()
+                            ?.takeIf { it in range.first..range.last && it == range.snap(it) }
+                            ?.let { if (it != value) onChange(it) }
+                    }
+                },
+                modifier = Modifier.width(144.dp).semantics { contentDescription = label },
+                label = { Text("$hint$unit") },
+                supportingText = if (number == null && input.isNotEmpty() && range.step > 1) {
+                    { Text("步长 ${range.step}$unit") }
+                } else null,
+                isError = number == null,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
         }
-        Slider(
-            value = (preview ?: value).coerceIn(range.first, range.last).toFloat(),
-            valueRange = range.first.toFloat()..range.last.toFloat(),
-            steps = if (range.last <= 32) range.last.toInt() - 2 else 0,
-            onValueChange = { raw -> preview = range.snap(raw.roundToLong()) },
-            onValueChangeFinished = {
-                preview?.let {
-                    if (it != value) onChange(it)
-                }
-                preview = null
-            },
-            modifier = Modifier.fillMaxWidth().semantics { contentDescription = label }
-        )
-    }
-    if (editing) {
-        val focus = remember { FocusRequester() }
-        var input by remember {
-            val digits = value.toString()
-            mutableStateOf(TextFieldValue(digits, TextRange(0, digits.length)))
-        }
-        val number = input.text.toLongOrNull()?.takeIf { it == range.snap(it) }
-        AppAlertDialog(
-            onDismissRequest = { editing = false },
-            title = { Text(label) },
-            text = {
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { if (it.text.all(Char::isDigit)) input = it },
-                    label = { Text("$hint$unit") },
-                    supportingText = if (number == null && range.step > 1) {
-                        { Text("步长 ${range.step}$unit") }
-                    } else null,
-                    isError = number == null,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus)
-                )
-                LaunchedEffect(focus) { focus.requestFocus() }
-            },
-            dismissButton = {
-                DialogAction(onClick = { editing = false }) { Text("取消") }
-            },
-            confirmButton = {
-                DialogAction(enabled = number != null, onClick = {
-                    if (number != null && number != value) onChange(number)
-                    editing = false
-                }) { Text("确定") }
-            }
-        )
     }
 }
 
