@@ -36,14 +36,13 @@ class NodeTestPreferencesTest {
     fun limitsAndStepsSurviveSaving() = runBlocking {
         val prefs = NodeTestPreferences(RuntimeEnvironment.getApplication(), MemoryPreferences())
         prefs.setSpeedTestSettings(SpeedTestSettings.default().copy(
-            tcpingTimeoutMs = Long.MAX_VALUE, urlTestWarmupTimeoutMs = 500,
-            urlTestMeasurementTimeoutMs = 2050, bandwidthTestDurationMs = 32000,
+            tcpingTimeoutMs = Long.MAX_VALUE, urlTestTimeoutMs = 500,
+            bandwidthTestDurationMs = 32000,
             unlockTestConcurrency = 32, unlockTestRequestConcurrency = 32,
         ))
         val saved = prefs.speedTestSettings.first()
         assertEquals(10000L, saved.tcpingTimeoutMs)
-        assertEquals(1000L, saved.urlTestWarmupTimeoutMs)
-        assertEquals(2100L, saved.urlTestMeasurementTimeoutMs)
+        assertEquals(1000L, saved.urlTestTimeoutMs)
         assertEquals(30000L, saved.bandwidthTestDurationMs)
         assertEquals(8, saved.unlockTestConcurrency)
         assertEquals(16, saved.unlockTestRequestConcurrency)

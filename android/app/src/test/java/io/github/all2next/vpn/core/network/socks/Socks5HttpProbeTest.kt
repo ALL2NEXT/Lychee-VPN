@@ -58,29 +58,6 @@ class Socks5HttpProbeTest {
         }
     }
 
-    @Test
-    fun `latency probe reuses one socks tunnel for warmup and five measurements`() {
-        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
-            val failure = AtomicReference<Throwable?>()
-            val worker = thread(name = "fake-socks5-warm-latency") {
-                runCatching { serveWarmProbe(server, warmupDelayMs = 700) }.onFailure(failure::set)
-            }
-            val endpoint = LocalSocksEndpoint.unauthenticated(server.localPort)
-
-            val results = Socks5HttpProbe.measureSamples(
-                endpoint,
-                "http://warm.test/generate_204",
-                warmupTimeoutMs = 2_000,
-                measurementTimeoutMs = 500, count = 5
-            )
-
-            assertEquals(listOf(204, 204, 503, 204, 204), results.map { it?.statusCode })
-            assertTrue(results.all { (it?.delayMs ?: 0) > 0 })
-            worker.join(2_000)
-            failure.get()?.let { throw AssertionError("Fake warm SOCKS5 server failed", it) }
-        }
-    }
-
     private fun serveOnce(server: ServerSocket, method: String) {
         server.accept().use { socket ->
             socket.soTimeout = 2_000
@@ -118,41 +95,6 @@ class Socks5HttpProbeTest {
             assertTrue(request.startsWith("$method /generate_204 HTTP/1.1\r\n"))
             output.write("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".toByteArray())
             output.flush()
-        }
-    }
-
-    private fun serveWarmProbe(server: ServerSocket, warmupDelayMs: Long = 0) {
-        server.accept().use { socket ->
-            socket.soTimeout = 2_000
-            val input = BufferedInputStream(socket.getInputStream())
-            val output = socket.getOutputStream()
-
-            assertEquals(5, input.read())
-            val methods = input.readExactly(input.read())
-            assertTrue(methods.contains(0))
-            output.write(byteArrayOf(5, 0))
-            output.flush()
-
-            assertEquals(listOf(5, 1, 0, 3), input.readExactly(4))
-            val host = input.readExactly(input.read()).toAscii()
-            val port = (input.read() shl 8) or input.read()
-            assertEquals("warm.test", host)
-            assertEquals(80, port)
-            output.write(byteArrayOf(5, 0, 0, 1, 127, 0, 0, 1, 0, 80))
-            output.flush()
-
-            repeat(6) { index ->
-                val request = readHttpHeaders(input)
-                assertTrue(request.startsWith("GET /generate_204 HTTP/1.1\r\n"))
-                if (index == 0 && warmupDelayMs > 0) Thread.sleep(warmupDelayMs)
-                val connection = if (index < 5) "keep-alive" else "close"
-                val status = if (index == 3) "503 Unavailable" else "204 No Content"
-                output.write(
-                    "HTTP/1.1 $status\r\nContent-Length: 0\r\nConnection: $connection\r\n\r\n"
-                        .toByteArray()
-                )
-                output.flush()
-            }
         }
     }
 

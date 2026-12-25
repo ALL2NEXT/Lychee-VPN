@@ -12,7 +12,8 @@ import io.github.all2next.vpn.core.platform.vpn.TunnelSpec
 internal class XrayNativeSession(
     context: Context,
     override val endpoint: LocalSocksEndpoint,
-    onFailure: (String) -> Unit
+    onFailure: (String) -> Unit,
+    onEvent: (com.google.gson.JsonObject) -> Unit = {}
 ) : CoreSession {
     private val delegate = NativeCoreSession(
         context = context,
@@ -20,7 +21,8 @@ internal class XrayNativeSession(
         endpoint = endpoint,
         executableName = "libxray.so",
         processLabel = "Xray",
-        onFailure = onFailure
+        onFailure = onFailure,
+        onEvent = onEvent
     )
 
     override val core = ProxyCore.XRAY

@@ -32,7 +32,7 @@ func controlConnection(path, token string) (*net.UnixConn, error) {
 	return conn, nil
 }
 
-func run(config *core.Config, path, token string, useTun bool) error {
+func run(config *core.Config, path, token string, useTun bool, observatorySubjectCount int) error {
 	if path == "" || len(token) < 16 {
 		return fmt.Errorf("missing control session")
 	}
@@ -69,6 +69,7 @@ func run(config *core.Config, path, token string, useTun bool) error {
 		_, _ = io.Copy(io.Discard, watcher)
 		cancel()
 	}()
+	go watchObservatory(ctx, server, observatorySubjectCount, emit)
 	emit(map[string]any{"event": "ready"})
 	stopReporting := startInboundTrafficReporter("lan-traffic", inboundTrafficReader(server, lanInboundTag))
 	defer stopReporting()

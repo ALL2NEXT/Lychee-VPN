@@ -5,6 +5,7 @@ import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 import io.github.all2next.vpn.shared.model.DnsSettings
@@ -38,31 +39,47 @@ class SingBoxConfigParsingTest {
     }
 
     @Test
-    fun usesCustomTargetInHeadlessUrlTestConfig() {
-        val customUrl = "https://example.com/generate_204"
-        val config = JsonParser.parseString(
-            SingBoxConfigGenerator().generateUrlTestConfig(
-                nodes = emptyList(),
-                urlTestUrl = customUrl
+    fun batchUrlTestConfigEnablesClashApiForKernelDelayTest() {
+        val nodes = listOf(
+            Node("node-a", "A", NodeType.SOCKS, "127.0.0.1", 10001, "socks://127.0.0.1:10001"),
+            Node("node-b", "B", NodeType.SOCKS, "127.0.0.1", 10002, "socks://127.0.0.1:10002")
+        )
+        val result = JsonParser.parseString(
+            SingBoxConfigGenerator().generateUrlTestBatchConfig(
+                nodes = nodes,
+                endpoints = listOf(
+                    LocalSocksEndpoint.unauthenticated(21000),
+                    LocalSocksEndpoint.unauthenticated(21001)
+                ),
+                clashApiPort = 21002
             )
         ).asJsonObject
 
+        val inbounds = result.getAsJsonArray("inbounds").map { it.asJsonObject }
+        val rules = result.getAsJsonObject("route").getAsJsonArray("rules").map { it.asJsonObject }
+        val outboundTags = result.getAsJsonArray("outbounds").map { it.asJsonObject.get("tag").asString }
+        assertEquals(listOf(21000, 21001), inbounds.map { it.get("listen_port").asInt })
+        assertEquals("urltest-in-1", rules[1].getAsJsonArray("inbound")[0].asString)
+        assertEquals("node-b", rules[1].get("outbound").asString)
+        assertEquals(listOf("node-a", "node-b", "direct"), outboundTags)
         assertEquals(
-            customUrl,
-            config.getAsJsonArray("outbounds")[0].asJsonObject.get("url").asString
+            "127.0.0.1:21002",
+            result.getAsJsonObject("experimental").getAsJsonObject("clash_api")
+                .get("external_controller").asString
         )
     }
 
     @Test
-    fun batchUrlTestMapsEachSocksInboundToItsOwnOutbound() {
+    fun composeUrlTestBatchConfigKeepsExperimentalAndAddsInboundRoutes() {
         val nodes = listOf(
-            Node("node-a", "A", NodeType.SOCKS, "127.0.0.1", 10001, ""),
-            Node("node-b", "B", NodeType.SOCKS, "127.0.0.1", 10002, "")
+            Node("node-a", "A", NodeType.SOCKS, "127.0.0.1", 10001, "socks://127.0.0.1:10001"),
+            Node("node-b", "B", NodeType.SOCKS, "127.0.0.1", 10002, "socks://127.0.0.1:10002")
         )
         val base = JsonParser.parseString(
-            """{"inbounds":[],"outbounds":[{"type":"urltest","tag":"auto"},
+            """{"dns":{"servers":[]},"inbounds":[],"outbounds":[
                 {"type":"socks","tag":"node-a"},{"type":"socks","tag":"node-b"},
-                {"type":"direct","tag":"direct"}],"route":{"final":"auto"},"experimental":{}}"""
+                {"type":"direct","tag":"direct"}],
+                "route":{"final":"direct"},"experimental":{"clash_api":{"external_controller":"127.0.0.1:21002"}}}"""
         ).asJsonObject
         val result = JsonParser.parseString(
             SingBoxConfigGenerator().composeUrlTestBatchConfig(
@@ -75,13 +92,11 @@ class SingBoxConfigParsingTest {
             )
         ).asJsonObject
 
-        val inbounds = result.getAsJsonArray("inbounds").map { it.asJsonObject }
         val rules = result.getAsJsonObject("route").getAsJsonArray("rules").map { it.asJsonObject }
-        assertEquals(listOf(21000, 21001), inbounds.map { it.get("listen_port").asInt })
         assertEquals("urltest-in-1", rules[1].getAsJsonArray("inbound")[0].asString)
         assertEquals("node-b", rules[1].get("outbound").asString)
-        assertEquals("node-a", result.getAsJsonArray("outbounds")[0].asJsonObject.get("tag").asString)
-        assertFalse(result.has("experimental"))
+        assertEquals("direct", result.getAsJsonObject("route").get("final").asString)
+        assertTrue(result.has("experimental"))
     }
 
     @Test

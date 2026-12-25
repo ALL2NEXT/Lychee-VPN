@@ -6,14 +6,13 @@ import android.util.Log
 import kotlinx.coroutines.*
 import io.github.all2next.vpn.BuildConfig
 import io.github.all2next.vpn.shared.model.Node
-import io.github.all2next.vpn.shared.model.UrlTestTargets
 import io.github.all2next.vpn.shared.util.parallelMapOrdered
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 节点延迟测试器
- * 支持 TCPing (Socket) 和 URL Test (native SOCKS HTTP)
+ * 支持 TCPing (Socket) 和内核内置 URL Test
  */
 class LatencyTester {
     private val activeTcpingSockets = ConcurrentHashMap.newKeySet<Socket>()
@@ -53,12 +52,6 @@ class LatencyTester {
         }
     }
 
-    private data class UrlTestAttemptResult(
-        val result: LatencyResult,
-        val shouldRetry: Boolean
-    )
-    
-    
     // ==================== TCPing (Socket) ====================
     
     /**
@@ -145,102 +138,31 @@ class LatencyTester {
     }
     
     // ==================== URL Test (native core) ====================
-    
+
     companion object {
         private const val PROGRESS_INTERVAL_NANOS = 100_000_000L
     }
-    
-    /** Measures HTTP handshake through the selected native backend. */
-    private suspend fun urlTestNodeOnce(
-        node: Node,
-        targetUrl: String,
-        warmupTimeoutMs: Long,
-        measurementTimeoutMs: Long
-    ): UrlTestAttemptResult {
-        val probe = checkNotNull(
-            UrlTestManager.testNode(node, targetUrl, warmupTimeoutMs, measurementTimeoutMs)
-        ) {
-            "Native probe batch has not started"
-        }
-        return UrlTestAttemptResult(LatencyResult(node.id, probe.delayMs, probe.delayMs > 0), probe.retryable)
-    }
 
-    private suspend fun urlTestNode(
-        node: Node,
-        targetUrl: String,
-        fallbackUrl: String?,
-        warmupTimeoutMs: Long,
-        measurementTimeoutMs: Long,
-        retryCount: Int
-    ): LatencyResult = withContext(Dispatchers.IO) {
-        val primaryResult = urlTestNodeWithRetries(
-            node, targetUrl, warmupTimeoutMs, measurementTimeoutMs, retryCount
-        )
-        if (primaryResult.result.isAvailable || !primaryResult.shouldRetry) {
-            return@withContext primaryResult.result
-        }
-
-        val normalizedFallbackUrl = UrlTestTargets.normalizeOptional(fallbackUrl)
-            ?.takeIf { it.isNotBlank() && it != targetUrl }
-            ?: return@withContext primaryResult.result
-
-        debugNode { "URL Test primary failed; trying backup target: ${node.name} (${node.id})" }
-        urlTestNodeWithRetries(
-            node, normalizedFallbackUrl, warmupTimeoutMs, measurementTimeoutMs, retryCount
-        ).result
-    }
-
-    private suspend fun urlTestNodeWithRetries(
-        node: Node,
-        targetUrl: String,
-        warmupTimeoutMs: Long,
-        measurementTimeoutMs: Long,
-        retryCount: Int
-    ): UrlTestAttemptResult {
-        var lastAttempt = UrlTestAttemptResult(LatencyResult(node.id, -2, false), false)
-        repeat(retryCount.coerceAtLeast(0) + 1) { attempt ->
-            lastAttempt = urlTestNodeOnce(
-                node, targetUrl, warmupTimeoutMs, measurementTimeoutMs
-            )
-            if (lastAttempt.result.isAvailable || !lastAttempt.shouldRetry) return lastAttempt
-            if (attempt < retryCount) {
-                debugNode { "URL Test retry ${attempt + 1}/$retryCount: ${node.name} (${node.id})" }
-            }
-        }
-        return lastAttempt
-    }
-    
-    /** Bounded concurrent probes; independent of the active VPN backend. */
+    /** 通过内核内置 URL 测试执行单次探测，并发由调用方控制。 */
     suspend fun urlTestAllNodes(
         nodes: List<Node>,
-        targetUrl: String = io.github.all2next.vpn.core.platform.configuration.AppConfig.URL_TEST_URL,
-        fallbackUrl: String? = "",
-        warmupTimeoutMs: Long = io.github.all2next.vpn.core.platform.configuration.AppConfig.URL_TEST_WARMUP_TIMEOUT,
-        measurementTimeoutMs: Long = io.github.all2next.vpn.core.platform.configuration.AppConfig.URL_TEST_MEASUREMENT_TIMEOUT,
-        retryCount: Int = io.github.all2next.vpn.core.platform.configuration.AppConfig.URL_TEST_RETRY_COUNT,
         concurrency: Int = io.github.all2next.vpn.core.platform.configuration.AppConfig.URL_TEST_CONCURRENCY,
         onProgress: ((completed: Int, total: Int) -> Unit)? = null,
         onNodeTestingChanged: ((nodeId: String, testing: Boolean) -> Unit)? = null,
         onNodeResult: (suspend (LatencyResult) -> Unit)? = null
     ): List<LatencyResult> = withContext(Dispatchers.IO) {
-        Log.d(tag, "========== URL Test START: ${nodes.size} nodes ==========")
-        
         val completedCount = java.util.concurrent.atomic.AtomicInteger(0)
         val lastProgressAt = java.util.concurrent.atomic.AtomicLong(0L)
-        val totalCount = nodes.size
-        val normalizedFallbackUrl = UrlTestTargets.normalizeOptional(fallbackUrl)
-            ?.takeIf { it.isNotBlank() && it != targetUrl }
 
         parallelMapOrdered(nodes, concurrency) { node ->
             onNodeTestingChanged?.invoke(node.id, true)
             try {
-                val result = urlTestNode(
-                    node, targetUrl, normalizedFallbackUrl,
-                    warmupTimeoutMs, measurementTimeoutMs, retryCount
-                )
+                val probe = checkNotNull(UrlTestManager.testNode(node)) {
+                    "Native URL Test batch has not started"
+                }
+                val result = LatencyResult(node.id, probe.delayMs, probe.delayMs > 0)
                 onNodeResult?.invoke(result)
-                val current = completedCount.incrementAndGet()
-                reportProgress(current, totalCount, lastProgressAt, onProgress)
+                reportProgress(completedCount.incrementAndGet(), nodes.size, lastProgressAt, onProgress)
                 result
             } finally {
                 onNodeTestingChanged?.invoke(node.id, false)

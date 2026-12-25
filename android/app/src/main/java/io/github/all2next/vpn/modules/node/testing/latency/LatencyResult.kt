@@ -6,3 +6,5 @@ data class LatencyResult(
     val isAvailable: Boolean,
     val connectionRefused: Boolean = false,
 )
+
+internal data class UrlProbeResult(val delayMs: Int)

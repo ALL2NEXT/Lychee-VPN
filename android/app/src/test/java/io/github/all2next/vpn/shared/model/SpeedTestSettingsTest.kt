@@ -10,11 +10,9 @@ class SpeedTestSettingsTest {
 
         assertEquals(2_000L, settings.tcpingTimeoutMs)
         assertEquals(64, settings.tcpingConcurrency)
-        assertEquals(4_000L, settings.urlTestWarmupTimeoutMs)
-        assertEquals(2_000L, settings.urlTestMeasurementTimeoutMs)
+        assertEquals(5_000L, settings.urlTestTimeoutMs)
         assertEquals(16, settings.urlTestConcurrency)
         assertEquals(UrlTestTargets.DEFAULT_URL, settings.urlTestUrl)
-        assertEquals(UrlTestTargets.DEFAULT_BACKUP_URL, settings.urlTestBackupUrl)
         assertEquals(1, settings.bandwidthTestConcurrency)
         assertEquals(5_000L, settings.bandwidthTestDurationMs)
         assertEquals(3, settings.unlockTestConcurrency)

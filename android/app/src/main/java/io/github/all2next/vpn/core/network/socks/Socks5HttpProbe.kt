@@ -1,8 +1,5 @@
 package io.github.all2next.vpn.core.network.socks
 
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.Call
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 import io.github.all2next.vpn.core.network.security.SecurityNetworkPolicy
@@ -14,13 +11,11 @@ import java.io.InputStream
 import java.net.InetAddress
 import java.net.IDN
 import java.net.InetSocketAddress
-import java.net.Proxy
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
 import java.nio.charset.Charset
-import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 import java.util.zip.InflaterInputStream
 import javax.net.ssl.SSLSocket
@@ -29,9 +24,6 @@ import javax.net.ssl.SSLSocketFactory
 /** 用于代理请求和延迟测试的轻量 SOCKS5 客户端，支持用户名密码认证。 */
 internal object Socks5HttpProbe {
     private val activeSockets = ConcurrentHashMap.newKeySet<Socket>()
-    private val activeCalls = ConcurrentHashMap.newKeySet<Call>()
-
-    data class Result(val statusCode: Int, val delayMs: Int)
 
     data class HttpResponse(
         val statusCode: Int,
@@ -47,9 +39,8 @@ internal object Socks5HttpProbe {
         val setCookies: List<String>
     )
 
-    /** 关闭进行中的 IP/服务探测和 URL Test 请求。 */
+    /** 关闭进行中的 IP/服务探测请求。 */
     fun cancelActiveRequests() {
-        activeCalls.toList().forEach { call -> call.cancel() }
         activeSockets.toList().forEach { socket -> runCatching { socket.close() } }
     }
 
@@ -108,72 +99,6 @@ internal object Socks5HttpProbe {
             currentUrl = nextUrl
         }
         error("HTTP 重定向次数过多")
-    }
-
-    /** 首次建连和预热请求、后续暖连接测量请求各自使用独立超时。 */
-    fun measureSamples(
-        endpoint: LocalSocksEndpoint,
-        targetUrl: String,
-        warmupTimeoutMs: Long,
-        measurementTimeoutMs: Long,
-        count: Int,
-        checkActive: () -> Unit = {}
-    ): List<Result?> {
-        require(endpoint.credentials == null) { "暖连接测速仅支持应用内部免认证 SOCKS 入站" }
-        val effectiveWarmupTimeoutMs = warmupTimeoutMs.coerceIn(1L, 60_000L)
-        val effectiveMeasurementTimeoutMs = measurementTimeoutMs.coerceIn(1L, 60_000L)
-        val clientTimeoutMs = maxOf(effectiveWarmupTimeoutMs, effectiveMeasurementTimeoutMs)
-        val client = SecurityNetworkPolicy.configure(
-            OkHttpClient.Builder(), allowCleartextProbe = true, checkRuntime = false
-        )
-            .proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress(endpoint.address, endpoint.port)))
-            .connectTimeout(clientTimeoutMs, TimeUnit.MILLISECONDS)
-            .readTimeout(clientTimeoutMs, TimeUnit.MILLISECONDS)
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .build()
-        val request = Request.Builder()
-            .url(targetUrl)
-            .header("User-Agent", AppConfig.HTTP_USER_AGENT)
-            .get()
-            .build()
-        try {
-            checkActive()
-            val warmupCall = client.newCall(request)
-            activeCalls.add(warmupCall)
-            warmupCall.timeout().timeout(effectiveWarmupTimeoutMs, TimeUnit.MILLISECONDS)
-            try {
-                warmupCall.execute().use { response ->
-                    // 读取完预热响应，确保 OkHttp 能复用 TCP/TLS 连接。
-                    val input = response.body?.byteStream()
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    while (input != null && input.read(buffer) != -1) Unit
-                }
-            } finally {
-                activeCalls.remove(warmupCall)
-            }
-
-            return List(count) {
-                checkActive()
-                val call = client.newCall(request)
-                activeCalls.add(call)
-                call.timeout().timeout(effectiveMeasurementTimeoutMs, TimeUnit.MILLISECONDS)
-                try {
-                    val start = System.nanoTime()
-                    call.execute().use { response ->
-                        Result(response.code, ((System.nanoTime() - start) / NANOS_PER_MILLISECOND)
-                            .coerceIn(1L, Int.MAX_VALUE.toLong()).toInt())
-                    }
-                } catch (_: java.io.IOException) {
-                    null
-                } finally {
-                    activeCalls.remove(call)
-                }
-            }
-        } finally {
-            client.connectionPool.evictAll()
-            client.dispatcher.executorService.shutdown()
-        }
     }
 
     private fun fetchOnce(

@@ -155,7 +155,7 @@ class ProtocolPipelineTest {
         File(dir, "warp-vpn.json").writeText(generator.generateConfig(
             warp, ProxyMode.GLOBAL, internalSocksEndpoint = local
         ))
-        File(dir, "warp-batch.json").writeText(generator.generateUrlTestBatchConfig(listOf(warp), listOf(local)))
+        File(dir, "warp-batch.json").writeText(generator.generateUrlTestBatchConfig(listOf(warp), listOf(local), 20801))
         val extra = mapOf(
             "nondefault-time" to "anytls://test@edge.example:443?idle_session_timeout=75&idle_session_check_interval=45s&min_idle_session=1",
             "hopping" to "hy2://test@[2001:db8::1]:443,5000-6000?hopInterval=30s&up=30Mbps&down=80Mbps",

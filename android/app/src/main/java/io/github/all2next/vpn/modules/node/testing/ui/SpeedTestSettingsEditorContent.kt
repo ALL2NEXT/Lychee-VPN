@@ -72,12 +72,9 @@ internal fun SpeedTestSettingsEditorContent(
                 }
             }
             SpeedTestStage.URL_TEST -> {
-                Text("预热后请求 ${io.github.all2next.vpn.modules.node.testing.latency.UrlTestSamplePolicy.COUNT} 次，取这次 204 请求的延迟。", Modifier.padding(16.dp))
-                NumericInput("预热建连超时", draftSettings.urlTestWarmupTimeoutMs, TestLimits.urlWarmup) { value ->
-                    persistSettings { it.copy(urlTestWarmupTimeoutMs = value) }
-                }
-                NumericInput("延迟测量超时", draftSettings.urlTestMeasurementTimeoutMs, TestLimits.urlMeasurement) { value ->
-                    persistSettings { it.copy(urlTestMeasurementTimeoutMs = value) }
+                Text("通过当前内核执行一次 204 请求并记录延迟。", Modifier.padding(16.dp))
+                NumericInput("超时", draftSettings.urlTestTimeoutMs, TestLimits.urlTestTimeout) { value ->
+                    persistSettings { it.copy(urlTestTimeoutMs = value) }
                 }
                 ConcurrencyInput("并发", draftSettings.urlTestConcurrency, TestLimits.urlTestConcurrency) { value ->
                     persistSettings { it.copy(urlTestConcurrency = value) }
@@ -85,9 +82,6 @@ internal fun SpeedTestSettingsEditorContent(
                 SettingsListSectionHeader("测试地址")
                 TestValueRow("204 URL 地址", settings.urlTestUrl, UrlTestTargets::normalize) { value ->
                     persistSettings { it.copy(urlTestUrl = value) }
-                }
-                TestValueRow("备用 204 URL（可留空）", settings.urlTestBackupUrl, UrlTestTargets::normalizeOptional) { value ->
-                    persistSettings { it.copy(urlTestBackupUrl = value) }
                 }
             }
             SpeedTestStage.BANDWIDTH -> {

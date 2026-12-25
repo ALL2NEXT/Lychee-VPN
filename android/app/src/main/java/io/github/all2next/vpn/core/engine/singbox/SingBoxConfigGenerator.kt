@@ -3,7 +3,6 @@ package io.github.all2next.vpn.core.engine.singbox
 import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
-import com.google.gson.JsonParser
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.core.engine.CORE_TUN_INBOUND_TAG
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
@@ -21,7 +20,6 @@ import io.github.all2next.vpn.shared.model.SmartRoutingRuleType
 import io.github.all2next.vpn.shared.model.SmartRoutingSettings
 import io.github.all2next.vpn.shared.model.effectiveOutboundTag
 import io.github.all2next.vpn.shared.model.decodeRoutingRuleValues
-import io.github.all2next.vpn.shared.model.UrlTestTargets
 import io.github.all2next.vpn.shared.model.ExitIpTestTargets
 import io.github.all2next.vpn.core.platform.vpn.TunnelSpec
 import java.io.File
@@ -200,26 +198,22 @@ class SingBoxConfigGenerator {
     }
     
     /**
-     * 生成用于 URL Test 的轻量配置
-     * 包含所有节点 + ClashAPI (无 TUN，不需要 VPN 权限)
+     * 生成一个进程承载多个独立 SOCKS 入站和 Clash API 的批量测速配置。
+     * URL 测试直接调用内核 Clash API 的延迟测试接口，SOCKS 入站供同一批次的带宽测速复用。
      */
-    fun generateUrlTestConfig(
+    fun generateUrlTestBatchConfig(
         nodes: List<Node>,
-        clashApiPort: Int = 19090,
-        logFile: String? = null,
+        endpoints: List<LocalSocksEndpoint>,
+        clashApiPort: Int,
         hysteriaUpMbps: Int = AppConfig.HYSTERIA_UP_MBPS,
-        hysteriaDownMbps: Int = AppConfig.HYSTERIA_DOWN_MBPS,
-        urlTestUrl: String = AppConfig.URL_TEST_URL
+        hysteriaDownMbps: Int = AppConfig.HYSTERIA_DOWN_MBPS
     ): String {
+        require(nodes.isNotEmpty()) { "URL Test 批次至少需要一个节点" }
+        require(nodes.size == endpoints.size) { "节点与 SOCKS 入站数量不一致" }
+        require(nodes.map(Node::id).toSet().size == nodes.size) { "URL Test 节点 ID 必须唯一" }
         val config = JsonObject().apply {
-            add("log", JsonObject().apply {
-                addProperty("level", "debug")
-                if (logFile != null) {
-                    addProperty("output", logFile)
-                }
-            })
-            
-            // DNS - 必须走 direct 避免通过代理解析代理服务器域名
+            add("log", JsonObject().apply { addProperty("level", "warn") })
+            // DNS 必须走 direct 避免通过代理解析代理服务器域名。
             add("dns", JsonObject().apply {
                 add("servers", JsonArray().apply {
                     add(JsonObject().apply {
@@ -234,83 +228,25 @@ class SingBoxConfigGenerator {
                     })
                 })
             })
-            
-            // Inbound - 仅 HTTP mixed，无 TUN
-            add("inbounds", JsonArray().apply {
-                add(JsonObject().apply {
-                    addProperty("type", "mixed")
-                    addProperty("tag", "mixed-in")
-                    addProperty("listen", "127.0.0.1")
-                    addProperty("listen_port", 17890)
-                })
-            })
-            
-            // Outbounds - 所有节点 + urltest 组
             add("outbounds", JsonArray().apply {
-                add(JsonObject().apply {
-                    addProperty("type", "urltest")
-                    addProperty("tag", "auto")
-                    val outboundTags = JsonArray()
-                    nodes.forEach { outboundTags.add(it.id) }
-                    add("outbounds", outboundTags)
-                    addProperty(
-                        "url",
-                        UrlTestTargets.normalize(urlTestUrl) ?: UrlTestTargets.DEFAULT_URL
-                    )
-                    addProperty("interval", "10m")
-                    addProperty("tolerance", 50)
-                })
-                
                 nodes.forEach { node ->
                     add(outboundBuilder.createNodeOutbound(node, node.id, hysteriaUpMbps, hysteriaDownMbps))
                 }
-                
                 add(JsonObject().apply {
                     addProperty("type", "direct")
                     addProperty("tag", "direct")
                 })
             })
-            
-            // 路由 - 不设置 auto_detect_interface 和 default_interface
-            // Go 的 net.InterfaceByName 在 Android 上无法工作
-            // 无 VPN 时系统默认路由会自动走物理网络接口
             add("route", JsonObject().apply {
-                addProperty("final", "auto")
+                addProperty("final", "direct")
                 addProperty("default_domain_resolver", "dns-direct")
             })
-            
-            // 实验性 - ClashAPI
             add("experimental", JsonObject().apply {
                 add("clash_api", JsonObject().apply {
                     addProperty("external_controller", "127.0.0.1:$clashApiPort")
                 })
             })
         }
-        return gson.toJson(outboundBuilder.completeConfig(config, nodes))
-    }
-
-    /**
-     * 生成一个进程承载多个独立 SOCKS 入站的批量测速配置。
-     *
-     * 每个入站固定路由到同下标节点。应用层的各核心共用一套 SOCKS/HTTP 探测逻辑，
-     * 避免 Clash API 修改 HTTP 测试地址而造成不同核心的测速口径不一致。
-     */
-    fun generateUrlTestBatchConfig(
-        nodes: List<Node>,
-        endpoints: List<LocalSocksEndpoint>,
-        hysteriaUpMbps: Int = AppConfig.HYSTERIA_UP_MBPS,
-        hysteriaDownMbps: Int = AppConfig.HYSTERIA_DOWN_MBPS
-    ): String {
-        require(nodes.isNotEmpty()) { "URL Test 批次至少需要一个节点" }
-        require(nodes.size == endpoints.size) { "节点与 SOCKS 入站数量不一致" }
-        require(nodes.map(Node::id).toSet().size == nodes.size) { "URL Test 节点 ID 必须唯一" }
-        val config = JsonParser.parseString(
-            generateUrlTestConfig(
-                nodes = nodes,
-                hysteriaUpMbps = hysteriaUpMbps,
-                hysteriaDownMbps = hysteriaDownMbps
-            )
-        ).asJsonObject
         return composeUrlTestBatchConfig(config, nodes, endpoints)
     }
 
@@ -321,8 +257,6 @@ class SingBoxConfigGenerator {
     ): String {
         require(nodes.isNotEmpty()) { "URL Test 批次至少需要一个节点" }
         require(nodes.size == endpoints.size) { "节点与 SOCKS 入站数量不一致" }
-        // 应用通过每个节点独立的 SOCKS 入站执行同一 HTTP 探测，不再依赖 Clash API。
-        config.remove("experimental")
         config.add("inbounds", JsonArray().apply {
             endpoints.forEachIndexed { index, endpoint ->
                 add(JsonObject().apply {
@@ -333,22 +267,16 @@ class SingBoxConfigGenerator {
                 })
             }
         })
-        val outbounds = config.getAsJsonArray("outbounds")
-        outbounds.remove(0) // 移除自动测速组，只保留真实节点出站与 direct。
-        config.add("route", JsonObject().apply {
-            add("rules", JsonArray().apply {
-                nodes.forEachIndexed { index, node ->
-                    add(JsonObject().apply {
-                        add("inbound", JsonArray().apply { add("urltest-in-$index") })
-                        addProperty("action", "route")
-                        addProperty("outbound", node.id)
-                    })
-                }
+        val rules = JsonArray()
+        nodes.forEachIndexed { index, node ->
+            rules.add(JsonObject().apply {
+                add("inbound", JsonArray().apply { add("urltest-in-$index") })
+                addProperty("action", "route")
+                addProperty("outbound", node.id)
             })
-            addProperty("final", "direct")
-            addProperty("default_domain_resolver", "dns-direct")
-        })
-        return gson.toJson(config)
+        }
+        config.getAsJsonObject("route").add("rules", rules)
+        return gson.toJson(outboundBuilder.completeConfig(config, nodes))
     }
     
     private fun createLogConfig(): JsonObject {

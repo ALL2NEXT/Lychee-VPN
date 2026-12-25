@@ -137,8 +137,9 @@ class XrayVpnConfigTest {
                 .getAsJsonObject("settings").getAsJsonArray("servers")[0].asJsonObject
                 .addProperty("address", "127.0.0.2")
         }
+        val targetUrl = "https://example.com/generate_204"
         val result = JsonParser.parseString(
-            XrayVpnConfig.composeUrlTestBatch(listOf(base(), second))
+            XrayVpnConfig.composeUrlTestBatch(listOf(base(), second), targetUrl)
         ).asJsonObject
 
         val inbounds = result.getAsJsonArray("inbounds").map { it.asJsonObject }
@@ -149,6 +150,14 @@ class XrayVpnConfigTest {
         assertEquals(listOf("urltest-out-0", "urltest-out-1"), outbounds.map { it.get("tag").asString })
         assertEquals("urltest-in-1", rules[1].getAsJsonArray("inboundTag")[0].asString)
         assertEquals("urltest-out-1", rules[1].get("outboundTag").asString)
+        val observatory = result.getAsJsonObject("observatory")
+        assertEquals(
+            listOf("urltest-out-0", "urltest-out-1"),
+            observatory.getAsJsonArray("subjectSelector").map { it.asString }
+        )
+        assertEquals(targetUrl, observatory.get("probeURL").asString)
+        assertEquals("24h", observatory.get("probeInterval").asString)
+        assertTrue(observatory.get("enableConcurrency").asBoolean)
     }
 
     @Test fun smartModeBuildsWithAnEmptyRuleProfile() {

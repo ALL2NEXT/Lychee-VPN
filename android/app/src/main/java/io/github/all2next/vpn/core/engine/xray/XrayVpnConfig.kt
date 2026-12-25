@@ -13,6 +13,7 @@ import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.ExitIpTestTargets
 import io.github.all2next.vpn.shared.model.ProxyCore
 import io.github.all2next.vpn.shared.model.SmartRoutingRuleType
+import io.github.all2next.vpn.shared.model.UrlTestTargets
 import io.github.all2next.vpn.shared.model.decodeRoutingRuleValues
 import io.github.all2next.vpn.shared.model.effectiveOutboundTag
 import io.github.all2next.vpn.shared.model.normalizeRoutingRuleValue
@@ -31,7 +32,7 @@ internal object XrayVpnConfig {
     }
 
     /** 将多个单节点配置合并为一个 Xray 进程，每个 SOCKS 入站只允许命中对应节点。 */
-    fun generateUrlTestBatch(requests: List<CoreRequest>): String {
+    fun generateUrlTestBatch(requests: List<CoreRequest>, targetUrl: String): String {
         require(requests.isNotEmpty()) { "URL Test 批次至少需要一个节点" }
         require(requests.none(CoreRequest::isVpn)) { "批量测速配置不能包含 VPN 请求" }
         val bases = requests.map { request ->
@@ -44,14 +45,18 @@ internal object XrayVpnConfig {
                 )
             ).asJsonObject
         }
-        return composeUrlTestBatch(bases)
+        return composeUrlTestBatch(bases, targetUrl)
     }
 
-    internal fun composeUrlTestBatch(bases: List<JsonObject>): String {
+    internal fun composeUrlTestBatch(
+        bases: List<JsonObject>,
+        targetUrl: String = UrlTestTargets.DEFAULT_URL
+    ): String {
         require(bases.isNotEmpty()) { "URL Test 批次至少需要一个基础配置" }
         val inbounds = JsonArray()
         val outbounds = JsonArray()
         val rules = JsonArray()
+        val outboundTags = JsonArray()
         bases.forEachIndexed { index, base ->
             val inbound = base.getAsJsonArray("inbounds")?.firstOrNull()?.asJsonObject?.deepCopy()
                 ?: error("Xray 基础配置缺少入站")
@@ -61,12 +66,19 @@ internal object XrayVpnConfig {
             val outboundTag = "urltest-out-$index"
             inbounds.add(inbound.apply { addProperty("tag", inboundTag) })
             outbounds.add(outbound.apply { addProperty("tag", outboundTag) })
+            outboundTags.add(outboundTag)
             rules.add(rule(outboundTag).apply { add("inboundTag", strings(inboundTag)) })
         }
         return JsonObject().apply {
             bases.first().getAsJsonObject("log")?.let { add("log", it.deepCopy()) }
             add("inbounds", inbounds)
             add("outbounds", outbounds)
+            add("observatory", JsonObject().apply {
+                add("subjectSelector", outboundTags)
+                addProperty("probeURL", targetUrl)
+                addProperty("probeInterval", "24h")
+                addProperty("enableConcurrency", true)
+            })
             add("routing", JsonObject().apply {
                 addProperty("domainStrategy", "AsIs")
                 add("rules", rules)

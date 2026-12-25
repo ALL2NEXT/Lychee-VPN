@@ -9,16 +9,12 @@ data class UrlTestPreset(
 
 object UrlTestTargets {
     const val DEFAULT_URL = "https://www.google.com/generate_204"
-    const val DEFAULT_BACKUP_URL = "https://www.gstatic.com/generate_204"
-
-    /** Empty input disables the optional backup target. */
-    fun normalizeOptional(value: String?): String? =
-        if (value.isNullOrBlank()) "" else normalize(value)
+    const val GOOGLE_STATIC_URL = "https://www.gstatic.com/generate_204"
 
     val PRESETS = listOf(
         UrlTestPreset("Cloudflare", "https://cp.cloudflare.com/generate_204"),
         UrlTestPreset("Google", DEFAULT_URL),
-        UrlTestPreset("Google Static", DEFAULT_BACKUP_URL)
+        UrlTestPreset("Google Static", GOOGLE_STATIC_URL)
     )
 
     /** Accepts an HTTP(S) URL, adding HTTPS when the scheme is omitted. */

@@ -37,6 +37,19 @@ func loadConfig(path string) (*core.Config, error) {
 	return result, nil
 }
 
+// observatorySubjectCount returns the number of outbounds selected for URL observation.
+func observatorySubjectCount(path string) int {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	var config conf.Config
+	if err := json.Unmarshal(data, &config); err != nil || config.Observatory == nil {
+		return 0
+	}
+	return len(config.Observatory.SubjectSelector)
+}
+
 func main() {
 	path := flag.String("config", "", "private configuration file")
 	control := flag.String("control", "", "private Android control socket")
@@ -54,7 +67,7 @@ func main() {
 		var config *core.Config
 		config, err = loadConfig(*path)
 		if err == nil && !*check {
-			err = run(config, *control, *token, *useTun)
+			err = run(config, *control, *token, *useTun, observatorySubjectCount(*path))
 		}
 	}
 	if err != nil {

@@ -20,21 +20,25 @@ internal class NodeTestExecutor(
     internal suspend fun runUrlTestNodes(
         nodes: List<Node>,
         concurrency: Int,
-        warmupTimeoutMs: Long,
-        measurementTimeoutMs: Long,
+        timeoutMs: Long,
         targetUrl: String,
-        fallbackUrl: String,
         onSample: suspend (LatencyResult) -> Unit = {},
         onProgress: ((completed: Int, total: Int) -> Unit)? = null
-    ): List<LatencyResult> = withUrlBatch(nodes) {
-        sampleBatch(nodes, concurrency, warmupTimeoutMs, measurementTimeoutMs, targetUrl, fallbackUrl, onSample, onProgress)
+    ): List<LatencyResult> = withUrlBatch(nodes, targetUrl, timeoutMs) {
+        sampleBatch(nodes, concurrency, onSample, onProgress)
     }
 
-    suspend fun <T> withUrlBatch(nodes: List<Node>, block: suspend () -> T): T {
+    suspend fun <T> withUrlBatch(
+        nodes: List<Node>,
+        targetUrl: String,
+        timeoutMs: Long,
+        block: suspend () -> T
+    ): T {
         require(nodes.isNotEmpty())
         try {
             io.github.all2next.vpn.modules.node.testing.latency.UrlTestManager.start(
-                applicationContext, nodes, hysteriaUpMbps.value, hysteriaDownMbps.value
+                applicationContext, nodes, targetUrl, timeoutMs,
+                hysteriaUpMbps.value, hysteriaDownMbps.value
             )
             return block()
         } finally {
@@ -45,20 +49,11 @@ internal class NodeTestExecutor(
     internal suspend fun sampleBatch(
         nodes: List<Node>,
         concurrency: Int,
-        warmupTimeoutMs: Long,
-        measurementTimeoutMs: Long,
-        targetUrl: String,
-        fallbackUrl: String,
         onSample: suspend (LatencyResult) -> Unit = {},
         onProgress: ((completed: Int, total: Int) -> Unit)? = null
     ): List<LatencyResult> {
         val testedResults = latencyTester.urlTestAllNodes(
             nodes = nodes,
-            targetUrl = targetUrl,
-            fallbackUrl = fallbackUrl,
-            warmupTimeoutMs = warmupTimeoutMs,
-            measurementTimeoutMs = measurementTimeoutMs,
-            retryCount = 0,
             concurrency = concurrency,
             onProgress = onProgress,
             onNodeTestingChanged = onNodeTestingChanged,

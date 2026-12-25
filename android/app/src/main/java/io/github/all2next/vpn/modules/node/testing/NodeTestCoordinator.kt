@@ -151,10 +151,8 @@ internal class NodeTestCoordinator(
                             executor.runUrlTestNodes(
                                 nodes = listOf(node),
                                 concurrency = 1,
-                                warmupTimeoutMs = settings.urlTestWarmupTimeoutMs,
-                                measurementTimeoutMs = settings.urlTestMeasurementTimeoutMs,
+                                timeoutMs = settings.urlTestTimeoutMs,
                                 targetUrl = settings.urlTestUrl,
-                                fallbackUrl = settings.urlTestBackupUrl,
                                 onProgress = { completed, total ->
                                     updateSpeedTestProgress(
                                         progressTitle,
@@ -266,10 +264,11 @@ internal class NodeTestCoordinator(
                     return@launch
                 }
                 val urlTestNodes = afterTcping.mapNotNull { candidate -> nodesById[candidate.id] }
-                val connected = executor.withUrlBatch(urlTestNodes) {
+                val connected = executor.withUrlBatch(
+                    urlTestNodes, settings.urlTestUrl, settings.urlTestTimeoutMs
+                ) {
                     val urlTestResults = executor.sampleBatch(
-                        urlTestNodes, settings.urlTestConcurrency, settings.urlTestWarmupTimeoutMs,
-                        settings.urlTestMeasurementTimeoutMs, settings.urlTestUrl, settings.urlTestBackupUrl,
+                        urlTestNodes, settings.urlTestConcurrency,
                         onProgress = { done, total ->
                             if (!connecting.get()) {
                                 updateSpeedTestProgress(progressTitle, "204 链路测试", done, total)
@@ -396,10 +395,8 @@ internal class NodeTestCoordinator(
                         val results = executor.runUrlTestNodes(
                             nodes = candidates,
                             concurrency = settings.urlTestConcurrency,
-                            warmupTimeoutMs = settings.urlTestWarmupTimeoutMs,
-                            measurementTimeoutMs = settings.urlTestMeasurementTimeoutMs,
+                            timeoutMs = settings.urlTestTimeoutMs,
                             targetUrl = settings.urlTestUrl,
-                            fallbackUrl = settings.urlTestBackupUrl,
                             onProgress = { completed, total ->
                                 updateSpeedTestProgress(
                                     title = progressTitle,

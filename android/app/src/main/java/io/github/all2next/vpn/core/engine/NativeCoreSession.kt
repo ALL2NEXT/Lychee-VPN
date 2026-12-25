@@ -41,7 +41,8 @@ internal class NativeCoreSession(
     private val executableName: String,
     private val processLabel: String,
     private val onFailure: (String) -> Unit,
-    private val extraArguments: List<String> = emptyList()
+    private val extraArguments: List<String> = emptyList(),
+    private val onEvent: (com.google.gson.JsonObject) -> Unit = {}
 ) : CoreSession {
     private val token = UUID.randomUUID().toString()
     private val socketName = "vpn-$processLabel-$token"
@@ -120,6 +121,7 @@ internal class NativeCoreSession(
                             )
                         }
                     }
+                    if (event != null) runCatching { onEvent(event) }
                 }
                 val exitCode = runCatching { started.exitValue() }.getOrDefault(-1)
                 ready.completeExceptionally(

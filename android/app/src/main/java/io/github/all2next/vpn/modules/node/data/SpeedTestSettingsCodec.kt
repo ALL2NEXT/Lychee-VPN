@@ -40,19 +40,8 @@ internal object SpeedTestSettingsCodec {
                     defaults.unlockTestRequestConcurrency
                 ),
                 tcpingTimeoutMs = item.optLong("tcpingTimeoutMs", defaults.tcpingTimeoutMs),
-                urlTestWarmupTimeoutMs = item.optLong(
-                    "urlTestWarmupTimeoutMs",
-                    defaults.urlTestWarmupTimeoutMs
-                ),
-                urlTestMeasurementTimeoutMs = item.optLong(
-                    "urlTestMeasurementTimeoutMs",
-                    defaults.urlTestMeasurementTimeoutMs
-                ),
+                urlTestTimeoutMs = item.optLong("urlTestTimeoutMs", defaults.urlTestTimeoutMs),
                 urlTestUrl = item.optString("urlTestUrl", defaults.urlTestUrl),
-                urlTestBackupUrl = item.optString(
-                    "urlTestBackupUrl",
-                    defaults.urlTestBackupUrl
-                ),
                 bandwidthTestDurationMs = item.optLong(
                     "bandwidthTestDurationMs",
                     defaults.bandwidthTestDurationMs
@@ -84,10 +73,8 @@ internal object SpeedTestSettingsCodec {
             put("unlockTestConcurrency", normalized.unlockTestConcurrency)
             put("unlockTestRequestConcurrency", normalized.unlockTestRequestConcurrency)
             put("tcpingTimeoutMs", normalized.tcpingTimeoutMs)
-            put("urlTestWarmupTimeoutMs", normalized.urlTestWarmupTimeoutMs)
-            put("urlTestMeasurementTimeoutMs", normalized.urlTestMeasurementTimeoutMs)
+            put("urlTestTimeoutMs", normalized.urlTestTimeoutMs)
             put("urlTestUrl", normalized.urlTestUrl)
-            put("urlTestBackupUrl", normalized.urlTestBackupUrl)
             put("bandwidthTestDurationMs", normalized.bandwidthTestDurationMs)
             put("bandwidthTestUrl", normalized.bandwidthTestUrl)
             put("tcpingConcurrency", normalized.tcpingConcurrency)
@@ -108,10 +95,8 @@ internal object SpeedTestSettingsCodec {
         unlockTestConcurrency = unlockTestConcurrency.coerceIn(TestLimits.unlockTestConcurrency),
         unlockTestRequestConcurrency = unlockTestRequestConcurrency.coerceIn(TestLimits.unlockTestRequestConcurrency),
         tcpingTimeoutMs = TestLimits.tcpingTimeout.snap(tcpingTimeoutMs),
-        urlTestWarmupTimeoutMs = TestLimits.urlWarmup.snap(urlTestWarmupTimeoutMs),
-        urlTestMeasurementTimeoutMs = TestLimits.urlMeasurement.snap(urlTestMeasurementTimeoutMs),
+        urlTestTimeoutMs = TestLimits.urlTestTimeout.snap(urlTestTimeoutMs),
         urlTestUrl = UrlTestTargets.normalize(urlTestUrl) ?: UrlTestTargets.DEFAULT_URL,
-        urlTestBackupUrl = UrlTestTargets.normalizeOptional(urlTestBackupUrl) ?: "",
         bandwidthTestDurationMs = TestLimits.bandwidthDuration.snap(bandwidthTestDurationMs),
         bandwidthTestUrl = BandwidthTestTargets.normalize(bandwidthTestUrl)
             ?: BandwidthTestTargets.DEFAULT_URL,

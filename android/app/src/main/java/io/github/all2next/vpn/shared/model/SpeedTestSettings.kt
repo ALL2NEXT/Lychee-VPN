@@ -6,10 +6,8 @@ data class SpeedTestSettings(
     val unlockTestConcurrency: Int = 3,
     val unlockTestRequestConcurrency: Int = 4,
     val tcpingTimeoutMs: Long = 2_000L,
-    val urlTestWarmupTimeoutMs: Long = 4_000L,
-    val urlTestMeasurementTimeoutMs: Long = 2_000L,
+    val urlTestTimeoutMs: Long = 5_000L,
     val urlTestUrl: String = UrlTestTargets.DEFAULT_URL,
-    val urlTestBackupUrl: String = UrlTestTargets.DEFAULT_BACKUP_URL,
     val bandwidthTestDurationMs: Long = 5_000L,
     val bandwidthTestUrl: String = BandwidthTestTargets.DEFAULT_URL,
     val tcpingConcurrency: Int = 64,
@@ -28,8 +26,7 @@ internal object TestLimits {
     val unlockTestConcurrency = 1..8
     val unlockTestRequestConcurrency = 1..16
     val tcpingTimeout = 500L..10_000L step 100L
-    val urlWarmup = 1_000L..15_000L step 100L
-    val urlMeasurement = 500L..10_000L step 100L
+    val urlTestTimeout = 1_000L..15_000L step 100L
     val bandwidthDuration = 1_000L..30_000L step 500L
 }
 
