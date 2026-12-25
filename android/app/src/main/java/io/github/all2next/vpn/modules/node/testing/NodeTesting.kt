@@ -145,7 +145,6 @@ internal class NodeTesting(
 
 
     init {
-        scope.launch { preferences.migrateObsoletePreferredConnectionSettings() }
         scope.launch {
             homeTestNodeSelection.collect { stored ->
                 val results = stored?.second

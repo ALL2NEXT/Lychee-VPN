@@ -58,6 +58,7 @@ internal class NodeTestExecutor(
             fallbackUrl = fallbackUrl,
             warmupTimeoutMs = warmupTimeoutMs,
             measurementTimeoutMs = measurementTimeoutMs,
+            retryCount = 0,
             concurrency = concurrency,
             onProgress = onProgress,
             onNodeTestingChanged = onNodeTestingChanged,

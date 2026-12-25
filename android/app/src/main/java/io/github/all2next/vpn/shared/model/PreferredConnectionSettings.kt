@@ -1,9 +1,8 @@
 package io.github.all2next.vpn.shared.model
 
+/** 优选连接的达标标准：带宽达到最低要求即连接。 */
 data class PreferredConnectionSettings(
-    val tcpingWeight: Int = 15,
-    val urlTestWeight: Int = 15,
-    val bandwidthWeight: Int = 25
+    val minBandwidthMbps: Int = 5
 ) {
     companion object {
         fun default() = PreferredConnectionSettings()
@@ -11,5 +10,5 @@ data class PreferredConnectionSettings(
 }
 
 internal object PreferredConnectionLimits {
-    val weight = 1..100
+    val minBandwidthMbps = 1..1000
 }

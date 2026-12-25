@@ -238,9 +238,8 @@ internal class NodeTestCoordinator(
                 }
 
                 val nodesById = allNodes.associateBy { it.id }
-                val candidates = nodesById.values.shuffled()
+                val candidates = allNodes
                 val connecting = java.util.concurrent.atomic.AtomicBoolean()
-                val available = java.util.concurrent.atomic.AtomicInteger()
                 val completedBandwidth = java.util.concurrent.atomic.AtomicInteger()
                 var attempts = 0
                 val tcpingLatencies = executor.testTcping(
@@ -252,35 +251,42 @@ internal class NodeTestCoordinator(
                         updateSpeedTestProgress(progressTitle, "TCPing 测试", done, total)
                     }
                 }.associate { it.nodeId to it.latency }
-                val connected = executor.withUrlBatch(candidates) {
+                val afterTcping = SpeedTestCandidateSelector.afterTcping(
+                    candidates.map { node ->
+                        SpeedTestCandidateSelector.Candidate(
+                            node.id,
+                            tcpingLatencies[node.id] ?: -1,
+                            SpeedTestCandidateSelector.tcpingOptional(node.type)
+                        )
+                    }
+                )
+                if (afterTcping.isEmpty()) {
+                    currentCoroutineContext().ensureActive()
+                    noMatch()
+                    return@launch
+                }
+                val urlTestNodes = afterTcping.mapNotNull { candidate -> nodesById[candidate.id] }
+                val connected = executor.withUrlBatch(urlTestNodes) {
+                    val urlTestResults = executor.sampleBatch(
+                        urlTestNodes, settings.urlTestConcurrency, settings.urlTestWarmupTimeoutMs,
+                        settings.urlTestMeasurementTimeoutMs, settings.urlTestUrl, settings.urlTestBackupUrl,
+                        onProgress = { done, total ->
+                            if (!connecting.get()) {
+                                updateSpeedTestProgress(progressTitle, "204 链路测试", done, total)
+                            }
+                        }
+                    )
+                    val samples = urlTestResults.map { result ->
+                        SpeedTestCandidateSelector.Sample(result.nodeId, result.latency)
+                    }
+                    val bandwidthTotal = SpeedTestCandidateSelector.afterUrlTest(samples).size
                     SpeedTestCandidateSelector.select(
-                        settings.bandwidthTestConcurrency, preferredSettings,
-                        probe = { emit ->
-                            executor.sampleBatch(
-                                candidates, settings.urlTestConcurrency, settings.urlTestWarmupTimeoutMs,
-                                settings.urlTestMeasurementTimeoutMs, settings.urlTestUrl, settings.urlTestBackupUrl,
-                                onSample = { result ->
-                                    val node = nodesById.getValue(result.nodeId)
-                                    if (result.isAvailable) {
-                                        available.incrementAndGet()
-                                        emit(SpeedTestCandidateSelector.Sample(
-                                            node.id,
-                                            tcpingLatencies[node.id] ?: -1,
-                                            result.latency
-                                        ))
-                                    }
-                                },
-                                onProgress = { done, total ->
-                                    if (!connecting.get()) {
-                                        updateSpeedTestProgress(progressTitle, "204 链路测试", done, total)
-                                    }
-                                }
-                            )
-                        },
+                        preferredSettings,
+                        samples,
                         bandwidth = { id ->
                             if (!connecting.get()) {
                                 updateSpeedTestProgress(
-                                    progressTitle, "带宽测速", completedBandwidth.get(), available.get()
+                                    progressTitle, "带宽测速", completedBandwidth.get(), bandwidthTotal
                                 )
                             }
                             testNodeDownloadBandwidthMbps(
@@ -289,7 +295,7 @@ internal class NodeTestCoordinator(
                                 completedBandwidth.incrementAndGet()
                                 if (!connecting.get()) {
                                     updateSpeedTestProgress(
-                                        progressTitle, "带宽测速", completedBandwidth.get(), available.get()
+                                        progressTitle, "带宽测速", completedBandwidth.get(), bandwidthTotal
                                     )
                                 }
                             }

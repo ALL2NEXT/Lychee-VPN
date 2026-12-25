@@ -6,7 +6,7 @@ internal data class UrlProbeResult(
 )
 
 internal object UrlTestSamplePolicy {
-    const val COUNT = 5
+    const val COUNT = 1
 
     fun summarize(samples: List<Int?>): UrlProbeResult {
         require(samples.isNotEmpty())

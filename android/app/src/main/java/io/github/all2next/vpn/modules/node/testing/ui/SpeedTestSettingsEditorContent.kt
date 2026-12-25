@@ -72,7 +72,7 @@ internal fun SpeedTestSettingsEditorContent(
                 }
             }
             SpeedTestStage.URL_TEST -> {
-                Text("预热后连续请求 ${io.github.all2next.vpn.modules.node.testing.latency.UrlTestSamplePolicy.COUNT} 次，统计 204 延迟中位数。", Modifier.padding(16.dp))
+                Text("预热后请求 ${io.github.all2next.vpn.modules.node.testing.latency.UrlTestSamplePolicy.COUNT} 次，取这次 204 请求的延迟。", Modifier.padding(16.dp))
                 NumericInput("预热建连超时", draftSettings.urlTestWarmupTimeoutMs, TestLimits.urlWarmup) { value ->
                     persistSettings { it.copy(urlTestWarmupTimeoutMs = value) }
                 }
