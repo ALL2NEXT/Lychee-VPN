@@ -11,7 +11,7 @@ class NodeProtocolDisplayTest {
     @Test
     fun displaysProtocolSecurityAndTransportTogether() {
         assertEquals(
-            "vless+reality+tcp+xray",
+            "vless+reality+tcp+sing-box",
             node(
                 NodeType.VLESS,
                 "vless://id@example.com:443?security=reality&type=tcp"
@@ -29,17 +29,24 @@ class NodeProtocolDisplayTest {
     @Test
     fun explicitlyDisplaysMissingSecurityForVlessAndVmess() {
         assertEquals(
-            "vless+none+ws+xray",
+            "vless+none+ws+sing-box",
             node(
                 NodeType.VLESS,
                 "vless://id@example.com:80?security=none&type=websocket"
             ).protocolDisplayLabel(FULL_DISPLAY)
         )
         assertEquals(
-            "vless+none+grpc+xray",
+            "vless+none+grpc+sing-box",
             node(
                 NodeType.VLESS,
                 "vless://id@example.com:80?type=gun"
+            ).protocolDisplayLabel(FULL_DISPLAY)
+        )
+        assertEquals(
+            "vless+none+xhttp+xray",
+            node(
+                NodeType.VLESS,
+                "vless://id@example.com:80?security=none&type=xhttp"
             ).protocolDisplayLabel(FULL_DISPLAY)
         )
         assertEquals(
@@ -81,15 +88,15 @@ class NodeProtocolDisplayTest {
             "vless://id@example.com:443?security=reality&type=tcp"
         )
         assertEquals(
-            "reality+tcp+xray",
+            "reality+tcp+sing-box",
             realityNode.protocolDisplayLabel(FULL_DISPLAY.copy(showProtocol = false))
         )
         assertEquals(
-            "vless+tcp+xray",
+            "vless+tcp+sing-box",
             realityNode.protocolDisplayLabel(FULL_DISPLAY.copy(showSecurity = false))
         )
         assertEquals(
-            "vless+reality+xray",
+            "vless+reality+sing-box",
             realityNode.protocolDisplayLabel(FULL_DISPLAY.copy(showTransport = false))
         )
         assertEquals(

@@ -28,7 +28,20 @@ internal object NodeValidator {
         if (t?.earlyHeader != null && t.network != Network.WS) add("earlyDataHeaderName")
         if (s.kind == Security.REALITY && (s.insecure == true || s.certificatePin != null || s.ca != null ||
                 s.verifyName != null || s.publicKeyPins.isNotEmpty())) add("reality.certificate")
-        if (t?.network == Network.XHTTP && t.mode !in listOf(null, "auto", "packet-up", "stream-up", "stream-one")) add("mode")
+        if (s.certificatePin != null && certificatePinHashes(s.certificatePin) == null) add("certificatePin")
+        if (t != null) {
+            if (t.network == Network.XHTTP && t.mode !in listOf(null, "auto", "packet-up", "stream-up", "stream-one")) add("mode")
+            if (t.network == Network.GRPC && t.mode !in listOf(null, "gun", "multi")) add("mode")
+            if (t.mode != null && t.network !in listOf(Network.GRPC, Network.XHTTP)) add("mode")
+            if (t.method != null && t.network != Network.HTTP) add("method")
+            if (t.service != null && t.network != Network.GRPC) add("serviceName")
+            if (t.authority != null && t.network != Network.GRPC) add("authority")
+            if (t.permit != null && t.network != Network.GRPC) add("permitWithoutStream")
+            if (t.seed != null && t.network != Network.KCP) add("seed")
+            if (t.header != null && !t.header.equals("none", true) && t.network != Network.TCP) add("headerType")
+            if (t.hosts.size > 1 && t.network != Network.HTTP &&
+                !(t.network == Network.TCP && t.header.equals("http", true))) add("host")
+        }
         when (val p = spec.protocol) {
             is Vless -> {
                 if (p.uuid.isBlank()) add("uuid")

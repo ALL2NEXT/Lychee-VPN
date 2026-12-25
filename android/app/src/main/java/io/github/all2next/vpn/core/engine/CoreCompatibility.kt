@@ -19,6 +19,12 @@ internal data class CompatibilityResult(val core: ProxyCore, val errors: List<Co
 internal object CoreCompatibility {
     private val singBoxFeatures = BuildConfig.SING_BOX_BUILD_TAGS.split(',').toSet()
 
+    // 与 third_party/sing-box v1.15.0-beta.3 的 option.OutboundUTLSOptions 枚举保持一致。
+    private val SING_BOX_FINGERPRINTS = setOf(
+        "chrome_psk", "chrome_psk_shuffle", "chrome_padding_psk_shuffle", "chrome_pq", "chrome_pq_psk",
+        "chrome", "firefox", "edge", "safari", "360", "qq", "ios", "android", "random", "randomized"
+    )
+
     fun evaluate(spec: NodeSpec, core: ProxyCore, version: String = core.version,
         features: Set<String> = singBoxFeatures): CompatibilityResult {
         val errors = NodeValidator.errors(spec).map { ConfigIssue("INVALID_PARAMETER", it, "validation") }.toMutableList()
@@ -55,12 +61,24 @@ internal object CoreCompatibility {
                     if (s.publicKeyPins.isNotEmpty() || s.insecure == true || s.ca != null) reject("masque.tls")
                 }
                 if (t?.network in listOf(Network.XHTTP, Network.KCP)) reject("network", "UNSUPPORTED_TRANSPORT")
+                // sing-box 没有 Xray 的 TCP HTTP 伪装头，不能把 tcp+http 当成 HTTP/2 传输。
+                if (t?.network == Network.TCP && t.header.equals("http", true)) reject("header", "UNSUPPORTED_TRANSPORT")
+                if (t?.network == Network.QUIC && s.kind != Security.TLS) reject("quic.tls", "UNSUPPORTED_SECURITY")
                 if (t?.authority != null || t?.mode == "multi") reject("grpc")
+                if (t?.method != null && t.network != Network.HTTP) reject("method")
+                if (t?.mode != null && t.network != Network.GRPC) reject("mode")
+                if (t?.permit != null && t.network != Network.GRPC) reject("permitWithoutStream")
+                if (t?.service != null && t.network != Network.GRPC) reject("serviceName")
+                if (p is Vless && p.flow !in listOf(null, "xtls-rprx-vision")) reject("flow")
                 if (p is Vless && p.encryption != null && !p.encryption.equals("none", true)) reject("encryption")
                 if (p is Trojan && p.flow != null) reject("flow")
                 if (p is Hysteria2 && p.udpIdle != null) reject("udpIdleTimeout")
                 if (p is Shadowsocks && p.plugin != null && p.plugin !in setOf("obfs-local", "v2ray-plugin")) reject("plugin")
-                if (s.certificatePin != null || s.verifyName != null) reject("certificatePin/verifyName")
+                if (s.kind != Security.NONE && s.fingerprint != null &&
+                    p !is Hysteria && p !is Hysteria2 && p !is Tuic && p !is Naive &&
+                    s.fingerprint !in SING_BOX_FINGERPRINTS) reject("fingerprint")
+                if (s.ca != null && (s.publicKeyPins.isNotEmpty() || s.certificatePin != null)) reject("ca/pins")
+                if (s.verifyName != null) reject("verifyName")
                 if (s.reality?.spiderX != null) reject("spiderX")
                 if (s.ech?.force != null) reject("echForceQuery")
             }
@@ -71,6 +89,8 @@ internal object CoreCompatibility {
                 if (t?.network in listOf(Network.HTTP, Network.QUIC)) reject("network", "UNSUPPORTED_TRANSPORT")
                 if (s.kind == Security.REALITY && t?.network !in listOf(Network.TCP, Network.XHTTP, Network.GRPC))
                     reject("reality.network", "UNSUPPORTED_SECURITY")
+                if (s.kind == Security.REALITY && (s.alpn.isNotEmpty() || s.minVersion != null || s.maxVersion != null))
+                    reject("reality.alpn/tlsVersion", "UNSUPPORTED_SECURITY")
                 if (t?.earlyHeader != null && !t.earlyHeader.equals("Sec-WebSocket-Protocol", true)) reject("earlyDataHeaderName")
                 if (t?.network == Network.GRPC && listOfNotNull(t.idle, t.ping).any { it.nanos % 1000000000L != 0L }) reject("grpc.timeout")
                 if (s.insecure == true) reject("allowInsecure")

@@ -181,6 +181,17 @@ internal class Parameters(private val fields: Map<String, String>) {
     }
 }
 
+/** 解析十六进制（可带冒号）的证书 SHA-256 指纹列表；格式无效时返回 null。 */
+internal fun certificatePinHashes(value: String): List<ByteArray>? {
+    val parts = value.split(',').map(String::trim).filter(String::isNotEmpty)
+    if (parts.isEmpty()) return null
+    return parts.map { raw ->
+        val hex = raw.replace(":", "")
+        if (hex.length != 64 || hex.any { it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F' }) return null
+        ByteArray(32) { index -> hex.substring(index * 2, index * 2 + 2).toInt(16).toByte() }
+    }
+}
+
 internal fun normalizeEchConfig(raw: String): String {
     val value = raw.trim()
     val encoded = if (value.startsWith("-----BEGIN ECH CONFIGS-----")) {

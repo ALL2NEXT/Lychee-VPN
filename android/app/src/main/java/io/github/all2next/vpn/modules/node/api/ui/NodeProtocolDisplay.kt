@@ -1,10 +1,10 @@
 package io.github.all2next.vpn.modules.node.api.ui
 
+import io.github.all2next.vpn.core.engine.CoreBackends
 import io.github.all2next.vpn.shared.model.protocol.ProtocolOptions.*
 import io.github.all2next.vpn.shared.model.NodeDisplaySettings
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
-import io.github.all2next.vpn.shared.model.proxyCore
 
 /** 生成“协议+安全层+传输方式+核心”节点标签，存在的层级始终完整展示。 */
 internal fun Node.protocolDisplayLabel(
@@ -18,7 +18,7 @@ internal fun Node.protocolDisplayLabel(
         protocol.takeIf { settings.showProtocol },
         layers.security?.takeIf { settings.showSecurity },
         layers.transport?.takeIf { settings.showTransport },
-        type.proxyCore.displayName.lowercase().takeIf { settings.showCore }
+        if (settings.showCore) selectedCoreName() else null
     ).joinToString("+")
 }
 
@@ -36,9 +36,12 @@ internal fun Node.nodeListProtocolLabel(
         protocol.takeIf { settings.showProtocol }?.let(::add)
         layers.transport?.takeIf { settings.showTransport }?.let(::add)
         layers.security?.takeIf { settings.showSecurity }?.let(::add)
-        type.proxyCore.displayName.lowercase().takeIf { settings.showCore }?.let(::add)
+        if (settings.showCore) add(selectedCoreName())
     }.joinToString(" / ")
 }
+
+private fun Node.selectedCoreName(): String =
+    CoreBackends.registry.preferredCore(this).displayName.lowercase()
 
 private fun Node.protocolDisplayName(type: NodeType): String = when (type) {
     NodeType.VLESS -> "vless"

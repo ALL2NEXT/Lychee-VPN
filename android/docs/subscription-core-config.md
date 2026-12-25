@@ -7,7 +7,7 @@
 1. modules/subscription/importer 中的 SubscriptionTextNormalizer 处理混合文本、标准及 URL-safe Base64、嵌套编码和 gzip。JSON/YAML 块中的地址不会被识别为新订阅。
 2. ProtocolInput.uri 读取分享链接。ClashYamlParser 与 JsonSubscriptionParser 从结构化字段创建 ProtocolInput。StructuredInput.export 生成分享链接和既有 MD5 标识，不参与运行参数解析。
 3. shared/model/protocol 供上层共同依赖。Parameters 处理别名、数字、布尔、时长、带宽、传输与 TLS。NodeSpec 持有 Endpoint、独立 ProtocolOptions、可选传输、安全、原生扩展与来源。协议自带传输时没有额外的 V2Ray 传输层。未设置值用 null 表达，默认值由映射层决定。
-4. NodeValidator 与 core/engine/CoreCompatibility 分别检查节点自身约束和核心限制。CoreRegistry 在 AUTO 下先尝试 sing-box，再尝试 Xray。手动选择只检查指定核心。启动、网络、认证和握手失败不触发核心重选。
+4. NodeValidator 与 core/engine/CoreCompatibility 分别检查节点自身约束和核心限制。CoreRegistry 对所有非 VLESS 协议固定选择 sing-box；VLESS 先尝试 sing-box，仅当 sing-box 无法无损支持其传输层、安全层或扩展参数时回退 Xray，两个核心都无法无损支持时报告双方原因。启动、网络、认证和握手失败不触发核心重选。
 5. SingBoxOutboundBuilder 和 XrayConfigGenerator 生成协议出站，SingBoxConfigGenerator 和 XrayVpnConfig 组合 DNS、分流和入站。CoreBackend 调用真实运行器执行 --check。VPN 仅为选定的单条线路生成和校验配置。
 6. VpnSessionFactory 管理端口预留、原生会话、TUN 和 HEV。单节点测速、带宽和 IP 检查通过 NodeTestProxyManager。批量测速按核心分组，校验合并配置后再启动，批次失败时沿用有界逐节点回退。
 
@@ -15,9 +15,9 @@
 
 下表列出适配器候选范围。每个具体配置仍需校验。版本来自 Gradle，sing-box 编译标签同时用于 Go 构建和 Kotlin 能力检查。
 
-| 协议 | sing-box 1.14.8 | Xray 26.11.9 | 约束 |
+| 协议 | sing-box 1.15.0-beta.3 | Xray 26.11.9 | 约束 |
 |---|---|---|---|
-| VLESS | 支持 | 支持 | XHTTP、非 none 加密走 Xray。Vision 校验传输与安全组合 |
+| VLESS | 优先 | 回退 | sing-box 不能无损支持传输层、安全层或扩展参数（XHTTP、mKCP、gRPC authority/multi、Reality spiderX、VLESS encryption、xrayMux、verifyPeerCertByName、ECH 强制查询等）时才使用 Xray |
 | VMess | 支持 | 支持 | global padding 和 authenticated length 走 sing-box |
 | Trojan | 支持 | 支持 | 未指定时使用 TLS |
 | Shadowsocks | 支持 | 支持 | SIP003 插件走 sing-box，支持 obfs-local、v2ray-plugin |
@@ -32,8 +32,8 @@
 | Naive | 支持 | 不支持 | Android 编译标签 with_naive_outbound |
 | MASQUE | 不支持 | Cloudflare WARP | PKCS#8 或 SEC1 P-256 私钥、PKIX 公钥及客户端 IP |
 
-- TCP/RAW、WS、gRPC、HTTPUpgrade 可由两个核心适配。旧 HTTP/h2、V2Ray QUIC 仅 sing-box。XHTTP 和基础 mKCP 仅 Xray。KCP 不接受无法生效的旧 seed 和伪装头。
-- Xray Reality 限 RAW、XHTTP、gRPC。SpiderX 和整证书指纹使用 Xray，公钥 SHA-256、自定义 CA、跳过证书验证使用 sing-box。ECH 可使用配置列表或 DNS，不能与 Reality 同时使用。Clash 的 fingerprint 和 client-fingerprint 分别对应证书固定和浏览器指纹。
+- sing-box 支持 TCP/RAW、WS、gRPC（service_name、idle_timeout、ping_timeout、permit_without_stream）、HTTP/h2、HTTPUpgrade、V2Ray QUIC（需 TLS）。XHTTP、mKCP、gRPC authority/multiMode、TCP HTTP 伪装头（headerType=http）不能由 sing-box 无损表达，VLESS 使用它们时回退 Xray。KCP 不接受无法生效的旧 seed 和伪装头。
+- sing-box 支持 Reality 搭配 RAW、WS、gRPC、HTTP/h2、HTTPUpgrade 等 TLS 传输，但不支持 SpiderX。整证书指纹（pcs/pinSHA256）在 sing-box 中映射为 certificate_sha256，公钥 SHA-256（certificate_public_key_sha256）、自定义 CA、跳过证书验证由 sing-box 处理；verifyPeerCertByName 和 Reality ALPN/版本限制回退 Xray。ECH 可使用配置列表或 DNS，不能与 Reality 同时使用；echForceQuery 回退 Xray。Clash 的 fingerprint 和 client-fingerprint 分别对应证书固定和浏览器指纹。浏览器指纹必须属于 sing-box 内置 uTLS 枚举，否则 VLESS 回退 Xray。
 - 原生 multiplex 与 mux 作用域独立。XHTTP extra 限定已映射的字段，未知字段不会直接透传。OriginalConfig 保存单个代理对象或原始链接。代理链、dialerProxy、detour、多对端 WireGuard 无法直接转为单节点。导入器报告不支持的关联，独立出站仍可导入。
 - 输入限节点配置。路由、入站、控制面、完整订阅的分组策略与依赖本地文件的证书配置不会替换客户端设置。不能从历史 URI 还原旧版本导入时已丢失的信息。
 

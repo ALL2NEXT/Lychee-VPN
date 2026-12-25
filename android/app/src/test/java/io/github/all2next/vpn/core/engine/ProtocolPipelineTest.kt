@@ -29,14 +29,14 @@ class ProtocolPipelineTest {
             assertEquals("fixture-$n", node.name)
             val spec = node.spec
             assertEquals(spec, NodeSpecCodec.decode(NodeSpecCodec.encode(spec)))
-            if (n == 22) {
-                assertTrue(registry.backend(ProxyCore.SING_BOX).supports(node))
-                val failure = assertThrows(CoreSelectionFailure::class.java) { registry.resolve(node) }
-                assertTrue(failure.message.orEmpty().contains("allowInsecure"))
-            } else {
-                val expected = if (node.type == NodeType.VLESS) ProxyCore.XRAY else ProxyCore.SING_BOX
-                assertEquals(expected, registry.resolve(node).id)
+            if (n == 7) {
+                assertFalse(registry.backend(ProxyCore.SING_BOX).supports(node))
+                assertTrue(registry.backend(ProxyCore.XRAY).supports(node))
             }
+            // VLESS 默认走 sing-box，只有 sing-box 不支持其传输层等参数时才回退 Xray。
+            val expected = if (n == 7) ProxyCore.XRAY else ProxyCore.SING_BOX
+            assertEquals(expected, registry.resolve(node).id)
+            if (n == 22) assertTrue(registry.backend(ProxyCore.SING_BOX).supports(node))
             if (n in listOf(19, 21, 22, 23, 92)) {
                 assertEquals(true, spec.security.insecure)
                 assertFalse(CoreCompatibility.evaluate(spec, ProxyCore.XRAY).supported)
@@ -117,6 +117,7 @@ class ProtocolPipelineTest {
         val node = nodes("""{"type":"vless","server":"edge.example","server_port":443,"uuid":"$uuid",
             "multiplex":{"enabled":true,"max_streams":4}}""").single()
         assertFalse(CoreCompatibility.evaluate(node.spec, ProxyCore.XRAY).supported)
+        assertEquals(ProxyCore.SING_BOX, CoreBackends.registry.resolve(node).id)
         val config = JsonParser.parseString(SingBoxConfigGenerator().generateTestConfig(node)).asJsonObject
         val mux = config.getAsJsonArray("outbounds")[0].asJsonObject.getAsJsonObject("multiplex")
         assertEquals(4, mux["max_streams"].asInt)
@@ -183,5 +184,66 @@ class ProtocolPipelineTest {
         assertFalse(CoreCompatibility.evaluate(spec(link + "security=tls&pcs=ab"), ProxyCore.SING_BOX).supported)
         assertTrue(nodes("""{"type":"socks","server":"edge.example","server_port":1080,"detour":"other"}""").isEmpty())
         assertTrue(nodes("""{"protocol":"socks","settings":{"address":"edge.example","port":1080},"proxySettings":{"tag":"other"}}""").isEmpty())
+    }
+
+    @Test fun vlessPrefersSingBoxAndFallsBackToXrayOnlyForUnsupportedParameters() {
+        val pbk = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+        fun node(query: String, scheme: String = "vless", auth: String = uuid) =
+            nodes("$scheme://$auth@edge.example:443?$query").single()
+        fun core(query: String) = CoreBackends.registry.resolve(node(query)).id
+
+        // sing-box v1.15.0-beta.3 实际支持的传输层、安全层与扩展参数。
+        assertEquals(ProxyCore.SING_BOX, core("security=reality&pbk=$pbk&sni=edge.example&type=tcp&flow=xtls-rprx-vision"))
+        assertEquals(ProxyCore.SING_BOX, core("security=reality&pbk=$pbk&type=ws&path=%2Fws"))
+        assertEquals(ProxyCore.SING_BOX, core("security=tls&type=ws&path=%2Fws&allowInsecure=1"))
+        assertEquals(ProxyCore.SING_BOX, core("security=tls&type=ws&path=%2Fws&ed=2048&eh=X-Test"))
+        assertEquals(ProxyCore.SING_BOX, core("security=tls&type=grpc&serviceName=svc&permitWithoutStream=1"))
+        assertEquals(ProxyCore.SING_BOX, core("security=tls&type=http"))
+        assertEquals(ProxyCore.SING_BOX, core("security=tls&type=httpupgrade&path=%2Fup"))
+        assertEquals(ProxyCore.SING_BOX, core("security=tls&type=quic"))
+        assertEquals(ProxyCore.SING_BOX, core("security=tls&type=ws&path=%2Fws&pcs=${"ab".repeat(32)}"))
+
+        // sing-box 无法无损支持的传输层、安全层或扩展参数回退到 Xray。
+        assertEquals(ProxyCore.XRAY, core("security=reality&pbk=$pbk&type=xhttp&path=%2Fx&mode=auto"))
+        assertEquals(ProxyCore.XRAY, core("security=reality&pbk=$pbk&type=tcp&spx=%2F"))
+        assertEquals(ProxyCore.XRAY, core("security=tls&type=grpc&serviceName=svc&authority=a.example"))
+        assertEquals(ProxyCore.XRAY, core("security=tls&type=grpc&serviceName=svc&mode=multi"))
+        assertEquals(ProxyCore.XRAY, core("security=tls&type=tcp&headerType=http&path=%2F&host=a.example"))
+        assertEquals(ProxyCore.XRAY, core("type=kcp"))
+        assertEquals(ProxyCore.XRAY, core("security=tls&type=ws&path=%2Fws&xrayMux=%7B%22concurrency%22%3A8%7D"))
+        assertEquals(ProxyCore.XRAY, core("security=tls&type=ws&path=%2Fws&verifyPeerCertByName=edge.example"))
+        assertEquals(ProxyCore.XRAY, core("security=tls&type=ws&path=%2Fws&vcn=edge.example&fp=unsafe"))
+        assertEquals(ProxyCore.XRAY, core("security=tls&type=tcp&echEnabled=true&echQueryServerName=public.example&echForceQuery=true"))
+        assertEquals(ProxyCore.XRAY, core("security=reality&pbk=$pbk&type=tcp&fp=unsafe"))
+
+        // 非 VLESS 不因 sing-box 不支持而改走 Xray。
+        val trojan = assertThrows(CoreSelectionFailure::class.java) {
+            CoreBackends.registry.resolve(node("type=xhttp", scheme = "trojan", auth = "secret"))
+        }
+        assertTrue(trojan.message.orEmpty().contains("sing-box"))
+        assertFalse(trojan.message.orEmpty().contains("Xray"))
+
+        // 两个内核都无法无损支持时报告双方原因，不静默丢弃参数。
+        val both = assertThrows(CoreSelectionFailure::class.java) {
+            CoreBackends.registry.resolve(node("security=tls&type=xhttp&allowInsecure=1"))
+        }
+        assertTrue(both.message.orEmpty().contains("sing-box"))
+        assertTrue(both.message.orEmpty().contains("Xray"))
+
+        // certificatePin 转为 sing-box 的 certificate_sha256，而不是丢弃。
+        val pinned = node("security=tls&type=ws&path=%2Fws&pcs=${"ab".repeat(32)}")
+        val tls = JsonParser.parseString(SingBoxConfigGenerator().generateTestConfig(pinned, 20800))
+            .asJsonObject.getAsJsonArray("outbounds")[0].asJsonObject.getAsJsonObject("tls")
+        assertEquals(
+            java.util.Base64.getEncoder().encodeToString(ByteArray(32) { 0xab.toByte() }),
+            tls.getAsJsonArray("certificate_sha256").single().asString
+        )
+
+        // TCP + HTTP 伪装头不能被 sing-box 当成 HTTP/2 传输。
+        assertThrows(IllegalArgumentException::class.java) {
+            SingBoxConfigGenerator().generateTestConfig(
+                node("security=tls&type=tcp&headerType=http&path=%2F&host=a.example"), 20800
+            )
+        }
     }
 }

@@ -8,7 +8,6 @@ import kotlinx.coroutines.*
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.core.engine.*
 import io.github.all2next.vpn.shared.model.Node
-import io.github.all2next.vpn.shared.model.proxyCore
 import io.github.all2next.vpn.shared.model.ProxyCore
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -51,7 +50,9 @@ object NodeTestProxyManager {
                 stop()
                 throw cancelled
             } catch (error: Exception) {
-                Log.w("NodeTestProxyManager", "Probe startup failed: " + node.type.proxyCore + "/" + error.javaClass.simpleName)
+                val coreName = runCatching { CoreBackends.registry.preferredCore(node).displayName }
+                    .getOrElse { "unknown" }
+                Log.w("NodeTestProxyManager", "Probe startup failed: $coreName/${error.javaClass.simpleName}")
                 stop()
                 false
             }

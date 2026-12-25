@@ -24,22 +24,45 @@ class CoreRegistryTest {
         override suspend fun start(context: Context, scope: CoroutineScope, prepared: PreparedCore,
             tunProvider: TunProvider?, onFailure: (String) -> Unit): CoreSession = error("unused")
     }
-    @Test fun fixedMappingAppliesEvenWhenBothBackendsSupportEveryProtocol() {
+    private fun node(type: NodeType) = Node("id", "node", type, "example.com", 443, "")
+
+    @Test fun singBoxIsPreferredForEveryProtocol() {
         val protocols = NodeType.entries.toSet()
         val singBox = Backend(ProxyCore.SING_BOX, protocols)
         val xray = Backend(ProxyCore.XRAY, protocols)
         val registry = CoreRegistry(listOf(singBox, xray))
-        for (type in protocols) {
-            val node = Node("id", "node", type, "example.com", 443, "")
-            assertSame(if (type == NodeType.VLESS) xray else singBox, registry.resolve(node))
+        for (type in protocols) assertSame(singBox, registry.resolve(node(type)))
+        for (type in protocols) assertEquals(ProxyCore.SING_BOX, registry.preferredCore(node(type)))
+    }
+
+    @Test fun onlyVlessFallsBackToXrayWhenSingBoxRejectsIt() {
+        val protocols = NodeType.entries.toSet()
+        val singBox = Backend(ProxyCore.SING_BOX, protocols) { it.type != NodeType.VLESS }
+        val xray = Backend(ProxyCore.XRAY, protocols)
+        val registry = CoreRegistry(listOf(singBox, xray))
+        assertSame(xray, registry.resolve(node(NodeType.VLESS)))
+        assertEquals(ProxyCore.XRAY, registry.preferredCore(node(NodeType.VLESS)))
+        for (type in protocols - NodeType.VLESS) {
+            assertSame(singBox, registry.resolve(node(type)))
+            val rejectedSingBox = Backend(ProxyCore.SING_BOX, protocols) { false }
+            assertThrows(CoreSelectionFailure::class.java) {
+                CoreRegistry(listOf(rejectedSingBox, xray)).resolve(node(type))
+            }
         }
+        val noSingBox = CoreRegistry(listOf(xray))
+        assertThrows(CoreSelectionFailure::class.java) { noSingBox.resolve(node(NodeType.TROJAN)) }
+        assertSame(xray, noSingBox.resolve(node(NodeType.VLESS)))
     }
 
     @Test fun missingOrIncompatibleBackendNeverFallsBack() {
-        val singBox = Backend(ProxyCore.SING_BOX, setOf(NodeType.VLESS))
-        val xray = Backend(ProxyCore.XRAY, setOf(NodeType.VLESS)) { false }
-        val node = Node("id", "node", NodeType.VLESS, "example.com", 443, "")
-        for (backends in listOf(listOf(singBox), listOf(singBox, xray))) {
+        val node = node(NodeType.VLESS)
+        val singBoxRejects = Backend(ProxyCore.SING_BOX, setOf(NodeType.VLESS)) { false }
+        val xrayRejects = Backend(ProxyCore.XRAY, setOf(NodeType.VLESS)) { false }
+        for (backends in listOf(
+            listOf(singBoxRejects),
+            listOf(singBoxRejects, xrayRejects),
+            listOf(xrayRejects)
+        )) {
             assertThrows(CoreSelectionFailure::class.java) { CoreRegistry(backends).resolve(node) }
         }
     }

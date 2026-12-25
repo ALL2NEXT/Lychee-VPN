@@ -8,7 +8,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
-import io.github.all2next.vpn.shared.model.proxyCore
+import io.github.all2next.vpn.shared.model.coreCandidates
 import io.github.all2next.vpn.shared.model.ProxyCore
 import io.github.all2next.vpn.shared.model.VpnInboundMode
 import io.github.all2next.vpn.core.engine.VpnRuntimeSettings
@@ -124,17 +124,25 @@ internal class CoreRegistry(backends: List<CoreBackend>) {
         ?: error("${id.displayName} 内核尚未安装")
 
     fun resolve(node: Node): CoreBackend {
-        val id = node.type.proxyCore
-        return entries[id]?.takeIf { it.supports(node) }
-            ?: throw CoreSelectionFailure(rejection(id, node))
+        node.type.coreCandidates.forEach { id ->
+            entries[id]?.takeIf { it.supports(node) }?.let { return it }
+        }
+        throw CoreSelectionFailure(rejection(node))
     }
 
-    private fun rejection(core: ProxyCore, node: Node): String {
+    /** 已安装且支持该节点的首选内核；均不支持时返回首选候选，仅用于界面展示。 */
+    fun preferredCore(node: Node): ProxyCore =
+        node.type.coreCandidates.firstOrNull { entries[it]?.supports(node) == true }
+            ?: node.type.coreCandidates.first()
+
+    private fun rejection(node: Node): String {
         val prefix = node.diagnosticId() + " " + node.type.protocol
-        if (core !in entries) return "$prefix $core CORE_UNAVAILABLE"
-        val reason = runCatching { CoreCompatibility.evaluate(node.spec, core).reason() }
-            .getOrElse { core.displayName + " " + core.version + " INVALID_PARAMETER(nodeSpec)" }
-        return "$prefix $reason，请检查节点参数"
+        val reasons = node.type.coreCandidates.joinToString("; ") { core ->
+            if (core !in entries) "$core CORE_UNAVAILABLE"
+            else runCatching { CoreCompatibility.evaluate(node.spec, core).reason() }
+                .getOrElse { core.displayName + " " + core.version + " INVALID_PARAMETER(nodeSpec)" }
+        }
+        return "$prefix $reasons，请检查节点参数"
     }
 
     suspend fun prepare(context: Context, request: CoreRequest): PreparedCore {

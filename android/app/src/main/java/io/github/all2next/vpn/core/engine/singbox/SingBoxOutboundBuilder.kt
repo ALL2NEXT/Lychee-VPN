@@ -267,6 +267,10 @@ internal class SingBoxOutboundBuilder {
         }
         s.ca?.let { addProperty("certificate", it) }
         if (s.publicKeyPins.isNotEmpty()) add("certificate_public_key_sha256", array(s.publicKeyPins))
+        s.certificatePin?.let { pin ->
+            val hashes = requireNotNull(certificatePinHashes(pin)) { "INVALID_PARAMETER: certificatePin" }
+            add("certificate_sha256", array(hashes.map { java.util.Base64.getEncoder().encodeToString(it) }))
+        }
         s.minVersion?.let { addProperty("min_version", it) }
         s.maxVersion?.let { addProperty("max_version", it) }
         s.reality?.let {
@@ -287,7 +291,7 @@ internal class SingBoxOutboundBuilder {
     }
 
     private fun transport(t: TransportOptions): JsonObject? {
-        val network = if (t.network == Network.TCP && t.header == "http") Network.HTTP else t.network
+        val network = t.network
         if (network == Network.TCP) return null
         return JsonObject().apply {
             addProperty("type", network.name.lowercase())
@@ -315,8 +319,10 @@ internal class SingBoxOutboundBuilder {
                 Network.QUIC -> Unit
                 else -> error("UNSUPPORTED_TRANSPORT")
             }
-            t.idle?.let { addProperty("idle_timeout", it.config()) }
-            t.ping?.let { addProperty("ping_timeout", it.config()) }
+            if (network == Network.GRPC || network == Network.HTTP) {
+                t.idle?.let { addProperty("idle_timeout", it.config()) }
+                t.ping?.let { addProperty("ping_timeout", it.config()) }
+            }
         }
     }
 }
