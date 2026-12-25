@@ -40,7 +40,7 @@ internal class NodeLocationSettings(
                     NodeLocationResolver.classify(
                         nodes,
                         resolve = resolve,
-                        lookup = { XrayGeoIpDatabase.lookup(geo, it) },
+                        lookup = { GeoIpDatabase.lookup(geo, it) },
                         write = repository::updateLocations
                     )
                 }

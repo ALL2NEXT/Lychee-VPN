@@ -1,14 +1,10 @@
 package io.github.all2next.vpn.core.engine
 
-import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
-
 import android.app.Application
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import io.github.all2next.vpn.core.engine.singbox.SingBoxConfigGenerator
-import io.github.all2next.vpn.core.engine.xray.XrayVpnConfig
 import io.github.all2next.vpn.shared.model.IpFamilyRoutingSettings
-import io.github.all2next.vpn.shared.model.ProxyCore
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.SmartRoutingRuleAction
 import io.github.all2next.vpn.shared.model.SmartRoutingRuleType
@@ -19,7 +15,6 @@ import io.github.all2next.vpn.core.engine.VpnRuntimeSettings
 import io.github.all2next.vpn.modules.subscription.SubscriptionParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,9 +44,9 @@ class CoreTunConfigTest {
 
     @Test
     fun singBoxUsesNativeSingTunAndExistingRouting() {
-        val runtime = settings.copy(vpnInboundSettings = VpnInboundSettings(singBox = VpnInboundMode.SING_TUN))
+        val runtime = settings.copy(vpnInboundSettings = VpnInboundSettings(VpnInboundMode.SING_TUN))
         val request = CoreRequest(primary, 20800, runtime)
-        val tunnel = requireNotNull(request.coreTun(ProxyCore.SING_BOX))
+        val tunnel = requireNotNull(request.coreTun())
         val config = SingBoxConfigGenerator().generateConfig(
             node = primary,
             proxyMode = runtime.proxyMode,
@@ -76,43 +71,6 @@ class CoreTunConfigTest {
         val dnsRules = json.getAsJsonObject("dns").getAsJsonArray("rules").map { it.asJsonObject }
         assertTrue(dnsRules.any { CORE_TUN_INBOUND_TAG in it.values("inbound") })
         export("sing-tun", config)
-    }
-
-    @Test
-    fun xrayTunUsesDnsAndSeparateSocksInbound() {
-        val runtime = settings.copy(vpnInboundSettings = VpnInboundSettings(xray = VpnInboundMode.XRAY_TUN))
-        val request = CoreRequest(
-            node = primary,
-            endpoint = LocalSocksEndpoint.unauthenticated(20800),
-            settings = runtime,
-        )
-        assertNull(request.coreTun(ProxyCore.SING_BOX))
-        val config = XrayVpnConfig.generate(request)
-        val json = JsonParser.parseString(config).asJsonObject
-        val tun = json.getAsJsonArray("inbounds").map { it.asJsonObject }
-            .single { it.get("protocol").asString == "tun" }
-        assertFalse(tun.has("port"))
-        assertEquals(requireNotNull(request.coreTun(ProxyCore.XRAY)).mtu, tun.getAsJsonObject("settings").get("mtu").asInt)
-        assertTrue("fakedns" in tun.getAsJsonObject("sniffing").values("destOverride"))
-        assertTrue(json.getAsJsonObject("policy").getAsJsonObject("system").get("statsInboundUplink").asBoolean)
-        val rules = json.getAsJsonObject("routing").getAsJsonArray("rules").map { it.asJsonObject }
-        val dns = rules.single { it.get("outboundTag")?.asString == "dns-out" }
-        assertEquals(listOf("internal-socks-in", CORE_TUN_INBOUND_TAG), dns.values("inboundTag"))
-        assertEquals(2, json.getAsJsonArray("inbounds").size())
-        export("xray", config)
-    }
-
-    @Test
-    fun xrayKeepsSocksInboundWhenOnlySingBoxUsesTun() {
-        val singBoxOnly = settings.copy(
-            vpnInboundSettings = VpnInboundSettings(singBox = VpnInboundMode.SING_TUN)
-        )
-        val requests = listOf(CoreRequest(primary, 20800), CoreRequest(primary, 20800, singBoxOnly))
-        requests.forEach { request ->
-            assertNull(request.coreTun(ProxyCore.XRAY))
-            val json = JsonParser.parseString(XrayVpnConfig.generate(request)).asJsonObject
-            assertEquals("socks", json.getAsJsonArray("inbounds").single().asJsonObject.get("protocol").asString)
-        }
     }
 
     private fun JsonObject.values(name: String) = getAsJsonArray(name)?.map { it.asString }.orEmpty()

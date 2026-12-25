@@ -11,7 +11,7 @@ enum class SmartRoutingRuleType {
     CUSTOM_RULE
 }
 
-enum class SmartRoutingDomainStrategy(val xrayValue: String, val title: String) {
+enum class SmartRoutingDomainStrategy(val configValue: String, val title: String) {
     AS_IS("AsIs", "AsIs"),
     IP_IF_NON_MATCH("IPIfNonMatch", "IPIfNonMatch"),
     IP_ON_DEMAND("IPOnDemand", "IPOnDemand")

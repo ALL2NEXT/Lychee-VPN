@@ -58,16 +58,6 @@ data class IpFamilyRoutingSettings(
         }
     }
 
-    fun xrayTargetStrategy(): String {
-        val settings = normalized()
-        if (!settings.ipv4Enabled) return "UseIPv6"
-        if (!settings.ipv6Enabled) return "UseIPv4"
-        return when (settings.preferredFamily) {
-            IpAddressFamily.IPV4 -> "UseIPv4v6"
-            IpAddressFamily.IPV6 -> "UseIPv6v4"
-        }
-    }
-
     companion object {
         val DEFAULT = IpFamilyRoutingSettings()
     }

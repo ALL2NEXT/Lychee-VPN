@@ -49,7 +49,7 @@ internal class SingBoxBackend : CoreBackend {
                     hysteriaDownMbps = request.hysteriaDownMbps,
                     ruleSetDirectory = RuleManager.ruleSetDirectory(context),
                     ruleSetUrls = RuleManager.ruleSetUrls(),
-                    coreTun = request.coreTun(id)
+                    coreTun = request.coreTun()
                 )
             } else {
                 generator.generateTestConfig(

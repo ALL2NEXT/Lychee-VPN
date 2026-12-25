@@ -3,7 +3,6 @@ package io.github.all2next.vpn.modules.connection.api
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeGroupKey
-import io.github.all2next.vpn.shared.model.ProxyCore
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.VpnInboundMode
 import io.github.all2next.vpn.shared.model.VpnInboundSettings
@@ -38,7 +37,7 @@ internal interface ConnectionActions {
     fun selectAndConnectNode(node: Node, group: NodeGroupKey)
     fun connectTestWinner(node: Node, expectedRevision: Long)
     fun setProxyMode(mode: ProxyMode)
-    fun setVpnInboundMode(core: ProxyCore, mode: VpnInboundMode)
+    fun setVpnInboundMode(mode: VpnInboundMode)
     fun setLanInboundEnabled(enabled: Boolean)
     fun setLanInboundDetails(port: Int, username: String, password: String)
     fun setLanInboundProxyMode(mode: ProxyMode)

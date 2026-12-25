@@ -6,6 +6,5 @@ data class NodeDisplaySettings(
     val showPort: Boolean = false,
     val showProtocol: Boolean = false,
     val showSecurity: Boolean = false,
-    val showTransport: Boolean = false,
-    val showCore: Boolean = false
+    val showTransport: Boolean = false
 )

@@ -40,7 +40,7 @@ internal class SingBoxOutboundBuilder {
         hysteriaDownMbps: Int = AppConfig.HYSTERIA_DOWN_MBPS
     ): JsonObject {
         val spec = node.spec
-        CoreCompatibility.requireSupported(spec, ProxyCore.SING_BOX)
+        CoreCompatibility.requireSupported(spec)
         return outbound(spec, hysteriaUpMbps, hysteriaDownMbps).apply { addProperty("tag", tag) }
     }
 

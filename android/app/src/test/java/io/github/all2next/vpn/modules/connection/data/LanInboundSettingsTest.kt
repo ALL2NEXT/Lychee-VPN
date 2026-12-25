@@ -10,7 +10,6 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import kotlinx.coroutines.flow.flow
 import io.github.all2next.vpn.shared.model.ProxyMode
-import io.github.all2next.vpn.shared.model.ProxyCore
 import io.github.all2next.vpn.shared.model.VpnInboundMode
 import io.github.all2next.vpn.shared.model.VpnInboundSettings
 import kotlinx.coroutines.flow.first
@@ -26,46 +25,41 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28], manifest = Config.NONE, application = Application::class)
 class LanInboundSettingsTest {
     @Test
-    fun vpnInboundDefaultsToHevAndPersistsEachCoreIndependently() = runBlocking {
+    fun vpnInboundDefaultsToHevAndPersistsMode() = runBlocking {
         val store = MemoryPreferences()
         val repository = ConnectionPreferences(RuntimeEnvironment.getApplication(), store)
         val engine = EnginePreferences(RuntimeEnvironment.getApplication(), store)
         assertEquals(VpnInboundSettings(), repository.getVpnRuntimeSettings().vpnInboundSettings)
-        engine.setVpnInboundMode(ProxyCore.SING_BOX, VpnInboundMode.SING_TUN)
-        assertEquals(
-            VpnInboundMode.HEV,
-            repository.getVpnRuntimeSettings().vpnInboundSettings.modeFor(ProxyCore.XRAY)
-        )
-        engine.setVpnInboundMode(ProxyCore.XRAY, VpnInboundMode.XRAY_TUN)
+        engine.setVpnInboundMode(VpnInboundMode.SING_TUN)
         val reloaded = ConnectionPreferences(RuntimeEnvironment.getApplication(), store)
-        val expected = VpnInboundSettings(VpnInboundMode.SING_TUN, VpnInboundMode.XRAY_TUN)
+        val expected = VpnInboundSettings(VpnInboundMode.SING_TUN)
         assertEquals(expected, EnginePreferences(RuntimeEnvironment.getApplication(), store).vpnInboundSettings.first())
         assertEquals(expected, reloaded.getVpnRuntimeSettings().vpnInboundSettings)
     }
 
     @Test
-    fun retiredSingBoxStacksKeepNativeTunWithoutChangingXray() {
+    fun retiredSingBoxStacksKeepNativeTun() {
         val engine = EnginePreferences(RuntimeEnvironment.getApplication(), MemoryPreferences())
         listOf("SING_BOX_SYSTEM", "SING_BOX_MIXED", "SING_BOX_GVISOR").forEach { oldMode ->
             val snapshot = preferencesOf(stringPreferencesKey("sing_box_vpn_inbound_mode") to oldMode)
-            assertEquals(VpnInboundSettings(singBox = VpnInboundMode.SING_TUN), engine.decodeVpnInboundSettings(snapshot))
+            assertEquals(VpnInboundSettings(VpnInboundMode.SING_TUN), engine.decodeVpnInboundSettings(snapshot))
         }
     }
 
     @Test
-    fun legacyCoreTunMapsToNativeModesForBothCores() = runBlocking {
+    fun legacyCoreTunMapsToSingTun() = runBlocking {
         val store = MemoryPreferences()
         store.updateData { it.toMutablePreferences().apply {
             this[stringPreferencesKey("vpn_inbound_mode")] = "CORE_TUN"
         } }
         val repository = ConnectionPreferences(RuntimeEnvironment.getApplication(), store)
         val engine = EnginePreferences(RuntimeEnvironment.getApplication(), store)
-        val migrated = VpnInboundSettings(VpnInboundMode.SING_TUN, VpnInboundMode.XRAY_TUN)
+        val migrated = VpnInboundSettings(VpnInboundMode.SING_TUN)
         assertEquals(migrated, repository.getVpnRuntimeSettings().vpnInboundSettings)
 
-        engine.setVpnInboundMode(ProxyCore.XRAY, VpnInboundMode.HEV)
+        engine.setVpnInboundMode(VpnInboundMode.HEV)
         val reloaded = ConnectionPreferences(RuntimeEnvironment.getApplication(), store)
-        assertEquals(migrated.copy(xray = VpnInboundMode.HEV), EnginePreferences(RuntimeEnvironment.getApplication(), store).vpnInboundSettings.first())
+        assertEquals(VpnInboundSettings(VpnInboundMode.HEV), reloaded.getVpnRuntimeSettings().vpnInboundSettings)
     }
 
     @Test
@@ -120,7 +114,7 @@ class LanInboundSettingsTest {
             stringPreferencesKey("proxy_mode") to "GLOBAL",
             stringPreferencesKey("dns_remote") to "1.1.1.1",
             stringSetPreferencesKey("global_per_app_proxy_packages") to setOf("example.app"),
-            stringPreferencesKey("xray_vpn_inbound_mode") to "XRAY_TUN"
+            stringPreferencesKey("sing_box_vpn_inbound_mode") to "SING_TUN"
         )
         var reads = 0
         val store = object : DataStore<Preferences> {
@@ -139,6 +133,6 @@ class LanInboundSettingsTest {
         assertEquals(ProxyMode.GLOBAL, runtime.proxyMode)
         assertEquals("1.1.1.1", runtime.dnsSettings.remoteDns)
         assertEquals(setOf("example.app"), runtime.perAppInboundSettings.selectedPackages)
-        assertEquals(VpnInboundMode.XRAY_TUN, runtime.vpnInboundSettings.modeFor(ProxyCore.XRAY))
+        assertEquals(VpnInboundMode.SING_TUN, runtime.vpnInboundSettings.mode)
     }
 }

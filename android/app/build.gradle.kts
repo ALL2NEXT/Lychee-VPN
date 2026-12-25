@@ -121,10 +121,6 @@ val singBoxBuildTags = listOf(
     "ts_omit_aws", "ts_omit_synology", "ts_omit_bird"
 ).joinToString(",")
 val singBoxCoreVersion = "1.15.0-beta.3"
-val xraySourceDir = rootProject.file("../third_party/xray-core")
-val xrayRunnerDir = rootProject.file("native/xray-runner")
-val generatedXrayJniDir = layout.buildDirectory.dir("generated/xray/jniLibs")
-val xrayCoreVersion = "26.11.9"
 val hevSourceDir = rootProject.file("../third_party/hev-socks5-tunnel")
 val hevRunnerDir = rootProject.file("native/hev-runner")
 val generatedHevJniDir = layout.buildDirectory.dir("generated/hev/jniLibs")
@@ -262,86 +258,6 @@ val buildSingBoxCore = tasks.register<NativeBinaryBuildTask>("buildSingBoxCore")
     }
 }
 
-// Xray is compiled as a standalone PIE process and packaged into nativeLibraryDir.
-// HEV owns the Android TUN; this runner only handles core lifecycle control.
-val buildXrayCore = tasks.register<NativeBinaryBuildTask>("buildXrayCore") {
-    group = "xray"
-    description = "Build the pinned Xray-core source for the Android ABIs"
-    outputDirectory.set(generatedXrayJniDir)
-
-    inputs.files(fileTree(xraySourceDir) {
-        exclude(".git/**")
-        exclude("build/**")
-        exclude("release/**")
-    })
-    inputs.property("xrayCoreVersion", xrayCoreVersion)
-    inputs.files(fileTree(xrayRunnerDir) { exclude("*.exe") })
-    inputs.files(fileTree(coreTunFdDir))
-    inputs.property("ndkVersion", singBoxNdkVersion)
-    inputs.property("androidApi", 24)
-    val processRunner = project.objects.newInstance<InjectedExecOperations>().execOperations
-
-    doLast {
-        val goExecutable = if (System.getProperty("os.name").startsWith("Windows")) "go.exe" else "go"
-        check(xraySourceDir.resolve("go.mod").isFile) {
-            "Xray-core source is missing at ${xraySourceDir.absolutePath}. " +
-                "Run `git submodule update --init --recursive`."
-        }
-
-        val localProperties = Properties()
-        rootProject.file("local.properties").takeIf { it.isFile }?.inputStream()?.use {
-            localProperties.load(it)
-        }
-        val sdkPath = localProperties.getProperty("sdk.dir")
-            ?: System.getenv("ANDROID_HOME")
-            ?: error("Android SDK not found. Set sdk.dir in android/local.properties or ANDROID_HOME.")
-        val hostTag = when {
-            System.getProperty("os.name").startsWith("Windows") -> "windows-x86_64"
-            System.getProperty("os.name").startsWith("Mac") -> "darwin-x86_64"
-            else -> "linux-x86_64"
-        }
-        val clangSuffix = if (hostTag.startsWith("windows")) ".cmd" else ""
-        val clangBin = File(sdkPath).resolve("ndk/$singBoxNdkVersion/toolchains/llvm/prebuilt/$hostTag/bin")
-        check(clangBin.isDirectory) { "Android NDK toolchain not found at ${clangBin.absolutePath}" }
-
-        data class XrayAbi(
-            val androidAbi: String,
-            val goArch: String,
-            val clangTarget: String,
-            val goArm: String? = null
-        )
-        val abis = listOf(
-            XrayAbi("armeabi-v7a", "arm", "armv7a-linux-androideabi", "7"),
-            XrayAbi("arm64-v8a", "arm64", "aarch64-linux-android")
-        ).filter { it.androidAbi in targetAbis }
-        abis.forEach { abi ->
-            val output = generatedXrayJniDir.get().file("${abi.androidAbi}/libxray.so").asFile
-            output.parentFile.mkdirs()
-            val clang = clangBin.resolve("${abi.clangTarget}24-clang$clangSuffix")
-            check(clang.isFile) { "Android clang not found at ${clang.absolutePath}" }
-            processRunner.exec {
-                workingDir(xrayRunnerDir)
-                environment("GOOS", "android")
-                environment("GOARCH", abi.goArch)
-                environment("CGO_ENABLED", "1")
-                environment("CC", clang.absolutePath)
-                if (abi.goArm != null) environment("GOARM", abi.goArm)
-                commandLine(
-                    goExecutable,
-                    "build",
-                    "-trimpath",
-                    "-buildvcs=false",
-                    "-buildmode=pie",
-                    "-ldflags=-s -w -buildid= -checklinkname=0 -extldflags=-Wl,--pack-dyn-relocs=android",
-                    "-o",
-                    output.absolutePath,
-                    "."
-                )
-            }.assertNormalExitValue()
-        }
-    }
-}
-
 // HEV is the TUN-to-SOCKS data plane. It is compiled as
 // an Android PIE executable instead of loaded into the app process, so a
 // native teardown failure cannot take down the UI or VPN controller process.
@@ -456,7 +372,6 @@ extensions.configure<ApplicationExtension> {
         buildConfigField("String", "BRAND_NAME", quotedBrandingValue(brandName))
         buildConfigField("String", "SING_BOX_BUILD_TAGS", "\"$singBoxBuildTags\"")
         buildConfigField("String", "SING_BOX_CORE_VERSION", "\"$singBoxCoreVersion\"")
-        buildConfigField("String", "XRAY_CORE_VERSION", "\"$xrayCoreVersion\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
@@ -565,10 +480,6 @@ extensions.configure<ApplicationExtension> {
 androidComponents.onVariants { variant ->
     variant.sources.jniLibs?.addGeneratedSourceDirectory(
         buildSingBoxCore,
-        NativeBinaryBuildTask::outputDirectory
-    )
-    variant.sources.jniLibs?.addGeneratedSourceDirectory(
-        buildXrayCore,
         NativeBinaryBuildTask::outputDirectory
     )
     variant.sources.jniLibs?.addGeneratedSourceDirectory(

@@ -30,7 +30,7 @@ class VpnApplication : Application(), VpnNotificationDestination {
         // 仅注册系统代理变化监听；完整环境检测在官方源请求前执行。
         NativeSecurityDetector.start(this)
 
-        // 首次启动从 APK assets 初始化 Xray Geo 数据库，已存在的文件保留原样。
+        // 首次启动从 APK assets 初始化 GeoIP 数据文件，已存在的文件保留原样。
         applicationScope.launch(Dispatchers.IO) {
             val result = RoutingAssetsRepository(this@VpnApplication).initializeBundledAssets()
             if (result.copied.isNotEmpty()) {

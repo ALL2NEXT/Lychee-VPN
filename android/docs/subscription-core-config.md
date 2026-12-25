@@ -1,5 +1,7 @@
 # Android 4.14.0 协议与核心适配
 
+> 历史记录：4.14.0 曾同时接入 sing-box 与 Xray。当前版本已移除 Xray，仅保留 sing-box；单内核架构见 [native-core-design.md](native-core-design.md)。
+
 ## 数据流与依赖
 
 旧流程把 YAML、原生 JSON 编成 URI，随后订阅解析器、核心选择器、显示层和两个生成器各自读取 URI。现在每种输入只在导入边界解码。业务层仍传递 Node，配置生成以其中的 NodeSpec 为准。

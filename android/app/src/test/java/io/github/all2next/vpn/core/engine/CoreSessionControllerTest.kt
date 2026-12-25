@@ -82,7 +82,7 @@ class CoreSessionControllerTest {
     @Test fun failedStopPreventsStartingAnotherReader() = runBlocking {
         val controller = CoreSessionController()
         val broken = object : CoreSession {
-            override val core = ProxyCore.XRAY
+            override val core = ProxyCore.SING_BOX
             override val endpoint = LocalSocksEndpoint.unauthenticated(1)
             override fun traffic(): CoreTraffic? = null
             override fun close(): Unit = error("native reader still alive")

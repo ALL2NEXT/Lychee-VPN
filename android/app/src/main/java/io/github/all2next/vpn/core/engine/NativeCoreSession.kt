@@ -19,7 +19,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import io.github.all2next.vpn.shared.model.ProxyCore
-import io.github.all2next.vpn.core.engine.assets.RoutingAssetsRepository
 import io.github.all2next.vpn.core.platform.vpn.TunProvider
 import io.github.all2next.vpn.core.platform.vpn.TunnelSpec
 import io.github.all2next.vpn.core.platform.process.NativeRunnerControl
@@ -41,8 +40,7 @@ internal class NativeCoreSession(
     private val executableName: String,
     private val processLabel: String,
     private val onFailure: (String) -> Unit,
-    private val extraArguments: List<String> = emptyList(),
-    private val onEvent: (com.google.gson.JsonObject) -> Unit = {}
+    private val extraArguments: List<String> = emptyList()
 ) : CoreSession {
     private val token = UUID.randomUUID().toString()
     private val socketName = "vpn-$processLabel-$token"
@@ -99,11 +97,6 @@ internal class NativeCoreSession(
             val processBuilder = ProcessBuilder(arguments)
                 .directory(context.filesDir)
                 .redirectErrorStream(true)
-            if (core == ProxyCore.XRAY) {
-                // Xray 与 v2rayNG 一样从应用 files/assets 目录读取 Geo 数据库。
-                processBuilder.environment()["XRAY_LOCATION_ASSET"] =
-                    RoutingAssetsRepository.assetDirectory(context).absolutePath
-            }
             ensureActive()
             val started = processBuilder.start()
             process = started
@@ -121,7 +114,6 @@ internal class NativeCoreSession(
                             )
                         }
                     }
-                    if (event != null) runCatching { onEvent(event) }
                 }
                 val exitCode = runCatching { started.exitValue() }.getOrDefault(-1)
                 ready.completeExceptionally(

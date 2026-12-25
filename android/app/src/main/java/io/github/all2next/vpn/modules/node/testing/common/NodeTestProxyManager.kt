@@ -33,7 +33,7 @@ object NodeTestProxyManager {
             return try {
                 val request = CoreRequest(node, endpoint, hysteriaUpMbps = hysteriaUpMbps, hysteriaDownMbps = hysteriaDownMbps)
                 val prepared = CoreBackends.registry.prepare(context, request)
-                val backend = CoreBackends.registry.backend(prepared.core)
+                val backend = CoreBackends.registry.backend()
                 currentCoroutineContext().ensureActive()
                 if (stopped.get()) return false
                 reservation.close()
@@ -50,9 +50,7 @@ object NodeTestProxyManager {
                 stop()
                 throw cancelled
             } catch (error: Exception) {
-                val coreName = runCatching { CoreBackends.registry.preferredCore(node).displayName }
-                    .getOrElse { "unknown" }
-                Log.w("NodeTestProxyManager", "Probe startup failed: $coreName/${error.javaClass.simpleName}")
+                Log.w("NodeTestProxyManager", "Probe startup failed: sing-box/${error.javaClass.simpleName}")
                 stop()
                 false
             }

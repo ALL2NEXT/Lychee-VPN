@@ -172,7 +172,7 @@ internal fun RoutingAssetsScreen(
                 },
                 enabled = !state.loading
             ) {
-                Icon(Icons.Filled.CloudDownload, contentDescription = "更新 Xray 和 sing-box 资源文件")
+                Icon(Icons.Filled.CloudDownload, contentDescription = "更新 GeoIP 和 sing-box 资源文件")
             }
         }
     ) {
@@ -181,7 +181,7 @@ internal fun RoutingAssetsScreen(
                 Tab(
                     selected = pagerState.currentPage == 0,
                     onClick = { coroutineScope.launch { pagerState.animateScrollToPage(0) } },
-                    text = { Text("Xray 资源文件") }
+                    text = { Text("GeoIP 数据") }
                 )
                 Tab(
                     selected = pagerState.currentPage == 1,
@@ -207,7 +207,7 @@ internal fun RoutingAssetsScreen(
                             .padding(16.dp)
                     ) {
                         Text(
-                            "Xray Geo 文件来源（可选）",
+                            "GeoIP 数据来源（可选）",
                             style = MaterialTheme.typography.bodyLarge
                         )
                         Spacer(modifier = Modifier.height(4.dp))
@@ -237,7 +237,7 @@ internal fun RoutingAssetsScreen(
             }
             item(key = "asset_heading") {
                 Text(
-                    "Xray GeoIP/GeoSite 数据随安装包提供，并在首次启动时初始化到本地。",
+                    "GeoIP 数据随安装包提供，并在首次启动时初始化到本地。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
@@ -245,7 +245,7 @@ internal fun RoutingAssetsScreen(
                         .padding(horizontal = 16.dp, vertical = 4.dp)
                 )
                 Text(
-                    "Xray Geo 数据库",
+                    "GeoIP 数据文件",
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -640,7 +640,7 @@ private fun RoutingAssetEditorDialog(
                     value = url,
                     onValueChange = { url = it },
                     label = { Text("资源 URL") },
-                    placeholder = { Text("https://example.com/geosite.dat") },
+                    placeholder = { Text("https://example.com/geoip.dat") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

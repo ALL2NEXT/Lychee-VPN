@@ -8,7 +8,6 @@ import io.github.all2next.vpn.BuildConfig
 import com.google.gson.JsonParser
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 import io.github.all2next.vpn.core.engine.singbox.SingBoxConfigGenerator
-import io.github.all2next.vpn.core.engine.xray.XrayConfigGenerator
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
 import io.github.all2next.vpn.shared.model.ProxyMode
@@ -62,13 +61,6 @@ class SingBoxGeneratedConfigTest {
             internalSocksEndpoint = LocalSocksEndpoint.unauthenticated(20800)
         ))
         File(directory, "$name-smart-vpn.json").writeText(smartConfig(node))
-        if (node.type in setOf(NodeType.VLESS, NodeType.VMESS, NodeType.TROJAN,
-                NodeType.SHADOWSOCKS, NodeType.SOCKS, NodeType.HTTP, NodeType.WIREGUARD, NodeType.HYSTERIA2)) {
-            val xrayDirectory = File("build/native-config-fixtures").apply { mkdirs() }
-            File(xrayDirectory, "subscription-$name.json").writeText(
-                XrayConfigGenerator().generateTestConfig(node, 20800)
-            )
-        }
     }
 
     @Test
@@ -139,7 +131,7 @@ class SingBoxGeneratedConfigTest {
     }
 
     @Test
-    fun echSurvivesYamlUriAndBothCoreConversions() {
+    fun echSurvivesYamlAndUriConversion() {
         val sample = SubscriptionParser().parseSubscription("""
             proxies:
               - name: ECH
@@ -157,9 +149,6 @@ class SingBoxGeneratedConfigTest {
         val tls = outbound(sample).getAsJsonObject("tls")
         val config = tls.getAsJsonObject("ech").getAsJsonArray("config").joinToString("\n") { it.asString }
         assertEquals(echConfig, normalizeEchConfig(config))
-        val xray = JsonParser.parseString(XrayConfigGenerator().generateTestConfig(sample, 20800)).asJsonObject
-        assertEquals(echConfig, xray.getAsJsonArray("outbounds")[0].asJsonObject
-            .getAsJsonObject("streamSettings").getAsJsonObject("tlsSettings").get("echConfigList").asString)
         export("ech-inline", sample)
     }
 
@@ -230,7 +219,7 @@ class SingBoxGeneratedConfigTest {
     }
 
     @Test
-    fun echCustomDnsIsPreservedInSingBoxAndXray() {
+    fun echCustomDnsIsPreserved() {
         val sample = node("trojan://secret@edge.example.com:443?sni=inner.example.com&ech=" +
             Uri.encode("public.example.com+https://1.1.1.1/dns-query"))
         val config = JsonParser.parseString(generator.generateTestConfig(sample, 20800)).asJsonObject

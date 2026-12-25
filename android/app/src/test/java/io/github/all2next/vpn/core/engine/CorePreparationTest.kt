@@ -19,7 +19,8 @@ class CorePreparationTest {
     private val context: Context get() = RuntimeEnvironment.getApplication()
     private val primary = Node("main", "main", NodeType.SOCKS, "edge.example", 1080, "socks://edge.example:1080")
     private val request = CoreRequest(primary, 20800)
-    private class RecordingBackend(override val id: ProxyCore) : CoreBackend {
+    private class RecordingBackend : CoreBackend {
+        override val id = ProxyCore.SING_BOX
         override fun validate(context: Context, config: String) = error("No native runner in registry tests")
         override val capabilities = CoreCapabilities(setOf(NodeType.SOCKS, NodeType.VLESS))
         var failure: Throwable? = null
@@ -35,16 +36,17 @@ class CorePreparationTest {
             tunProvider: TunProvider?, onFailure: (String) -> Unit): CoreSession = error("prepare started a session")
     }
 
-    @Test fun neverRetriesOnAnotherCore() = runBlocking {
-        val a = RecordingBackend(ProxyCore.SING_BOX)
-        val b = RecordingBackend(ProxyCore.XRAY)
-        val registry = CoreRegistry(listOf(a, b))
-        a.failure = ConfigFailure(a.id, "CONFIG_VALIDATION_FAILED", "invalid password: test-secret")
+    @Test fun configFailureIsWrappedWithoutRetry() = runBlocking {
+        val backend = RecordingBackend()
+        val registry = CoreRegistry(listOf(backend))
+        backend.failure = ConfigFailure(backend.id, "CONFIG_VALIDATION_FAILED", "invalid password: [REDACTED]")
         val failure = runCatching { registry.prepare(context, request) }.exceptionOrNull()
+        assertTrue(failure is CoreSelectionFailure)
         assertTrue(failure!!.message!!.contains("CONFIG_VALIDATION_FAILED"))
         assertFalse(failure.message!!.contains("test-secret"))
-        a.failure = java.net.SocketTimeoutException()
+        assertEquals(1, backend.calls)
+        backend.failure = java.net.SocketTimeoutException()
         assertTrue(runCatching { registry.prepare(context, request) }.exceptionOrNull() is java.net.SocketTimeoutException)
-        assertEquals(0, b.calls)
+        assertEquals(2, backend.calls)
     }
 }

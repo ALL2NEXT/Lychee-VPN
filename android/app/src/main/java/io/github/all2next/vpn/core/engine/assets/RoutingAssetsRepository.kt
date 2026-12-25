@@ -37,7 +37,7 @@ internal data class RoutingAssetInitializationResult(
     val failed: List<String>
 )
 
-/** 管理 Xray 使用的 geo 数据库，与 v2rayNG 的 assets 目录及配置格式保持一致。 */
+/** 管理节点归属查询使用的 GeoIP 数据库文件。 */
 internal class RoutingAssetsRepository(context: Context) {
     private val downloadClient by lazy {
         NetworkClient.withUserAgent(OkHttpClient.Builder())
@@ -101,10 +101,7 @@ internal class RoutingAssetsRepository(context: Context) {
                     locked = true
                 )
             }
-        // 该专用数据库不随镜像仓库切换，URL 与 v2rayNG 保持一致。
-        val assets = (defaultItems + saved).map { item ->
-            if (item.name == GEOIP_CN_PRIVATE) item.copy(url = GEOIP_CN_PRIVATE_URL) else item
-        }
+        val assets = defaultItems + saved
         val files = assets.mapNotNull { item ->
             File(directory, item.name).takeIf(File::isFile)?.let { file ->
                 item.id to RoutingAssetFileInfo(file.length(), file.lastModified())
@@ -203,15 +200,10 @@ internal class RoutingAssetsRepository(context: Context) {
         val temporary = File(directory, "$name.download")
         val urls = buildList {
             if (asset.locked) {
-                val mirror = when (name) {
-                    "geosite.dat", "geoip.dat" ->
-                        "https://cdn.jsdelivr.net/gh/${load().source}@release/$name"
-                    GEOIP_CN_PRIVATE ->
-                        "https://cdn.jsdelivr.net/gh/Loyalsoldier/geoip@release/$name"
-                    else -> null
+                if (name == "geoip.dat") {
+                    // GitHub 不可达时优先使用 jsDelivr 镜像，减少连接等待。
+                    add("https://cdn.jsdelivr.net/gh/${load().source}@release/$name")
                 }
-                // v2rayNG README 将 jsDelivr 列为 GitHub 不可达时的镜像，优先使用该镜像减少连接等待。
-                mirror?.let(::add)
             }
             add(asset.url)
         }.distinct()
@@ -276,9 +268,6 @@ internal class RoutingAssetsRepository(context: Context) {
         const val LOCAL_FILE_URL = "file"
         const val ASSET_DIRECTORY = "assets"
         const val BUNDLED_ASSET_DIRECTORY = "routing-geo"
-        const val GEOIP_CN_PRIVATE = "geoip-only-cn-private.dat"
-        const val GEOIP_CN_PRIVATE_URL =
-            "https://raw.githubusercontent.com/Loyalsoldier/geoip/release/$GEOIP_CN_PRIVATE"
         val GEO_SOURCES = listOf(
             "Loyalsoldier/v2ray-rules-dat",
             "runetfreedom/russia-v2ray-rules-dat",
@@ -290,7 +279,7 @@ internal class RoutingAssetsRepository(context: Context) {
         private const val KEY_GEO_SOURCE = "geo_source"
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val DOWNLOAD_TIMEOUT_MS = 90_000
-        private val BUILTIN_FILES = listOf("geosite.dat", "geoip.dat", GEOIP_CN_PRIVATE)
+        private val BUILTIN_FILES = listOf("geoip.dat")
         private val BUNDLED_ASSETS_LOCK = Any()
 
         fun assetDirectory(context: Context): File =

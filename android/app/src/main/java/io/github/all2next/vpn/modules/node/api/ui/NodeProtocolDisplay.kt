@@ -1,12 +1,11 @@
 package io.github.all2next.vpn.modules.node.api.ui
 
-import io.github.all2next.vpn.core.engine.CoreBackends
 import io.github.all2next.vpn.shared.model.protocol.ProtocolOptions.*
 import io.github.all2next.vpn.shared.model.NodeDisplaySettings
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
 
-/** 生成“协议+安全层+传输方式+核心”节点标签，存在的层级始终完整展示。 */
+/** 生成“协议+安全层+传输方式”节点标签，存在的层级始终完整展示。 */
 internal fun Node.protocolDisplayLabel(
     settings: NodeDisplaySettings = NodeDisplaySettings(),
 ): String {
@@ -17,12 +16,11 @@ internal fun Node.protocolDisplayLabel(
     return listOfNotNull(
         protocol.takeIf { settings.showProtocol },
         layers.security?.takeIf { settings.showSecurity },
-        layers.transport?.takeIf { settings.showTransport },
-        if (settings.showCore) selectedCoreName() else null
+        layers.transport?.takeIf { settings.showTransport }
     ).joinToString("+")
 }
 
-/** 按节点标签设置生成节点列表中的协议、安全层、传输方式和核心标签。 */
+/** 按节点标签设置生成节点列表中的协议、安全层和传输方式标签。 */
 internal fun Node.nodeListProtocolLabel(
     settings: NodeDisplaySettings = NodeDisplaySettings(),
 ): String {
@@ -36,12 +34,8 @@ internal fun Node.nodeListProtocolLabel(
         protocol.takeIf { settings.showProtocol }?.let(::add)
         layers.transport?.takeIf { settings.showTransport }?.let(::add)
         layers.security?.takeIf { settings.showSecurity }?.let(::add)
-        if (settings.showCore) add(selectedCoreName())
     }.joinToString(" / ")
 }
-
-private fun Node.selectedCoreName(): String =
-    CoreBackends.registry.preferredCore(this).displayName.lowercase()
 
 private fun Node.protocolDisplayName(type: NodeType): String = when (type) {
     NodeType.VLESS -> "vless"

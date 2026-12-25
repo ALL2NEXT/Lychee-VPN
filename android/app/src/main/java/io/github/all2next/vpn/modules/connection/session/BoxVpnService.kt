@@ -22,7 +22,6 @@ import io.github.all2next.vpn.modules.connection.api.ConnectionProblem
 import io.github.all2next.vpn.modules.connection.data.ConnectionPreferences
 import io.github.all2next.vpn.modules.node.api.persistedConnectionNodes
 import io.github.all2next.vpn.shared.model.NodeSource
-import io.github.all2next.vpn.shared.model.ProxyCore
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.VpnState
 import kotlinx.coroutines.*
@@ -37,8 +36,6 @@ class BoxVpnService : VpnService() {
         private val operations = Mutex()
         @Volatile private var owner: BoxVpnService? = null
         @Volatile var isRunning = false
-            private set
-        @Volatile var currentCore: ProxyCore? = null
             private set
         @Volatile var uploadTotal = 0L
             private set
@@ -225,7 +222,6 @@ class BoxVpnService : VpnService() {
                         persistedUpload = 0
                         persistedDownload = 0
                         lastPersistAt = 0
-                        currentCore = prepared.selectedCore
                         internalSocksEndpoint = session.endpoint
                         withContext(Dispatchers.Main) {
                             if (!controller.isCurrent(ticket) || destroyed) throw CancellationException()
@@ -262,7 +258,7 @@ class BoxVpnService : VpnService() {
                                 }
                             }
                         }
-                        Log.i(TAG, "Native VPN started: core=${prepared.selectedCore}, inbound=${prepared.core.inboundMode}")
+                        Log.i(TAG, "Native VPN started: core=sing-box, inbound=${prepared.core.inboundMode}")
                     } finally {
                         prepared.close()
                     }
@@ -352,7 +348,6 @@ class BoxVpnService : VpnService() {
             host = null
             internalSocksEndpoint = null
             isRunning = false
-            currentCore = null
             activeNode = null
             trafficOwner = null
             TrafficReporter.reportPendingAsync(applicationContext, "vpn_disconnect")

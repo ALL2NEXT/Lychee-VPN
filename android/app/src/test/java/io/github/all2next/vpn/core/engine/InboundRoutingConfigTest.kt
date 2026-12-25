@@ -14,7 +14,6 @@ import android.app.Application
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import io.github.all2next.vpn.core.engine.singbox.SingBoxConfigGenerator
-import io.github.all2next.vpn.core.engine.xray.XrayVpnConfig
 
 import io.github.all2next.vpn.core.engine.VpnRuntimeSettings
 import org.junit.Assert.*
@@ -45,7 +44,7 @@ class InboundRoutingConfigTest {
 
     private fun settings(local: ProxyMode, lan: ProxyMode, enabled: Boolean = true) =
         VpnRuntimeSettings(local, IPv6RoutingMode.DISABLED, 0, 0,
-            lanInbound = LanInboundSettings(enabled = enabled, password = "secret", proxyMode = lan),
+            lanInbound = LanInboundSettings(enabled = enabled, password = "", proxyMode = lan),
             smartRoutingSettings = routing)
 
     private fun singBox(settings: VpnRuntimeSettings): JsonObject = JsonParser.parseString(
@@ -57,9 +56,6 @@ class InboundRoutingConfigTest {
             smartRoutingSettings = settings.smartRoutingSettings
         )
     ).asJsonObject
-
-    private fun xray(settings: VpnRuntimeSettings): JsonObject =
-        JsonParser.parseString(XrayVpnConfig.generate(CoreRequest(node, 20800, settings))).asJsonObject
 
     @Test
     fun singBoxAppliesTheSelectedProfileToTheMatchingInbounds() {
@@ -84,32 +80,9 @@ class InboundRoutingConfigTest {
 
                 val dnsRules = config.getAsJsonObject("dns").getAsJsonArray("rules")
                     .map { it.asJsonObject }
-                                        .filter { it.has("rule_set") }
+                    .filter { it.has("rule_set") }
                 assertEquals(dnsRuleSets, dnsRules.flatMap { it.values("rule_set") })
                 export("singbox", local, lan, config)
-            }
-        }
-    }
-
-    @Test
-    fun xrayAppliesTheSelectedProfileToTheMatchingInbounds() {
-        ProxyMode.entries.forEach { local ->
-            ProxyMode.entries.forEach { lan ->
-                val config = xray(settings(local, lan))
-                val expected = expectedProfileInbounds(local, lan)
-                val rules = config.getAsJsonObject("routing").getAsJsonArray("rules")
-                    .map { it.asJsonObject }
-                val scopedRules = rules.filter {
-                    it.hasValue("domain", "domain:blocked.example") ||
-                        it.hasValue("domain", "domain:direct.example") ||
-                        it.hasValue("domain", "domain:proxy.example") ||
-                        it.hasValue("ip", "203.0.113.8/32")
-                }
-                assertEquals(4, scopedRules.size)
-                scopedRules.forEach { assertEquals(expected, it.values("inboundTag")) }
-                assertFalse(rules.any { it.hasValue("domain", "domain:unused.example") || it.hasValue("ip", "192.0.2.1/32") })
-                assertEquals("proxy", config.getAsJsonArray("outbounds")[0].asJsonObject.get("tag").asString)
-                export("xray", local, lan, config)
             }
         }
     }
@@ -123,19 +96,12 @@ class InboundRoutingConfigTest {
         val singRule = singBox.getAsJsonObject("route").getAsJsonArray("rules")
             .map { it.asJsonObject }.single { it.hasValue("domain_suffix", "blocked.example") }
         assertEquals(listOf("internal-socks-in"), singRule.values("inbound"))
-
-        val xray = xray(settings)
-        assertEquals(1, xray.getAsJsonArray("inbounds").size())
-        val xrayRule = xray.getAsJsonObject("routing").getAsJsonArray("rules")
-            .map { it.asJsonObject }.single { it.hasValue("domain", "domain:blocked.example") }
-        assertEquals(listOf("internal-socks-in"), xrayRule.values("inboundTag"))
     }
 
     @Test
-    fun eachCoreGeneratesSmartModeWithAnEmptyRuleProfile() {
+    fun smartModeGeneratesEmptyRuleProfile() {
         val settings = settings(ProxyMode.SMART, ProxyMode.SMART).copy(smartRoutingSettings = SmartRoutingSettings())
         assertEquals(listOf("geosite-cn"), singBox(settings).getAsJsonObject("route").ruleSetTags())
-        assertFalse(xray(settings).toString().contains("geosite:"))
     }
 
     private fun expectedProfileInbounds(local: ProxyMode, lan: ProxyMode) = buildList {

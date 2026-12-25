@@ -1,3 +1,9 @@
+## 7.0.0 - 移除 Xray，仅保留 sing-box
+
+- 移除 Xray 后端、配置生成、原生运行器、构建任务与随包子模块，应用只使用 sing-box；原先仅 Xray 支持的传输、安全或扩展参数（XHTTP、mKCP、TCP HTTP 伪装头、Reality spiderX、xrayMux 等）会在连接前被明确拒绝。
+- 移除双核注册、回退与设置：核心设置仅保留 sing-box 信息与单个 VPN 入站模式，移除节点标签“显示核心”开关，204 测速仅保留 sing-box Clash API 批次路径。
+- 资源文件页移除 Xray GeoSite 与仅国内专用数据，仅保留节点归属识别所需的 GeoIP 数据文件。
+
 ## 6.1.1 - 204 测速改用内核内置逻辑
 
 - 删除应用自行实现的 SOCKS5/HTTP 204 探测、预热建连、多次采样、重试和备用地址；204 测速改为调用内核已有的 URL 测试逻辑：sing-box 使用 Clash API 延迟测试，Xray 使用 Observatory 探测。

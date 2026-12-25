@@ -9,7 +9,6 @@ data class SkinSettings(
     val showNodeProtocol: Boolean = false,
     val showNodeSecurity: Boolean = false,
     val showNodeTransport: Boolean = false,
-    val showNodeCore: Boolean = false,
     val showNodeAddress: Boolean = false,
     val showNodePort: Boolean = false,
     /** 首页圆形测试面板展示的项目，与测速运行开关独立保存。 */
@@ -21,8 +20,7 @@ data class SkinSettings(
             showPort = showNodePort,
             showProtocol = showNodeProtocol,
             showSecurity = showNodeSecurity,
-            showTransport = showNodeTransport,
-            showCore = showNodeCore
+            showTransport = showNodeTransport
         )
 
     companion object {

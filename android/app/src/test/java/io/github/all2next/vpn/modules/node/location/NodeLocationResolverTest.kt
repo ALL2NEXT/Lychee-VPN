@@ -31,7 +31,7 @@ class NodeLocationResolverTest {
                 "example.org", "alias.test" -> arrayOf(InetAddress.getByName("192.0.2.2"), InetAddress.getByName("2001:db8::1"))
                 else -> InetAddress.getAllByName(host)
             }.toList()
-        }, XrayGeoIpDatabase.CountryCache { ip ->
+        }, GeoIpDatabase.CountryCache { ip ->
             queries.merge(ip, 1, Int::plus)
             if (ip.address.size == 16) "JP" else null
         }::get, LocationDnsCache { 0L }) { result.addAll(it) }
@@ -56,7 +56,7 @@ class NodeLocationResolverTest {
             suspend fun countries(): List<String?> {
                 val result = mutableListOf<Node>()
                 NodeLocationResolver.classify(nodes, { listOf(InetAddress.getByName(it)) },
-                    { XrayGeoIpDatabase.lookup(geo, it) }, LocationDnsCache { 0L }) { result.addAll(it) }
+                    { GeoIpDatabase.lookup(geo, it) }, LocationDnsCache { 0L }) { result.addAll(it) }
                 return result.map { it.country }
             }
             assertEquals(listOf("US", "US"), countries())

@@ -99,7 +99,7 @@ internal class RoutingPreferences(
         return SmartRoutingSettings(
             rules = rules,
             domainStrategy = SmartRoutingDomainStrategy.entries.firstOrNull {
-                it.name == rawStrategy || it.xrayValue == rawStrategy
+                it.name == rawStrategy || it.configValue == rawStrategy
             } ?: SmartRoutingDomainStrategy.AS_IS
         )
     }
@@ -271,7 +271,7 @@ internal class RoutingPreferences(
         strategy: SmartRoutingDomainStrategy,
         mode: ProxyMode = ProxyMode.SMART
     ) {
-        store.edit { preferences -> preferences[routingStrategyKey(mode)] = strategy.xrayValue }
+        store.edit { preferences -> preferences[routingStrategyKey(mode)] = strategy.configValue }
     }
 
     suspend fun saveSmartRoutingRule(rule: SmartRoutingRule, mode: ProxyMode = ProxyMode.SMART) {

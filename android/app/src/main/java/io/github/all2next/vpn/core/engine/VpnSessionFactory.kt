@@ -11,7 +11,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import io.github.all2next.vpn.core.engine.tun.HevSocksTunAdapter
 import io.github.all2next.vpn.shared.model.Node
-import io.github.all2next.vpn.shared.model.ProxyCore
 import io.github.all2next.vpn.core.engine.VpnRuntimeSettings
 import io.github.all2next.vpn.core.platform.vpn.AndroidVpnHost
 import java.net.InetAddress
@@ -42,7 +41,7 @@ internal class VpnSessionFactory(
                 settings = settings,
             )
             val prepared = registry.prepare(context, request)
-            PreparedVpnSession(registry.backend(prepared.core), prepared, reservation)
+            PreparedVpnSession(registry.backend(), prepared, reservation)
         } catch (error: Throwable) {
             reservation.close()
             throw error
@@ -83,7 +82,6 @@ internal class PreparedVpnSession(
     internal val core: PreparedCore,
     private val reservation: PortReservation
 ) : AutoCloseable {
-    val selectedCore: ProxyCore get() = backend.id
     val endpoint: LocalSocksEndpoint get() = core.request.endpoint
 
     internal fun releasePortForBinding() = reservation.close()

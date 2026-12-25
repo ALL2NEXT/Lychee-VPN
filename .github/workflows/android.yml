@@ -32,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Fetch pinned VPN cores
-        run: git submodule update --init --depth 1 -- third_party/sing-box third_party/xray-core
+        run: git submodule update --init --depth 1 -- third_party/sing-box
         working-directory: .
       - uses: actions/setup-java@v4
         with:
@@ -45,11 +45,10 @@ jobs:
         run: |
           sdkmanager "platforms;android-37"
           bash gradlew --no-build-cache :app:testDebugUnitTest
-          for dir in app/build/{singbox,native}-config-fixtures; do
+          for dir in app/build/singbox-config-fixtures; do
             compgen -G "$dir/sanitized-*.json" > /dev/null || { echo "Missing protocol fixtures in $dir"; exit 1; }
           done
           test -s app/build/singbox-config-fixtures/warp-generated.json
-          test -s app/build/native-config-fixtures/SMART-DISABLED.json
       - uses: actions/setup-go@v6
         with:
           go-version-file: android/native/singbox-runner/go.mod
@@ -57,10 +56,3 @@ jobs:
       - name: Validate sing-box configurations and startup
         working-directory: android/native/singbox-runner
         run: go test -count=1 -tags=with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_conntrack -ldflags=-checklinkname=0 .
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: android/native/xray-runner/go.mod
-          cache-dependency-path: android/native/xray-runner/go.sum
-      - name: Validate Xray configurations and startup
-        working-directory: android/native/xray-runner
-        run: go test -count=1 .

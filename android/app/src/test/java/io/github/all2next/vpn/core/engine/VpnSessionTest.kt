@@ -11,7 +11,7 @@ class VpnSessionTest {
     @Test fun dataPlaneOwnsTrafficAndClosesBeforeCore() {
         val events = mutableListOf<String>()
         val core = object : CoreSession {
-            override val core = ProxyCore.XRAY
+            override val core = ProxyCore.SING_BOX
             override val endpoint = LocalSocksEndpoint.unauthenticated(20_800)
             override fun traffic() = CoreTraffic(900, 900)
             override fun close() { events += "core" }
@@ -49,7 +49,7 @@ class VpnSessionTest {
     @Test fun lanTrafficCanArriveBeforeTheFirstHevSnapshot() {
         var lan: CoreTraffic? = null
         val core = object : CoreSession {
-            override val core = ProxyCore.XRAY
+            override val core = ProxyCore.SING_BOX
             override val endpoint = LocalSocksEndpoint.unauthenticated(20_800)
             override fun lanTraffic() = lan
             override fun close() {}
@@ -68,7 +68,7 @@ class VpnSessionTest {
         val tun = CoreTrafficSample(CoreTraffic(40, 50), 1_000, 2_000, 0)
         val lan = CoreTrafficSample(CoreTraffic(10, 20), 1_200, 2_100, 0)
         val core = object : CoreSession {
-            override val core = ProxyCore.XRAY
+            override val core = ProxyCore.SING_BOX
             override val endpoint = LocalSocksEndpoint.unauthenticated(20_800)
             override fun runtimeTraffic() = CoreTrafficSamples(CoreTrafficSample(CoreTraffic(900, 900), 0, 0, 0), lan)
             override fun close() {}

@@ -131,11 +131,11 @@ internal class RoutingAssetsController(application: Application, private val sco
         _state.value = _state.value.copy(loading = true)
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                val xrayResult = repository.downloadAll()
+                val geoResult = repository.downloadAll()
                 val singBoxResult = RuleManager.updateRuleSets(app, force = true)
                 RoutingAssetDownloadResult(
-                    downloaded = xrayResult.downloaded + singBoxResult.updated.size,
-                    failed = (xrayResult.failed + singBoxResult.failed).distinct()
+                    downloaded = geoResult.downloaded + singBoxResult.updated.size,
+                    failed = (geoResult.failed + singBoxResult.failed).distinct()
                 )
             }
             _state.value = loadState()

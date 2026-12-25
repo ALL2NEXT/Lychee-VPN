@@ -20,7 +20,6 @@ import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeGroupKey
-import io.github.all2next.vpn.shared.model.ProxyCore
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.VpnInboundMode
 import io.github.all2next.vpn.shared.model.VpnInboundSettings
@@ -150,15 +149,15 @@ internal class ConnectionController(
             requests.restart(mode)
         }
     }
-    override fun setVpnInboundMode(core: ProxyCore, mode: VpnInboundMode) {
+    override fun setVpnInboundMode(mode: VpnInboundMode) {
         scope.launch {
             vpnInboundModeLock.withLock {
                 if (vpnState.value != VpnState.CONNECTED && vpnState.value != VpnState.DISCONNECTED) {
                     return@withLock
                 }
-                if (engine.vpnInboundSettings.first().modeFor(core) == mode) return@withLock
-                engine.setVpnInboundMode(core, mode)
-                if (BoxVpnService.currentCore == core) restartVpnIfNeeded()
+                if (engine.vpnInboundSettings.first().mode == mode) return@withLock
+                engine.setVpnInboundMode(mode)
+                restartVpnIfNeeded()
             }
         }
     }

@@ -7,8 +7,8 @@ import java.io.File
 import java.io.InputStream
 import java.net.InetAddress
 
-/** 读取 Xray/V2Ray geoip.dat 中的网段并按 IP 查询国家代码。 */
-internal object XrayGeoIpDatabase {
+/** 读取 geoip.dat 中的网段并按 IP 查询国家代码。 */
+internal object GeoIpDatabase {
     private data class FileVersion(val path: String, val length: Long, val modifiedAt: Long)
     private data class CachedDatabase(val version: FileVersion, val database: Database?)
 

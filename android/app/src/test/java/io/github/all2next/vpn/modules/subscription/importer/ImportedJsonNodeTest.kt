@@ -8,7 +8,6 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.core.engine.singbox.SingBoxConfigGenerator
-import io.github.all2next.vpn.core.engine.xray.XrayConfigGenerator
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,10 +24,6 @@ class ImportedJsonNodeTest {
             .asJsonObject.getAsJsonArray("outbounds").first {
                 it.asJsonObject.get("tag").asString == "proxy"
             }.asJsonObject
-    private fun xray(node: Node): JsonObject =
-        JsonParser.parseString(XrayConfigGenerator().generateTestConfig(node))
-            .asJsonObject.getAsJsonArray("outbounds")[0].asJsonObject
-
     @Test fun singBoxVlessJsonImportsDirectlyAndExportsShareUri() {
         val node = nodes("""
             {"log":{"level":"debug"},"inbounds":[{"type":"tun"}],
@@ -45,15 +40,9 @@ class ImportedJsonNodeTest {
         assertEquals(uuid, sb.get("uuid").asString)
         assertEquals("host.example", sb.getAsJsonObject("transport")
             .getAsJsonObject("headers").get("Host").asString)
-        val xr = xray(node)
-        assertEquals("sni.example", xr.getAsJsonObject("streamSettings")
-            .getAsJsonObject("tlsSettings").get("serverName").asString)
-        assertEquals("/websocket", xr.getAsJsonObject("streamSettings")
-            .getAsJsonObject("wsSettings").get("path").asString)
-        assertFalse(xr.getAsJsonObject("mux").get("enabled").asBoolean)
     }
 
-    @Test fun xrayRealityJsonKeepsConnectionParametersForBothCores() {
+    @Test fun xrayRealityJsonKeepsConnectionParameters() {
         val node = nodes("""
             {"outbounds":[{"protocol":"vless","tag":"Reality",
               "settings":{"vnext":[{"address":"reality.example","port":443,"users":[{
@@ -68,8 +57,8 @@ class ImportedJsonNodeTest {
         assertEquals("xtls-rprx-vision", uri.getQueryParameter("flow"))
         assertEquals("AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE", singBox(node).getAsJsonObject("tls")
             .getAsJsonObject("reality").get("public_key").asString)
-        assertEquals("abcd", xray(node).getAsJsonObject("streamSettings")
-            .getAsJsonObject("realitySettings").get("shortId").asString)
+        assertEquals("abcd", singBox(node).getAsJsonObject("tls")
+            .getAsJsonObject("reality").get("short_id").asString)
     }
 
     @Test fun extractsEachXrayServerAndUserAsAnIndependentUri() {
@@ -81,14 +70,14 @@ class ImportedJsonNodeTest {
         assertEquals(3, imported.size)
         assertEquals(listOf("one.example", "one.example", "two.example"), imported.map { it.server })
         imported.forEach { node ->
-            val outgoing = xray(node).getAsJsonObject("settings").getAsJsonArray("vnext")
-            assertEquals(1, outgoing.size())
-            assertEquals(1, outgoing[0].asJsonObject.getAsJsonArray("users").size())
-            assertEquals(node.server, outgoing[0].asJsonObject.get("address").asString)
+            val proxy = singBox(node)
+            assertEquals(node.server, proxy.get("server").asString)
+            assertEquals(node.port, proxy.get("server_port").asInt)
         }
+        assertEquals(3, imported.map(Node::rawLink).distinct().size)
     }
 
-    @Test fun vmessTlsAndTransportSurviveDirectJsonImportForBothCores() {
+    @Test fun vmessTlsAndTransportSurviveDirectJsonImport() {
         val node = nodes("""
             {"type":"vmess","tag":"VMess","server":"vmess.example","server_port":443,
               "uuid":"${uuid}","security":"auto","alter_id":0,
@@ -97,22 +86,19 @@ class ImportedJsonNodeTest {
         """.trimIndent()).single()
         assertTrue(node.rawLink.startsWith("vmess://"))
         assertEquals("service", singBox(node).getAsJsonObject("transport").get("service_name").asString)
-        assertEquals("service", xray(node).getAsJsonObject("streamSettings")
-            .getAsJsonObject("grpcSettings").get("serviceName").asString)
     }
 
     @Test fun httpProxyInsideJsonIsLocalConfiguration() {
         val json = """{"outbounds":[{"type":"http","server":"proxy.example","server_port":8080,"username":"user","password":"password"}]}"""
         assertTrue(SubscriptionInputDetector.detect(json) is SubscriptionImportInput.FullContent)
         val node = nodes(json).single()
-        assertEquals("http", singBox(node).get("type").asString)
-        val server = xray(node).getAsJsonObject("settings")
-        assertEquals("proxy.example", server.get("address").asString)
-        assertEquals("user", server.get("user").asString)
-        assertEquals(node.server, nodes(xray(node).toString()).single().server)
+        val proxy = singBox(node)
+        assertEquals("http", proxy.get("type").asString)
+        assertEquals("proxy.example", proxy.get("server").asString)
+        assertEquals("user", proxy.get("username").asString)
     }
 
-    @Test fun simplifiedXraySettingsAreAlsoConverted() {
+    @Test fun simplifiedJsonSettingsAreAlsoConverted() {
         val imported = nodes("""
             [{"protocol":"vless","settings":{"address":"vless.example","port":443,
                 "id":"${uuid}","encryption":"none"}},
@@ -121,23 +107,27 @@ class ImportedJsonNodeTest {
              {"protocol":"shadowsocks","settings":{"address":"ss.example","port":443,"method":"aes-128-gcm","password":"secret"}},
              {"protocol":"socks","settings":{"address":"socks.example","port":1080,"user":"user","pass":"pass"}}]
         """.trimIndent())
-        assertEquals(5, imported.size)
+        assertEquals(
+            listOf("vless.example", "vmess.example", "trojan.example", "ss.example", "socks.example"),
+            imported.map(Node::server)
+        )
         imported.forEach { node ->
-            assertEquals(node.server, nodes(xray(node).toString()).single().server)
+            assertEquals(node.server, singBox(node).get("server").asString)
         }
     }
 
-    @Test fun xhttpJsonProducesUriUsableByXray() {
+    @Test fun xhttpJsonKeepsTransportParameters() {
         val node = nodes("""
             {"protocol":"vless","settings":{"vnext":[{"address":"xhttp.example","port":443,
                 "users":[{"id":"${uuid}","encryption":"none"}]}]},
               "streamSettings":{"network":"xhttp","xhttpSettings":{"path":"/xhttp",
                 "host":"host.example","mode":"auto","extra":{"scMaxEachPostBytes":1000000}}}}
         """.trimIndent()).single()
-        val transport = xray(node).getAsJsonObject("streamSettings").getAsJsonObject("xhttpSettings")
-        assertEquals("/xhttp", transport.get("path").asString)
-        assertEquals("auto", transport.get("mode").asString)
-        assertEquals(1000000, transport.getAsJsonObject("extra").get("scMaxEachPostBytes").asInt)
+        val uri = Uri.parse(node.rawLink)
+        assertEquals("xhttp", uri.getQueryParameter("type"))
+        assertEquals("/xhttp", uri.getQueryParameter("path"))
+        assertEquals("host.example", uri.getQueryParameter("host"))
+        assertEquals("auto", uri.getQueryParameter("mode"))
     }
 
     @Test fun singBoxWireguardEndpointBecomesUriAndEndpointAgain() {

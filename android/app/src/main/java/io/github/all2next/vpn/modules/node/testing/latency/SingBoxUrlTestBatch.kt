@@ -9,7 +9,6 @@ import io.github.all2next.vpn.core.engine.singbox.SingBoxConfigGenerator
 import io.github.all2next.vpn.core.engine.singbox.SingBoxNativeSession
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 import io.github.all2next.vpn.shared.model.Node
-import io.github.all2next.vpn.shared.model.ProxyCore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -53,7 +52,7 @@ internal class SingBoxUrlTestBatch(
                 hysteriaUpMbps = hysteriaUpMbps,
                 hysteriaDownMbps = hysteriaDownMbps
             )
-            CoreBackends.registry.backend(ProxyCore.SING_BOX).validate(context, config)
+            CoreBackends.registry.backend().validate(context, config)
             reservations.forEach(PortReservation::close)
             reservations.clear()
             session = SingBoxNativeSession(context, orderedEndpoints.first()) { message ->

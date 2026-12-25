@@ -1,9 +1,6 @@
 [submodule "sing-box"]
 	path = third_party/sing-box
 	url = https://github.com/SagerNet/sing-box.git
-[submodule "xray-core"]
-	path = third_party/xray-core
-	url = https://github.com/XTLS/Xray-core.git
 [submodule "hev-socks5-tunnel"]
 	path = third_party/hev-socks5-tunnel
 	url = https://github.com/heiher/hev-socks5-tunnel.git

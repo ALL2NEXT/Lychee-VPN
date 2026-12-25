@@ -39,11 +39,6 @@ internal fun CoreSettingsScreen(
                 title = "sing-box",
                 subtitle = "版本 ${BuildConfig.SING_BOX_CORE_VERSION}"
             )
-            SettingsListRow(
-                icon = Icons.Outlined.Memory,
-                title = "Xray",
-                subtitle = "版本 ${BuildConfig.XRAY_CORE_VERSION}"
-            )
         }
     }
 }

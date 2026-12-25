@@ -235,16 +235,6 @@ fun SkinSettingsScreen(
                     updateGlobalSettings { copy(showNodeTransport = enabled) }
                 }
             )
-            SettingsListSwitchRow(
-                icon = Icons.Outlined.Memory,
-                title = "显示核心",
-                subtitle = "",
-                checked = settings.showNodeCore,
-                onCheckedChange = { enabled ->
-                    updateGlobalSettings { copy(showNodeCore = enabled) }
-                }
-            )
-
             SettingsListSectionHeader("配色")
             val monetSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
             val isDarkTheme = isSystemInDarkTheme()

@@ -45,7 +45,6 @@ internal object SkinSettingsCodec {
                     "showNodeTransport",
                     defaults.showNodeTransport
                 ),
-                showNodeCore = storedSettings.optBoolean("showNodeCore", defaults.showNodeCore),
                 showNodeAddress = storedSettings.optBoolean(
                     "showNodeAddress",
                     defaults.showNodeAddress
@@ -71,7 +70,6 @@ internal object SkinSettingsCodec {
         put("showNodeProtocol", settings.showNodeProtocol)
         put("showNodeSecurity", settings.showNodeSecurity)
         put("showNodeTransport", settings.showNodeTransport)
-        put("showNodeCore", settings.showNodeCore)
         put("showNodeAddress", settings.showNodeAddress)
         put("showNodePort", settings.showNodePort)
         put("homeTestDisplayStages", JSONArray(settings.homeTestDisplayStages.map { it.name }))
