@@ -1,7 +1,6 @@
 package io.github.all2next.vpn.modules.subscription.ui.grouping
 
 import io.github.all2next.vpn.modules.node.api.NodeTestResultDisplaySelection
-import io.github.all2next.vpn.modules.subscription.api.SubscriptionGroupNodeImportResult
 import io.github.all2next.vpn.modules.subscription.api.LocalGroupNodeEditResult
 import io.github.all2next.vpn.modules.subscription.api.LocalGroupNodeDeleteResult
 import io.github.all2next.vpn.modules.subscription.api.SubscriptionNodeDeleteResult
@@ -28,7 +27,8 @@ internal fun SubscriptionGroupingDestination(
     targetNodeId: String?,
     onTargetHandled: () -> Unit,
     screenTitle: String = "仓库源",
-    importTargetGroupId: String? = null
+    onImport: (() -> Unit)? = null,
+    personalGroupId: String? = null
 ) {
     val viewModelNodes by screenState.nodes.collectAsStateWithLifecycle()
     val resultSortMode by screenState.lastTestResultSortMode.collectAsStateWithLifecycle()
@@ -43,27 +43,9 @@ internal fun SubscriptionGroupingDestination(
         screenState.nodeTestResultDisplaySelection.collectAsStateWithLifecycle()
     val skinSettings by screenState.skinSettings.collectAsStateWithLifecycle()
     val nodeDisplaySettings = skinSettings.nodeDisplaySettings
-    val onImportNodeUris: ((String, (String, Boolean) -> Unit) -> Unit)? =
-        importTargetGroupId?.let { groupId ->
-            { input, onComplete ->
-                screenState.importNodeUrisIntoSubscriptionGroup(groupId, input) { result, count ->
-                    val (message, shouldClose) = when (result) {
-                        SubscriptionGroupNodeImportResult.IMPORTED ->
-                            "已导入 $count 个节点" to true
-                        SubscriptionGroupNodeImportResult.ALREADY_EXISTS ->
-                            "这些节点已在当前分组中" to true
-                        SubscriptionGroupNodeImportResult.INVALID ->
-                            "未找到可导入节点，请粘贴有效的节点 URI" to false
-                        SubscriptionGroupNodeImportResult.NOT_FOUND ->
-                            "当前分组不存在" to false
-                    }
-                    onComplete(message, shouldClose)
-                }
-            }
-        }
     val onUpdateLocalNode:
         ((Node, String, String, (String, Boolean) -> Unit) -> Unit)? =
-        importTargetGroupId?.let { groupId ->
+        personalGroupId?.let { groupId ->
             { node, name, rawLink, onComplete ->
                 screenState.updateLocalGroupNode(groupId, node.id, name, rawLink) { result ->
                     val (message, shouldClose) = when (result) {
@@ -81,7 +63,7 @@ internal fun SubscriptionGroupingDestination(
             NodeSource.LOCAL_GROUP -> {
                 val groupId = node.subscriptionSourceId
                     ?.takeIf(String::isNotBlank)
-                    ?: importTargetGroupId
+                    ?: personalGroupId
                 if (groupId == null) {
                     onComplete("节点来源不存在", false)
                 } else {
@@ -164,7 +146,7 @@ internal fun SubscriptionGroupingDestination(
             screenState.sortNodesByTestResults(
                 nodes = sourceNodes,
                 mode = it ?: resultSortMode,
-                groupId = importTargetGroupId
+                groupId = personalGroupId
             )
         },
         onClearTestResults = { groupNodes, onComplete ->
@@ -176,7 +158,7 @@ internal fun SubscriptionGroupingDestination(
         bottomContentPadding = bottomContentPadding,
         reselectEvents = reselectEvents,
         screenTitle = screenTitle,
-        onImportNodeUris = onImportNodeUris,
+        onImport = onImport,
         onUpdateNode = onUpdateLocalNode,
         onDeleteNode = onDeleteNode,
         onDeleteNodes = onDeleteNodes

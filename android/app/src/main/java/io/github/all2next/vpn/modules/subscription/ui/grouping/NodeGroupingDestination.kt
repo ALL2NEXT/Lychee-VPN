@@ -13,7 +13,6 @@ import androidx.compose.ui.unit.dp
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.NodeSource
-import io.github.all2next.vpn.shared.model.PersonalSourceUserAgentMode
 import io.github.all2next.vpn.shared.model.NodeGroupingMode
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.Flow
@@ -114,15 +113,6 @@ internal fun NodeGroupingDestination(
     reselectEvents: Flow<Unit>,
     onGroupSelected: (NodeGroupKey) -> Unit,
     onNodeSelected: (Node, NodeGroupKey) -> Unit,
-    onCreateSubscriptionGroup: (String?, (Boolean) -> Unit) -> Unit,
-    onUpdateSubscriptionGroup: (
-        String,
-        String,
-        String?,
-        PersonalSourceUserAgentMode,
-        String?,
-        (Boolean) -> Unit
-    ) -> Unit,
     onDeleteSubscriptionGroup: (String, (Boolean) -> Unit) -> Unit,
     onScanQrCode: () -> Unit,
     scannedSubscriptionText: String?,
@@ -139,6 +129,19 @@ internal fun NodeGroupingDestination(
         stateSaver = NodeGroupingDetailSaver
     ) { mutableStateOf<NodeGroupingDetail?>(null) }
     var pendingNodeId by rememberSaveable { mutableStateOf<String?>(null) }
+    val groups by screenState.userSubscriptionGroups.collectAsStateWithLifecycle()
+    var importId by rememberSaveable { mutableStateOf<String?>(null) }
+    val target = groups.firstOrNull { it.id == importId && it.subscriptionUrl.isNullOrBlank() }
+    if (target != null) {
+        NodeImportDialog(
+            group = target,
+            onImport = screenState::importNodes,
+            onScanQrCode = onScanQrCode,
+            scannedSubscriptionText = scannedSubscriptionText,
+            onScannedSubscriptionTextConsumed = onScannedSubscriptionTextConsumed,
+            onClose = { importId = null }
+        )
+    }
     val closeDetail = {
         pendingNodeId = null
         detail = null
@@ -217,7 +220,10 @@ internal fun NodeGroupingDestination(
                 targetNodeId = pendingNodeId,
                 onTargetHandled = { pendingNodeId = null },
                 screenTitle = currentDetail.groupName,
-                importTargetGroupId = currentDetail.groupId,
+                personalGroupId = currentDetail.groupId,
+                onImport = groups.firstOrNull {
+                    it.id == currentDetail.toGroupKey().value && it.subscriptionUrl.isNullOrBlank()
+                }?.let { group -> { importId = group.id } },
                 onNodeSelected = { node -> onNodeSelected(node, currentDetail.toGroupKey()) },
                 onBack = closeDetail,
                 showBackNavigation = true,
@@ -256,12 +262,8 @@ internal fun NodeGroupingDestination(
                         groupName = group.name
                     )
                 },
-                onCreateSubscriptionGroup = onCreateSubscriptionGroup,
-                onUpdateSubscriptionGroup = onUpdateSubscriptionGroup,
+                onImport = { importId = it.id },
                 onDeleteSubscriptionGroup = onDeleteSubscriptionGroup,
-                onScanQrCode = onScanQrCode,
-                scannedSubscriptionText = scannedSubscriptionText,
-                onScannedSubscriptionTextConsumed = onScannedSubscriptionTextConsumed,
                 onBack = onBack,
                 bottomContentPadding = bottomContentPadding,
                 reselectEvents = reselectEvents

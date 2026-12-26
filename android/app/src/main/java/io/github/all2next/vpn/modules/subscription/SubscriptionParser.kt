@@ -97,7 +97,8 @@ class SubscriptionParser internal constructor(
         customUserAgent: String? = null,
         requestDestination: SubscriptionRequestDestination = SubscriptionRequestDestination.THIRD_PARTY,
         session: BackendSessionRef? = null,
-        officialSecurityAssessment: OfficialSecurityAssessment? = null
+        officialSecurityAssessment: OfficialSecurityAssessment? = null,
+        deduplicate: Boolean = true
     ): Result<ParsedSubscription> {
         val userAgents = when (requestDestination) {
             SubscriptionRequestDestination.OFFICIAL_BACKEND -> listOf(AppConfig.HTTP_USER_AGENT)
@@ -145,7 +146,7 @@ class SubscriptionParser internal constructor(
                         ?: throw IllegalStateException("订阅接口返回空内容")
                 }
                 val report = withContext(Dispatchers.Default) {
-                    SubscriptionConverter.read(LocalSubscriptionContent(SubscriptionTextNormalizer.fragments(raw)))
+                    SubscriptionConverter.read(LocalSubscriptionContent(SubscriptionTextNormalizer.fragments(raw)), deduplicate)
                 }
                 if (report.nodes.isEmpty()) {
                     throw IllegalStateException("订阅内容未解析到可用节点 " + report.issues.firstOrNull()?.code.orEmpty())

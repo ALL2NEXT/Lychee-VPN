@@ -10,110 +10,41 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
-internal data class ParsedSubscriptionPart(
-    val url: String?,
-    val subscription: ParsedSubscription,
-    val groupLabel: String? = null
-)
-
 internal class SubscriptionImportService(
     private val subscriptionParser: SubscriptionParser = SubscriptionParser()
 ) {
-    internal suspend fun fetchRemoteSubscriptionResults(
+    suspend fun parseLocalNodes(value: String): List<Node> = withContext(Dispatchers.Default) {
+        val content = when (val input = SubscriptionInputDetector.detect(value, localNodes = true)) {
+            is SubscriptionImportInput.FullContent -> input.content
+            is SubscriptionImportInput.MixedSubscription -> input.content
+            else -> return@withContext emptyList()
+        }
+        SubscriptionConverter.nodes(content)
+    }
+
+    // 旧版编辑可在同一组保存多个地址。全部成功后才允许替换这一个组。
+    suspend fun download(
         urls: List<String>,
-        userAgentMode: PersonalSourceUserAgentMode = PersonalSourceUserAgentMode.AUTO,
-        customUserAgent: String? = null
-    ): List<Result<ParsedSubscription>> = coroutineScope {
-        urls.map { url ->
+        userAgentMode: PersonalSourceUserAgentMode,
+        customUserAgent: String?,
+        deduplicate: Boolean
+    ): Result<ParsedSubscription> = coroutineScope {
+        val results = urls.map { url ->
             async(Dispatchers.IO) {
                 subscriptionParser.fetchAndParseWithMetadata(
                     url = url,
                     userAgentMode = userAgentMode,
-                    customUserAgent = customUserAgent
+                    customUserAgent = customUserAgent,
+                    deduplicate = deduplicate
                 )
             }
         }.awaitAll()
-    }
-
-    internal suspend fun fetchRemoteSubscriptions(
-        urls: List<String>,
-        userAgentMode: PersonalSourceUserAgentMode = PersonalSourceUserAgentMode.AUTO,
-        customUserAgent: String? = null
-    ): Result<List<ParsedSubscription>> {
-        val results = fetchRemoteSubscriptionResults(urls, userAgentMode, customUserAgent)
-        val failure = results.firstOrNull { it.isFailure }
-        return if (failure != null) {
-            Result.failure(
-                failure.exceptionOrNull()
-                    ?: IllegalStateException("Failed to fetch remote subscription")
-            )
-        } else {
-            Result.success(results.map { it.getOrThrow() })
+        results.firstNotNullOfOrNull { it.exceptionOrNull() }?.let {
+            return@coroutineScope Result.failure(it)
         }
+        val parts = results.map { it.getOrThrow() }
+        Result.success(parts.singleOrNull() ?: ParsedSubscription(parts.flatMap { it.nodes }))
     }
-
-    internal suspend fun parseFullSubscriptionContent(content: LocalSubscriptionContent): ParsedSubscription =
-        withContext(Dispatchers.Default) {
-            SubscriptionConverter.read(content).let { ParsedSubscription(it.nodes, issues = it.issues) }
-        }
-
-    internal suspend fun parseSubscriptionInput(
-        input: SubscriptionImportInput,
-        userAgentMode: PersonalSourceUserAgentMode = PersonalSourceUserAgentMode.AUTO,
-        customUserAgent: String? = null
-    ): Result<List<ParsedSubscriptionPart>> {
-        return when (input) {
-            is SubscriptionImportInput.RemoteSubscription -> {
-                fetchRemoteSubscriptions(listOf(input.url), userAgentMode, customUserAgent).map { parsed ->
-                    listOf(ParsedSubscriptionPart(input.url, parsed.single()))
-                }
-            }
-
-            is SubscriptionImportInput.MultipleRemoteSubscriptions -> {
-                fetchRemoteSubscriptions(input.urls, userAgentMode, customUserAgent).map { parsed ->
-                    input.urls.mapIndexed { index, url ->
-                        ParsedSubscriptionPart(url, parsed[index])
-                    }
-                }
-            }
-
-            is SubscriptionImportInput.MixedSubscription -> {
-                fetchRemoteSubscriptions(input.urls, userAgentMode, customUserAgent).map { parsed ->
-                    buildList {
-                        add(
-                            ParsedSubscriptionPart(
-                                url = null,
-                                subscription = parseFullSubscriptionContent(input.content),
-                                groupLabel = "导入内容"
-                            )
-                        )
-                        input.urls.forEachIndexed { index, url ->
-                            add(
-                                ParsedSubscriptionPart(
-                                    url = url,
-                                    subscription = parsed[index]
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-
-            is SubscriptionImportInput.FullContent -> if (input.content.isBlank()) {
-                Result.success(emptyList())
-            } else {
-                Result.success(
-                    listOf(
-                        ParsedSubscriptionPart(
-                            url = null,
-                            subscription = parseFullSubscriptionContent(input.content)
-                        )
-                    )
-                )
-            }
-        }
-    }
-    // 节流控制
 
     internal suspend fun parseSingleNode(rawLink: String): Node? = withContext(Dispatchers.Default) {
         subscriptionParser.parseSubscription(rawLink).singleOrNull()

@@ -1,6 +1,7 @@
 package io.github.all2next.vpn.modules.subscription.data
 
 import io.github.all2next.vpn.core.database.NodeDao
+import io.github.all2next.vpn.core.database.toEntity
 import io.github.all2next.vpn.core.database.NodeGroupEntity
 import io.github.all2next.vpn.core.database.NodeGroupMemberEntity
 import io.github.all2next.vpn.shared.model.Node
@@ -77,7 +78,7 @@ internal class PersonalSourceStore(private val openDao: suspend () -> NodeDao) {
         openDao().appendNodesToGroup(nodes, memberRows(groupId, nodes, offset))
     }
 
-    suspend fun saveNode(node: Node) = openDao().insertNode(node)
+    suspend fun saveNode(node: Node) = openDao().updateGroupNode(node.toEntity()) > 0
 
     suspend fun deleteNode(groupId: String, nodeId: String) = openDao().deleteLocalGroupNodeFromGroup(groupId, nodeId)
 
@@ -104,6 +105,8 @@ internal class PersonalSourceStore(private val openDao: suspend () -> NodeDao) {
             nodes = nodes,
             members = memberRows(group.id, nodes)
         )
+
+    suspend fun move(groupId: String, up: Boolean) = openDao().moveGroup(groupId, up)
 
     suspend fun delete(groupId: String) = openDao().deleteNodeGroupWithNodes(groupId)
 

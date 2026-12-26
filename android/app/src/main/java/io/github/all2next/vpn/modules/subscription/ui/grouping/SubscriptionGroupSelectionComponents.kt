@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material3.IconButton
@@ -227,7 +229,7 @@ internal fun UserSubscriptionGroupCard(
         isRefreshing = isRefreshing,
         traffic = personalSubscriptionTrafficV2(group),
         updatedAt = group.subscriptionUpdatedAt,
-        status = personalSubscriptionStatus(group),
+        status = if (group.subscriptionUrl.isNullOrBlank()) null else personalSubscriptionStatus(group),
         selected = selected,
         onLongClick = onLongClick,
         onClick = onClick
@@ -239,7 +241,10 @@ internal fun SubscriptionGroupActionsDialog(
     sourceName: String,
     onDismissRequest: () -> Unit,
     onViewDetails: () -> Unit,
-    onRefresh: () -> Unit,
+    onRefresh: (() -> Unit)?,
+    onImport: (() -> Unit)? = null,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
     onDelete: () -> Unit,
     deleteLabel: String = "删除",
     onEdit: (() -> Unit)? = null
@@ -258,8 +263,17 @@ internal fun SubscriptionGroupActionsDialog(
                 SubscriptionGroupActionRow("详情", Icons.Rounded.ChevronRight) {
                     selectAction(onViewDetails)
                 }
-                SubscriptionGroupActionRow("刷新", Icons.Rounded.Refresh) {
+                if (onRefresh != null) SubscriptionGroupActionRow("刷新", Icons.Rounded.Refresh) {
                     selectAction(onRefresh)
+                }
+                if (onImport != null) SubscriptionGroupActionRow("导入节点", Icons.Rounded.Folder) {
+                    selectAction(onImport)
+                }
+                if (onMoveUp != null) SubscriptionGroupActionRow("上移", Icons.Rounded.KeyboardArrowUp) {
+                    selectAction(onMoveUp)
+                }
+                if (onMoveDown != null) SubscriptionGroupActionRow("下移", Icons.Rounded.KeyboardArrowDown) {
+                    selectAction(onMoveDown)
                 }
                 if (onEdit != null) {
                     SubscriptionGroupActionRow("编辑", Icons.Rounded.Edit) {
@@ -431,8 +445,13 @@ private fun GroupCard(
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (selected) Icon(Icons.Rounded.Check, "已选中", Modifier.size(22.dp), tint = groupAccent)
             }
-            val updated = if (isRefreshing) "刷新中" else formatRelativeUpdate(updatedAt)?.let { "${it}更新" }
-            Text(listOfNotNull("$nodeCount 个节点", updated, status?.takeIf { it == "长期有效" }).joinToString(" · "),
+            val kind = if (!personal) null else if (subscriptionUrl.isNullOrBlank()) "普通分组" else "订阅分组"
+            val updated = when {
+                isRefreshing -> "刷新中"
+                personal && subscriptionUrl.isNullOrBlank() -> null
+                else -> formatRelativeUpdate(updatedAt)?.let { "${it}更新" }
+            }
+            Text(listOfNotNull(kind, "$nodeCount 个节点", updated, status?.takeIf { it == "长期有效" }).joinToString(" · "),
                 color = muted, style = MaterialTheme.typography.bodySmall)
             if (status != null && status != "长期有效") {
                 val expired = status.startsWith("已过期")

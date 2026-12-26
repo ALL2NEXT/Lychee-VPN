@@ -1,15 +1,7 @@
 package io.github.all2next.vpn.modules.subscription.api
 
-enum class SubscriptionGroupCreateResult {
-    CREATED,
-    MULTIPLE_CREATED,
-    PARTIAL_CREATED,
-    INVALID,
-    FETCH_FAILED
-}
-
-enum class SubscriptionGroupEditResult {
-    UPDATED,
+internal enum class GroupSaveResult {
+    SAVED,
     INVALID,
     FETCH_FAILED,
     NOT_FOUND
@@ -47,5 +39,3 @@ enum class SubscriptionNodeDeleteResult {
     NOT_FOUND,
     IN_USE
 }
-
-/** Coordinates personal subscription group CRUD, refresh, import, and icon operations. */

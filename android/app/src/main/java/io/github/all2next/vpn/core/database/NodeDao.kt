@@ -56,6 +56,23 @@ internal interface NodeDao {
     )
     fun getUserSubscriptionGroupsWithCount(): Flow<List<NodeGroupWithNodeCount>>
 
+    @Query("UPDATE node_groups SET sortOrder = :position WHERE id = :id")
+    suspend fun setGroupPosition(id: String, position: Int)
+
+    @Query("SELECT id FROM node_groups WHERE type IN ('IMPORTED', 'SUBSCRIPTION') ORDER BY sortOrder, createdAt")
+    suspend fun orderedPersonalIds(): List<String>
+
+    @Transaction
+    suspend fun moveGroup(id: String, up: Boolean) {
+        val ids = orderedPersonalIds().toMutableList()
+        val index = ids.indexOf(id)
+        val target = index + if (up) -1 else 1
+        if (index < 0 || target !in ids.indices) return
+        ids.add(target, ids.removeAt(index))
+        // 新组默认位置为 0，排在已排序分组之后。
+        ids.forEachIndexed { i, key -> setGroupPosition(key, i - ids.size) }
+    }
+
     @Query("SELECT n.* FROM nodes AS n INNER JOIN node_group_members AS m ON n.id = m.nodeId WHERE m.groupId = :groupId ORDER BY m.sortOrder ASC, n.sortOrder ASC, n.id ASC")
     fun getNodesByGroup(groupId: String): Flow<List<Node>>
 
@@ -76,6 +93,10 @@ internal interface NodeDao {
     
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertNodeEntities(nodes: List<NodeEntity>)
+
+    // REPLACE 会触发外键级联删除，编辑时只更新已有行。
+    @Update
+    suspend fun updateGroupNode(node: NodeEntity): Int
 
     suspend fun insertNode(node: Node) = insertNodeEntity(node.toEntity())
 

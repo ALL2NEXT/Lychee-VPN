@@ -6,15 +6,27 @@ import io.github.all2next.vpn.shared.model.NodeGroupSummary
 import io.github.all2next.vpn.shared.model.PersonalSourceUserAgentMode
 import kotlinx.coroutines.flow.StateFlow
 
+internal data class GroupSettings(
+    val name: String,
+    val subscription: SubscriptionSettings? = null
+)
+
+internal data class SubscriptionSettings(
+    val url: String,
+    val userAgentMode: PersonalSourceUserAgentMode = PersonalSourceUserAgentMode.AUTO,
+    val customUserAgent: String? = null,
+    val autoRefreshOnStartup: Boolean = false,
+    val deduplicate: Boolean = true
+)
+
 internal interface PersonalSourceActions {
     val userSubscriptionGroups: StateFlow<List<NodeGroupSummary>>
 
-    fun createSubscriptionGroup(
-        input: String?,
-        onResult: (SubscriptionGroupCreateResult, Int, Int, Int) -> Unit = { _, _, _, _ -> }
-    )
+    fun createGroup(settings: GroupSettings, onResult: (GroupSaveResult) -> Unit)
+    fun updateGroup(groupId: String, settings: GroupSettings, onResult: (GroupSaveResult) -> Unit)
+    fun moveGroup(groupId: String, up: Boolean)
 
-    fun importNodeUrisIntoSubscriptionGroup(
+    fun importNodes(
         groupId: String,
         input: String,
         onResult: (SubscriptionGroupNodeImportResult, Int) -> Unit = { _, _ -> }
@@ -34,15 +46,6 @@ internal interface PersonalSourceActions {
         onResult: (LocalGroupNodeDeleteResult) -> Unit = {}
     )
 
-
-    fun updateSubscriptionGroup(
-        groupId: String,
-        name: String,
-        input: String?,
-        userAgentMode: PersonalSourceUserAgentMode,
-        customUserAgent: String?,
-        onResult: (SubscriptionGroupEditResult, Int) -> Unit = { _, _ -> }
-    )
 
     fun refreshUserSubscriptionGroup(
         groupId: String,
@@ -71,7 +74,6 @@ internal interface SubscriptionSources : PersonalSourceActions {
         onResult: ((OfficialSubscriptionRefreshResult) -> Unit)? = null
     )
     fun refreshOfficialSubscription(sourceId: String, onResult: (OfficialSubscriptionRefreshResult) -> Unit)
-    fun setAutoRefreshOnStartup(sourceId: String, enabled: Boolean)
     fun deleteSubscriptionNode(
         node: Node,
         onResult: (SubscriptionNodeDeleteResult) -> Unit = {}

@@ -6,18 +6,51 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import io.github.all2next.vpn.modules.subscription.api.SubscriptionGroupNodeImportResult
+import io.github.all2next.vpn.shared.model.NodeGroupSummary
+import io.github.all2next.vpn.shared.model.NodeGroupType
 import io.github.all2next.vpn.shared.model.ManualGroupTestStage
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeDisplaySettings
 import io.github.all2next.vpn.shared.model.NodeType
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
 class CurrentNodeNavigationTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun scannedNodesRequireConfirmationAndUseExplicitTarget() {
+        val text = "socks://example.org:1080"
+        val scan = mutableStateOf<String?>(text)
+        var imported: Pair<String, String>? = null
+        compose.setContent {
+            MaterialTheme {
+                NodeImportDialog(
+                    group = NodeGroupSummary("imported:target", "Local", NodeGroupType.WAREHOUSE, nodeCount = 0),
+                    onImport = { id, input, done ->
+                        imported = id to input
+                        done(SubscriptionGroupNodeImportResult.IMPORTED, 1)
+                    },
+                    onScanQrCode = {},
+                    scannedSubscriptionText = scan.value,
+                    onScannedSubscriptionTextConsumed = { scan.value = null },
+                    onClose = {}
+                )
+            }
+        }
+        compose.onNodeWithText("导入到 Local").assertIsDisplayed()
+        compose.runOnIdle {
+            assertNull(scan.value)
+            assertNull(imported)
+        }
+        compose.onNodeWithText("导入").performClick()
+        compose.runOnIdle { assertEquals("target" to text, imported) }
+    }
 
     @Test fun clearsPreviousSearchAndFindsTargetAfterLoading() {
         val nodes = mutableStateOf(emptyList<Node>())

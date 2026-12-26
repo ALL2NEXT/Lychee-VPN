@@ -27,25 +27,7 @@ internal object SubscriptionTextNormalizer {
 
     fun isYamlContent(value: String): Boolean = yamlMarker.containsMatchIn(value)
 
-    /** 只接受一个或多个以空白分隔的节点 URI。 */
-    fun nodeUrisOnly(value: String): List<String>? {
-        val matches = uri.findAll(value).toList()
-        if (matches.isEmpty()) return null
-
-        var offset = 0
-        for (match in matches) {
-            if (value.substring(offset, match.range.first).any { !it.isWhitespace() }) return null
-            offset = match.range.last + 1
-        }
-        if (value.substring(offset).any { !it.isWhitespace() }) return null
-
-        val nodeUris = matches.map { match ->
-            match.value.replace("\\://", "://").replace("\\@", "@")
-        }
-        return nodeUris.takeIf { uris -> uris.all(::isNodeUri) }
-    }
-
-    private fun isNodeUri(value: String): Boolean {
+    fun isNodeUri(value: String): Boolean {
         val scheme = value.substringBefore("://").lowercase()
         if (scheme !in setOf("http", "https")) return true
 

@@ -65,12 +65,6 @@ internal class SubscriptionRefresh(
 
     override val backendSettings = subscriptionDataLoader.backendSettings
 
-    override fun setAutoRefreshOnStartup(sourceId: String, enabled: Boolean) {
-        scope.launch {
-            preferences.setAutoRefreshOnStartup(sourceId, enabled)
-        }
-    }
-
     suspend fun loadStartupDataAfterAuthentication() {
         val session = accountManager.requestSession() ?: return
         if (accountManager.isOfflineMode()) return

@@ -2,7 +2,6 @@ package io.github.all2next.vpn.modules.subscription.ui.grouping
 
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 import io.github.all2next.vpn.modules.node.api.NodeTestResultSortMode
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
@@ -83,16 +82,14 @@ internal fun SubscriptionGroupingScreen(
     showBackNavigation: Boolean = true,
     bottomContentPadding: Dp = 16.dp,
     screenTitle: String = "仓库源",
-    onImportNodeUris: ((String, (String, Boolean) -> Unit) -> Unit)? = null,
+    onImport: (() -> Unit)? = null,
     onUpdateNode: ((Node, String, String, (String, Boolean) -> Unit) -> Unit)? = null,
     onDeleteNode: ((Node, (String, Boolean) -> Unit) -> Unit)? = null,
     onDeleteNodes: ((List<Node>, (String, Boolean) -> Unit) -> Unit)? = null
 ) {
     var isClosing by remember { mutableStateOf(false) }
-    val canManageNodes = onImportNodeUris != null && onUpdateNode != null && onDeleteNode != null
+    val canManageNodes = onUpdateNode != null && onDeleteNode != null
     val context = LocalContext.current
-    var addNodeDialogVisible by rememberSaveable { mutableStateOf(false) }
-    var nodeUris by rememberSaveable { mutableStateOf("") }
     var editingNode by remember { mutableStateOf<Node?>(null) }
     var editingNodeName by rememberSaveable { mutableStateOf("") }
     var editingNodeUri by rememberSaveable { mutableStateOf("") }
@@ -164,13 +161,12 @@ internal fun SubscriptionGroupingScreen(
                     expanded = manualTestMenuExpanded,
                     onDismissRequest = { manualTestMenuExpanded = false }
                 ) {
-                    if (canManageNodes) {
+                    if (onImport != null) {
                         DropdownMenuItem(
-                            text = { Text("添加节点") },
+                            text = { Text("导入节点") },
                             onClick = {
                                 manualTestMenuExpanded = false
-                                nodeUris = ""
-                                addNodeDialogVisible = true
+                                onImport()
                             }
                         )
                         Divider()
@@ -409,77 +405,6 @@ internal fun SubscriptionGroupingScreen(
                         CircularProgressIndicator(modifier = Modifier.size(18.dp))
                     } else {
                         Text("删除")
-                    }
-                }
-            }
-        )
-    }
-
-    if (addNodeDialogVisible && onImportNodeUris != null) {
-        AppAlertDialog(
-            onDismissRequest = { if (!isManagingNodes) addNodeDialogVisible = false },
-            title = { Text("添加节点") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = nodeUris,
-                        onValueChange = { nodeUris = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        minLines = 3,
-                        maxLines = 6,
-                        label = { Text("节点 URI") },
-                        placeholder = { Text("粘贴单个或多个节点 URI，每行一个") },
-                        enabled = !isManagingNodes
-                    )
-                    TextButton(
-                        onClick = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
-                                as? ClipboardManager
-                            val text = clipboard?.primaryClip
-                                ?.takeIf { it.itemCount > 0 }
-                                ?.getItemAt(0)
-                                ?.coerceToText(context)
-                                ?.toString()
-                                ?.trim()
-                            if (text.isNullOrBlank()) {
-                                Toast.makeText(context, "剪贴板为空", Toast.LENGTH_SHORT).show()
-                            } else {
-                                nodeUris = text
-                            }
-                        },
-                        enabled = !isManagingNodes
-                    ) {
-                        Text("从剪贴板粘贴")
-                    }
-                }
-            },
-            dismissButton = {
-                DialogAction(
-                    onClick = { addNodeDialogVisible = false },
-                    enabled = !isManagingNodes
-                ) {
-                    Text("取消")
-                }
-            },
-            confirmButton = {
-                DialogAction(
-                    onClick = {
-                        isManagingNodes = true
-                        onImportNodeUris(nodeUris) { message, shouldClose ->
-                            isManagingNodes = false
-                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                            if (shouldClose) {
-                                addNodeDialogVisible = false
-                                nodeUris = ""
-                            }
-                        }
-                    },
-                    enabled = nodeUris.isNotBlank() && !isManagingNodes
-                ) {
-                    if (isManagingNodes) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp))
-                    } else {
-                        Text("添加")
                     }
                 }
             }

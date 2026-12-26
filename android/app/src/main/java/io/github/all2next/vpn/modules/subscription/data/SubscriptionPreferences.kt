@@ -75,12 +75,21 @@ internal class SubscriptionPreferences(private val store: DataStore<Preferences>
         }.toMap()
     }
 
-    suspend fun setAutoRefreshOnStartup(sourceId: String, enabled: Boolean) {
-        store.edit { preferences ->
-            preferences[autoRefreshOnStartupKey(sourceId)] = enabled
+    private val keepDuplicates = stringSetPreferencesKey("personal_sources_keep_duplicates")
+    val duplicateSources = store.data.map { it[keepDuplicates].orEmpty() }
+
+    suspend fun saveOptions(id: String, autoRefresh: Boolean, deduplicate: Boolean) {
+        store.edit {
+            it[booleanPreferencesKey(AUTO_REFRESH_SOURCE_PREFIX + id)] = autoRefresh
+            val ids = it[keepDuplicates].orEmpty()
+            it[keepDuplicates] = if (deduplicate) ids - id else ids + id
         }
     }
 
-    private fun autoRefreshOnStartupKey(sourceId: String) =
-        booleanPreferencesKey(AUTO_REFRESH_SOURCE_PREFIX + sourceId)
+    suspend fun removeOptions(id: String) {
+        store.edit {
+            it.remove(booleanPreferencesKey(AUTO_REFRESH_SOURCE_PREFIX + id))
+            it[keepDuplicates] = it[keepDuplicates].orEmpty() - id
+        }
+    }
 }

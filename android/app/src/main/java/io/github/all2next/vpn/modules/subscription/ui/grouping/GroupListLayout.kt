@@ -44,7 +44,7 @@ internal fun GroupListLayout(
     filterLabel: String? = null,
     filtered: Boolean = false,
     onFilter: (() -> Unit)? = null,
-    onImport: (() -> Unit)? = null,
+    onCreateGroup: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     AppScreenScaffold(
@@ -62,9 +62,9 @@ internal fun GroupListLayout(
                         if (filtered) "$filterLabel，已筛选" else filterLabel, tint = groupAccent)
                 }
             }
-            if (onImport != null) {
-                IconButton(onClick = onImport) {
-                    Icon(Icons.Rounded.Add, "智能导入", Modifier.size(28.dp), tint = groupAccent)
+            if (onCreateGroup != null) {
+                IconButton(onClick = onCreateGroup) {
+                    Icon(Icons.Rounded.Add, "新建分组", Modifier.size(28.dp), tint = groupAccent)
                 }
             }
         }

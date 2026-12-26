@@ -24,15 +24,16 @@
 
 首页原始 IP 通过物理网络探测，入口取服务器地址或 DNS 结果，出口通过 VPN 代理探测。原始、入口和出口公网 IP 统一通过 ipwho.is 查询国家或地区、ASN 和组织，同一地址共享查询结果。
 
-添加私人源时，手动输入、剪贴板、二维码和文件共用同一个识别流程：
-先递归展开混合文本中的 Base64，再提取配置之外的 HTTP/HTTPS 订阅地址。
-每个不同地址分别创建远程私人源；剩余 URI、Clash YAML、sing-box JSON、
-Xray JSON 中的代理节点聚合为一个本地私人源。配置字段内的 URL 不作为订阅地址。
+在仓库源页面点击加号，选择普通分组或订阅分组并填写名称。普通分组可以为空。
+长按普通分组选择“导入节点”，或在分组详情中打开导入窗口。手动输入、剪贴板、二维码和文件
+都只向目标分组追加节点，跳过重复节点和远程订阅链接。支持 URI、Base64、GZIP、Clash YAML 和 JSON 配置。
+订阅分组填写单个 HTTP/HTTPS 地址，可设置 UA、启动自动更新和去重。刷新只更新该分组，
+下载或解析失败时保留原节点。长按分组可编辑、上移、下移或删除。
 远程响应也使用同一个内容转换器。节点统一保存为 URI，只提取连接所需的参数，
 丢弃入站、路由、日志和策略组等其他配置；连接或测速时再生成对应内核的配置。
 JSON 可使用完整配置、单独的出站对象或对象数组，Xray 同时支持传统列表和简化出站写法。
 
-Kotlin 源码以 `app`、`modules`、`core`、`shared` 组织。公共 HTTP、加密传输和 SOCKS 位于 `core/network`。智能导入集中于 `modules/subscription/importer`，私人源图标位于 `modules/subscription/data/icon`。
+Kotlin 源码以 `app`、`modules`、`core`、`shared` 组织。公共 HTTP、加密传输和 SOCKS 位于 `core/network`。节点解析集中于 `modules/subscription/importer`，私人源图标位于 `modules/subscription/data/icon`。
 
 代码定位见[客户端架构](docs/architecture.md)、[模块边界](docs/module-boundaries.md)及[网络架构](docs/network-architecture.md)。基线对比和实际验证见[客户端重构报告](docs/refactor-report.md)。
 

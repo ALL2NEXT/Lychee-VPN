@@ -43,8 +43,6 @@ import io.github.all2next.vpn.modules.home.ui.HomeDestination
 import io.github.all2next.vpn.modules.home.ui.LocalHomeNavigationContentBottomPadding
 import io.github.all2next.vpn.modules.home.ui.HomeNavigationLayout
 import io.github.all2next.vpn.modules.home.ui.MainScreen
-import io.github.all2next.vpn.modules.subscription.api.SubscriptionGroupCreateResult
-import io.github.all2next.vpn.modules.subscription.api.SubscriptionGroupEditResult
 import io.github.all2next.vpn.modules.subscription.ui.grouping.NodeGroupingDestination
 import io.github.all2next.vpn.modules.subscription.ui.grouping.NodeGroupingDetailRequest
 import io.github.all2next.vpn.modules.node.testing.ui.SpeedTestSettingsScreen
@@ -66,7 +64,6 @@ import io.github.all2next.vpn.modules.settings.ui.SkinSettingsScreen
 import io.github.all2next.vpn.modules.subscription.importer.ui.QrScannerScreen
 import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.NodeGroupingMode
-import io.github.all2next.vpn.shared.model.PersonalSourceUserAgentMode
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.ui.theme.AppTheme
 import io.github.all2next.vpn.shared.ui.theme.MonetThemeOverlay
@@ -113,69 +110,6 @@ internal fun AppNavigation(
                         launchSingleTop = true
                     }
                 }
-                val createSubscriptionGroup: (String?, (Boolean) -> Unit) -> Unit =
-                    { input, onComplete ->
-                        client.subscriptions.createSubscriptionGroup(input) { result, importedCount, createdGroupCount, failedGroupCount ->
-                            val message = when (result) {
-                                SubscriptionGroupCreateResult.CREATED ->
-                                    if (importedCount > 0) {
-                                        "已添加订阅组，导入${importedCount}个节点"
-                                    } else {
-                                        "订阅组已创建"
-                                    }
-                                SubscriptionGroupCreateResult.MULTIPLE_CREATED ->
-                                    "已分别创建${createdGroupCount}个私人源，共导入${importedCount}个节点"
-                                SubscriptionGroupCreateResult.PARTIAL_CREATED ->
-                                    "成功创建${createdGroupCount}个私人源，${failedGroupCount}个来源未能导入，共导入${importedCount}个节点"
-                                SubscriptionGroupCreateResult.INVALID ->
-                                    "未找到可导入节点或链接无效"
-                                SubscriptionGroupCreateResult.FETCH_FAILED ->
-                                    "订阅链接获取失败，请检查地址和网络"
-                            }
-                            Toast.makeText(activity, message, Toast.LENGTH_SHORT).show()
-                            onComplete(
-                                result == SubscriptionGroupCreateResult.CREATED ||
-                                    result == SubscriptionGroupCreateResult.MULTIPLE_CREATED ||
-                                    result == SubscriptionGroupCreateResult.PARTIAL_CREATED
-                            )
-                        }
-                    }
-                val updateSubscriptionGroup: (
-                    String,
-                    String,
-                    String?,
-                    PersonalSourceUserAgentMode,
-                    String?,
-                    (Boolean) -> Unit
-                ) -> Unit =
-                    { groupId, name, input, userAgentMode, customUserAgent, onComplete ->
-                        client.subscriptions.updateSubscriptionGroup(
-                            groupId,
-                            name,
-                            input,
-                            userAgentMode,
-                            customUserAgent
-                        ) { result, importedCount ->
-                            val message = when (result) {
-                                SubscriptionGroupEditResult.UPDATED ->
-                                    if (importedCount > 0) {
-                                        "订阅组已更新，导入${importedCount}个节点"
-                                    } else {
-                                        "订阅组已更新"
-                                    }
-                                SubscriptionGroupEditResult.INVALID ->
-                                    "未找到可导入节点或链接无效"
-                                SubscriptionGroupEditResult.FETCH_FAILED ->
-                                    "订阅链接获取失败，请检查地址和网络"
-                                SubscriptionGroupEditResult.NOT_FOUND ->
-                                    "订阅组不存在"
-                            }
-                            Toast.makeText(activity, message, Toast.LENGTH_SHORT).show()
-                            onComplete(
-                                result == SubscriptionGroupEditResult.UPDATED
-                            )
-                        }
-                    }
                 val deleteSubscriptionGroup: (String, (Boolean) -> Unit) -> Unit =
                     { groupId, onComplete ->
                         client.subscriptions.deleteSubscriptionGroup(groupId) { success ->
@@ -377,25 +311,6 @@ internal fun AppNavigation(
                                                 home.cancelAutoSelection()
                                                 selectedDestination = HomeDestination.HOME
                                                 client.connection.selectAndConnectNode(node, group)
-                                            },
-                                            onCreateSubscriptionGroup = { input, onComplete ->
-                                                createSubscriptionGroup(input, onComplete)
-                                            },
-                                            onUpdateSubscriptionGroup = {
-                                                    groupId,
-                                                    name,
-                                                    input,
-                                                    userAgentMode,
-                                                    customUserAgent,
-                                                    onComplete ->
-                                                updateSubscriptionGroup(
-                                                    groupId,
-                                                    name,
-                                                    input,
-                                                    userAgentMode,
-                                                    customUserAgent,
-                                                    onComplete
-                                                )
                                             },
                                             onDeleteSubscriptionGroup = { groupId, onComplete ->
                                                 deleteSubscriptionGroup(groupId, onComplete)

@@ -23,7 +23,7 @@ internal sealed interface SubscriptionImportInput {
  * 先展开混合的明文与 Base64，再按配置边界提取远程地址。
  */
 internal object SubscriptionInputDetector {
-    fun detect(value: String): SubscriptionImportInput {
+    fun detect(value: String, localNodes: Boolean = false): SubscriptionImportInput {
         val contentLines = mutableListOf<String>()
         val remoteUrls = mutableListOf<String>()
 
@@ -37,7 +37,8 @@ internal object SubscriptionInputDetector {
             } else {
                 val uris = SubscriptionTextNormalizer.uris(fragment)
                 uris.forEach { uri ->
-                    val remoteUrl = SubscriptionImportUrl.detect(uri)
+                    val remoteUrl = if (localNodes && SubscriptionTextNormalizer.isNodeUri(uri)) null
+                        else SubscriptionImportUrl.detect(uri)
                     if (remoteUrl != null) remoteUrls += remoteUrl else contentLines += uri
                 }
             }
