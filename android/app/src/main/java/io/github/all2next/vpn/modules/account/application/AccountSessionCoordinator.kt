@@ -145,7 +145,7 @@ internal class AccountSessionCoordinator(
         }
     }
 
-    /** 移除顶栏刷新图标后，在打开“我的”页时低频同步账户状态。 */
+    /** 移除顶栏刷新图标后，在打开“账户”页时低频同步账户状态。 */
     override fun syncAccountOnOverviewEntry() {
         val current = accountManager.currentAccount() ?: return
         if (accountManager.isOfflineMode() || _isSyncingAccount.value ||

@@ -60,6 +60,7 @@ import io.github.all2next.vpn.modules.connection.ui.VpnInboundSettingsContent
 import io.github.all2next.vpn.modules.routing.ui.SplitRoutingSettingsScreen
 import io.github.all2next.vpn.modules.settings.ui.CoreSettingsScreen
 import io.github.all2next.vpn.modules.settings.ui.NetworkSettingsScreen
+import io.github.all2next.vpn.app.navigation.settings.SettingsScreen
 import io.github.all2next.vpn.modules.settings.ui.SkinSettingsScreen
 import io.github.all2next.vpn.modules.subscription.importer.ui.QrScannerScreen
 import io.github.all2next.vpn.shared.model.NodeGroupKey
@@ -225,7 +226,6 @@ internal fun AppNavigation(
                             }
                             client.connection.dismissFeedback(feedback)
                         }
-                        var navigationModalVisible by remember { mutableStateOf(false) }
                         val onBottomNavigationDestinationSelected:
                             (HomeDestination) -> Unit = { destination ->
                                 // 浏览分组页面不改写用户实际选中的节点组。
@@ -235,7 +235,6 @@ internal fun AppNavigation(
                             selectedDestination = selectedDestination,
                             onDestinationSelected = onBottomNavigationDestinationSelected,
                             liquidGlassEnabled = skinSettings.liquidGlassEnabled,
-                            navigationModalVisible = navigationModalVisible,
                             tabReselectFlow = tabReselectEvents
                         ) {
                             destinationStateHolder.SaveableStateProvider(
@@ -244,31 +243,6 @@ internal fun AppNavigation(
                                 when (selectedDestination) {
                                     HomeDestination.HOME -> MainScreen(
                                         viewModel = home,
-                                        onOpenNetworkSettings = {
-                                            navigateTo(AppRoute.NETWORK_SETTINGS)
-                                        },
-                                        onOpenDnsSettings = {
-                                            navigateTo(AppRoute.DNS_SETTINGS)
-                                        },
-                                        onOpenCoreSettings = {
-                                            navigateTo(AppRoute.CORE_SETTINGS)
-                                        },
-                                        onOpenRoutingAssets = {
-                                            navigateTo(AppRoute.ROUTING_ASSETS)
-                                        },
-                                        onOpenSplitRoutingSettings = {
-                                            navigateTo(AppRoute.SPLIT_ROUTING_SETTINGS)
-                                        },
-                                        onOpenLanSharing = {
-                                            navigateTo(AppRoute.LAN_SHARING)
-                                        },
-                                        onOpenNodeTests = {
-                                            navigateTo(AppRoute.SPEED_TEST_SETTINGS)
-                                        },
-                                        onOpenPreferredConnectionSettings = {
-                                            navigateTo(AppRoute.PREFERRED_CONNECTION_SETTINGS)
-                                        },
-                                        onOpenAppearanceSettings = { navigateTo(AppRoute.SKIN) },
                                         onOpenCurrentGroupDetails = { groupKey, groupName, node ->
                                             val request = NodeGroupingDetailRequest.forCurrentNode(
                                                 groupKey, groupName, node, grouping.countryGroupingNodes.value
@@ -283,10 +257,7 @@ internal fun AppNavigation(
                                         bottomNavigationDestination =
                                             selectedDestination,
                                         onBottomNavigationDestinationSelected =
-                                            onBottomNavigationDestinationSelected,
-                                        onNavigationModalVisibilityChanged = {
-                                            navigationModalVisible = it
-                                        }
+                                            onBottomNavigationDestinationSelected
                                     )
 
                                     HomeDestination.NODE_GROUPING,
@@ -341,27 +312,12 @@ internal fun AppNavigation(
                                         selectedDestination = HomeDestination.HOME
                                     }
 
-                                    HomeDestination.MY -> {
-                                        // “我的”总览直接作为底部标签页内容展示。
-                                        AccountSettingsScreen(
-                                            session = client.account,
-                                            notificationCenter = client.notifications,
-                                            updateBackendUrl = client.settings::updateBackendUrl,
-                                            backendSettingsFlow = client.subscriptions.backendSettings,
-                                            refreshNodes = { onResult -> client.subscriptions.refreshNodes(onResult = onResult) },
-                                            onBack = {
-                                                selectedDestination = HomeDestination.HOME
-                                            },
-                                            onAccountDeleted = { activity.finishAndRemoveTask() },
-                                            page = AccountSettingsPage.OVERVIEW,
-                                            bottomContentPadding =
-                                                LocalHomeNavigationContentBottomPadding.current,
-                                            reselectEvents = selectedTabReselectEvents,
-                                            onOpenPage = { page ->
-                                                navigateTo(AppRoute.accountSettingsDetail(page.routeKey))
-                                            }
-                                        )
-                                    }
+                                    HomeDestination.SETTINGS -> SettingsScreen(
+                                        bottomPadding = LocalHomeNavigationContentBottomPadding.current,
+                                        reselectEvents = selectedTabReselectEvents,
+                                        onBack = { selectedDestination = HomeDestination.HOME },
+                                        navigateTo = navigateTo
+                                    )
                                 }
                             }
                             SnackbarHost(

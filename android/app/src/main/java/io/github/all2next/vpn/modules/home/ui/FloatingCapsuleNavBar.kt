@@ -1,6 +1,5 @@
 package io.github.all2next.vpn.modules.home.ui
 
-import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -48,7 +47,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -77,8 +75,7 @@ import kotlinx.coroutines.withContext
 internal data class CapsuleNavItem(
     val label: String,
     val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector,
-    @param:DrawableRes val iconPainterRes: Int? = null
+    val unselectedIcon: ImageVector
 )
 
 internal val CapsuleNavigationBarHeight = 64.dp
@@ -436,21 +433,12 @@ private fun CapsuleNavigationItem(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            if (item.iconPainterRes != null) {
-                Icon(
-                    painter = painterResource(item.iconPainterRes),
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.height(22.dp)
-                )
-            } else {
-                Icon(
-                    imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.height(22.dp)
-                )
-            }
+            Icon(
+                imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.height(22.dp)
+            )
             Text(
                 text = item.label,
                 color = contentColor,

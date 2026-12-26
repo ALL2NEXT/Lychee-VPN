@@ -15,17 +15,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Contacts
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Subscriptions
-import androidx.compose.material.icons.rounded.Contacts
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Subscriptions
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
-import io.github.all2next.vpn.R
 import io.github.all2next.vpn.shared.ui.theme.MonetThemeOverlay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -36,7 +35,7 @@ enum class HomeDestination {
     NODE_GROUPING,
     SUBSCRIPTION_GROUPING,
     NAVIGATION, // 保留旧版保存状态迁移入口。
-    MY
+    SETTINGS
 }
 
 /** 胶囊导航覆盖内容时，各一级页面用它为可滚动内容预留底部空间。 */
@@ -63,10 +62,9 @@ private val homeNavigationItems = listOf(
         unselectedIcon = Icons.Outlined.Subscriptions
     ),
     CapsuleNavItem(
-        label = "我的",
-        selectedIcon = Icons.Rounded.Contacts,
-        unselectedIcon = Icons.Outlined.Contacts,
-        iconPainterRes = R.drawable.gmail_drawer_contacts
+        label = "设置",
+        selectedIcon = Icons.Rounded.Settings,
+        unselectedIcon = Icons.Outlined.Settings
     )
 )
 
@@ -74,7 +72,7 @@ private val homeNavigationDestinations = listOf(
     HomeDestination.HOME,
     HomeDestination.NODE_GROUPING,
     HomeDestination.SUBSCRIPTION_GROUPING,
-    HomeDestination.MY
+    HomeDestination.SETTINGS
 )
 
 @Composable
@@ -82,11 +80,10 @@ fun HomeNavigationLayout(
     selectedDestination: HomeDestination,
     onDestinationSelected: (HomeDestination) -> Unit,
     liquidGlassEnabled: Boolean,
-    navigationModalVisible: Boolean,
     tabReselectFlow: MutableSharedFlow<HomeDestination>,
     content: @Composable () -> Unit
 ) {
-    val hazeState = if (liquidGlassEnabled && !navigationModalVisible) {
+    val hazeState = if (liquidGlassEnabled) {
         rememberHazeState()
     } else {
         null
@@ -117,35 +114,33 @@ fun HomeNavigationLayout(
             }
         }
 
-        if (!navigationModalVisible) {
-            if (hazeState != null) {
-                BottomNavigationFadeScrim(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                )
-            }
-
-            FloatingCapsuleNavBar(
-                items = homeNavigationItems,
-                selectedIndex = selectedIndex,
-                onSelect = { index ->
-                    homeNavigationDestinations.getOrNull(index)?.let(onDestinationSelected)
-                },
-                onReselect = { index ->
-                    homeNavigationDestinations.getOrNull(index)?.let { destination ->
-                        tabReselectFlow.tryEmit(destination)
-                    }
-                },
-                hazeState = hazeState,
+        if (hazeState != null) {
+            BottomNavigationFadeScrim(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(
-                        horizontal = CapsuleNavigationHorizontalMargin,
-                        vertical = CapsuleNavigationVerticalMargin
-                    )
             )
         }
+
+        FloatingCapsuleNavBar(
+            items = homeNavigationItems,
+            selectedIndex = selectedIndex,
+            onSelect = { index ->
+                homeNavigationDestinations.getOrNull(index)?.let(onDestinationSelected)
+            },
+            onReselect = { index ->
+                homeNavigationDestinations.getOrNull(index)?.let { destination ->
+                    tabReselectFlow.tryEmit(destination)
+                }
+            },
+            hazeState = hazeState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(
+                    horizontal = CapsuleNavigationHorizontalMargin,
+                    vertical = CapsuleNavigationVerticalMargin
+                )
+        )
     }
 }

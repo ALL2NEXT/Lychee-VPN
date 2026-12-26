@@ -6,8 +6,6 @@ import io.github.all2next.vpn.modules.account.ui.*
 import io.github.all2next.vpn.modules.notification.api.Notifications
 import io.github.all2next.vpn.modules.settings.update.checkForAppUpdate
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
 import io.github.all2next.vpn.shared.model.BackendAppSettings
 import io.github.all2next.vpn.modules.notification.ui.NotificationCenterContent
 import android.content.Intent
@@ -20,7 +18,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
@@ -38,7 +35,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -53,7 +49,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,7 +63,7 @@ import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.modules.notification.api.ClientNotification
 
 enum class AccountSettingsPage(val routeKey: String, val title: String) {
-    OVERVIEW("overview", "我的"),
+    OVERVIEW("overview", "账户"),
     ACCOUNT_INFO("account", "账户信息"),
     VIP("vip", "VIP 会员"),
     TRAFFIC("traffic", "流量信息"),
@@ -90,9 +85,7 @@ internal fun AccountSettingsScreen(
     page: AccountSettingsPage = AccountSettingsPage.OVERVIEW,
     onOpenPage: (AccountSettingsPage) -> Unit = {},
     onOpenDevice: (Long) -> Unit = {},
-    selectedDeviceId: Long? = null,
-    bottomContentPadding: Dp = 0.dp,
-    reselectEvents: Flow<Unit> = emptyFlow()
+    selectedDeviceId: Long? = null
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -115,11 +108,6 @@ internal fun AccountSettingsScreen(
     var isCheckingUpdate by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
     val overviewScrollState = rememberScrollState()
-    LaunchedEffect(reselectEvents, page) {
-        if (page == AccountSettingsPage.OVERVIEW) {
-            reselectEvents.collect { overviewScrollState.animateScrollTo(0) }
-        }
-    }
     var selectedNotification by remember { mutableStateOf<ClientNotification?>(null) }
     var backendUrlDraft by remember { mutableStateOf(AppConfig.BACKEND_URL) }
     val account = accountInfo
@@ -273,15 +261,8 @@ internal fun AccountSettingsScreen(
     val visibleDevicesState = accountDevicesState.takeIf { deviceSession != null && it.accountUid == deviceSession.uid }
         ?: AccountDevicesState()
     AppScreenScaffold(
-        title = if (isOverviewPage) "我的" else page.title,
-        titleFontSize = if (isOverviewPage) 30.sp else 20.sp,
+        title = if (isOverviewPage) AccountSettingsPage.OVERVIEW.title else page.title,
         onBack = onBack,
-        showBackNavigation = !isOverviewPage,
-        contentWindowInsets = if (bottomContentPadding > 0.dp) {
-            WindowInsets(0, 0, 0, 0)
-        } else {
-            ScaffoldDefaults.contentWindowInsets
-        },
         contentPadding = PaddingValues(vertical = if (isOverviewPage) 14.dp else 0.dp),
         actions = {
             if (!offlineModeEnabled && account != null && page == AccountSettingsPage.OVERVIEW) {
@@ -310,8 +291,7 @@ internal fun AccountSettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(overviewScrollState)
-                .padding(bottom = bottomContentPadding),
+                .verticalScroll(overviewScrollState),
             verticalArrangement = Arrangement.spacedBy(if (isOverviewPage) 14.dp else 0.dp)
         ) {
             accountMessage?.let { message ->
