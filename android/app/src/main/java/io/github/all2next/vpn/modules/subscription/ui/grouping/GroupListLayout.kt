@@ -15,9 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -27,15 +25,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
-
-internal val groupAccent: Color
-    @Composable get() = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color(0xFF64ACFF) else Color(0xFF0066D6)
-
-internal val groupCardColor: Color
-    @Composable get() = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color(0xFF1C1C1E) else Color.White
-
-internal val groupPageColor: Color
-    @Composable get() = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color.Black else Color(0xFFF2F2F7)
 
 @Composable
 internal fun GroupListLayout(
@@ -55,19 +44,18 @@ internal fun GroupListLayout(
         titleFontSize = 32.sp,
         onBack = onBack,
         showBackNavigation = false,
-        containerColor = groupPageColor,
         contentPadding = PaddingValues(horizontal = 16.dp),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         actions = {
             if (onFilter != null && filterLabel != null) {
                 IconButton(onClick = onFilter) {
                     Icon(if (filtered) Icons.Rounded.FilterAlt else Icons.Rounded.FilterList,
-                        if (filtered) "$filterLabel，已筛选" else filterLabel, tint = groupAccent)
+                        if (filtered) "$filterLabel，已筛选" else filterLabel, tint = MaterialTheme.colorScheme.primary)
                 }
             }
             if (onCreateGroup != null) {
                 IconButton(onClick = onCreateGroup) {
-                    Icon(Icons.Rounded.Add, "新建分组", Modifier.size(28.dp), tint = groupAccent)
+                    Icon(Icons.Rounded.Add, "新建分组", Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -82,7 +70,6 @@ internal fun GroupListLayout(
 @Composable
 internal fun GroupSearchField(query: String, placeholder: String, onQueryChange: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val dark = colors.surface.luminance() < 0.5f
     val focus = LocalFocusManager.current
     var focused by remember { mutableStateOf(false) }
     val cancel = {
@@ -94,10 +81,10 @@ internal fun GroupSearchField(query: String, placeholder: String, onQueryChange:
         BasicTextField(
             query, onQueryChange,
             modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused }
-                .background(colors.onSurface.copy(alpha = if (dark) 0.14f else 0.07f), RoundedCornerShape(12.dp))
+                .background(colors.surfaceVariant, RoundedCornerShape(12.dp))
                 .heightIn(min = 40.dp),
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
-            cursorBrush = SolidColor(groupAccent),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             decorationBox = { input ->
@@ -117,7 +104,7 @@ internal fun GroupSearchField(query: String, placeholder: String, onQueryChange:
         )
         if (focused || query.isNotEmpty()) {
             Text("取消", Modifier.clickable(role = Role.Button, onClick = cancel)
-                .padding(start = 12.dp, top = 10.dp, bottom = 10.dp), color = groupAccent)
+                .padding(start = 12.dp, top = 10.dp, bottom = 10.dp), color = MaterialTheme.colorScheme.primary)
         }
     }
 }
@@ -141,10 +128,10 @@ internal fun GroupListItem(index: Int, size: Int, isSelected: Boolean, content: 
     val bottom = if (index == size - 1) 16.dp else 0.dp
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(top, top, bottom, bottom))
-        .background(groupCardColor).semantics { selected = isSelected }) {
+        .background(colors.surface).semantics { selected = isSelected }) {
         content()
         if (index < size - 1) {
-            HorizontalDivider(Modifier.padding(start = 64.dp), thickness = 0.5.dp, color = colors.onSurface.copy(alpha = 0.16f))
+            HorizontalDivider(Modifier.padding(start = 64.dp), thickness = 0.5.dp, color = colors.outlineVariant)
         }
     }
 }

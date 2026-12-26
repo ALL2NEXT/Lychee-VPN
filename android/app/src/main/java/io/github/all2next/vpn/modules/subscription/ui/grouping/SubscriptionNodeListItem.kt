@@ -54,9 +54,6 @@ import io.github.all2next.vpn.modules.node.api.ui.unlockTestIconResource
 import io.github.all2next.vpn.modules.node.api.ui.nodeListProtocolLabel
 import java.util.Locale
 
-private val nodeListProtocolColor = Color(0xFFF97910)
-private val nodeListResultColor = Color(0xFF009966)
-private val nodeListResultErrorColor = Color(0xFFFF0099)
 
 private data class NodeTestResultDisplay(
     val text: String? = null,
@@ -185,7 +182,7 @@ internal fun NodeListItem(
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = if (isSelected) groupAccent.copy(alpha = 0.09f) else Color.Transparent
+        color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.09f) else Color.Transparent
     ) {
         Row(
             modifier = Modifier
@@ -207,7 +204,7 @@ internal fun NodeListItem(
                                 .width(4.dp)
                                 .fillMaxHeight()
                                 .padding(vertical = 10.dp)
-                                .background(groupAccent, androidx.compose.foundation.shape.RoundedCornerShape(2.dp))
+                                .background(MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.RoundedCornerShape(2.dp))
                         )
                     }
                 }
@@ -343,7 +340,7 @@ internal fun NodeListItem(
                             text = protocolLabel,
                             modifier = Modifier.weight(1f, fill = false),
                             style = MaterialTheme.typography.bodySmall,
-                            color = nodeListProtocolColor,
+                            color = MaterialTheme.colorScheme.secondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -376,9 +373,9 @@ internal fun NodeListItem(
                                     textAlign = TextAlign.End,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (result.isError) {
-                                        nodeListResultErrorColor
+                                        MaterialTheme.colorScheme.error
                                     } else {
-                                        nodeListResultColor
+                                        MaterialTheme.colorScheme.tertiary
                                     },
                                     maxLines = 3,
                                     overflow = TextOverflow.Ellipsis

@@ -348,13 +348,13 @@ private fun ContinentCard(
         CountryContinent.SOUTH_AMERICA -> R.drawable.continent_south_america to Color(0xFFF47735)
         CountryContinent.OCEANIA -> R.drawable.continent_oceania to Color(0xFF10ABC5)
         CountryContinent.ANTARCTICA -> R.drawable.continent_antarctica to Color(0xFF72A2CF)
-        CountryContinent.UNKNOWN -> null to Color.Gray
+        CountryContinent.UNKNOWN -> null to colors.onSurfaceVariant
     }
     val selected = countries.firstOrNull { selectedNodeGroupId == NodeGroupKey.Country(it.code).value }
     val angle by animateFloatAsState(if (expanded) 90f else 0f, label = "大洲展开箭头")
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = if (dark) Color(0xFF1C1C1E) else Color.White
+        color = colors.surface
     ) {
         Column {
             val toggle = if (searching) Modifier else Modifier
@@ -380,7 +380,7 @@ private fun ContinentCard(
                     )
                 }
                 if (selected != null) {
-                    Icon(Icons.Rounded.Check, "已选择${selected.name}", Modifier.size(20.dp), tint = groupAccent)
+                    Icon(Icons.Rounded.Check, "已选择${selected.name}", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                 }
                 if (!searching) {
                     Icon(Icons.Rounded.ChevronRight, null, Modifier.size(22.dp).rotate(angle), tint = colors.outline)
@@ -429,10 +429,10 @@ private fun CountryCard(
         Text("${country.nodeCount} 个节点", style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (selected) {
-            Icon(Icons.Rounded.Check, "已选中", Modifier.padding(start = 6.dp).size(20.dp), tint = groupAccent)
+            Icon(Icons.Rounded.Check, "已选中", Modifier.padding(start = 6.dp).size(20.dp), tint = MaterialTheme.colorScheme.primary)
         }
         IconButton(onClick = onViewDetails) {
-            Icon(Icons.Outlined.Info, "查看${country.name}的线路详情", Modifier.size(22.dp), tint = groupAccent)
+            Icon(Icons.Outlined.Info, "查看${country.name}的线路详情", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
         }
     }
 }

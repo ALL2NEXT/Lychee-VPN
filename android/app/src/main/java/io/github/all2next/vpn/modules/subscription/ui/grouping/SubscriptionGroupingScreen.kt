@@ -145,7 +145,6 @@ internal fun SubscriptionGroupingScreen(
         backEnabled = !isClosing,
         showBackNavigation = showBackNavigation,
         titleFontSize = 28.sp,
-        containerColor = groupPageColor,
         actions = {
             Box {
                 IconButton(

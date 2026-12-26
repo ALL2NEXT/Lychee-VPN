@@ -262,7 +262,7 @@ private fun GroupCard(
         modifier.fillMaxWidth()
             .padding(vertical = 4.dp)
             .clip(RoundedCornerShape(24.dp))
-            .background(groupCardColor)
+            .background(colors.surface)
             .semantics { this.selected = selected }
             .combinedClickable(
                 role = Role.Button,
