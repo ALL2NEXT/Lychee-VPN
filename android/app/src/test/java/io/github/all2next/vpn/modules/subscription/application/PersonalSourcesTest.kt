@@ -71,6 +71,48 @@ class PersonalSourcesTest {
         sources.refreshUserSubscriptionGroup(id, it)
     }
 
+    @Test fun blankNamesUseFreshStoredNamesAndManualDuplicatesStayUnchanged() = runBlocking {
+        for (expected in listOf("普通分组", "普通分组 2", "普通分组 3")) {
+            assertEquals(GroupSaveResult.SAVED, result<GroupSaveResult> { sources.createGroup(GroupSettings(" "), it) })
+            assertEquals(expected, store.read(selected)?.name)
+        }
+        assertEquals(GroupSaveResult.SAVED, result<GroupSaveResult> { sources.createGroup(GroupSettings("普通分组"), it) })
+        assertEquals("普通分组", store.read(selected)?.name)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test fun sameResponseNamesAndRefresh() = runBlocking {
+        val url = server.url("/random-secret-path?token=private").toString()
+        val body = Base64.getEncoder().encodeToString("# profile-title: 正文\n$uri".toByteArray())
+        suspend fun create(
+            expected: String, fragment: String = "", header: String = "", file: String = "",
+            name: String = "", content: String = body
+        ) {
+            server.enqueue(MockResponse().addHeader("PrOfILe-TiTle", header)
+                .addHeader("content-disposition", file).setBody(content))
+            val settings = GroupSettings(name, SubscriptionSettings(url + fragment))
+            val before = server.requestCount
+            assertEquals(GroupSaveResult.SAVED, result<GroupSaveResult> { sources.createGroup(settings, it) })
+            assertEquals(before + 1, server.requestCount)
+            assertEquals(expected, store.read(selected)?.name)
+            assertEquals(expected, store.nodes(selected).single().subscriptionSourceName)
+        }
+        val file = "attachment; filename=Other.yaml; filename*=UTF-8''%E4%B8%AD%E6%96%87.yaml"
+        val title = "base64:" + Base64.getEncoder().encodeToString("标题".toByteArray())
+        create("手动", "#Fragment", title, file, " 手动 ")
+        create("中文+VIP", "#%E4%B8%AD%E6%96%87+VIP", title, file)
+        create("标题", header = title, file = file)
+        create("中文", file = file)
+        create("Other", file = file.replace("%E4", "%ZZ"))
+        create("正文", "#token=private", "base64:!!!", "attachment; filename=config.yaml")
+        create("标题 2", content = "# profile-title: $title\n$uri")
+        create("正文 2")
+        server.enqueue(MockResponse().addHeader("profile-title", "Changed").setBody(uri))
+        assertEquals(SubscriptionGroupRefreshResult.REFRESHED, refresh(selected))
+        assertEquals("正文 2", store.read(selected)?.name)
+        create(server.hostName, "#0123456789abcdef0123456789abcdef", "%FF", "filename=download.txt", content = uri)
+    }
+
     @Test fun emptyGroupMixedImportAndDuplicates() = runBlocking {
         assertEquals(GroupSaveResult.SAVED, result<GroupSaveResult> { sources.createGroup(GroupSettings(" Local "), it) })
         val id = selected
@@ -126,7 +168,7 @@ class PersonalSourcesTest {
             "custom-agent")
         val settings = GroupSettings("chosen", options)
         assertNull(settings.copy(subscription = options.copy(url = "$uri\nhttps://other.example")).prepare("x", null))
-        assertNull(GroupSettings(" ").prepare("x", null))
+        assertNull(settings.copy(subscription = options.copy(customUserAgent = " ")).prepare("x", null))
         val group = settings.prepare("x", null)!!
         assertEquals("SUBSCRIPTION", group.type)
         store.create(group, emptyList())

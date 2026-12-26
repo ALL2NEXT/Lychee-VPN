@@ -54,12 +54,20 @@ internal class PersonalSources(
 
     private suspend fun save(id: String, settings: GroupSettings, creating: Boolean): GroupSaveResult {
         val old = if (creating) null else store.read(id) ?: return GroupSaveResult.NOT_FOUND
-        val group = settings.prepare(id, old) ?: return GroupSaveResult.INVALID
-        val parsed = if (group.subscriptionUrl != old?.subscriptionUrl) {
-            download(group) ?: return GroupSaveResult.FETCH_FAILED
+        val prepared = settings.prepare(id, old) ?: return GroupSaveResult.INVALID
+        val parsed = if (prepared.subscriptionUrl != old?.subscriptionUrl) {
+            download(prepared) ?: return GroupSaveResult.FETCH_FAILED
         } else null
         return writes.withLock {
             if (!creating && store.read(id) != old) return@withLock GroupSaveResult.NOT_FOUND
+            val group = if (creating && prepared.name.isBlank()) {
+                val base = if (prepared.subscriptionUrl == null) "普通分组" else parsed?.name ?: "订阅分组"
+                val used = store.summaries.first().mapTo(hashSetOf()) { it.name }
+                var candidate = base
+                var suffix = 2
+                while (candidate in used) candidate = "$base ${suffix++}"
+                prepared.copy(name = candidate)
+            } else prepared
             when {
                 parsed != null -> {
                     val updated = group.withMetadata(parsed)

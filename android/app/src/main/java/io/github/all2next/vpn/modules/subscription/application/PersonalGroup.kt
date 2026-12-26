@@ -12,7 +12,7 @@ import java.util.UUID
 
 // 旧版无地址的本地组也可能标为 SUBSCRIPTION，保留原始 ID 和存储标记。
 internal fun GroupSettings.prepare(id: String, old: PersonalSource?): PersonalSource? {
-    if (name.isBlank() || id.isBlank()) return null
+    if (id.isBlank() || (old != null && name.isBlank())) return null
     if (old != null && old.subscriptionUrl.isNullOrBlank() != (subscription == null)) return null
     val group = old?.copy(name = name.trim()) ?: PersonalSource(
         id, name.trim(),

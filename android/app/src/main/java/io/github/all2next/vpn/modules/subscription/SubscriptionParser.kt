@@ -6,14 +6,12 @@ import io.github.all2next.vpn.core.network.NetworkClient
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.modules.subscription.importer.SubscriptionConverter
 
-import android.util.Base64
 import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import io.github.all2next.vpn.shared.model.Node
-import java.net.URLDecoder
 import kotlinx.coroutines.withTimeout
 import io.github.all2next.vpn.shared.model.PersonalSourceUserAgentMode
 import io.github.all2next.vpn.shared.model.BackendSessionRef
@@ -144,8 +142,9 @@ class SubscriptionParser internal constructor(
                     }
                         ?: throw IllegalStateException("订阅接口返回空内容")
                 }
+                val fragments = SubscriptionTextNormalizer.fragments(raw)
                 val report = withContext(Dispatchers.Default) {
-                    SubscriptionConverter.read(LocalSubscriptionContent(SubscriptionTextNormalizer.fragments(raw)))
+                    SubscriptionConverter.read(LocalSubscriptionContent(fragments))
                 }
                 if (report.nodes.isEmpty()) {
                     throw IllegalStateException("订阅内容未解析到可用节点 " + report.issues.firstOrNull()?.code.orEmpty())
@@ -153,11 +152,12 @@ class SubscriptionParser internal constructor(
                 val userInfo = SubscriptionUserInfo.parse(
                     response.headers()[SUBSCRIPTION_USERINFO_HEADER]
                 )
-                val name = parseSubscriptionName(
-                    response.headers()["Profile-Title"],
-                    response.headers()["Subscription-Name"],
-                    response.headers()["Content-Disposition"]
-                )
+                val name = try {
+                    SubscriptionGroupName.resolve(url, response.headers(), raw, fragments)
+                } catch (_: RuntimeException) {
+                    // 可选名称解析失败不能触发 UA 重试或阻止节点入库。
+                    null
+                }
                 return Result.success(ParsedSubscription(report.nodes, userInfo, name, report.issues))
             } catch (error: CancellationException) {
                 if (error !is TimeoutCancellationException || !currentCoroutineContext().isActive) {
@@ -191,51 +191,7 @@ class SubscriptionParser internal constructor(
 
     fun parseNodeLink(link: String): Node? = SubscriptionConverter.uri(link)?.let(SubscriptionConverter::node)
 
-    private fun parseSubscriptionName(
-        profileTitle: String?,
-        subscriptionName: String?,
-        contentDisposition: String?
-    ): String? {
-        decodeSubscriptionTitle(profileTitle)
-            ?.let { return it }
-        decodeSubscriptionTitle(subscriptionName)
-            ?.let { return it }
-
-        val extendedFilename = CONTENT_DISPOSITION_EXTENDED_FILENAME.find(contentDisposition.orEmpty())
-        val filename = extendedFilename?.groupValues?.getOrNull(1)
-            ?: CONTENT_DISPOSITION_FILENAME.find(contentDisposition.orEmpty())?.groupValues?.getOrNull(1)
-            ?: return null
-        val unquotedFilename = filename.trim().removeSurrounding("\"")
-        val decodedFilename = if (extendedFilename != null) {
-            runCatching { URLDecoder.decode(unquotedFilename.replace("+", "%2B"), "UTF-8") }
-                .getOrNull()
-                ?: return null
-        } else {
-            unquotedFilename
-        }
-        return decodedFilename.substringAfterLast('/').substringAfterLast('\\')
-            .replace(FILENAME_EXTENSION, "")
-            .trim()
-            .takeIf(String::isNotEmpty)
-    }
-
-    private fun decodeSubscriptionTitle(value: String?): String? {
-        val title = value?.trim()?.removeSurrounding("\"")?.takeIf(String::isNotEmpty)
-            ?: return null
-        if (!title.startsWith("base64:", ignoreCase = true)) return title
-
-        val decoded = runCatching {
-            String(Base64.decode(title.substringAfter(':').trim(), Base64.DEFAULT), Charsets.UTF_8)
-        }.getOrNull()?.trim()
-        return decoded?.takeIf(String::isNotEmpty)
-    }
-
     private companion object {
         private const val SUBSCRIPTION_USERINFO_HEADER = "Subscription-Userinfo"
-        val CONTENT_DISPOSITION_EXTENDED_FILENAME =
-            Regex("""(?i)(?:^|;)\s*filename\*\s*=\s*UTF-8''([^;]+)""")
-        val CONTENT_DISPOSITION_FILENAME =
-            Regex("""(?i)(?:^|;)\s*filename\s*=\s*"?([^";]+)"?""")
-        val FILENAME_EXTENSION = Regex("""\.(?:yaml|yml|txt|conf)$""", RegexOption.IGNORE_CASE)
     }
 }

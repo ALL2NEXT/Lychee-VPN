@@ -4,7 +4,17 @@ import io.github.all2next.vpn.modules.subscription.api.SubscriptionGroupRefreshR
 import io.github.all2next.vpn.modules.subscription.api.GroupSettings
 import io.github.all2next.vpn.modules.subscription.api.SubscriptionSettings
 import io.github.all2next.vpn.modules.subscription.api.GroupSaveResult
-import androidx.compose.material3.FilterChip
+import android.content.ClipboardManager
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.TextButton
 import io.github.all2next.vpn.modules.subscription.api.OfficialSubscriptionRefreshResult
 import android.widget.Toast
 import androidx.compose.foundation.rememberScrollState
@@ -13,7 +23,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -183,7 +192,7 @@ private fun SubscriptionGroupSelectionScreen(
                 val message = when (result) {
                     GroupSaveResult.FETCH_FAILED -> "订阅下载失败或无有效节点，未保存"
                     GroupSaveResult.NOT_FOUND -> "分组已变化，请重新打开"
-                    else -> "请检查组名、单个订阅地址和 UA"
+                    else -> if (creating) "请检查订阅地址和 UA" else "请检查组名、单个订阅地址和 UA"
                 }
                 Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             } else {
@@ -411,19 +420,29 @@ private fun SubscriptionGroupSelectionScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (creating) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            FilterChip(!remote, { remote = false }, { Text("普通分组") }, enabled = !isSubmitting)
-                            FilterChip(remote, { remote = true }, { Text("订阅分组") }, enabled = !isSubmitting)
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            listOf("普通分组", "订阅分组").forEachIndexed { index, title ->
+                                SegmentedButton(
+                                    selected = remote == (index == 1),
+                                    onClick = { remote = index == 1 },
+                                    shape = SegmentedButtonDefaults.itemShape(index, 2),
+                                    enabled = !isSubmitting
+                                ) { Text(title) }
+                            }
                         }
                     }
-                    OutlinedTextField(
-                        value = groupName,
-                        onValueChange = { groupName = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        label = { Text("组名") },
-                        enabled = !isSubmitting
-                    )
+                    @Composable
+                    fun NameField() {
+                        OutlinedTextField(
+                            value = groupName,
+                            onValueChange = { groupName = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text(if (creating) "组名（选填）" else "组名") },
+                            enabled = !isSubmitting
+                        )
+                    }
+                    if (!creating) NameField()
                     if (remote) {
                         OutlinedTextField(
                             value = subscriptionInput,
@@ -431,9 +450,29 @@ private fun SubscriptionGroupSelectionScreen(
                             modifier = Modifier.fillMaxWidth(),
                             maxLines = 4,
                             label = { Text("订阅地址") },
-                            placeholder = { Text("单个 HTTP 或 HTTPS 地址") },
+                            placeholder = if (creating) null else { { Text("单个 HTTP 或 HTTPS 地址") } },
+                            trailingIcon = if (creating) {
+                                {
+                                    IconButton(enabled = !isSubmitting, onClick = {
+                                        val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip
+                                        if (clip != null && clip.itemCount > 0) {
+                                            clip.getItemAt(0).text?.let { subscriptionInput = it.toString().trim() }
+                                        }
+                                    }) { Icon(Icons.Default.ContentPaste, "粘贴订阅地址") }
+                                }
+                            } else null,
                             enabled = !isSubmitting
                         )
+                    }
+                    if (creating) NameField()
+                    var advanced by rememberSaveable { mutableStateOf(false) }
+                    if (creating && remote) {
+                        TextButton(onClick = { advanced = !advanced }, enabled = !isSubmitting) {
+                            Text("高级设置")
+                            Icon(if (advanced) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
+                        }
+                    }
+                    if (remote && (!creating || advanced)) {
                         Text(
                             text = "UA 模式",
                             color = MaterialTheme.colorScheme.primary,
@@ -478,8 +517,6 @@ private fun SubscriptionGroupSelectionScreen(
                                 enabled = !isSubmitting
                             )
                         }
-                    } else if (creating) {
-                        Text("可先创建空分组，长按分组即可导入节点。")
                     }
                 }
             },
@@ -494,7 +531,7 @@ private fun SubscriptionGroupSelectionScreen(
             confirmButton = {
                 DialogAction(
                     onClick = { saveEditedGroup() },
-                    enabled = (creating || group != null) && groupName.isNotBlank() &&
+                    enabled = (creating || (group != null && groupName.isNotBlank())) &&
                         (!remote || (canSaveUserAgent && subscriptionInput.isNotBlank())) &&
                         !isSubmitting
                 ) {
