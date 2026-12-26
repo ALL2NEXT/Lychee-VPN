@@ -51,15 +51,6 @@ internal interface PersonalSourceActions {
     )
 
     fun deleteSubscriptionGroup(groupId: String, onResult: (Boolean) -> Unit = {})
-
-    fun updatePersonalSourceIcon(
-        groupId: String,
-        iconMode: String,
-        customIconUrl: String?,
-        localIconFile: String?,
-        onResult: (Boolean) -> Unit = {}
-    )
-
 }
 
 internal interface SubscriptionSources : PersonalSourceActions {

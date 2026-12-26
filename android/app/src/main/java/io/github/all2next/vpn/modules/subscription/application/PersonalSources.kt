@@ -2,16 +2,12 @@ package io.github.all2next.vpn.modules.subscription.application
 
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeSource
-import io.github.all2next.vpn.shared.model.PersonalSourceIconMode
 import io.github.all2next.vpn.shared.model.PersonalSourceUserAgentMode
-import android.content.Context
 import io.github.all2next.vpn.modules.subscription.data.PersonalSource
 import io.github.all2next.vpn.modules.subscription.data.PersonalSourceStore
 
 import io.github.all2next.vpn.modules.node.api.NodeSourceSelection
 import io.github.all2next.vpn.modules.subscription.api.*
-import io.github.all2next.vpn.modules.subscription.data.icon.PersonalSourceIconStore
-import io.github.all2next.vpn.modules.subscription.data.icon.SubscriptionFaviconLoader
 import io.github.all2next.vpn.modules.subscription.ParsedSubscription
 import io.github.all2next.vpn.modules.subscription.importer.SubscriptionImportService
 import io.github.all2next.vpn.shared.tasks.GlobalTestExecution
@@ -26,7 +22,6 @@ import kotlinx.coroutines.sync.withLock
 import io.github.all2next.vpn.modules.subscription.importer.SubscriptionImportUrl
 
 internal class PersonalSources(
-    private val context: Context,
     private val scope: CoroutineScope,
     private val selection: NodeSourceSelection,
     private val store: PersonalSourceStore,
@@ -45,7 +40,6 @@ internal class PersonalSources(
             val id = "group_" + UUID.randomUUID()
             val result = withContext(Dispatchers.IO) { save(id, settings, creating = true) }
             if (result == GroupSaveResult.SAVED) {
-                fetchPersonalSourceIconForGroup(id)
                 selection.chooseImportedSource(id)
             }
             onResult(result)
@@ -282,7 +276,6 @@ internal class PersonalSources(
                     writes.withLock {
                         store.delete(groupId)
                     }
-                    PersonalSourceIconStore.delete(context, group.localIconFile)
                     selection.clearRemovedPersonalSource(groupId, selectedGroupId)
                     true
                 }
@@ -291,43 +284,4 @@ internal class PersonalSources(
         }
     }
 
-    override fun updatePersonalSourceIcon(
-        groupId: String,
-        iconMode: String,
-        customIconUrl: String?,
-        localIconFile: String?,
-        onResult: (Boolean) -> Unit
-    ) {
-        scope.launch {
-            val updated = withContext(Dispatchers.IO) {
-                store.updateNodeGroupIcon(
-                    groupId = groupId,
-                    iconMode = iconMode,
-                    customIconUrl = customIconUrl,
-                    localIconFile = localIconFile
-                ) > 0
-            }
-            if (updated) fetchPersonalSourceIconForGroup(groupId)
-            onResult(updated)
-        }
-    }
-
-    private fun fetchPersonalSourceIconForGroup(groupId: String) {
-        scope.launch(Dispatchers.IO) {
-            val group = store.read(groupId) ?: return@launch
-            val iconUrl = when (PersonalSourceIconMode.fromStorage(group.iconMode)) {
-                PersonalSourceIconMode.AUTO_REMOTE ->
-                    SubscriptionFaviconLoader.faviconUrl(group.subscriptionUrl)
-                PersonalSourceIconMode.CUSTOM_REMOTE ->
-                    SubscriptionFaviconLoader.customImageUrl(group.customIconUrl)
-                PersonalSourceIconMode.DEFAULT,
-                PersonalSourceIconMode.LOCAL -> null
-            } ?: return@launch
-
-            SubscriptionFaviconLoader.fetchAndCache(
-                context.applicationContext,
-                iconUrl
-            )
-        }
-    }
 }

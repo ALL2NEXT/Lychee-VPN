@@ -6,10 +6,7 @@ import io.github.all2next.vpn.modules.subscription.api.SubscriptionSettings
 import io.github.all2next.vpn.modules.subscription.api.GroupSaveResult
 import androidx.compose.material3.FilterChip
 import io.github.all2next.vpn.modules.subscription.api.OfficialSubscriptionRefreshResult
-import android.content.Context
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -32,14 +29,12 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,15 +49,9 @@ import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.NodeGroupSummary
 import io.github.all2next.vpn.shared.model.NodeSource
-import io.github.all2next.vpn.shared.model.PersonalSourceIconMode
 import io.github.all2next.vpn.shared.model.PersonalSourceUserAgentMode
 import io.github.all2next.vpn.shared.model.SubscriptionGroup
-import io.github.all2next.vpn.modules.subscription.data.icon.SubscriptionFaviconLoader
-import io.github.all2next.vpn.modules.subscription.data.icon.PersonalSourceIconStore
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 internal fun SubscriptionGroupSelectionDestination(
@@ -113,7 +102,6 @@ internal fun SubscriptionGroupSelectionDestination(
         onCreate = screenState::createGroup,
         onUpdate = screenState::updateGroup,
         onMove = screenState::moveGroup,
-        onUpdateUserGroupIcon = screenState::updatePersonalSourceIcon,
         onDeleteSubscriptionGroup = onDeleteSubscriptionGroup,
         onRefreshOfficialSubscription = { sourceId, onResult ->
             screenState.refreshOfficialSubscription(sourceId, onResult)
@@ -148,7 +136,6 @@ private fun SubscriptionGroupSelectionScreen(
     onCreate: (GroupSettings, (GroupSaveResult) -> Unit) -> Unit,
     onUpdate: (String, GroupSettings, (GroupSaveResult) -> Unit) -> Unit,
     onMove: (String, Boolean) -> Unit,
-    onUpdateUserGroupIcon: (String, String, String?, String?, (Boolean) -> Unit) -> Unit,
     onDeleteSubscriptionGroup: (String, (Boolean) -> Unit) -> Unit,
     onRefreshOfficialSubscription: (String, (OfficialSubscriptionRefreshResult) -> Unit) -> Unit,
     onRefreshUserGroup: (String, (SubscriptionGroupRefreshResult) -> Unit) -> Unit,
@@ -187,55 +174,23 @@ private fun SubscriptionGroupSelectionScreen(
     var creating by rememberSaveable { mutableStateOf(false) }
     var remote by rememberSaveable { mutableStateOf(false) }
     val editingUserGroup = userGroups.firstOrNull { it.id == NodeGroupKey.Imported(editingGroupId).value }
-    var editingIconMode by rememberSaveable { mutableStateOf(PersonalSourceIconMode.AUTO_REMOTE.name) }
-    var editingCustomIconUrl by rememberSaveable { mutableStateOf("") }
     var editingUserAgentMode by rememberSaveable {
         mutableStateOf(PersonalSourceUserAgentMode.AUTO.name)
     }
     var editingCustomUserAgent by rememberSaveable { mutableStateOf("") }
     var userAgentError by remember { mutableStateOf<String?>(null) }
-    var stagedLocalIconFile by remember { mutableStateOf<String?>(null) }
-    var iconUrlError by remember { mutableStateOf<String?>(null) }
-    var isImportingLocalIcon by remember { mutableStateOf(false) }
     var actionGroupId by rememberSaveable { mutableStateOf<String?>(null) }
-    val importScope = rememberCoroutineScope()
-    fun discardStagedLocalIcon() {
-        val group = editingUserGroup
-        stagedLocalIconFile
-            ?.takeIf { it != group?.localIconFile }
-            ?.let { PersonalSourceIconStore.delete(context, it) }
-        stagedLocalIconFile = null
-    }
 
     fun cancelEditGroup() {
-        if (isSubmitting || isImportingLocalIcon) return
-        discardStagedLocalIcon()
+        if (isSubmitting) return
         editingGroupId = ""
-        iconUrlError = null
         editDialogVisible = false
     }
 
     fun saveEditedGroup() {
-        val group = editingUserGroup
-        val mode = PersonalSourceIconMode.fromStorage(editingIconMode)
         val userAgentMode = PersonalSourceUserAgentMode.fromStorage(editingUserAgentMode)
         val customUserAgent = editingCustomUserAgent.trim()
             .takeIf { userAgentMode == PersonalSourceUserAgentMode.CUSTOM }
-        val remoteUrl = if (mode == PersonalSourceIconMode.CUSTOM_REMOTE) {
-            SubscriptionFaviconLoader.customImageUrl(editingCustomIconUrl)
-        } else {
-            null
-        }
-        if (mode == PersonalSourceIconMode.CUSTOM_REMOTE && remoteUrl == null) {
-            iconUrlError = "请输入有效的 HTTP 或 HTTPS 图片链接"
-            return
-        }
-        val localFile = if (mode == PersonalSourceIconMode.LOCAL) {
-            stagedLocalIconFile ?: group?.localIconFile
-        } else {
-            null
-        }
-        if (mode == PersonalSourceIconMode.LOCAL && localFile == null) return
         if (remote && userAgentMode == PersonalSourceUserAgentMode.CUSTOM && customUserAgent.isNullOrBlank()) {
             userAgentError = "固定 User-Agent 不能为空"
             return
@@ -254,86 +209,30 @@ private fun SubscriptionGroupSelectionScreen(
                     else -> "请检查组名、单个订阅地址和 UA"
                 }
                 Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-            } else if (creating) {
-                personalGroupsExpanded = true
-                searchQuery = ""
-                isSubmitting = false
-                editDialogVisible = false
-            } else if (group != null) {
-                onUpdateUserGroupIcon(
-                    group.id.removePrefix("imported:"),
-                    mode.name,
-                    remoteUrl,
-                    localFile
-                ) { iconSaved ->
-                    isSubmitting = false
-                    if (iconSaved) {
-                        if (group.localIconFile != localFile) {
-                            PersonalSourceIconStore.delete(context, group.localIconFile)
-                        }
-                        stagedLocalIconFile
-                            ?.takeIf { it != localFile }
-                            ?.let { PersonalSourceIconStore.delete(context, it) }
-                        stagedLocalIconFile = null
-                        editingGroupId = ""
-                        iconUrlError = null
-                        editDialogVisible = false
-                    } else {
-                        Toast.makeText(
-                            context,
-                            "私人源已保存，但图标设置保存失败，请重试",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
+            } else {
+                if (creating) {
+                    personalGroupsExpanded = true
+                    searchQuery = ""
                 }
+                isSubmitting = false
+                editingGroupId = ""
+                userAgentError = null
+                editDialogVisible = false
             }
         }
         if (creating) onCreate(settings, ::saved) else onUpdate(editingGroupId, settings, ::saved)
     }
 
     fun editGroup(group: NodeGroupSummary) {
-        discardStagedLocalIcon()
         creating = false
         remote = !group.subscriptionUrl.isNullOrBlank()
         editingGroupId = group.id.removePrefix("imported:")
         groupName = group.name
         subscriptionInput = group.subscriptionUrl.orEmpty()
-        editingIconMode = PersonalSourceIconMode.fromStorage(group.iconMode).name
-        editingCustomIconUrl = group.customIconUrl.orEmpty()
         editingUserAgentMode = PersonalSourceUserAgentMode.fromStorage(group.userAgentMode).name
         editingCustomUserAgent = group.customUserAgent.orEmpty()
         userAgentError = null
-        stagedLocalIconFile = null
-        iconUrlError = null
         editDialogVisible = true
-    }
-
-    val localIconPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val group = editingUserGroup ?: return@rememberLauncherForActivityResult
-        isImportingLocalIcon = true
-        importScope.launch {
-            val fileName = withContext(Dispatchers.IO) {
-                PersonalSourceIconStore.importImage(
-                    context.applicationContext,
-                    group.id.removePrefix("imported:"),
-                    uri
-                )
-            }
-            isImportingLocalIcon = false
-            if (fileName == null) {
-                Toast.makeText(context, "无法读取图片，请选择有效的图片文件", Toast.LENGTH_SHORT).show()
-            } else {
-                stagedLocalIconFile
-                    ?.takeIf { it != group.localIconFile }
-                    ?.let { PersonalSourceIconStore.delete(context, it) }
-                stagedLocalIconFile = fileName
-                editingIconMode = PersonalSourceIconMode.LOCAL.name
-                iconUrlError = null
-            }
-        }
     }
 
     fun confirmDeleteGroup(group: NodeGroupSummary) {
@@ -360,7 +259,6 @@ private fun SubscriptionGroupSelectionScreen(
             remote = false
             groupName = ""
             subscriptionInput = ""
-            editingIconMode = PersonalSourceIconMode.AUTO_REMOTE.name
             editingUserAgentMode = PersonalSourceUserAgentMode.AUTO.name
             editingCustomUserAgent = ""
             userAgentError = null
@@ -531,15 +429,7 @@ private fun SubscriptionGroupSelectionScreen(
 
     if (editDialogVisible && !deleteDialogVisible) {
         val group = editingUserGroup
-        val selectedMode = PersonalSourceIconMode.fromStorage(editingIconMode)
         val selectedUserAgentMode = PersonalSourceUserAgentMode.fromStorage(editingUserAgentMode)
-        val selectedLocalIcon = stagedLocalIconFile ?: group?.localIconFile
-        val canSaveIconSettings = when (selectedMode) {
-            PersonalSourceIconMode.DEFAULT,
-            PersonalSourceIconMode.AUTO_REMOTE -> true
-            PersonalSourceIconMode.CUSTOM_REMOTE -> editingCustomIconUrl.isNotBlank()
-            PersonalSourceIconMode.LOCAL -> selectedLocalIcon != null
-        }
         val canSaveUserAgent = selectedUserAgentMode == PersonalSourceUserAgentMode.AUTO ||
             editingCustomUserAgent.isNotBlank()
         AppAlertDialog(
@@ -587,7 +477,7 @@ private fun SubscriptionGroupSelectionScreen(
                             title = "自动",
                             mode = PersonalSourceUserAgentMode.AUTO,
                             selectedMode = selectedUserAgentMode,
-                            enabled = !isSubmitting && !isImportingLocalIcon,
+                            enabled = !isSubmitting,
                             onSelect = {
                                 editingUserAgentMode = it.name
                                 userAgentError = null
@@ -597,7 +487,7 @@ private fun SubscriptionGroupSelectionScreen(
                             title = "自定义",
                             mode = PersonalSourceUserAgentMode.CUSTOM,
                             selectedMode = selectedUserAgentMode,
-                            enabled = !isSubmitting && !isImportingLocalIcon,
+                            enabled = !isSubmitting,
                             onSelect = {
                                 editingUserAgentMode = it.name
                                 userAgentError = null
@@ -618,107 +508,18 @@ private fun SubscriptionGroupSelectionScreen(
                                 supportingText = userAgentError?.let { message ->
                                     { Text(message) }
                                 },
-                                enabled = !isSubmitting && !isImportingLocalIcon
+                                enabled = !isSubmitting
                             )
                         }
                     } else if (creating) {
                         Text("可先创建空分组，长按分组即可导入节点。")
-                    }
-                    if (!creating) {
-                        Text(
-                            text = "图标设置",
-                            color = MaterialTheme.colorScheme.primary,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        PersonalIconModeOption(
-                            title = "默认图标",
-                            mode = PersonalSourceIconMode.DEFAULT,
-                            selectedMode = selectedMode,
-                            enabled = !isSubmitting && !isImportingLocalIcon,
-                            onSelect = { editingIconMode = it.name }
-                        )
-                        PersonalIconModeOption(
-                            title = "远程自动获取（根据订阅地址）",
-                            mode = PersonalSourceIconMode.AUTO_REMOTE,
-                            selectedMode = selectedMode,
-                            enabled = !isSubmitting && !isImportingLocalIcon,
-                            onSelect = { editingIconMode = it.name }
-                        )
-                        PersonalIconModeOption(
-                            title = "远程指定图标链接",
-                            mode = PersonalSourceIconMode.CUSTOM_REMOTE,
-                            selectedMode = selectedMode,
-                            enabled = !isSubmitting && !isImportingLocalIcon,
-                            onSelect = {
-                                editingIconMode = it.name
-                                iconUrlError = null
-                            }
-                        )
-                        if (selectedMode == PersonalSourceIconMode.CUSTOM_REMOTE) {
-                            OutlinedTextField(
-                                value = editingCustomIconUrl,
-                                onValueChange = {
-                                    editingCustomIconUrl = it
-                                    iconUrlError = null
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                label = { Text("图标图片链接") },
-                                placeholder = { Text("https://example.com/icon.png") },
-                                isError = iconUrlError != null,
-                                supportingText = iconUrlError?.let { message ->
-                                    { Text(message) }
-                                },
-                                enabled = !isSubmitting && !isImportingLocalIcon
-                            )
-                        }
-                        PersonalIconModeOption(
-                            title = "本地选择图标",
-                            mode = PersonalSourceIconMode.LOCAL,
-                            selectedMode = selectedMode,
-                            enabled = !isSubmitting && !isImportingLocalIcon,
-                            onSelect = { editingIconMode = it.name }
-                        )
-                        if (selectedMode == PersonalSourceIconMode.LOCAL) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = if (selectedLocalIcon == null) {
-                                        "尚未选择图片"
-                                    } else {
-                                        "已选择本地图片"
-                                    },
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                                TextButton(
-                                    onClick = { localIconPicker.launch(arrayOf("image/*")) },
-                                    enabled = !isSubmitting && !isImportingLocalIcon
-                                ) {
-                                    if (isImportingLocalIcon) {
-                                        CircularProgressIndicator(modifier = Modifier.size(18.dp))
-                                    } else {
-                                        Text(if (selectedLocalIcon == null) "选择图片" else "更换图片")
-                                    }
-                                }
-                            }
-                        }
-                        Text(
-                            text = "远程图标不可用时会继续显示默认图标。",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall
-                        )
                     }
                 }
             },
             dismissButton = {
                 DialogAction(
                     onClick = { cancelEditGroup() },
-                    enabled = !isSubmitting && !isImportingLocalIcon
+                    enabled = !isSubmitting
                 ) {
                     Text("取消")
                 }
@@ -727,8 +528,8 @@ private fun SubscriptionGroupSelectionScreen(
                 DialogAction(
                     onClick = { saveEditedGroup() },
                     enabled = (creating || group != null) && groupName.isNotBlank() &&
-                        canSaveIconSettings && (!remote || (canSaveUserAgent && subscriptionInput.isNotBlank())) &&
-                        !isSubmitting && !isImportingLocalIcon
+                        (!remote || (canSaveUserAgent && subscriptionInput.isNotBlank())) &&
+                        !isSubmitting
                 ) {
                     if (isSubmitting) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp))

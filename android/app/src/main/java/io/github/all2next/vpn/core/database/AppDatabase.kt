@@ -20,7 +20,7 @@ import java.io.File
         NodeGroupMemberEntity::class,
         HomeNodeTestResultsEntity::class
     ],
-    version = 22,
+    version = 23,
     exportSchema = false
 )
 @TypeConverters(NodeTypeConverter::class)
@@ -34,6 +34,13 @@ internal abstract class AppDatabase : RoomDatabase() {
 
         internal val MIGRATION_20_22 = resultsMigration(20)
         internal val MIGRATION_21_22 = resultsMigration(21)
+        internal val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE node_groups DROP COLUMN iconMode")
+                db.execSQL("ALTER TABLE node_groups DROP COLUMN customIconUrl")
+                db.execSQL("ALTER TABLE node_groups DROP COLUMN localIconFile")
+            }
+        }
 
         private fun resultsMigration(from: Int) = object : Migration(from, 22) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -167,7 +174,7 @@ internal abstract class AppDatabase : RoomDatabase() {
                 DB_NAME
             )
                 .openHelperFactory(factory)
-                .addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_19, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_22, MIGRATION_21_22)
+                .addMigrations(MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_19, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_22, MIGRATION_21_22, MIGRATION_22_23)
                 .build()
         }
 

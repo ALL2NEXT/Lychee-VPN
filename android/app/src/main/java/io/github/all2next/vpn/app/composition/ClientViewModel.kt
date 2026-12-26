@@ -81,7 +81,6 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
     val routing = RoutingSettingsController(viewModelScope, application, connectionControl::restartVpnIfNeeded)
     private val subscriptionPreferences = SubscriptionPreferences(application)
     private val personalSources = PersonalSources(
-        context = application,
         scope = viewModelScope,
         selection = catalog,
         store = PersonalSourceStore(nodeDao),

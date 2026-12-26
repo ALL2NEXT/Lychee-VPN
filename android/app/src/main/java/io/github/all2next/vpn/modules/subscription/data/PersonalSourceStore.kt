@@ -9,7 +9,6 @@ import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.NodeGroupStorageType
 import io.github.all2next.vpn.shared.model.NodeGroupSummary
 import io.github.all2next.vpn.shared.model.NodeGroupType
-import io.github.all2next.vpn.shared.model.PersonalSourceIconMode
 import io.github.all2next.vpn.shared.model.PersonalSourceUserAgentMode
 import io.github.all2next.vpn.shared.model.WarehouseGroupType
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -29,9 +28,6 @@ internal data class PersonalSource(
     val subscriptionExpireAt: Long? = null,
     val subscriptionUpdatedAt: Long = 0L,
     val createdAt: Long = 0L,
-    val iconMode: String = PersonalSourceIconMode.AUTO_REMOTE.name,
-    val customIconUrl: String? = null,
-    val localIconFile: String? = null,
     val userAgentMode: String = PersonalSourceUserAgentMode.AUTO.name,
     val customUserAgent: String? = null
 )
@@ -53,9 +49,6 @@ internal class PersonalSourceStore(private val openDao: suspend () -> NodeDao) {
                 subscriptionDownloadBytes = group.subscriptionDownloadBytes,
                 subscriptionTotalBytes = group.subscriptionTotalBytes,
                 subscriptionExpireAt = group.subscriptionExpireAt,
-                iconMode = group.iconMode,
-                customIconUrl = group.customIconUrl,
-                localIconFile = group.localIconFile,
                 userAgentMode = group.userAgentMode,
                 customUserAgent = group.customUserAgent,
                 subscriptionUpdatedAt = group.subscriptionUpdatedAt.takeIf { it > 0L }
@@ -108,9 +101,6 @@ internal class PersonalSourceStore(private val openDao: suspend () -> NodeDao) {
 
     suspend fun delete(groupId: String) = openDao().deleteNodeGroupWithNodes(groupId)
 
-    suspend fun updateNodeGroupIcon(groupId: String, iconMode: String, customIconUrl: String?, localIconFile: String?) =
-        openDao().updateNodeGroupIcon(groupId, iconMode, customIconUrl, localIconFile)
-
     private fun memberRows(groupId: String, nodes: List<Node>, offset: Int = 0) =
         nodes.mapIndexed { index, node -> NodeGroupMemberEntity(groupId, node.id, offset + index) }
 
@@ -125,9 +115,6 @@ internal class PersonalSourceStore(private val openDao: suspend () -> NodeDao) {
         subscriptionExpireAt = subscriptionExpireAt,
         subscriptionUpdatedAt = subscriptionUpdatedAt,
         createdAt = createdAt,
-        iconMode = iconMode,
-        customIconUrl = customIconUrl,
-        localIconFile = localIconFile,
         userAgentMode = userAgentMode,
         customUserAgent = customUserAgent
     )
@@ -143,9 +130,6 @@ internal class PersonalSourceStore(private val openDao: suspend () -> NodeDao) {
         subscriptionExpireAt = subscriptionExpireAt,
         subscriptionUpdatedAt = subscriptionUpdatedAt,
         createdAt = createdAt,
-        iconMode = iconMode,
-        customIconUrl = customIconUrl,
-        localIconFile = localIconFile,
         userAgentMode = userAgentMode,
         customUserAgent = customUserAgent
     )

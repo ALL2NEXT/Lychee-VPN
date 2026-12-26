@@ -18,19 +18,6 @@ enum class NodeGroupStorageType {
     IMPORTED
 }
 
-/** 私人源卡片图标来源。 */
-enum class PersonalSourceIconMode {
-    DEFAULT,
-    AUTO_REMOTE,
-    CUSTOM_REMOTE,
-    LOCAL;
-
-    companion object {
-        fun fromStorage(value: String?): PersonalSourceIconMode =
-            entries.firstOrNull { it.name == value } ?: AUTO_REMOTE
-    }
-}
-
 /** 绉佷汉婧愯闃呰姹傜殑 User-Agent 閫夋嫨鏂瑰紡銆?*/
 enum class PersonalSourceUserAgentMode {
     AUTO,
@@ -100,9 +87,6 @@ data class NodeGroupSummary(
     val subscriptionTotalBytes: Long? = null,
     val subscriptionExpireAt: Long? = null,
     val subscriptionUpdatedAt: Long? = null,
-    val iconMode: String = PersonalSourceIconMode.AUTO_REMOTE.name,
-    val customIconUrl: String? = null,
-    val localIconFile: String? = null,
     val userAgentMode: String = PersonalSourceUserAgentMode.AUTO.name,
     val customUserAgent: String? = null
 )

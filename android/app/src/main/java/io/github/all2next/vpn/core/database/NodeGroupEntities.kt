@@ -1,7 +1,6 @@
 package io.github.all2next.vpn.core.database
 
 import io.github.all2next.vpn.shared.model.NodeGroupStorageType
-import io.github.all2next.vpn.shared.model.PersonalSourceIconMode
 import io.github.all2next.vpn.shared.model.PersonalSourceUserAgentMode
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -26,10 +25,6 @@ data class NodeGroupEntity(
     val subscriptionUpdatedAt: Long = 0L,
     val sortOrder: Int = 0,
     val createdAt: Long = 0L,
-    @ColumnInfo(defaultValue = "'AUTO_REMOTE'")
-    val iconMode: String = PersonalSourceIconMode.AUTO_REMOTE.name,
-    val customIconUrl: String? = null,
-    val localIconFile: String? = null,
     @ColumnInfo(defaultValue = "'AUTO'")
     val userAgentMode: String = PersonalSourceUserAgentMode.AUTO.name,
     val customUserAgent: String? = null

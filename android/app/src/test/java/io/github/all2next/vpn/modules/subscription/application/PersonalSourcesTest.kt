@@ -47,7 +47,7 @@ class PersonalSourcesTest {
         override suspend fun clearRemovedPersonalSource(groupId: String, previouslySelectedGroupId: String?) = Unit
     }
     private val sources = PersonalSources(
-        context, scope, selection, store, SubscriptionImportService(parser),
+        scope, selection, store, SubscriptionImportService(parser),
         { true }, MutableStateFlow(false), MutableStateFlow(null)
     )
 
@@ -112,7 +112,6 @@ class PersonalSourcesTest {
         assertEquals(GroupSaveResult.FETCH_FAILED, result<GroupSaveResult> { sources.createGroup(settings, it) })
         assertTrue(store.summaries.first().isEmpty())
         server.enqueue(MockResponse().setBody("$uri\n$uri\n$second"))
-        server.enqueue(MockResponse().setResponseCode(404)) // favicon
         assertEquals(GroupSaveResult.SAVED, result<GroupSaveResult> { sources.createGroup(settings, it) })
         assertEquals("My group", store.summaries.first().single().name)
         val downloaded = store.nodes(selected)

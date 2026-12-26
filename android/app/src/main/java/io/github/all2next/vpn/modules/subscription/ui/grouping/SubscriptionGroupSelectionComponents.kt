@@ -1,23 +1,13 @@
 package io.github.all2next.vpn.modules.subscription.ui.grouping
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -36,7 +26,6 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,37 +34,25 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.all2next.vpn.shared.model.NodeGroupSummary
-import io.github.all2next.vpn.shared.model.PersonalSourceIconMode
 import io.github.all2next.vpn.shared.model.PersonalSourceUserAgentMode
 import io.github.all2next.vpn.shared.model.SubscriptionGroup
-import io.github.all2next.vpn.modules.subscription.data.icon.SubscriptionFaviconLoader
-import io.github.all2next.vpn.modules.subscription.data.icon.PersonalSourceIconStore
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
 import io.github.all2next.vpn.shared.ui.DialogAction
 import io.github.all2next.vpn.shared.util.TrafficUsageFormatter
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 private enum class SubscriptionTrafficStatus {
     UNKNOWN,
@@ -90,37 +67,6 @@ private data class SubscriptionTrafficInfo(
     val status: SubscriptionTrafficStatus,
     val progress: Float?
 )
-
-@Composable
-internal fun PersonalIconModeOption(
-    title: String,
-    mode: PersonalSourceIconMode,
-    selectedMode: PersonalSourceIconMode,
-    enabled: Boolean,
-    onSelect: (PersonalSourceIconMode) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled) { onSelect(mode) },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        RadioButton(
-            selected = selectedMode == mode,
-            onClick = { onSelect(mode) },
-            enabled = enabled
-        )
-        Text(
-            text = title,
-            color = if (enabled) {
-                MaterialTheme.colorScheme.onSurface
-            } else {
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-            },
-            style = MaterialTheme.typography.bodyMedium
-        )
-    }
-}
 
 @Composable
 internal fun PersonalSourceUserAgentOption(
@@ -191,9 +137,6 @@ internal fun UserSubscriptionGroupCard(
         name = group.name,
         personal = true,
         subscriptionUrl = group.subscriptionUrl,
-        iconMode = group.iconMode,
-        customIconUrl = group.customIconUrl,
-        localIconFile = group.localIconFile,
         nodeCount = nodeCount,
         isRefreshing = isRefreshing,
         traffic = personalSubscriptionTrafficV2(group),
@@ -325,9 +268,6 @@ private fun GroupCard(
     modifier: Modifier = Modifier,
     name: String,
     subscriptionUrl: String? = null,
-    iconMode: String = PersonalSourceIconMode.AUTO_REMOTE.name,
-    customIconUrl: String? = null,
-    localIconFile: String? = null,
     nodeCount: Int,
     isRefreshing: Boolean = false,
     traffic: SubscriptionTrafficInfo? = null,
@@ -337,41 +277,6 @@ private fun GroupCard(
     onLongClick: () -> Unit,
     onClick: () -> Unit
 ) {
-    val parsedIconMode = remember(iconMode) {
-        PersonalSourceIconMode.fromStorage(iconMode)
-    }
-    val remoteIconUrl = when (parsedIconMode) {
-        PersonalSourceIconMode.AUTO_REMOTE ->
-            SubscriptionFaviconLoader.faviconUrl(subscriptionUrl)
-        PersonalSourceIconMode.CUSTOM_REMOTE ->
-            SubscriptionFaviconLoader.customImageUrl(customIconUrl)
-        PersonalSourceIconMode.DEFAULT,
-        PersonalSourceIconMode.LOCAL -> null
-    }
-    val iconLoadKey = when (parsedIconMode) {
-        PersonalSourceIconMode.DEFAULT -> "default"
-        PersonalSourceIconMode.AUTO_REMOTE -> "auto:$remoteIconUrl"
-        PersonalSourceIconMode.CUSTOM_REMOTE -> "remote:$remoteIconUrl"
-        PersonalSourceIconMode.LOCAL -> "local:$localIconFile"
-    }
-    val iconCacheRevision by SubscriptionFaviconLoader.cacheRevision
-        .collectAsStateWithLifecycle()
-    val iconLoadStateKey = "$iconLoadKey:$iconCacheRevision"
-    val appContext = LocalContext.current.applicationContext
-    val groupIcon by produceState<ImageBitmap?>(initialValue = null, key1 = iconLoadStateKey) {
-        value = when (parsedIconMode) {
-            PersonalSourceIconMode.DEFAULT -> null
-            PersonalSourceIconMode.AUTO_REMOTE,
-            PersonalSourceIconMode.CUSTOM_REMOTE -> remoteIconUrl?.let { url ->
-                withContext(Dispatchers.IO) {
-                    SubscriptionFaviconLoader.loadCached(appContext, url)?.asImageBitmap()
-                }
-            }
-            PersonalSourceIconMode.LOCAL -> withContext(Dispatchers.IO) {
-                PersonalSourceIconStore.load(appContext, localIconFile)?.asImageBitmap()
-            }
-        }
-    }
     val colors = MaterialTheme.colorScheme
     val muted = colors.onSurfaceVariant
     val progressColor = when (traffic?.status) {
@@ -396,19 +301,7 @@ private fun GroupCard(
             .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val loadedIcon = groupIcon
-        val iconColor = if (personal) Color(0xFF5856D6) else Color(0xFF007AFF)
-        Box(Modifier.size(40.dp).clip(RoundedCornerShape(11.dp))
-            .background(if (loadedIcon == null || isRefreshing) iconColor else Color.Transparent),
-            contentAlignment = Alignment.Center) {
-            when {
-                isRefreshing -> RefreshingSubscriptionGroupIcon(Color.White)
-                loadedIcon != null -> Image(loadedIcon, null, Modifier.size(40.dp), contentScale = ContentScale.Fit)
-                else -> Icon(if (personal) Icons.Rounded.Folder else Icons.Rounded.Subscriptions,
-                    null, Modifier.size(23.dp), tint = Color.White)
-            }
-        }
-        Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(name, Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -443,28 +336,6 @@ private fun GroupCard(
             Icon(Icons.Rounded.MoreHoriz, "管理$name", Modifier.size(24.dp), tint = groupAccent)
         }
     }
-}
-
-@Composable
-private fun RefreshingSubscriptionGroupIcon(tint: Color) {
-    val transition = rememberInfiniteTransition(label = "subscription_group_refresh")
-    val rotation by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "subscription_group_refresh_rotation"
-    )
-    Icon(
-        imageVector = Icons.Rounded.Refresh,
-        contentDescription = "正在刷新节点",
-        tint = tint,
-        modifier = Modifier
-            .size(23.dp)
-            .rotate(rotation)
-    )
 }
 
 private val subscriptionExpireFormatter: DateTimeFormatter =
