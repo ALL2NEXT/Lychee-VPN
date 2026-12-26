@@ -2,15 +2,13 @@ package io.github.all2next.vpn.shared.model
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SkinSettingsTest {
     @Test
-    fun defaultAppearanceEnablesMonetWithBlueGreyFallback() {
+    fun defaultAppearanceKeepsBlueGreyBaseColor() {
         val settings = SkinSettings()
 
-        assertTrue(settings.monetEnabled)
         assertFalse(settings.liquidGlassEnabled)
         assertEquals(SkinThemeMode.LIGHT, settings.themeMode)
         assertEquals(0xFF37474FL, settings.baseColorArgb)
@@ -18,10 +16,9 @@ class SkinSettingsTest {
     }
 
     @Test
-    fun appearanceCanUseTheCustomBaseColorWithMonetDisabled() {
-        val settings = SkinSettings(monetEnabled = false, baseColorArgb = 0xFF123456L)
+    fun appearancePreservesCustomBaseColor() {
+        val settings = SkinSettings(baseColorArgb = 0xFF123456L)
 
-        assertFalse(settings.monetEnabled)
         assertEquals(SkinThemeMode.LIGHT, settings.themeMode)
         assertEquals(0xFF123456L, settings.baseColorArgb)
     }

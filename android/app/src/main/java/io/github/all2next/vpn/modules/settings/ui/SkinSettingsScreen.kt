@@ -1,26 +1,12 @@
 package io.github.all2next.vpn.modules.settings.ui
 
-import android.os.Build
 import kotlinx.coroutines.flow.StateFlow
 import io.github.all2next.vpn.modules.home.api.HomeModuleSettings
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Language
@@ -32,56 +18,14 @@ import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.all2next.vpn.shared.model.SkinSettings
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
 import io.github.all2next.vpn.shared.ui.components.SettingsListSectionHeader
 import io.github.all2next.vpn.shared.ui.components.SettingsListSwitchRow
-
-@Composable
-private fun SkinColorOption(
-    name: String,
-    color: Color,
-    selected: Boolean,
-    enabled: Boolean = true,
-    onClick: () -> Unit
-) {
-    Column(
-        modifier = Modifier.width(56.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Surface(
-            modifier = Modifier
-                .size(42.dp)
-                .clip(CircleShape),
-            shape = CircleShape,
-            color = if (enabled) color else color.copy(alpha = 0.38f),
-            border = if (selected) {
-                BorderStroke(3.dp, MaterialTheme.colorScheme.onSurface)
-            } else {
-                BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-            },
-            onClick = onClick,
-            enabled = enabled
-        ) {}
-        Text(
-            text = name,
-            fontSize = 10.sp,
-            maxLines = 1,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                alpha = if (enabled) 1f else 0.38f
-            )
-        )
-    }
-}
 
 @Composable
 fun SkinSettingsScreen(
@@ -91,7 +35,6 @@ fun SkinSettingsScreen(
     onHomeModuleSettingsChanged: (HomeModuleSettings) -> Unit,
     onBack: () -> Unit
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
     val skinSettings by skinSettingsFlow.collectAsStateWithLifecycle()
     val homeModuleSettings by homeModuleSettingsFlow.collectAsStateWithLifecycle()
     val settings = skinSettings
@@ -235,36 +178,6 @@ fun SkinSettingsScreen(
                     updateGlobalSettings { copy(showNodeTransport = enabled) }
                 }
             )
-            SettingsListSectionHeader("配色")
-            val monetSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-            val isDarkTheme = isSystemInDarkTheme()
-            val useMonetColors = settings.monetEnabled && monetSupported
-            val monetSwatchColor = when {
-                !monetSupported -> MaterialTheme.colorScheme.outline
-                isDarkTheme -> dynamicDarkColorScheme(context).primary
-                else -> dynamicLightColorScheme(context).primary
-            }
-            val monochromeSwatchColor = if (isDarkTheme) Color(0xFFC0C0C0) else Color.Black
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp)
-            ) {
-                SkinColorOption(
-                    name = "莫奈取色",
-                    color = monetSwatchColor,
-                    selected = useMonetColors,
-                    enabled = monetSupported,
-                    onClick = { updateGlobalSettings { copy(monetEnabled = true) } }
-                )
-                SkinColorOption(
-                    name = "黑白配色",
-                    color = monochromeSwatchColor,
-                    selected = !useMonetColors,
-                    onClick = { updateGlobalSettings { copy(monetEnabled = false) } }
-                )
-            }
         }
     }
 }

@@ -28,7 +28,6 @@ internal object SkinSettingsCodec {
                 themeMode = SkinThemeMode.fromStorage(
                     storedSettings.optString("themeMode").takeIf(String::isNotBlank)
                 ),
-                monetEnabled = storedSettings.optBoolean("monetEnabled", defaults.monetEnabled),
                 liquidGlassEnabled = storedSettings.optBoolean(
                     "liquidGlassEnabled",
                     defaults.liquidGlassEnabled
@@ -65,7 +64,6 @@ internal object SkinSettingsCodec {
     internal fun encodeSkinSettings(settings: SkinSettings): String = JSONObject().apply {
         put("baseColorArgb", normalizeSkinColor(settings.baseColorArgb))
         put("themeMode", settings.themeMode.storageName)
-        put("monetEnabled", settings.monetEnabled)
         put("liquidGlassEnabled", settings.liquidGlassEnabled)
         put("showNodeProtocol", settings.showNodeProtocol)
         put("showNodeSecurity", settings.showNodeSecurity)

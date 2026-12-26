@@ -91,7 +91,7 @@ internal fun AppNavigation(
     val isStartupAccountActionInProgress by
         client.account.isStartupAccountActionInProgress.collectAsStateWithLifecycle()
     val accountMessage by client.account.accountMessage.collectAsStateWithLifecycle()
-    AppTheme(skinSettings = skinSettings) {
+    AppTheme {
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = MonetThemeOverlay.screenBackground

@@ -26,7 +26,6 @@ class SkinSettingsCodecTest {
         val decoded = SkinSettingsCodec.decodeSkinSettings(legacyPreferences)
 
         assertFalse(decoded.liquidGlassEnabled)
-        assertFalse(decoded.monetEnabled)
         assertEquals(SkinThemeMode.DARK, decoded.themeMode)
         assertEquals(0xFF123456L, decoded.baseColorArgb)
 
@@ -35,7 +34,7 @@ class SkinSettingsCodecTest {
         )
         assertTrue(savedJson.getBoolean("liquidGlassEnabled"))
         assertFalse(savedJson.has("liquidGlassRefractionEnabled"))
-        assertFalse(savedJson.getBoolean("monetEnabled"))
+        assertFalse(savedJson.has("monetEnabled"))
         assertEquals(0xFF123456L, savedJson.getLong("baseColorArgb"))
         assertEquals("dark", savedJson.getString("themeMode"))
     }

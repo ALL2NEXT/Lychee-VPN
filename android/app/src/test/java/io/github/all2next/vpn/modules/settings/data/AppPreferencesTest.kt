@@ -33,7 +33,6 @@ class AppPreferencesTest {
             }
 
             val preferences = AppPreferences(context, store)
-            assertFalse(preferences.skinSettings.first().monetEnabled)
             assertEquals(SkinThemeMode.DARK, preferences.skinSettings.first().themeMode)
 
             preferences.updateSkinSettings { it }
@@ -62,13 +61,12 @@ class AppPreferencesTest {
                 this[activeKey] = """{"monetEnabled":false,"baseColorArgb":4279383126,"appIconPresetId":"shield","homeIconEffect":"radial_particle","homeIconEffectEnabled":true,"homeConnectedParticleEffectEnabled":true,"homeDisconnectedIconEffect":"rotate","homeConnectingIconEffect":"rotate","homeDisconnectingIconEffect":"breathe","homeConnectedIconEffect":"blink","homeDisconnectedImagePath":"/old/disconnected.png","homeConnectingImagePath":"/old/connecting.png","homeDisconnectingImagePath":"/old/disconnecting.png","homeConnectedImagePath":"/old/connected.png"}"""
             }
         }
-        assertEquals(false, preferences.skinSettings.first().monetEnabled)
         preferences.updateSkinSettings { it.copy(themeMode = SkinThemeMode.DARK) }
         val reloaded = AppPreferences(context, store).skinSettings.first()
-        assertEquals(false, reloaded.monetEnabled)
         assertEquals(0xFF123456L, reloaded.baseColorArgb)
         assertEquals(SkinThemeMode.DARK, reloaded.themeMode)
         val savedSkinSettings = org.json.JSONObject(checkNotNull(store.data.first()[activeKey]))
+        assertFalse(savedSkinSettings.has("monetEnabled"))
         assertFalse(savedSkinSettings.has("appIconPresetId"))
         assertFalse(savedSkinSettings.has("homeIconEffect"))
         assertFalse(savedSkinSettings.has("homeIconEffectEnabled"))
