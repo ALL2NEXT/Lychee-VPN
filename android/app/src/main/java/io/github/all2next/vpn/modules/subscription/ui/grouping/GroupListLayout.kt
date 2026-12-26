@@ -31,6 +31,9 @@ import io.github.all2next.vpn.shared.ui.AppScreenScaffold
 internal val groupAccent: Color
     @Composable get() = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color(0xFF64ACFF) else Color(0xFF0066D6)
 
+internal val groupCardColor: Color
+    @Composable get() = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color(0xFF1C1C1E) else Color.White
+
 internal val groupPageColor: Color
     @Composable get() = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color.Black else Color(0xFFF2F2F7)
 
@@ -137,9 +140,8 @@ internal fun GroupListItem(index: Int, size: Int, isSelected: Boolean, content: 
     val top = if (index == 0) 16.dp else 0.dp
     val bottom = if (index == size - 1) 16.dp else 0.dp
     val colors = MaterialTheme.colorScheme
-    val background = if (colors.surface.luminance() < 0.5f) Color(0xFF1C1C1E) else Color.White
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(top, top, bottom, bottom))
-        .background(background).semantics { selected = isSelected }) {
+        .background(groupCardColor).semantics { selected = isSelected }) {
         content()
         if (index < size - 1) {
             HorizontalDivider(Modifier.padding(start = 64.dp), thickness = 0.5.dp, color = colors.onSurface.copy(alpha = 0.16f))

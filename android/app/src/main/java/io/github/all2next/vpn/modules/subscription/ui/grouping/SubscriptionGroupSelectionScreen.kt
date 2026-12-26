@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
 import io.github.all2next.vpn.shared.ui.DialogAction
@@ -45,10 +44,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.NodeGroupSummary
-import io.github.all2next.vpn.shared.model.NodeSource
 import io.github.all2next.vpn.shared.model.PersonalSourceUserAgentMode
 import io.github.all2next.vpn.shared.model.SubscriptionGroup
 import kotlinx.coroutines.flow.Flow
@@ -68,31 +65,15 @@ internal fun SubscriptionGroupSelectionDestination(
 ) {
     val subscriptionGroups by screenState.subscriptionGroups.collectAsStateWithLifecycle()
     val userGroups by screenState.userSubscriptionGroups.collectAsStateWithLifecycle()
-    val allWarehouseNodes by screenState.allWarehouseNodes.collectAsStateWithLifecycle()
     val selectedNodeGroupId by screenState.selectedNodeGroupId.collectAsStateWithLifecycle()
     val isLoading by screenState.isLoading.collectAsStateWithLifecycle()
     val refreshingSourceIds by screenState.refreshingWarehouseGroupIds
         .collectAsStateWithLifecycle()
-    val nodeCounts = allWarehouseNodes
-        .asSequence()
-        .filter { it.source == NodeSource.SUBSCRIPTION }
-        .mapNotNull(Node::subscriptionSourceId)
-        .groupingBy { it }
-        .eachCount()
-    val personalNodeCounts = allWarehouseNodes
-        .asSequence()
-        .filter { it.source == NodeSource.LOCAL_GROUP }
-        .mapNotNull(Node::subscriptionSourceId)
-        .groupingBy { it }
-        .eachCount()
-
     SubscriptionGroupSelectionScreen(
         subscriptionGroups = subscriptionGroups,
         refreshingSourceIds = refreshingSourceIds,
         userGroups = userGroups,
         selectedNodeGroupId = selectedNodeGroupId,
-        nodeCounts = nodeCounts,
-        personalNodeCounts = personalNodeCounts,
         isLoading = isLoading,
         onSubscriptionSelected = onSubscriptionSelected,
         onViewSubscriptionDetails = onViewSubscriptionDetails,
@@ -124,8 +105,6 @@ private fun SubscriptionGroupSelectionScreen(
     refreshingSourceIds: Set<String>,
     userGroups: List<NodeGroupSummary>,
     selectedNodeGroupId: String?,
-    nodeCounts: Map<String, Int>,
-    personalNodeCounts: Map<String, Int>,
     isLoading: Boolean,
     reselectEvents: Flow<Unit>,
     onSubscriptionSelected: (SubscriptionGroup) -> Unit,
@@ -287,22 +266,19 @@ private fun SubscriptionGroupSelectionScreen(
                                 )
                             }
                             if (normalizedSearchQuery.isNotEmpty() || officialGroupsExpanded) {
-                                itemsIndexed(
+                                items(
                                     items = visibleSubscriptionGroups,
-                                    key = { _, group -> NodeGroupKey.Subscription(group.sourceId).value }
-                                ) { index, group ->
+                                    key = { group -> NodeGroupKey.Subscription(group.sourceId).value }
+                                ) { group ->
                                     val groupId = NodeGroupKey.Subscription(group.sourceId).value
                                     val selected = selectedNodeGroupId == groupId
-                                    GroupListItem(index, visibleSubscriptionGroups.size, selected) {
-                                        SubscriptionGroupCard(
-                                            group = group,
-                                            nodeCount = nodeCounts[group.sourceId] ?: 0,
-                                            isRefreshing = group.sourceId in refreshingSourceIds,
-                                            selected = selected,
-                                            onLongClick = { actionGroupId = groupId },
-                                            onClick = { onSubscriptionSelected(group) }
-                                        )
-                                    }
+                                    SubscriptionGroupCard(
+                                        group = group,
+                                        isRefreshing = group.sourceId in refreshingSourceIds,
+                                        selected = selected,
+                                        onLongClick = { actionGroupId = groupId },
+                                        onClick = { onSubscriptionSelected(group) }
+                                    )
                                 }
                             }
                         }
@@ -319,23 +295,18 @@ private fun SubscriptionGroupSelectionScreen(
                                 )
                             }
                             if (normalizedSearchQuery.isNotEmpty() || personalGroupsExpanded) {
-                                itemsIndexed(
+                                items(
                                     items = visibleUserGroups,
-                                    key = { _, group -> group.id }
-                                ) { index, group ->
+                                    key = { group -> group.id }
+                                ) { group ->
                                     val selected = selectedNodeGroupId == group.id
-                                    GroupListItem(index, visibleUserGroups.size, selected) {
-                                        UserSubscriptionGroupCard(
-                                            group = group,
-                                            nodeCount = personalNodeCounts[
-                                                group.id.removePrefix("imported:")
-                                            ] ?: 0,
-                                            isRefreshing = group.id in refreshingSourceIds,
-                                            selected = selected,
-                                            onLongClick = { actionGroupId = group.id },
-                                            onClick = { onUserGroupSelected(group) }
-                                        )
-                                    }
+                                    UserSubscriptionGroupCard(
+                                        group = group,
+                                        isRefreshing = group.id in refreshingSourceIds,
+                                        selected = selected,
+                                        onLongClick = { actionGroupId = group.id },
+                                        onClick = { onUserGroupSelected(group) }
+                                    )
                                 }
                             }
                         }

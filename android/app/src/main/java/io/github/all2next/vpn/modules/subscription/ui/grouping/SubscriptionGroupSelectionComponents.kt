@@ -18,10 +18,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.TextStyle
+import kotlinx.coroutines.delay
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -49,24 +56,9 @@ import io.github.all2next.vpn.shared.model.PersonalSourceUserAgentMode
 import io.github.all2next.vpn.shared.model.SubscriptionGroup
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
 import io.github.all2next.vpn.shared.ui.DialogAction
-import io.github.all2next.vpn.shared.util.TrafficUsageFormatter
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-
-private enum class SubscriptionTrafficStatus {
-    UNKNOWN,
-    SAFE,
-    WARNING,
-    CRITICAL,
-    EXHAUSTED
-}
-
-private data class SubscriptionTrafficInfo(
-    val text: String,
-    val status: SubscriptionTrafficStatus,
-    val progress: Float?
-)
+import java.util.Locale
 
 @Composable
 internal fun PersonalSourceUserAgentOption(
@@ -103,7 +95,6 @@ internal fun PersonalSourceUserAgentOption(
 internal fun SubscriptionGroupCard(
     modifier: Modifier = Modifier,
     group: SubscriptionGroup,
-    nodeCount: Int,
     isRefreshing: Boolean,
     selected: Boolean,
     onLongClick: () -> Unit,
@@ -112,10 +103,9 @@ internal fun SubscriptionGroupCard(
     GroupCard(
         modifier = modifier,
         name = group.name,
-        nodeCount = nodeCount,
         isRefreshing = isRefreshing,
         updatedAt = group.updatedAt,
-        status = "长期有效",
+        subtitle = "远程",
         selected = selected,
         onLongClick = onLongClick,
         onClick = onClick
@@ -126,7 +116,6 @@ internal fun SubscriptionGroupCard(
 internal fun UserSubscriptionGroupCard(
     modifier: Modifier = Modifier,
     group: NodeGroupSummary,
-    nodeCount: Int,
     isRefreshing: Boolean,
     selected: Boolean,
     onLongClick: () -> Unit,
@@ -135,13 +124,10 @@ internal fun UserSubscriptionGroupCard(
     GroupCard(
         modifier = modifier,
         name = group.name,
-        personal = true,
-        subscriptionUrl = group.subscriptionUrl,
-        nodeCount = nodeCount,
+        subtitle = sourceSubtitle(group),
         isRefreshing = isRefreshing,
-        traffic = personalSubscriptionTrafficV2(group),
         updatedAt = group.subscriptionUpdatedAt,
-        status = if (group.subscriptionUrl.isNullOrBlank()) null else personalSubscriptionStatus(group),
+        expireAt = group.subscriptionExpireAt?.takeIf { it > 0 && !group.subscriptionUrl.isNullOrBlank() },
         selected = selected,
         onLongClick = onLongClick,
         onClick = onClick
@@ -264,150 +250,125 @@ internal fun SubscriptionImportOption(
 
 @Composable
 private fun GroupCard(
-    personal: Boolean = false,
-    modifier: Modifier = Modifier,
+    modifier: Modifier,
     name: String,
-    subscriptionUrl: String? = null,
-    nodeCount: Int,
-    isRefreshing: Boolean = false,
-    traffic: SubscriptionTrafficInfo? = null,
-    updatedAt: Long? = null,
-    status: String? = null,
+    subtitle: String,
+    isRefreshing: Boolean,
+    updatedAt: Long?,
+    expireAt: Long? = null,
     selected: Boolean,
     onLongClick: () -> Unit,
     onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val muted = colors.onSurfaceVariant
-    val progressColor = when (traffic?.status) {
-        SubscriptionTrafficStatus.SAFE -> Color(0xFF2E7D32)
-        SubscriptionTrafficStatus.WARNING -> Color(0xFFF9A825)
-        SubscriptionTrafficStatus.CRITICAL -> MaterialTheme.colorScheme.error
-        SubscriptionTrafficStatus.EXHAUSTED -> MaterialTheme.colorScheme.outline
-        else -> MaterialTheme.colorScheme.primary
+    val now by produceState(System.currentTimeMillis(), updatedAt, expireAt) {
+        do {
+            value = System.currentTimeMillis()
+            delay(60_000L)
+        } while (updatedAt != null || expireAt != null)
     }
     Row(
         modifier.fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(groupCardColor)
+            .semantics { this.selected = selected }
             .combinedClickable(
                 role = Role.Button,
                 onLongClickLabel = "打开仓库源操作",
-                onLongClick = onLongClick,
+                onLongClick = if (isRefreshing) null else onLongClick,
                 onClick = onClick
             )
             .pointerInput(Unit) {
                 // 横向拖动取消点按和长按，避免滑动误触。
                 detectHorizontalDragGestures { _, _ -> }
             }
-            .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .heightIn(min = 60.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(name, Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (selected) Icon(Icons.Rounded.Check, "已选中", Modifier.size(22.dp), tint = groupAccent)
-            }
-            val kind = if (!personal) null else if (subscriptionUrl.isNullOrBlank()) "普通分组" else "订阅分组"
-            val updated = when {
-                isRefreshing -> "刷新中"
-                personal && subscriptionUrl.isNullOrBlank() -> null
-                else -> formatRelativeUpdate(updatedAt)?.let { "${it}更新" }
-            }
-            Text(listOfNotNull(kind, "$nodeCount 个节点", updated, status?.takeIf { it == "长期有效" }).joinToString(" · "),
-                color = muted, style = MaterialTheme.typography.bodySmall)
-            if (status != null && status != "长期有效") {
-                val expired = status.startsWith("已过期")
-                Text(if (expired || status == "有效期未知") status else "$status 到期",
-                    color = if (expired) colors.error else muted, style = MaterialTheme.typography.bodySmall)
-            }
-            if (traffic != null) {
-                traffic.progress?.let { progress ->
-                    LinearProgressIndicator(
-                        progress = { progress.coerceIn(0f, 1f) },
-                        modifier = Modifier.padding(vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(50)),
-                        color = progressColor,
-                        trackColor = colors.onSurface.copy(alpha = 0.1f)
-                    )
-                }
-                Text(traffic.text, color = muted, style = MaterialTheme.typography.bodySmall)
+        Column(Modifier.weight(1f)) {
+            SourceTitle(name, expireAt, now)
+            Text(subtitle, color = muted, fontSize = 13.sp, lineHeight = 18.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Crossfade(targetState = isRefreshing, label = "仓库源更新") { refreshing ->
+            if (refreshing) {
+                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+            } else {
+                Text(formatRelativeUpdate(updatedAt, now), color = muted, fontSize = 13.sp,
+                    lineHeight = 18.sp, maxLines = 1)
             }
         }
-        IconButton(onClick = onLongClick) {
-            Icon(Icons.Rounded.MoreHoriz, "管理$name", Modifier.size(24.dp), tint = groupAccent)
+        if (selected) {
+            Icon(Icons.Rounded.Check, "已选中",
+                Modifier.size(24.dp).background(colors.primary, RoundedCornerShape(50)).padding(3.dp),
+                tint = colors.onPrimary)
         }
     }
 }
 
-private val subscriptionExpireFormatter: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+@Composable
+private fun SourceTitle(name: String, expireAt: Long?, now: Long) {
+    val colors = MaterialTheme.colorScheme
+    val title = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
+    if (expireAt == null) {
+        Text(name, style = title, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        return
+    }
+    val date = Instant.ofEpochMilli(expireAt).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+    val chip = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints {
+        val titleWidth = measurer.measure(name, title, maxLines = 1).size.width
+        val dateWidth = measurer.measure(date, chip, maxLines = 1).size.width
+        val width = constraints.maxWidth
+        val gapAndPadding = with(androidx.compose.ui.platform.LocalDensity.current) { 24.dp.roundToPx() }
+        val fits = width - dateWidth - gapAndPadding >= minOf(titleWidth, (width + 1) / 2)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(name, Modifier.weight(1f, fill = false), style = title, color = colors.onSurface,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (fits) {
+                val color = if (expireAt < now) colors.error else colors.primary
+                Text(date, Modifier.background(color.copy(alpha = 0.15f), RoundedCornerShape(50))
+                    .padding(horizontal = 8.dp, vertical = 2.dp), style = chip, color = color, maxLines = 1)
+            }
+        }
+    }
+}
 
-private fun formatRelativeUpdate(updatedAt: Long?): String? {
-    val timestamp = updatedAt?.takeIf { it > 0L } ?: return null
-    val elapsed = (System.currentTimeMillis() - timestamp).coerceAtLeast(0L)
+internal fun formatRelativeUpdate(updatedAt: Long?, now: Long): String {
+    if (updatedAt == null) return ""
+    if (Instant.ofEpochMilli(updatedAt).atZone(ZoneId.systemDefault()).year <= 1970) return "未知"
+    val minutes = (now - updatedAt) / 60_000L
+    val days = minutes / 1440
     return when {
-        elapsed < 60_000L -> "刚刚"
-        elapsed < 3_600_000L -> "${elapsed / 60_000L}分钟前"
-        elapsed < 86_400_000L -> "${elapsed / 3_600_000L}小时前"
-        elapsed < 604_800_000L -> "${elapsed / 86_400_000L}天前"
-        else -> runCatching {
-            Instant.ofEpochMilli(timestamp)
-                .atZone(ZoneId.systemDefault())
-                .format(subscriptionExpireFormatter)
-        }.getOrNull() ?: "更新时间未知"
+        days >= 365 -> "${days / 365} 年前"
+        days >= 30 -> "${days / 30} 个月前"
+        days >= 1 -> "$days 天前"
+        minutes >= 60 -> "${minutes / 60} 小时前"
+        minutes >= 1 -> "$minutes 分钟前"
+        else -> "刚刚"
     }
 }
 
-private fun personalSubscriptionTrafficV2(group: NodeGroupSummary): SubscriptionTrafficInfo? {
-    val hasTraffic = group.subscriptionUploadBytes != null ||
-        group.subscriptionDownloadBytes != null ||
-        group.subscriptionTotalBytes != null
-    if (!hasTraffic) return null
-
+internal fun sourceSubtitle(group: NodeGroupSummary): String {
+    if (group.subscriptionUrl.isNullOrBlank()) return "本地"
+    val total = group.subscriptionTotalBytes?.takeIf { it > 0 } ?: return "远程"
     val upload = group.subscriptionUploadBytes?.coerceAtLeast(0L) ?: 0L
     val download = group.subscriptionDownloadBytes?.coerceAtLeast(0L) ?: 0L
-    val used = if (upload > Long.MAX_VALUE - download) Long.MAX_VALUE else upload + download
-    val total = group.subscriptionTotalBytes?.coerceAtLeast(0L)
-        ?: return SubscriptionTrafficInfo(
-            text = "已用 ${TrafficUsageFormatter.formatBytes(used)}",
-            status = SubscriptionTrafficStatus.UNKNOWN,
-            progress = null
-        )
-
-    if (total <= 0L) {
-        return SubscriptionTrafficInfo(
-            text = "总量 ${TrafficUsageFormatter.formatBytes(total)} / 已用 ${TrafficUsageFormatter.formatBytes(used)}",
-            status = SubscriptionTrafficStatus.UNKNOWN,
-            progress = 0f
-        )
-    }
-
-    val usedRatio = used.toDouble() / total.toDouble()
-    val remainingRatio = 1.0 - usedRatio
-    val status = when {
-        remainingRatio < 0.0 -> SubscriptionTrafficStatus.EXHAUSTED
-        remainingRatio >= 0.5 -> SubscriptionTrafficStatus.SAFE
-        remainingRatio >= 0.1 -> SubscriptionTrafficStatus.WARNING
-        else -> SubscriptionTrafficStatus.CRITICAL
-    }
-
-    return SubscriptionTrafficInfo(
-        text = "总量 ${TrafficUsageFormatter.formatBytes(total)} / 已用 ${TrafficUsageFormatter.formatBytes(used)}",
-        status = status,
-        progress = remainingRatio.coerceIn(0.0, 1.0).toFloat()
-    )
+    return "${sourceTraffic(upload.toDouble() + download)} / ${sourceTraffic(total.toDouble())}"
 }
 
-private fun personalSubscriptionStatus(group: NodeGroupSummary): String {
-    val expireAt = group.subscriptionExpireAt?.takeIf { it > 0L }
-        ?: return "长期有效"
-    val formatted = runCatching {
-        Instant.ofEpochMilli(expireAt)
-            .atZone(ZoneId.systemDefault())
-            .format(subscriptionExpireFormatter)
-    }.getOrNull() ?: return "有效期未知"
-    return if (expireAt <= System.currentTimeMillis()) {
-        "已过期 $formatted"
-    } else {
-        formatted
+private fun sourceTraffic(bytes: Double): String {
+    val units = listOf("B", "KB", "MB", "GB", "TB")
+    var size = bytes
+    var index = 0
+    while (size >= 1024 && index < units.lastIndex) {
+        size /= 1024
+        index++
     }
+    return String.format(Locale.US, "%.1f", size).removeSuffix(".0") + units[index]
 }
