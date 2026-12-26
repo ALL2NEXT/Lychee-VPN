@@ -10,8 +10,7 @@ import kotlinx.coroutines.launch
 internal class OfficialSubscriptionRefresh(
     private val scope: CoroutineScope,
     private val subscriptionDataLoader: SubscriptionDataLoader,
-    private val requestSession: () -> BackendSessionRef?,
-    private val isAutoSelecting: () -> Boolean
+    private val requestSession: () -> BackendSessionRef?
 ) {
     private val _pendingSourceRefreshCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
     val pendingSourceRefreshCounts = _pendingSourceRefreshCounts.asStateFlow()
@@ -30,10 +29,6 @@ internal class OfficialSubscriptionRefresh(
         scope.launch {
             try {
                 if (GlobalTestExecution.isFetching()) {
-                    onResult?.invoke(OfficialSubscriptionRefreshResult.BUSY)
-                    return@launch
-                }
-                if (isAutoSelecting()) {
                     onResult?.invoke(OfficialSubscriptionRefreshResult.BUSY)
                     return@launch
                 }

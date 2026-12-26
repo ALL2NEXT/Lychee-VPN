@@ -48,30 +48,26 @@ internal fun HomeSelectionCard(
     groupType: String?,
     node: Node?,
     vpnState: VpnState,
-    autoSelecting: Boolean,
     running: Boolean,
-    onPreferred: () -> Unit,
+    onPolicyConnect: () -> Unit,
     onDirect: () -> Unit,
-    onCancelSelection: () -> Unit,
     onCancelConnection: () -> Unit,
     onDisconnect: () -> Unit,
     onGroupSwitchClick: () -> Unit,
     onNodeClick: () -> Unit,
-    policy: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val connected = vpnState == VpnState.CONNECTED
     val connecting = vpnState == VpnState.PREPARING || vpnState == VpnState.CONNECTING
-    val idle = (connected || vpnState == VpnState.DISCONNECTED) && !autoSelecting
+    val idle = connected || vpnState == VpnState.DISCONNECTED
     val sharedAction = when {
         vpnState == VpnState.DISCONNECTING -> "断开中" to onDisconnect
         connected -> "断开连接" to onDisconnect
-        autoSelecting -> "取消优选" to onCancelSelection
         connecting -> "取消连接" to onCancelConnection
         else -> null
     }
     val actionButton: @Composable (Boolean) -> Unit = { group ->
-        val action = sharedAction ?: if (group) (if (policy) "策略连接" else "优选连接") to onPreferred else "直接连接" to onDirect
+        val action = sharedAction ?: if (group) "策略连接" to onPolicyConnect else "直接连接" to onDirect
         val enabled = if (sharedAction != null) vpnState != VpnState.DISCONNECTING
             else idle && (if (group) groupType != null && !running else node != null)
         val colors = MaterialTheme.colorScheme
@@ -93,7 +89,7 @@ internal fun HomeSelectionCard(
         ) { Text(action.first) }
     }
     val cards: @Composable (Modifier) -> Unit = { card ->
-        SelectionTile(card, Icons.Outlined.Layers, "分组", name, groupType ?: "选择分组后优选", onGroupSwitchClick, true) {
+        SelectionTile(card, Icons.Outlined.Layers, "分组", name, groupType ?: "选择分组后连接", onGroupSwitchClick, true) {
             actionButton(true)
         }
         SelectionTile(

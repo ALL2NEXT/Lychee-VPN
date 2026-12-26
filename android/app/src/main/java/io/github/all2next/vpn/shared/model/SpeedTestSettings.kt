@@ -1,6 +1,6 @@
 package io.github.all2next.vpn.shared.model
 
-/** 首页、分组和优选共用测试参数。 */
+/** 首页和分组测速共用测试参数。 */
 data class SpeedTestSettings(
     val unlockTestIds: Set<String> = emptySet(),
     val unlockTestConcurrency: Int = 3,

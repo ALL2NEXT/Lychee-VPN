@@ -17,7 +17,6 @@ import io.github.all2next.vpn.shared.model.ManualGroupTestStage
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.modules.node.api.NodeTestResultDisplaySelection
 import io.github.all2next.vpn.shared.model.SpeedTestSettings
-import io.github.all2next.vpn.shared.model.PreferredConnectionSettings
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.*
@@ -30,7 +29,6 @@ internal class NodeTesting(
     private val preferences: NodeTestPreferences,
     private val resultsStore: NodeTestResultsStore,
     private val repository: NodeRepository,
-    currentNodeListSnapshot: suspend () -> List<Node>,
     currentNode: StateFlow<Node?>,
     private val hysteriaUpMbps: StateFlow<Int>,
     private val hysteriaDownMbps: StateFlow<Int>,
@@ -75,12 +73,6 @@ internal class NodeTesting(
         SpeedTestSettings.default()
     )
 
-    override val preferredConnectionSettings = preferences.preferredConnectionSettings.stateIn(
-        scope,
-        SharingStarted.Eagerly,
-        PreferredConnectionSettings.default()
-    )
-
     private val nodeTestExecutor = NodeTestExecutor(
         applicationContext = application.applicationContext,
         resultsStore = resultsStore,
@@ -94,10 +86,8 @@ internal class NodeTesting(
         scope = scope,
         resultsStore = resultsStore,
         repository = repository,
-        currentNodeListSnapshot = currentNodeListSnapshot,
         currentNode = currentNode,
         speedTestSettings = speedTestSettings,
-        preferredConnectionSettings = preferredConnectionSettings,
         hysteriaUpMbps = hysteriaUpMbps,
         hysteriaDownMbps = hysteriaDownMbps,
         cancelRequests = ::cancelRequests,
@@ -153,11 +143,6 @@ internal class NodeTesting(
     override fun startCurrentNodeDataTest(displayStages: List<SpeedTestStage>) =
         nodeTestCoordinator.startCurrentNodeDataTest(displayStages)
 
-    override val isAutoSelecting = nodeTestCoordinator.isAutoSelecting
-
-    override fun startHomeSpeedTest(onUnavailable: (String) -> Unit, onConnectBest: suspend (Node) -> Boolean) =
-        nodeTestCoordinator.startHomeSpeedTest(onUnavailable, onConnectBest)
-
     override fun clearNodeTestResults(
         groupNodes: List<Node>,
         onComplete: (String, Boolean) -> Unit
@@ -179,10 +164,6 @@ internal class NodeTesting(
 
     override fun setSpeedTestSettings(settings: SpeedTestSettings) {
         scope.launch { preferences.setSpeedTestSettings(settings) }
-    }
-
-    override fun setPreferredConnectionSettings(settings: PreferredConnectionSettings) {
-        scope.launch { preferences.setPreferredConnectionSettings(settings) }
     }
 
     override fun cancelTests(cancelAuxiliaryTests: () -> Unit) {

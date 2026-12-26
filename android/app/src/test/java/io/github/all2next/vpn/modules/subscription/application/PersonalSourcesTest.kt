@@ -48,7 +48,7 @@ class PersonalSourcesTest {
     }
     private val sources = PersonalSources(
         scope, selection, store, SubscriptionImportService(parser),
-        { true }, MutableStateFlow(false), MutableStateFlow(null)
+        { true }, MutableStateFlow(null)
     )
 
     @After fun close() {

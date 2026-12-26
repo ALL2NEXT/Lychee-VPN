@@ -38,7 +38,6 @@ internal interface ConnectionActions {
     fun refreshOriginalIp()
     val entryDetection: Flow<IpAddressSnapshot>
     fun selectAndConnectNode(node: Node, group: NodeGroupKey)
-    fun connectTestWinner(node: Node, expectedRevision: Long)
     fun setProxyMode(mode: ProxyMode)
     fun setVpnInboundMode(mode: VpnInboundMode)
     fun setLanInboundEnabled(enabled: Boolean)

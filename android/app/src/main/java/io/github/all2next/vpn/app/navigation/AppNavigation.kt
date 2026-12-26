@@ -46,7 +46,6 @@ import io.github.all2next.vpn.modules.home.ui.MainScreen
 import io.github.all2next.vpn.modules.subscription.ui.grouping.NodeGroupingDestination
 import io.github.all2next.vpn.modules.subscription.ui.grouping.NodeGroupingDetailRequest
 import io.github.all2next.vpn.modules.node.testing.ui.SpeedTestSettingsScreen
-import io.github.all2next.vpn.modules.node.testing.ui.PreferredConnectionSettingsScreen
 import io.github.all2next.vpn.modules.routing.assets.ui.RoutingAssetsScreen
 import io.github.all2next.vpn.modules.routing.assets.ui.RoutingAssetsViewModel
 import io.github.all2next.vpn.modules.routing.inbound.ui.PerAppInboundScreen
@@ -66,6 +65,7 @@ import io.github.all2next.vpn.modules.subscription.importer.ui.QrScannerScreen
 import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.NodeGroupingMode
 import io.github.all2next.vpn.shared.model.ProxyMode
+import io.github.all2next.vpn.shared.model.VpnState
 import io.github.all2next.vpn.shared.ui.theme.AppTheme
 import io.github.all2next.vpn.shared.ui.theme.MonetThemeOverlay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -84,8 +84,11 @@ internal fun AppNavigation(
         NodeGroupingScreenState(
             client.nodes, client.nodeTests, client.subscriptions, client.connection.policyRuntime,
             { path ->
-                home.cancelAutoSelection()
-                client.connection.selectPolicy(path)
+                if (client.connection.vpnState.value == VpnState.CONNECTED) {
+                    client.connection.selectPolicy(path)
+                } else {
+                    client.nodes.applyPolicySelection(path)
+                }
             },
             client.connection::applyPolicyChanges,
             client.settings.skinSettings,
@@ -249,17 +252,6 @@ internal fun AppNavigation(
                                 when (selectedDestination) {
                                     HomeDestination.HOME -> MainScreen(
                                         viewModel = home,
-                                        onOpenCurrentGroupDetails = { groupKey, groupName, node ->
-                                            val request = NodeGroupingDetailRequest.forCurrentNode(
-                                                groupKey, groupName, node, grouping.countryGroupingNodes.value
-                                            )
-                                            selectedGroupDetailRequest = request
-                                            selectedDestination = if (request?.groupKey is NodeGroupKey.Country) {
-                                                HomeDestination.NODE_GROUPING
-                                            } else {
-                                                HomeDestination.SUBSCRIPTION_GROUPING
-                                            }
-                                        },
                                         bottomNavigationDestination =
                                             selectedDestination,
                                         onBottomNavigationDestinationSelected =
@@ -279,13 +271,9 @@ internal fun AppNavigation(
                                             screenState = grouping,
                                             reselectEvents = selectedTabReselectEvents,
                                             onGroupSelected = { group ->
-                                                if (group.value != home.selectedNodeGroupId.value) {
-                                                    home.cancelAutoSelection()
-                                                }
                                                 client.nodes.selectNodeGroup(group)
                                             },
                                             onNodeSelected = { node, group ->
-                                                home.cancelAutoSelection()
                                                 selectedDestination = HomeDestination.HOME
                                                 client.connection.selectAndConnectNode(node, group)
                                             },
@@ -458,14 +446,6 @@ internal fun AppNavigation(
                         SpeedTestSettingsScreen(
                             settingsFlow = client.nodeTests.speedTestSettings,
                             onSettingsChanged = client.nodeTests::setSpeedTestSettings,
-                            onBack = { navController.popBackStack() }
-                        )
-                    }
-
-                    composable(AppRoute.PREFERRED_CONNECTION_SETTINGS) {
-                        PreferredConnectionSettingsScreen(
-                            settingsFlow = client.nodeTests.preferredConnectionSettings,
-                            onSettingsChanged = client.nodeTests::setPreferredConnectionSettings,
                             onBack = { navController.popBackStack() }
                         )
                     }

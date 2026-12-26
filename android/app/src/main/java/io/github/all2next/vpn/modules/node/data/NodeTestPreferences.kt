@@ -10,8 +10,6 @@ import io.github.all2next.vpn.shared.model.BandwidthTestTargets
 import io.github.all2next.vpn.shared.model.ManualGroupTestStage
 import io.github.all2next.vpn.modules.node.api.NodeTestResultDisplaySelection
 import io.github.all2next.vpn.shared.model.SpeedTestSettings
-import io.github.all2next.vpn.shared.model.PreferredConnectionSettings
-import io.github.all2next.vpn.shared.model.PreferredConnectionLimits
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -37,26 +35,10 @@ internal class NodeTestPreferences(
         private val SPEED_TEST_SETTINGS_JSON = stringPreferencesKey("home_speed_test_settings_json")
         private val LEGACY_MANUAL_SETTINGS =
             stringPreferencesKey("group_manual_speed_test_settings_json")
-        private val PREFERRED_MIN_BANDWIDTH_MBPS = intPreferencesKey("preferred_minimum_bandwidth_mbps")
     }
 
     val speedTestSettings: Flow<SpeedTestSettings> = store.data.map { preferences ->
         decode(preferences)
-    }
-
-    val preferredConnectionSettings: Flow<PreferredConnectionSettings> = store.data.map { preferences ->
-        val defaults = PreferredConnectionSettings.default()
-        PreferredConnectionSettings(
-            minBandwidthMbps = (preferences[PREFERRED_MIN_BANDWIDTH_MBPS] ?: defaults.minBandwidthMbps)
-                .coerceIn(PreferredConnectionLimits.minBandwidthMbps)
-        )
-    }
-
-    suspend fun setPreferredConnectionSettings(settings: PreferredConnectionSettings) {
-        store.edit { preferences ->
-            preferences[PREFERRED_MIN_BANDWIDTH_MBPS] =
-                settings.minBandwidthMbps.coerceIn(PreferredConnectionLimits.minBandwidthMbps)
-        }
     }
 
     /** 节点列表当前展示的测试项和本轮起始时间，进程重启后仍可恢复。 */

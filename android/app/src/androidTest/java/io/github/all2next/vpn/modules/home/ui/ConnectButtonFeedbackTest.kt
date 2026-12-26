@@ -34,21 +34,21 @@ import org.junit.runner.RunWith
 class ConnectButtonFeedbackTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun preferredConnectionTriggersOnceForSelectedGroup() {
+    @Test fun policyConnectionTriggersOnceForSelectedGroup() {
         var requests = 0
         compose.setContent {
             MaterialTheme {
                 HomeSelectionCard(
                     name = "测试分组", groupType = "策略组", node = null,
-                    vpnState = VpnState.DISCONNECTED, autoSelecting = false, running = false,
-                    onPreferred = { requests++ }, onDirect = { error("Unexpected direct connection") },
-                    onCancelSelection = {}, onCancelConnection = {}, onDisconnect = {},
+                    vpnState = VpnState.DISCONNECTED, running = false,
+                    onPolicyConnect = { requests++ }, onDirect = { error("Unexpected direct connection") },
+                    onCancelConnection = {}, onDisconnect = {},
                     onGroupSwitchClick = {}, onNodeClick = {}
                 )
             }
         }
         compose.runOnIdle { org.junit.Assert.assertEquals(0, requests) }
-        compose.onNodeWithText("优选连接").assertIsEnabled().performClick()
+        compose.onNodeWithText("策略连接").assertIsEnabled().performClick()
         compose.runOnIdle { org.junit.Assert.assertEquals(1, requests) }
     }
 
@@ -59,8 +59,8 @@ class ConnectButtonFeedbackTest {
             MaterialTheme {
                 HomeSelectionCard(
                     name = "测试分组", groupType = "策略组", node = null,
-                    vpnState = state.value, autoSelecting = state.value == VpnState.DISCONNECTED, running = true,
-                    onPreferred = {}, onCancelSelection = { actions.add("cancel") }, onCancelConnection = {},
+                    vpnState = state.value, running = true,
+                    onPolicyConnect = {}, onCancelConnection = {},
                     onDisconnect = {}, onGroupSwitchClick = { actions.add("group") },
                     onNodeClick = { actions.add("node") }, onDirect = {}
                 )
@@ -85,14 +85,14 @@ class ConnectButtonFeedbackTest {
                 HomeSelectionCard(
                     name = "测试分组", groupType = "策略组",
                     node = Node("test", "测试线路", NodeType.UNKNOWN, "192.0.2.1", 443, ""),
-                    vpnState = VpnState.DISCONNECTED, autoSelecting = false, running = true,
-                    onPreferred = {}, onCancelSelection = {}, onCancelConnection = {},
+                    vpnState = VpnState.DISCONNECTED, running = true,
+                    onPolicyConnect = {}, onCancelConnection = {},
                     onDisconnect = {}, onGroupSwitchClick = { actions.add("group") },
                     onNodeClick = { actions.add("node") }, onDirect = { actions.add("direct") }
                 )
             }
         }
-        compose.onNodeWithText("优选连接").assertIsNotEnabled()
+        compose.onNodeWithText("策略连接").assertIsNotEnabled()
         compose.onNodeWithText("分组").assertIsEnabled().performClick()
         compose.onNodeWithText("线路").assertIsEnabled().performClick()
         compose.onNodeWithText("直接连接").assertIsEnabled().performClick()
@@ -112,8 +112,8 @@ class ConnectButtonFeedbackTest {
                 HomeSelectionCard(
                     name = "测试组", groupType = "策略组",
                     node = Node("test", "测试线路", NodeType.UNKNOWN, "192.0.2.1", 443, ""),
-                    vpnState = renderedState, autoSelecting = false, running = false,
-                    onPreferred = {}, onCancelSelection = {}, onCancelConnection = {},
+                    vpnState = renderedState, running = false,
+                    onPolicyConnect = {}, onCancelConnection = {},
                     onDisconnect = {}, onGroupSwitchClick = {}, onNodeClick = {},
                     onDirect = {
                         clicked.set(SystemClock.elapsedRealtimeNanos())

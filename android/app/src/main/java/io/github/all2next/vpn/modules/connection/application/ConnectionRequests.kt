@@ -46,10 +46,6 @@ internal class ConnectionRequests(
         if (path.isNotEmpty()) beginAfterStop(PolicyTarget(path = path))
     }
 
-    fun connectTestWinner(node: Node, expectedRevision: Long) {
-        if (lifecycle.revision == expectedRevision) connect(node)
-    }
-
     fun selectNode(node: Node, group: NodeGroupKey) {
         val target = PolicyTarget(node, group)
         val state = lifecycle.vpnState.value
@@ -115,7 +111,6 @@ internal class ConnectionRequests(
                 lifecycle.armDeadline(id) { preparation?.cancel() }
                 if (needsOriginalIp) awaitOriginalIp()
                 if (!lifecycle.isPreparing(id) || !checkNetwork(id)) return@launch
-                // 仅手动指定线路时携带分组，优选结果只用于本次连接。
                 if (target.group != null && node != null) nodes.saveSelectedNode(node.id, target.group)
                 currentCoroutineContext().ensureActive()
                 if (lifecycle.isPreparing(id)) startVpn(id, target.copy(node = node), proxyMode())

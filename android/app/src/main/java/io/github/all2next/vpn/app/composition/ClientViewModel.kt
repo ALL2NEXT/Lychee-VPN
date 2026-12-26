@@ -70,7 +70,6 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
         preferences = testPreferences,
         resultsStore = nodeTestResults,
         repository = nodeRepository,
-        currentNodeListSnapshot = catalog::currentNodeListSnapshot,
         currentNode = nodes.currentNode,
         hysteriaUpMbps = connection.hysteriaUpMbps,
         hysteriaDownMbps = connection.hysteriaDownMbps,
@@ -84,7 +83,6 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
         store = PersonalSourceStore(nodeDao),
         subscriptionImportService = SubscriptionImportService(),
         nodeCompatibilityCheck = connectionControl::isNodeCoreConfigCompatible,
-        isAutoSelecting = nodeTests.isAutoSelecting,
         activeConnectionNode = session.activeConnectionNode
     )
     private val subscriptionRefresh = SubscriptionRefresh(
@@ -96,7 +94,6 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
         inventory = nodeRepository,
         selection = catalog,
         activeConnectionNode = session.activeConnectionNode,
-        isAutoSelecting = nodeTests.isAutoSelecting,
         personal = personalSources,
     )
     val subscriptions: SubscriptionSources = subscriptionRefresh
@@ -134,7 +131,7 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun createHomeViewModel() = HomeViewModel(
-        connection, nodes, nodeTests, subscriptions, homeSettings, settings.skinSettings
+        connection, nodes, nodeTests, homeSettings, settings.skinSettings
     )
 
     fun createPerAppInboundViewModel() = PerAppInboundViewModel(

@@ -5,7 +5,6 @@ import io.github.all2next.vpn.modules.node.data.NodeRepository
 import io.github.all2next.vpn.shared.model.ManualGroupTestStage
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.SpeedTestSettings
-import io.github.all2next.vpn.shared.model.PreferredConnectionSettings
 import io.github.all2next.vpn.shared.model.SpeedTestStage
 import io.github.all2next.vpn.modules.node.api.SpeedTestProgress
 import io.github.all2next.vpn.modules.node.api.UnlockTestUiState
@@ -22,7 +21,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 
 import io.github.all2next.vpn.modules.node.api.NodeTestResultSortMode
-import io.github.all2next.vpn.modules.node.grouping.domain.SpeedTestCandidateSelector
 
 /** 协调首页、当前节点和分组手动测速流程，并维护测速界面状态。 */
 internal class NodeTestCoordinator(
@@ -30,10 +28,8 @@ internal class NodeTestCoordinator(
     private val scope: kotlinx.coroutines.CoroutineScope,
     private val resultsStore: NodeTestResultsStore,
     private val repository: NodeRepository,
-    private val currentNodeListSnapshot: suspend () -> List<Node>,
     private val currentNode: kotlinx.coroutines.flow.StateFlow<Node?>,
     private val speedTestSettings: kotlinx.coroutines.flow.StateFlow<SpeedTestSettings>,
-    private val preferredConnectionSettings: kotlinx.coroutines.flow.StateFlow<PreferredConnectionSettings>,
     private val hysteriaUpMbps: kotlinx.coroutines.flow.StateFlow<Int>,
     private val hysteriaDownMbps: kotlinx.coroutines.flow.StateFlow<Int>,
     private val cancelRequests: () -> Unit,
@@ -53,8 +49,6 @@ internal class NodeTestCoordinator(
         onNodeTestingChanged = onNodeTestingChanged,
         updateProgress = ::updateSpeedTestProgress
     )
-    private val _isAutoSelecting = MutableStateFlow(false)
-    val isAutoSelecting = _isAutoSelecting.asStateFlow()
     private var activeTestJob: kotlinx.coroutines.Job? = null
 
     private suspend fun testNodeDownloadBandwidthMbps(
@@ -191,128 +185,6 @@ internal class NodeTestCoordinator(
                 Log.e("NodeTestCoordinator", "Current node data test failed", error)
             } finally {
                 if (activeTestJob === testJob) activeTestJob = null
-                _isTesting.value = false
-                _speedTestProgress.value = null
-                GlobalTestExecution.finish()
-            }
-        }
-    }
-
-    fun startHomeSpeedTest(onUnavailable: (String) -> Unit, onConnectBest: suspend (Node) -> Boolean) {
-        scope.launch {
-            if (GlobalTestExecution.isFetching()) {
-                onUnavailable("正在更新线路，请稍后重试")
-                return@launch
-            }
-            val settings = speedTestSettings.value
-            val preferredSettings = preferredConnectionSettings.value
-            if (!GlobalTestExecution.tryStart("自动优选线路")) {
-                onUnavailable("已有检测正在进行，请稍后重试")
-                return@launch
-            }
-
-            val testJob = currentCoroutineContext()[Job]
-            activeTestJob = testJob
-            _isAutoSelecting.value = true
-            _isTesting.value = true
-            suspend fun noMatch() {
-                currentCoroutineContext().ensureActive()
-                onUnavailable("当前分组没有符合优选条件的线路")
-            }
-            val progressTitle = "自动优选线路"
-            updateSpeedTestProgress(progressTitle, "准备测试")
-            try {
-                val allNodes = currentNodeListSnapshot()
-                if (allNodes.isEmpty()) {
-                    currentCoroutineContext().ensureActive()
-                    onUnavailable("当前分组没有可供优选的线路")
-                    return@launch
-                }
-
-                val nodesById = allNodes.associateBy { it.id }
-                val candidates = allNodes
-                val connecting = java.util.concurrent.atomic.AtomicBoolean()
-                val completedBandwidth = java.util.concurrent.atomic.AtomicInteger()
-                var attempts = 0
-                val tcpingLatencies = executor.testTcping(
-                    candidates,
-                    settings.tcpingConcurrency,
-                    settings.tcpingTimeoutMs
-                ) { done, total ->
-                    if (!connecting.get()) {
-                        updateSpeedTestProgress(progressTitle, "TCPing 测试", done, total)
-                    }
-                }.associate { it.nodeId to it.latency }
-                val afterTcping = SpeedTestCandidateSelector.afterTcping(
-                    candidates.map { node ->
-                        SpeedTestCandidateSelector.Candidate(
-                            node.id,
-                            tcpingLatencies[node.id] ?: -1,
-                            SpeedTestCandidateSelector.tcpingOptional(node.type)
-                        )
-                    }
-                )
-                if (afterTcping.isEmpty()) {
-                    currentCoroutineContext().ensureActive()
-                    noMatch()
-                    return@launch
-                }
-                val urlTestNodes = afterTcping.mapNotNull { candidate -> nodesById[candidate.id] }
-                val connected = executor.withUrlBatch(
-                    urlTestNodes, settings.urlTestUrl, settings.urlTestTimeoutMs
-                ) {
-                    val urlTestResults = executor.sampleBatch(
-                        urlTestNodes, settings.urlTestConcurrency,
-                        onProgress = { done, total ->
-                            if (!connecting.get()) {
-                                updateSpeedTestProgress(progressTitle, "204 链路测试", done, total)
-                            }
-                        }
-                    )
-                    val samples = urlTestResults.map { result ->
-                        SpeedTestCandidateSelector.Sample(result.nodeId, result.latency)
-                    }
-                    val bandwidthTotal = SpeedTestCandidateSelector.afterUrlTest(samples).size
-                    SpeedTestCandidateSelector.select(
-                        preferredSettings,
-                        samples,
-                        bandwidth = { id ->
-                            if (!connecting.get()) {
-                                updateSpeedTestProgress(
-                                    progressTitle, "带宽测速", completedBandwidth.get(), bandwidthTotal
-                                )
-                            }
-                            testNodeDownloadBandwidthMbps(
-                                nodesById.getValue(id), settings.bandwidthTestDurationMs, settings.bandwidthTestUrl
-                            ).also {
-                                completedBandwidth.incrementAndGet()
-                                if (!connecting.get()) {
-                                    updateSpeedTestProgress(
-                                        progressTitle, "带宽测速", completedBandwidth.get(), bandwidthTotal
-                                    )
-                                }
-                            }
-                        },
-                        connect = { id ->
-                            currentCoroutineContext().ensureActive()
-                            connecting.set(true)
-                            updateSpeedTestProgress(progressTitle, "正在连接 · 第 ${++attempts} 条")
-                            onConnectBest(nodesById.getValue(id)).also { success ->
-                                if (success) cancelRequests() else connecting.set(false)
-                            }
-                        }
-                    )
-                }
-                if (!connected) noMatch()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (e: Exception) {
-                currentCoroutineContext().ensureActive()
-                onUnavailable("线路优选失败，请重试")
-                Log.e("NodeTestCoordinator", "Automatic selection failed", e)
-            } finally {
-                if (activeTestJob === testJob) activeTestJob = null
-                _isAutoSelecting.value = false
                 _isTesting.value = false
                 _speedTestProgress.value = null
                 GlobalTestExecution.finish()

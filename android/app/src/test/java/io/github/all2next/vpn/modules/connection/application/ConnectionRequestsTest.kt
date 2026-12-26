@@ -239,47 +239,6 @@ class ConnectionRequestsTest {
         assertTrue(fixture.selection.saved.isEmpty())
     }
 
-    @Test fun newWinnerReplacesActiveConnectionWithoutChangingManualSelection() = runTest {
-        val fixture = Fixture(this)
-        fixture.requests.connect(NODE)
-        fixture.approvePermission()
-        fixture.completeConnection()
-        fixture.requests.connectTestWinner(OTHER_NODE, fixture.lifecycle.revision)
-        fixture.approvePermission()
-        fixture.completeConnection()
-        assertEquals(OTHER_NODE, fixture.lifecycle.runtime.value?.exit())
-        assertTrue(fixture.selection.saved.isEmpty())
-    }
-
-    @Test fun testWinnerIsUsedOnlyForThisConnection() = runTest {
-        val fixture = Fixture(this)
-        fixture.requests.connectTestWinner(OTHER_NODE, fixture.lifecycle.revision)
-        fixture.approvePermission()
-        val id = fixture.completeConnection()
-        assertEquals(OTHER_NODE, fixture.lifecycle.runtime.value?.exit())
-        assertTrue(fixture.selection.saved.isEmpty())
-        fixture.requests.disconnect()
-        fixture.lifecycle.serviceEnded(id)
-        fixture.requests.connect()
-        fixture.approvePermission()
-        assertEquals(NODE, fixture.dispatched.last().second)
-    }
-
-    @Test fun automaticSpeedTestResultCannotOverrideManualConnectionOrSelection() = runTest {
-        val fixture = Fixture(this)
-        val beforeTest = fixture.lifecycle.revision
-        fixture.requests.connect()
-        fixture.requests.connectTestWinner(OTHER_NODE, beforeTest)
-        fixture.approvePermission()
-        val first = fixture.completeConnection()
-        fixture.requests.disconnect()
-        fixture.lifecycle.serviceEnded(first)
-        fixture.requests.connectTestWinner(OTHER_NODE, beforeTest)
-        assertEquals(VpnState.DISCONNECTED, fixture.state)
-        assertEquals(1, fixture.dispatched.size)
-        assertTrue(fixture.selection.saved.isEmpty())
-    }
-
     @Test fun networkLossWhilePermissionIsOpenBlocksDispatchAndAllowsRetry() = runTest {
         val fixture = Fixture(this)
         fixture.requests.connect()

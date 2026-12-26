@@ -1,10 +1,7 @@
 package io.github.all2next.vpn.modules.home.ui
 
 import io.github.all2next.vpn.shared.model.VpnState
-import io.github.all2next.vpn.modules.connection.api.ConnectionProblem
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -16,7 +13,6 @@ import io.github.all2next.vpn.modules.home.data.IpWhoLookup
 import io.github.all2next.vpn.modules.home.data.IpMetadata
 import io.github.all2next.vpn.modules.node.api.NodeGroups
 import io.github.all2next.vpn.modules.node.api.NodeTests
-import io.github.all2next.vpn.modules.subscription.api.SubscriptionSources
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.SkinSettings
 import io.github.all2next.vpn.shared.model.SpeedTestStage
@@ -38,7 +34,6 @@ internal class HomeViewModel(
     private val connection: ConnectionActions,
     private val nodes: NodeGroups,
     private val tests: NodeTests,
-    subscriptions: SubscriptionSources,
     private val homeSettings: HomeDisplaySettings,
     val skinSettings: StateFlow<SkinSettings>,
     private val ipLocationLookup: IpWhoLookup = IpWhoLookup()
@@ -57,12 +52,8 @@ internal class HomeViewModel(
     val policySettings = nodes.policySettings
 
     fun connectPolicy() {
-        if (!isAutoSelecting.value) connection.selectPolicy(policyPool.value.defaults(policySettings.value.saved))
+        connection.selectPolicy(policyPool.value.defaults(policySettings.value.saved))
     }
-    val selectedNodeGroupId = nodes.selectedNodeGroupId
-    val countryOptions = nodes.countryOptions
-    val subscriptionGroups = nodes.subscriptionGroups
-    val userSubscriptionGroups = subscriptions.userSubscriptionGroups
     val homeTestNode = tests.homeTestNode
     val homeMetrics = combine(currentNode, tests.allNodeTestResults) { node, results ->
         node?.let { results[it.id] }
@@ -104,7 +95,7 @@ internal class HomeViewModel(
             hasUnlockServices = tests.speedTestSettings.value.unlockTestIds.isNotEmpty()
         )
         if (stages.isEmpty()) return
-        combine(isNetworkTesting, isAutoSelecting) { busy, selecting -> busy || selecting }.first { !it }
+        isNetworkTesting.first { !it }
         if (vpnState.value == VpnState.CONNECTED) tests.startCurrentNodeDataTest(stages)
     }
 
@@ -114,26 +105,17 @@ internal class HomeViewModel(
 
     fun clearCellularWarning() = connection.clearCellularWarning()
 
-    val isAutoSelecting = tests.isAutoSelecting
     private val _selectionMessage = MutableStateFlow<String?>(null)
     val selectionMessage = _selectionMessage.asStateFlow()
 
     fun clearSelectionMessage() { _selectionMessage.value = null }
 
     fun connectDirect() {
-        if (isAutoSelecting.value) return
         val node = currentNode.value ?: return
         connection.connectDirect(node)
     }
 
-    fun cancelAutoSelection() {
-        if (isAutoSelecting.value) tests.cancelTests {}
-    }
-
-    fun disconnect() {
-        cancelAutoSelection()
-        connection.disconnect()
-    }
+    fun disconnect() = connection.disconnect()
 
     fun cancelConnection() = connection.cancelConnection()
 
@@ -151,43 +133,6 @@ internal class HomeViewModel(
             return
         }
         tests.startCurrentNodeDataTest(runnable)
-    }
-
-    fun connectPreferred() {
-        if (isNetworkTesting.value || isAutoSelecting.value) return
-        // 从通知栏断开时连接版本可能不变，不能让迟到的优选结果重新拨号。
-        val initialState = vpnState.value
-        var revision = connection.connectionRevision
-        val group = selectedNodeGroupId.value ?: return
-        tests.startHomeSpeedTest(
-            onUnavailable = { _selectionMessage.value = it },
-            onConnectBest = { winner ->
-                if (vpnState.value != initialState || revision != connection.connectionRevision ||
-                    group != selectedNodeGroupId.value) throw CancellationException("线路选择已更改")
-                connection.connectTestWinner(winner, revision)
-                revision++
-                if (connection.connectionRevision != revision) throw CancellationException("连接已被替换")
-                try {
-                    val state = withTimeoutOrNull(45_000) {
-                        vpnState.first { it == VpnState.CONNECTED || it == VpnState.DISCONNECTED }
-                    }
-                    if (revision != connection.connectionRevision || group != selectedNodeGroupId.value) {
-                        throw CancellationException("连接已被替换")
-                    }
-                    val failure = connection.feedback.value?.takeIf { it.requestId == revision }
-                    if (failure?.problem in setOf(ConnectionProblem.CANCELLED, ConnectionProblem.PERMISSION_DENIED,
-                            ConnectionProblem.NO_NETWORK)) throw CancellationException("连接已中止")
-                    if (state == VpnState.DISCONNECTED && failure == null) {
-                        throw CancellationException("连接已从外部断开")
-                    }
-                    if (state == null) connection.cancelConnection()
-                    state == VpnState.CONNECTED && failure == null
-                } catch (cancelled: CancellationException) {
-                    if (revision == connection.connectionRevision) connection.cancelConnection()
-                    throw cancelled
-                }
-            }
-        )
     }
 
     fun stopCurrentTest() = tests.cancelTests(connection::cancelHysteriaBandwidthAdaptation)

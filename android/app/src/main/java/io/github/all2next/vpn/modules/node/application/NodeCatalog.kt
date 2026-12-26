@@ -97,6 +97,10 @@ internal class NodeCatalog(
 
     override val policySettings = preferences.policy.stateIn(scope, SharingStarted.Eagerly, PolicySettings())
 
+    override fun applyPolicySelection(path: Map<String, String>) {
+        if (path.isNotEmpty()) scope.launch { preferences.mergeSelectors(path) }
+    }
+
     override fun setPolicyUnfolded(groups: Set<String>) {
         scope.launch { preferences.setPolicyUnfolded(groups) }
     }

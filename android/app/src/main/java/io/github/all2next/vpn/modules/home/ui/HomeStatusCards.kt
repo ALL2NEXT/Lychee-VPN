@@ -49,8 +49,7 @@ internal fun HomeTestsCard(
     showExit: Boolean,
     showEntry: Boolean,
     vpnState: VpnState,
-    running: Boolean,
-    autoSelecting: Boolean
+    running: Boolean
 ) {
     val options by viewModel.homeModuleSettings.collectAsStateWithLifecycle()
     val node by viewModel.homeTestNode.collectAsStateWithLifecycle()
@@ -73,17 +72,12 @@ internal fun HomeTestsCard(
     val isUnlockTesting = ipTestState.isRunning ||
         ipTestState.items.any { it.state == UnlockTestState.TESTING } ||
         (isTesting && progressStage == SpeedTestStage.IP_QUALITY.title)
-    val canStop = running && !autoSelecting
+    val canStop = running
     val unlockSummary = if (ipTestState.items.isEmpty()) {
         "未测"
     } else {
         ipTestState.items.count { it.state == UnlockTestState.UNLOCKED }.toString() +
             "/" + ipTestState.items.size
-    }
-    if (autoSelecting) progress?.let { current ->
-        val count = if (current.total > 0) " ${current.completed}/${current.total}" else ""
-        Text("${current.title} · ${current.stage}$count", style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 12.dp))
     }
     if (displayStages.isNotEmpty()) {
         QualityPanel("测试项", actions = {

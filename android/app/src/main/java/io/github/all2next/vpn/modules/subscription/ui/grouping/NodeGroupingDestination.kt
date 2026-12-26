@@ -26,7 +26,7 @@ data class NodeGroupingDetailRequest(
         fun forCurrentNode(
             group: NodeGroupKey?, name: String, node: Node?, countryNodes: List<Node>
         ): NodeGroupingDetailRequest? {
-            // 首页切换优选范围后，正在使用的线路仍可能属于原来的源。
+            // 切换策略后，当前线路仍可能属于原来的源。
             val sourceId = node?.subscriptionSourceId?.takeIf { it.isNotBlank() }
             if (node != null && sourceId != null) {
                 val inRegion = group is NodeGroupKey.Country && countryNodes.any {

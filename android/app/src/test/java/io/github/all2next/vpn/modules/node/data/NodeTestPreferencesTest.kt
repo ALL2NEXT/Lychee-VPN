@@ -42,6 +42,21 @@ class NodeTestPreferencesTest {
         assertEquals(70L, policy.test.policyToleranceMs)
     }
 
+    @Test fun disconnectedPolicySelectionMergesWithoutClearingOtherSelectors() = runBlocking {
+        val store = MemoryPreferences()
+        val nodes = NodeSelectionPreferences(RuntimeEnvironment.getApplication(), store)
+        nodes.saveSelectors(mapOf("proxy" to "policy-continent-ASIA", "policy-country-HK" to "node-b"))
+        nodes.mergeSelectors(mapOf("policy-country-JP" to "node-a"))
+        assertEquals(
+            mapOf(
+                "proxy" to "policy-continent-ASIA",
+                "policy-country-HK" to "node-b",
+                "policy-country-JP" to "node-a"
+            ),
+            nodes.policy.first().saved
+        )
+    }
+
     @Test
     fun fixedConcurrencyUsesEachStageLimit() = runBlocking {
         val store = MemoryPreferences()

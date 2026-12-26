@@ -51,6 +51,15 @@ internal class NodeSelectionPreferences(
         }
     }
 
+    suspend fun mergeSelectors(selectors: Map<String, String>) {
+        store.edit { prefs ->
+            val merged = prefs[SELECTORS].orEmpty()
+                .associate { it.substringBefore('=') to it.substringAfter('=') } + selectors
+            prefs[SELECTORS] = merged.mapTo(mutableSetOf()) { (group, member) -> "$group=$member" }
+            prefs.remove(SELECTED_NODE_ID)
+        }
+    }
+
     suspend fun setPolicyUnfolded(groups: Set<String>) {
         store.edit { prefs -> prefs[UNFOLDED] = groups }
     }

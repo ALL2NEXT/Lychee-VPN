@@ -27,6 +27,7 @@ internal interface NodeGroups : NodeSelection {
 
     fun observeNodeGroupNodes(groupId: String): Flow<List<Node>>
     fun selectNodeGroup(group: NodeGroupKey)
+    fun applyPolicySelection(path: Map<String, String>)
     fun setPolicyUnfolded(groups: Set<String>)
     fun setCountryGroupingSourceIds(sourceIds: Set<String>, personalGroupIds: Set<String>)
     fun sortNodesByTestResults(

@@ -31,7 +31,6 @@ internal class SubscriptionRefresh(
     private val inventory: OfficialNodeInventory,
     private val selection: NodeSourceSelection,
     private val activeConnectionNode: StateFlow<Node?>,
-    isAutoSelecting: StateFlow<Boolean>,
     personal: PersonalSources,
 ) : SubscriptionSources, PersonalSourceActions by personal {
     private val subscriptionDataLoader = SubscriptionDataLoader(
@@ -50,8 +49,7 @@ internal class SubscriptionRefresh(
     private val officialSubscriptionRefresh = OfficialSubscriptionRefresh(
         scope = scope,
         subscriptionDataLoader = subscriptionDataLoader,
-        requestSession = accountManager::requestSession,
-        isAutoSelecting = { isAutoSelecting.value }
+        requestSession = accountManager::requestSession
     )
     override val refreshingWarehouseGroupIds = combine(
         subscriptionDataLoader.fetchingSubscriptionSourceIds,

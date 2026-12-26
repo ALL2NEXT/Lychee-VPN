@@ -22,8 +22,6 @@ import kotlinx.coroutines.flow.collect
 import io.github.all2next.vpn.shared.ui.MainTabTitleStyle
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.ProxyMode
-import io.github.all2next.vpn.shared.model.Node
-import io.github.all2next.vpn.shared.model.NodeGroupKey
 
 import io.github.all2next.vpn.shared.ui.theme.MonetThemeOverlay
 
@@ -31,7 +29,6 @@ import io.github.all2next.vpn.shared.ui.theme.MonetThemeOverlay
 @Composable
 internal fun MainScreen(
     viewModel: HomeViewModel,
-    onOpenCurrentGroupDetails: (NodeGroupKey?, String, Node?) -> Unit = { _, _, _ -> },
     bottomNavigationDestination: HomeDestination,
     onBottomNavigationDestinationSelected: (HomeDestination) -> Unit
 ) {
@@ -53,15 +50,10 @@ internal fun MainScreen(
     var vpnState by rememberConnectionButtonState(viewModel.vpnState)
     val homeModuleSettings by viewModel.homeModuleSettings.collectAsStateWithLifecycle()
     val currentNode by viewModel.currentNode.collectAsStateWithLifecycle()
-    val selectedNodeGroupId by viewModel.selectedNodeGroupId.collectAsStateWithLifecycle()
-    val subscriptionGroups by viewModel.subscriptionGroups.collectAsStateWithLifecycle()
-    val countryOptions by viewModel.countryOptions.collectAsStateWithLifecycle()
-    val userSubscriptionGroups by viewModel.userSubscriptionGroups.collectAsStateWithLifecycle()
     val skin by viewModel.skinSettings.collectAsStateWithLifecycle()
     val stages = skin.homeTestDisplayStages
     val running by viewModel.isNetworkTesting.collectAsStateWithLifecycle()
     val showIp = homeModuleSettings.showIpAddressTest
-    val isAutoSelecting by viewModel.isAutoSelecting.collectAsStateWithLifecycle()
     val selectionMessage by viewModel.selectionMessage.collectAsStateWithLifecycle()
     LaunchedEffect(selectionMessage) {
         selectionMessage?.let {
@@ -75,31 +67,10 @@ internal fun MainScreen(
     val available by viewModel.policyPool.collectAsStateWithLifecycle()
     val pool = runtime?.pool ?: available
     val choices = runtime?.selectors ?: pool.defaults(policy.saved)
-    val selectedGroup = NodeGroupKey.parse(selectedNodeGroupId)
-    val usePolicy = runtime != null || policy.saved.isNotEmpty() ||
-        (selectedGroup == null && pool.groups.isNotEmpty())
     val policyName = if (runtime?.reachable == false) "等待内核状态" else {
         var tag = choices["proxy"]
         while (tag != null && choices[tag] in pool.groups) tag = choices[tag]
-        pool.groups[tag]?.title ?: pool.nodes[tag]?.getDisplayName() ?: "全球自动选择"
-    }
-    val selectedGroupName = when (selectedGroup) {
-        is NodeGroupKey.Subscription -> subscriptionGroups
-            .firstOrNull { it.sourceId == selectedGroup.sourceId }
-            ?.name ?: "未知官方源"
-        is NodeGroupKey.Country -> countryOptions
-            .firstOrNull { it.code.equals(selectedGroup.countryCode, ignoreCase = true) }
-            ?.name ?: selectedGroup.countryCode
-        is NodeGroupKey.Imported -> userSubscriptionGroups
-            .firstOrNull { it.id == NodeGroupKey.Imported(selectedGroup.groupId).value }
-            ?.name ?: "未知仓库源"
-        null -> "未选择"
-    }
-    val selectedGroupType = when (selectedGroup) {
-        is NodeGroupKey.Subscription -> "官方源"
-        is NodeGroupKey.Imported -> "私人源"
-        is NodeGroupKey.Country -> "策略组"
-        null -> null
+        pool.groups[tag]?.title ?: pool.nodes[tag]?.getDisplayName() ?: "暂无可用策略"
     }
     // 移动网络提醒
     val cellularWarning by viewModel.cellularWarning.collectAsStateWithLifecycle()
@@ -147,8 +118,7 @@ internal fun MainScreen(
                     showExit = showIp,
                     showEntry = homeModuleSettings.showEntryTest,
                     vpnState = vpnState,
-                    running = running,
-                    autoSelecting = isAutoSelecting
+                    running = running
                 )
                 Spacer(Modifier.weight(1f))
                 HomeProxyModeControls(
@@ -157,19 +127,16 @@ internal fun MainScreen(
                 )
                 HomeSelectionCard(
                     stacked = stackCards,
-                    name = if (usePolicy) policyName else selectedGroupName,
-                    groupType = if (usePolicy) "策略组" else selectedGroupType,
-                    policy = usePolicy,
+                    name = policyName,
+                    groupType = "策略组".takeIf { pool.nodes.isNotEmpty() },
                     node = currentNode,
                     vpnState = vpnState,
-                    autoSelecting = isAutoSelecting,
                     running = running,
-                    onPreferred = if (usePolicy) viewModel::connectPolicy else viewModel::connectPreferred,
+                    onPolicyConnect = viewModel::connectPolicy,
                     onDirect = {
                         viewModel.connectDirect()
                         vpnState = viewModel.vpnState.value
                     },
-                    onCancelSelection = viewModel::cancelAutoSelection,
                     onCancelConnection = {
                         viewModel.cancelConnection()
                         vpnState = viewModel.vpnState.value
@@ -179,17 +146,10 @@ internal fun MainScreen(
                         vpnState = viewModel.vpnState.value
                     },
                     onGroupSwitchClick = {
-                        onBottomNavigationDestinationSelected(
-                            if (usePolicy || selectedGroup is NodeGroupKey.Country) {
-                                HomeDestination.NODE_GROUPING
-                            } else {
-                                HomeDestination.SUBSCRIPTION_GROUPING
-                            }
-                        )
+                        onBottomNavigationDestinationSelected(HomeDestination.NODE_GROUPING)
                     },
                     onNodeClick = {
-                        if (usePolicy) onBottomNavigationDestinationSelected(HomeDestination.NODE_GROUPING)
-                        else onOpenCurrentGroupDetails(selectedGroup, selectedGroupName, currentNode)
+                        onBottomNavigationDestinationSelected(HomeDestination.NODE_GROUPING)
                     },
                 )
             }

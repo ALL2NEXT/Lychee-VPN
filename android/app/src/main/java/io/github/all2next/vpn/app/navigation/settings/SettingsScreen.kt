@@ -49,10 +49,9 @@ internal fun SettingsScreen(
                 SettingsListRow(Icons.Outlined.Dns, "DNS 设置", "", onClick = { navigateTo(AppRoute.DNS_SETTINGS) })
                 SettingsListRow(Icons.Outlined.Lan, "局域网共享", "", onClick = { navigateTo(AppRoute.LAN_SHARING) })
             }
-            SettingsListSectionHeader("测速与优选")
+            SettingsListSectionHeader("测速")
             SettingsGroup {
                 SettingsListRow(Icons.Outlined.FlashOn, "测试基础参数", "", onClick = { navigateTo(AppRoute.SPEED_TEST_SETTINGS) })
-                SettingsListRow(Icons.Outlined.Tune, "优选连接设置", "", onClick = { navigateTo(AppRoute.PREFERRED_CONNECTION_SETTINGS) })
             }
             SettingsListSectionHeader("内核与资源")
             SettingsGroup {
