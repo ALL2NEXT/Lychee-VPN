@@ -49,6 +49,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeDisplaySettings
@@ -144,7 +146,7 @@ internal fun SubscriptionGroupingScreen(
         onBack = handleBack,
         backEnabled = !isClosing,
         showBackNavigation = showBackNavigation,
-        titleFontSize = 28.sp,
+        titleStyle = TextStyle(fontSize = 28.sp, fontWeight = FontWeight.Bold),
         actions = {
             Box {
                 IconButton(

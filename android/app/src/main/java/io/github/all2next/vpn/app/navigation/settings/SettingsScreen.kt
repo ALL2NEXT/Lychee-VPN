@@ -12,9 +12,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.all2next.vpn.app.navigation.AppRoute
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
+import io.github.all2next.vpn.shared.ui.MainTabTitleStyle
 import io.github.all2next.vpn.shared.ui.components.SettingsListRow
 import io.github.all2next.vpn.shared.ui.components.SettingsListSectionHeader
 import kotlinx.coroutines.flow.Flow
@@ -32,7 +32,7 @@ internal fun SettingsScreen(
     }
     AppScreenScaffold(
         title = "设置",
-        titleFontSize = 32.sp,
+        titleStyle = MainTabTitleStyle,
         onBack = onBack,
         showBackNavigation = false,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),

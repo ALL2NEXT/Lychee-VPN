@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
+import io.github.all2next.vpn.shared.ui.MainTabTitleStyle
 
 @Composable
 internal fun GroupListLayout(
@@ -41,7 +42,7 @@ internal fun GroupListLayout(
 ) {
     AppScreenScaffold(
         title = title,
-        titleFontSize = 32.sp,
+        titleStyle = MainTabTitleStyle,
         onBack = onBack,
         showBackNavigation = false,
         contentPadding = PaddingValues(horizontal = 16.dp),

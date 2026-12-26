@@ -39,14 +39,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.TextUnit
 import io.github.all2next.vpn.shared.ui.theme.MonetThemeOverlay
+
+internal val MainTabTitleStyle = TextStyle(
+    fontSize = 24.sp,
+    lineHeight = 30.sp,
+    fontWeight = FontWeight.SemiBold
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,7 +61,7 @@ fun AppScreenScaffold(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
-    titleFontSize: TextUnit = 20.sp,
+    titleStyle: TextStyle = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold),
     backEnabled: Boolean = true,
     showBackNavigation: Boolean = true,
     onBackBlocked: (() -> Unit)? = null,
@@ -146,8 +152,7 @@ fun AppScreenScaffold(
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     text = title,
-                                    fontSize = titleFontSize,
-                                    fontWeight = FontWeight.Bold,
+                                    style = LocalTextStyle.current.merge(titleStyle),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
