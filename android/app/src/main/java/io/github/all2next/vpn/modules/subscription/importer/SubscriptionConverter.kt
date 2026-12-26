@@ -39,7 +39,7 @@ internal object SubscriptionConverter {
             endpoint.host, endpoint.port, link, nodeSpecJson = NodeSpecCodec.encode(spec))
     }
 
-    fun read(content: LocalSubscriptionContent, deduplicate: Boolean = true): ImportReport {
+    fun read(content: LocalSubscriptionContent): ImportReport {
         val issues = mutableListOf<ConfigIssue>()
         val nodes = inputs(content, issues::add).mapIndexedNotNull { index, input ->
             try {
@@ -62,8 +62,8 @@ internal object SubscriptionConverter {
                 null
             }
         }
-        return ImportReport(if (deduplicate) nodes.distinctBy(Node::id) else nodes, issues)
+        return ImportReport(nodes, issues)
     }
 
-    fun nodes(content: LocalSubscriptionContent) = read(content).nodes
+    fun nodes(content: LocalSubscriptionContent) = read(content).nodes.distinctBy(Node::id)
 }

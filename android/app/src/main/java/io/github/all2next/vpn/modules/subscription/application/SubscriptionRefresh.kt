@@ -25,14 +25,14 @@ import kotlinx.coroutines.launch
 internal class SubscriptionRefresh(
     context: Context,
     private val scope: CoroutineScope,
-    private val preferences: SubscriptionPreferences,
+    preferences: SubscriptionPreferences,
     serviceRequestTimeoutMs: Flow<Long>,
     private val accountManager: AccountAccess,
     private val inventory: OfficialNodeInventory,
     private val selection: NodeSourceSelection,
     private val activeConnectionNode: StateFlow<Node?>,
     isAutoSelecting: StateFlow<Boolean>,
-    private val personal: PersonalSources,
+    personal: PersonalSources,
 ) : SubscriptionSources, PersonalSourceActions by personal {
     private val subscriptionDataLoader = SubscriptionDataLoader(
         context = context,
@@ -69,9 +69,7 @@ internal class SubscriptionRefresh(
         val session = accountManager.requestSession() ?: return
         if (accountManager.isOfflineMode()) return
         try {
-            val autoRefreshOverrides = preferences.autoRefreshOnStartupOverrides.first()
             officialSubscriptionRefresh.initialize(forceRefresh = true, session = session)
-            if (session === accountManager.requestSession()) personal.refreshUserSubscriptionGroupsOnStartup(autoRefreshOverrides)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {

@@ -5,10 +5,8 @@ import io.github.all2next.vpn.shared.model.NodeSource
 import io.github.all2next.vpn.shared.model.PersonalSourceIconMode
 import io.github.all2next.vpn.shared.model.PersonalSourceUserAgentMode
 import android.content.Context
-import io.github.all2next.vpn.modules.subscription.data.SubscriptionPreferences
 import io.github.all2next.vpn.modules.subscription.data.PersonalSource
 import io.github.all2next.vpn.modules.subscription.data.PersonalSourceStore
-import android.util.Log
 
 import io.github.all2next.vpn.modules.node.api.NodeSourceSelection
 import io.github.all2next.vpn.modules.subscription.api.*
@@ -35,21 +33,12 @@ internal class PersonalSources(
     private val subscriptionImportService: SubscriptionImportService,
     private val nodeCompatibilityCheck: suspend (Node) -> Boolean,
     private val isAutoSelecting: StateFlow<Boolean>,
-    private val activeConnectionNode: StateFlow<Node?>,
-    private val preferences: SubscriptionPreferences
+    private val activeConnectionNode: StateFlow<Node?>
 ) : PersonalSourceActions {
     private val refreshCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
     val refreshingPersonalSourceCounts = refreshCounts.asStateFlow()
     private val writes = Mutex()
-    override val userSubscriptionGroups = combine(
-        store.summaries, preferences.autoRefreshOnStartupOverrides, preferences.duplicateSources
-    ) { groups, overrides, keepDuplicates ->
-        groups.map { (id, summary) ->
-            summary.copy(autoRefreshOnStartup = overrides[id] == true, deduplicate = id !in keepDuplicates)
-        }
-    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
-
-    private val tag = "PersonalSources"
+    override val userSubscriptionGroups = store.summaries.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     override fun createGroup(settings: GroupSettings, onResult: (GroupSaveResult) -> Unit) {
         scope.launch {
@@ -76,10 +65,8 @@ internal class PersonalSources(
     private suspend fun save(id: String, settings: GroupSettings, creating: Boolean): GroupSaveResult {
         val old = if (creating) null else store.read(id) ?: return GroupSaveResult.NOT_FOUND
         val group = settings.prepare(id, old) ?: return GroupSaveResult.INVALID
-        val options = settings.subscription
-        val deduplicate = options?.deduplicate ?: true
         val parsed = if (group.subscriptionUrl != old?.subscriptionUrl) {
-            download(group, deduplicate) ?: return GroupSaveResult.FETCH_FAILED
+            download(group) ?: return GroupSaveResult.FETCH_FAILED
         } else null
         return writes.withLock {
             if (!creating && store.read(id) != old) return@withLock GroupSaveResult.NOT_FOUND
@@ -87,7 +74,7 @@ internal class PersonalSources(
                 parsed != null -> {
                     val updated = group.withMetadata(parsed)
                     val existing = if (creating) emptyList() else store.nodes(id)
-                    val nodes = updated.refreshNodes(existing, parsed.nodes, deduplicate)
+                    val nodes = updated.refreshNodes(existing, parsed.nodes)
                     if (creating) store.create(updated, nodes)
                     else if (!store.replace(updated, nodes)) return@withLock GroupSaveResult.NOT_FOUND
                 }
@@ -96,7 +83,6 @@ internal class PersonalSources(
                     id, group.name, group.subscriptionUrl, group.userAgentMode, group.customUserAgent
                 ) -> return@withLock GroupSaveResult.NOT_FOUND
             }
-            if (options != null) preferences.saveOptions(id, options.autoRefreshOnStartup, deduplicate)
             GroupSaveResult.SAVED
         }
     }
@@ -255,36 +241,6 @@ internal class PersonalSources(
         }
     }
 
-    private suspend fun <T> withPersonalSourceRefreshing(
-        groupId: String,
-        action: suspend () -> T
-    ): T {
-        updatePersonalSourceRefreshCount(groupId, increment = true)
-        return try {
-            action()
-        } finally {
-            updatePersonalSourceRefreshCount(groupId, increment = false)
-        }
-    }
-
-    suspend fun refreshUserSubscriptionGroupsOnStartup(
-        autoRefreshOverrides: Map<String, Boolean>
-    ) {
-        val groups = withContext(Dispatchers.IO) {
-            store.readAll()
-        }
-        groups.forEach { group ->
-            if (autoRefreshOverrides[group.id] == true && !group.subscriptionUrl.isNullOrBlank()) {
-                when (withPersonalSourceRefreshing(group.id) {
-                    refreshUserSubscriptionGroupInternal(group.id)
-                }) {
-                    SubscriptionGroupRefreshResult.REFRESHED -> Unit
-                    else -> Log.w(tag, "Unable to refresh personal subscription group on startup: ${group.id}")
-                }
-            }
-        }
-    }
-
     private suspend fun refreshUserSubscriptionGroupInternal(
         groupId: String
     ): SubscriptionGroupRefreshResult {
@@ -292,27 +248,26 @@ internal class PersonalSources(
             store.read(groupId)
         } ?: return SubscriptionGroupRefreshResult.NOT_FOUND
         if (group.subscriptionUrl.isNullOrBlank()) return SubscriptionGroupRefreshResult.INVALID
-        val deduplicate = groupId !in preferences.duplicateSources.first()
-        val parsed = download(group, deduplicate) ?: return SubscriptionGroupRefreshResult.FETCH_FAILED
+        val parsed = download(group) ?: return SubscriptionGroupRefreshResult.FETCH_FAILED
         return withContext(Dispatchers.IO) {
             writes.withLock {
                 val latest = store.read(groupId) ?: return@withLock SubscriptionGroupRefreshResult.NOT_FOUND
-                if (latest != group || deduplicate != (groupId !in preferences.duplicateSources.first())) {
+                if (latest != group) {
                     return@withLock SubscriptionGroupRefreshResult.BUSY
                 }
-                val nodes = group.refreshNodes(store.nodes(groupId), parsed.nodes, deduplicate)
+                val nodes = group.refreshNodes(store.nodes(groupId), parsed.nodes)
                 if (store.replace(group.withMetadata(parsed), nodes)) SubscriptionGroupRefreshResult.REFRESHED
                 else SubscriptionGroupRefreshResult.NOT_FOUND
             }
         }
     }
 
-    private suspend fun download(group: PersonalSource, deduplicate: Boolean): ParsedSubscription? {
+    private suspend fun download(group: PersonalSource): ParsedSubscription? {
         val urls = group.subscriptionUrl.orEmpty().lines().filter(String::isNotBlank).map {
             SubscriptionImportUrl.detect(it) ?: return null
         }
         return subscriptionImportService.download(
-            urls, PersonalSourceUserAgentMode.fromStorage(group.userAgentMode), group.customUserAgent, deduplicate
+            urls, PersonalSourceUserAgentMode.fromStorage(group.userAgentMode), group.customUserAgent
         ).getOrNull()?.takeIf { it.nodes.isNotEmpty() }
     }
 
@@ -326,7 +281,6 @@ internal class PersonalSources(
                 } else {
                     writes.withLock {
                         store.delete(groupId)
-                        preferences.removeOptions(groupId)
                     }
                     PersonalSourceIconStore.delete(context, group.localIconFile)
                     selection.clearRemovedPersonalSource(groupId, selectedGroupId)

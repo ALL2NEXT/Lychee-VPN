@@ -4,7 +4,6 @@ import io.github.all2next.vpn.modules.subscription.api.SubscriptionGroupRefreshR
 import io.github.all2next.vpn.modules.subscription.api.GroupSettings
 import io.github.all2next.vpn.modules.subscription.api.SubscriptionSettings
 import io.github.all2next.vpn.modules.subscription.api.GroupSaveResult
-import androidx.compose.material3.Switch
 import androidx.compose.material3.FilterChip
 import io.github.all2next.vpn.modules.subscription.api.OfficialSubscriptionRefreshResult
 import android.content.Context
@@ -187,9 +186,7 @@ private fun SubscriptionGroupSelectionScreen(
     }
     var creating by rememberSaveable { mutableStateOf(false) }
     var remote by rememberSaveable { mutableStateOf(false) }
-    var deduplicate by rememberSaveable { mutableStateOf(true) }
     val editingUserGroup = userGroups.firstOrNull { it.id == NodeGroupKey.Imported(editingGroupId).value }
-    var editingAutoRefreshOnStartup by rememberSaveable { mutableStateOf(false) }
     var editingIconMode by rememberSaveable { mutableStateOf(PersonalSourceIconMode.AUTO_REMOTE.name) }
     var editingCustomIconUrl by rememberSaveable { mutableStateOf("") }
     var editingUserAgentMode by rememberSaveable {
@@ -246,7 +243,7 @@ private fun SubscriptionGroupSelectionScreen(
 
         isSubmitting = true
         val settings = GroupSettings(groupName, if (remote) SubscriptionSettings(
-            subscriptionInput, userAgentMode, customUserAgent, editingAutoRefreshOnStartup, deduplicate
+            subscriptionInput, userAgentMode, customUserAgent
         ) else null)
         fun saved(result: GroupSaveResult) {
             if (result != GroupSaveResult.SAVED) {
@@ -298,7 +295,6 @@ private fun SubscriptionGroupSelectionScreen(
         discardStagedLocalIcon()
         creating = false
         remote = !group.subscriptionUrl.isNullOrBlank()
-        deduplicate = group.deduplicate
         editingGroupId = group.id.removePrefix("imported:")
         groupName = group.name
         subscriptionInput = group.subscriptionUrl.orEmpty()
@@ -306,7 +302,6 @@ private fun SubscriptionGroupSelectionScreen(
         editingCustomIconUrl = group.customIconUrl.orEmpty()
         editingUserAgentMode = PersonalSourceUserAgentMode.fromStorage(group.userAgentMode).name
         editingCustomUserAgent = group.customUserAgent.orEmpty()
-        editingAutoRefreshOnStartup = group.autoRefreshOnStartup
         userAgentError = null
         stagedLocalIconFile = null
         iconUrlError = null
@@ -368,8 +363,6 @@ private fun SubscriptionGroupSelectionScreen(
             editingIconMode = PersonalSourceIconMode.AUTO_REMOTE.name
             editingUserAgentMode = PersonalSourceUserAgentMode.AUTO.name
             editingCustomUserAgent = ""
-            editingAutoRefreshOnStartup = false
-            deduplicate = true
             userAgentError = null
             editDialogVisible = true
         }
@@ -584,13 +577,6 @@ private fun SubscriptionGroupSelectionScreen(
                             placeholder = { Text("单个 HTTP 或 HTTPS 地址") },
                             enabled = !isSubmitting
                         )
-                        AutoRefreshOnStartupRow(editingAutoRefreshOnStartup, !isSubmitting) {
-                            editingAutoRefreshOnStartup = it
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("下载时去除重复节点", Modifier.weight(1f))
-                            Switch(deduplicate, { deduplicate = it }, enabled = !isSubmitting)
-                        }
                         Text(
                             text = "UA 模式",
                             color = MaterialTheme.colorScheme.primary,

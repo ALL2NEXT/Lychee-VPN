@@ -42,7 +42,7 @@ internal class PersonalSourceStore(private val openDao: suspend () -> NodeDao) {
 
     val summaries = dao.flatMapLatest { it.getUserSubscriptionGroupsWithCount() }.map { groups ->
         groups.map { (group, count) ->
-            group.id to NodeGroupSummary(
+            NodeGroupSummary(
                 id = NodeGroupKey.Imported(group.id).value,
                 name = group.name,
                 type = NodeGroupType.WAREHOUSE,
@@ -65,8 +65,6 @@ internal class PersonalSourceStore(private val openDao: suspend () -> NodeDao) {
     }
 
     suspend fun read(groupId: String): PersonalSource? = openDao().getNodeGroupById(groupId)?.toSource()
-
-    suspend fun readAll(): List<PersonalSource> = openDao().getUserSubscriptionGroups().first().map { it.toSource() }
 
     suspend fun nodes(groupId: String): List<Node> = openDao().getNodesByGroup(groupId).first()
 

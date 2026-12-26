@@ -3,14 +3,12 @@ package io.github.all2next.vpn.modules.subscription.application
 import android.app.Application
 import androidx.room.Room
 import io.github.all2next.vpn.core.database.AppDatabase
-import io.github.all2next.vpn.core.datastore.MemoryPreferences
 import io.github.all2next.vpn.modules.node.api.NodeSourceSelection
 import io.github.all2next.vpn.modules.subscription.SubscriptionApi
 import io.github.all2next.vpn.modules.subscription.SubscriptionParser
 import io.github.all2next.vpn.modules.subscription.api.*
 import io.github.all2next.vpn.modules.subscription.data.PersonalSource
 import io.github.all2next.vpn.modules.subscription.data.PersonalSourceStore
-import io.github.all2next.vpn.modules.subscription.data.SubscriptionPreferences
 import io.github.all2next.vpn.modules.subscription.importer.SubscriptionImportService
 import io.github.all2next.vpn.shared.model.PersonalSourceUserAgentMode
 import kotlinx.coroutines.*
@@ -35,7 +33,6 @@ class PersonalSourcesTest {
     private val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
     private val store = PersonalSourceStore { db.nodeDao() }
     private val scope = CoroutineScope(Dispatchers.IO + Job())
-    private val prefs = SubscriptionPreferences(MemoryPreferences())
     private val server = MockWebServer()
     private val api = Retrofit.Builder().baseUrl(server.url("/")).build().create(SubscriptionApi::class.java)
     private val parser = SubscriptionParser { api }
@@ -51,7 +48,7 @@ class PersonalSourcesTest {
     }
     private val sources = PersonalSources(
         context, scope, selection, store, SubscriptionImportService(parser),
-        { true }, MutableStateFlow(false), MutableStateFlow(null), prefs
+        { true }, MutableStateFlow(false), MutableStateFlow(null)
     )
 
     @After fun close() {
@@ -78,7 +75,7 @@ class PersonalSourcesTest {
         assertEquals(GroupSaveResult.SAVED, result<GroupSaveResult> { sources.createGroup(GroupSettings(" Local "), it) })
         val id = selected
         assertEquals("Local", store.read(id)?.name)
-        assertEquals(0, store.summaries.first().single().second.nodeCount)
+        assertEquals(0, store.summaries.first().single().nodeCount)
         assertEquals(SubscriptionGroupRefreshResult.INVALID, refresh(id))
         val encoded = Base64.getEncoder().encodeToString(second.toByteArray())
         val mixed = "description\n$uri\n$encoded\n$uri\nhttps://example.org/sub"
@@ -87,7 +84,7 @@ class PersonalSourcesTest {
         assertEquals(SubscriptionGroupNodeImportResult.INVALID to 0, append(id, "bad\nhttps://example.org/sub"))
         assertEquals(SubscriptionGroupNodeImportResult.NOT_FOUND to 0, append("missing", uri))
         assertEquals(2, store.nodes(id).size)
-        assertEquals(1, store.readAll().size)
+        assertEquals(1, store.summaries.first().size)
         assertEquals(0, server.requestCount)
     }
 
@@ -102,29 +99,30 @@ class PersonalSourcesTest {
         })
         assertEquals("edited", store.nodes("a").single().name)
         store.move("b", true)
-        assertEquals(listOf("b", "a"), store.readAll().map { it.id })
-        assertEquals("imported:a", store.summaries.first().last().second.id)
+        assertEquals(listOf("imported:b", "imported:a"), store.summaries.first().map { it.id })
         assertEquals("new", store.read("a")?.name)
         assertEquals(node.id, store.nodes("a").single().id)
         assertEquals(SubscriptionGroupRefreshResult.INVALID, refresh("a"))
     }
 
-    @Test fun createSubscriptionUsesExplicitNameAndSingleAddress() = runBlocking {
+    @Test fun createSubscriptionUsesExplicitNameAndKeepsDuplicates() = runBlocking {
         val options = SubscriptionSettings(server.url("/feed").toString(), PersonalSourceUserAgentMode.CUSTOM, "agent")
         val settings = GroupSettings("My group", options)
         server.enqueue(MockResponse().setResponseCode(503))
         assertEquals(GroupSaveResult.FETCH_FAILED, result<GroupSaveResult> { sources.createGroup(settings, it) })
-        assertTrue(store.readAll().isEmpty())
+        assertTrue(store.summaries.first().isEmpty())
         server.enqueue(MockResponse().setBody("$uri\n$uri\n$second"))
         server.enqueue(MockResponse().setResponseCode(404)) // favicon
         assertEquals(GroupSaveResult.SAVED, result<GroupSaveResult> { sources.createGroup(settings, it) })
-        assertEquals("My group", store.readAll().single().name)
-        assertEquals(2, store.nodes(selected).size)
+        assertEquals("My group", store.summaries.first().single().name)
+        val downloaded = store.nodes(selected)
+        assertEquals(listOf(uri, uri, second), downloaded.map { it.getRawLinkPlain() })
+        assertEquals(3, downloaded.map { it.id }.distinct().size)
     }
 
     @Test fun subscriptionSettingsAndFailureAreIsolated() = runBlocking {
         val options = SubscriptionSettings(server.url("/feed").toString(), PersonalSourceUserAgentMode.CUSTOM,
-            "custom-agent", autoRefreshOnStartup = true, deduplicate = false)
+            "custom-agent")
         val settings = GroupSettings("chosen", options)
         assertNull(settings.copy(subscription = options.copy(url = "$uri\nhttps://other.example")).prepare("x", null))
         assertNull(GroupSettings(" ").prepare("x", null))
@@ -135,19 +133,21 @@ class PersonalSourcesTest {
         append("y", uri)
         val untouched = store.nodes("y")
         assertEquals(GroupSaveResult.SAVED, result<GroupSaveResult> { sources.updateGroup("x", settings, it) })
-        assertEquals(true, prefs.autoRefreshOnStartupOverrides.first()["x"])
         assertEquals(SubscriptionGroupNodeImportResult.NOT_FOUND to 0, append("x", uri))
         server.enqueue(MockResponse().setBody("$uri\n$uri").addHeader("Subscription-Userinfo", "total=456"))
-        sources.refreshUserSubscriptionGroupsOnStartup(prefs.autoRefreshOnStartupOverrides.first())
+        assertEquals(SubscriptionGroupRefreshResult.REFRESHED, refresh("x"))
         assertEquals("custom-agent", server.takeRequest().getHeader("User-Agent"))
         val before = store.nodes("x")
         assertEquals(2, before.map { it.id }.distinct().size)
+        server.enqueue(MockResponse().setBody("$uri\n$uri").addHeader("Subscription-Userinfo", "total=456"))
+        assertEquals(SubscriptionGroupRefreshResult.REFRESHED, refresh("x"))
+        assertEquals(before.map { it.id }, store.nodes("x").map { it.id })
         assertEquals(456L, store.read("x")?.subscriptionTotalBytes)
         server.enqueue(MockResponse().setResponseCode(503))
         assertEquals(SubscriptionGroupRefreshResult.FETCH_FAILED, refresh("x"))
         assertEquals(before, store.nodes("x"))
         assertEquals(untouched, store.nodes("y"))
-        assertEquals(2, store.readAll().size)
+        assertEquals(2, store.summaries.first().size)
     }
 
     @Test fun remoteReorderRetainsLegacyIdsAndManualNodes() {
@@ -155,8 +155,8 @@ class PersonalSourcesTest {
         val nodes = parser.parseSubscription("$uri\n$second")
         val manual = nodes.first().copy(id = "a_00000000-1111-2222-3333-444444444444", rawLink = "manual")
         val old = listOf(nodes[0].copy(id = "a_0"), nodes[1].copy(id = "a_1"), manual)
-        val refreshed = group.refreshNodes(old, nodes.reversed() + nodes, true)
+        val refreshed = group.refreshNodes(old, nodes.reversed())
         assertEquals(listOf("a_1", "a_0", manual.id), refreshed.map { it.id })
-        assertEquals(manual.id, group.refreshNodes(refreshed, nodes.take(1), true).last().id)
+        assertEquals(manual.id, group.refreshNodes(refreshed, nodes.take(1)).last().id)
     }
 }

@@ -54,7 +54,7 @@ internal fun PersonalSource.appendNodes(existing: List<Node>, incoming: List<Nod
     }
 }
 
-internal fun PersonalSource.refreshNodes(existing: List<Node>, incoming: List<Node>, deduplicate: Boolean): List<Node> {
+internal fun PersonalSource.refreshNodes(existing: List<Node>, incoming: List<Node>): List<Node> {
     require(!subscriptionUrl.isNullOrBlank() && incoming.isNotEmpty())
     // 旧版下载节点使用组 ID + 数字下标，手动追加使用 UUID。保留未知来源的旧记录。
     val prefix = id + "_"
@@ -63,9 +63,7 @@ internal fun PersonalSource.refreshNodes(existing: List<Node>, incoming: List<No
         it.id.startsWith(prefix) && (suffix.toIntOrNull() != null || suffix.startsWith("remote_"))
     }
     val previous = remote.groupBy(Node::getRawLinkPlain).mapValues { it.value.iterator() }
-    val seen = manual.mapTo(hashSetOf(), Node::getRawLinkPlain)
-    val nodes = if (deduplicate) incoming.filter { seen.add(it.getRawLinkPlain()) } else incoming
-    val refreshed = nodes.mapIndexed { i, node ->
+    val refreshed = incoming.mapIndexed { i, node ->
         val match = previous[node.getRawLinkPlain()]?.takeIf { it.hasNext() }?.next()
         local(match ?: node, i, match?.id ?: prefix + "remote_" + UUID.randomUUID())
     }

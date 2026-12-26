@@ -104,7 +104,5 @@ data class NodeGroupSummary(
     val customIconUrl: String? = null,
     val localIconFile: String? = null,
     val userAgentMode: String = PersonalSourceUserAgentMode.AUTO.name,
-    val customUserAgent: String? = null,
-    val autoRefreshOnStartup: Boolean = false,
-    val deduplicate: Boolean = true
+    val customUserAgent: String? = null
 )

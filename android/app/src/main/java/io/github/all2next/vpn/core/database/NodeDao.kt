@@ -41,9 +41,6 @@ internal interface NodeDao {
     fun getSubscriptionGroups(): Flow<List<SubscriptionGroup>>
 
     /** 私人源摘要；地区组由应用按地区规则动态汇总。 */
-    @Query("SELECT * FROM node_groups WHERE type IN ('IMPORTED', 'SUBSCRIPTION') ORDER BY sortOrder ASC, createdAt ASC")
-    fun getUserSubscriptionGroups(): Flow<List<NodeGroupEntity>>
-
     @Query(
         """
         SELECT g.*, COUNT(m.nodeId) AS nodeCount

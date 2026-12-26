@@ -26,16 +26,14 @@ internal class SubscriptionImportService(
     suspend fun download(
         urls: List<String>,
         userAgentMode: PersonalSourceUserAgentMode,
-        customUserAgent: String?,
-        deduplicate: Boolean
+        customUserAgent: String?
     ): Result<ParsedSubscription> = coroutineScope {
         val results = urls.map { url ->
             async(Dispatchers.IO) {
                 subscriptionParser.fetchAndParseWithMetadata(
                     url = url,
                     userAgentMode = userAgentMode,
-                    customUserAgent = customUserAgent,
-                    deduplicate = deduplicate
+                    customUserAgent = customUserAgent
                 )
             }
         }.awaitAll()

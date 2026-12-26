@@ -88,8 +88,7 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
         subscriptionImportService = SubscriptionImportService(),
         nodeCompatibilityCheck = connectionControl::isNodeCoreConfigCompatible,
         isAutoSelecting = nodeTests.isAutoSelecting,
-        activeConnectionNode = session.activeConnectionNode,
-        preferences = subscriptionPreferences
+        activeConnectionNode = session.activeConnectionNode
     )
     private val subscriptionRefresh = SubscriptionRefresh(
         context = application,

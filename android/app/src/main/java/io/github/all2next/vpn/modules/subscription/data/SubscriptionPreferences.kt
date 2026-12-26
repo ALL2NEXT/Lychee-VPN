@@ -9,7 +9,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONObject
 
-private const val AUTO_REFRESH_SOURCE_PREFIX = "auto_refresh_source_on_startup:"
 private val SUBSCRIPTION_LIST_JSON = stringPreferencesKey("subscription_list_json")
 private val SUBSCRIPTION_LIST_SCOPE = stringPreferencesKey("subscription_list_scope")
 private val OFFICIAL_SUBSCRIPTION_VERSIONS =
@@ -63,33 +62,6 @@ internal class SubscriptionPreferences(private val store: DataStore<Preferences>
                 versions.forEach { (subscriptionId, version) -> put(subscriptionId, version.coerceAtLeast(0L)) }
             }.toString()
             preferences[OFFICIAL_SUBSCRIPTION_VERSIONS_SCOPE] = scope
-        }
-    }
-
-    /** Per-source overrides; absent entries use the source type's default. */
-    val autoRefreshOnStartupOverrides: Flow<Map<String, Boolean>> = store.data.map { preferences ->
-        preferences.asMap().mapNotNull { (key, value) ->
-            key.name.takeIf { it.startsWith(AUTO_REFRESH_SOURCE_PREFIX) }
-                ?.removePrefix(AUTO_REFRESH_SOURCE_PREFIX)
-                ?.let { sourceId -> (value as? Boolean)?.let { sourceId to it } }
-        }.toMap()
-    }
-
-    private val keepDuplicates = stringSetPreferencesKey("personal_sources_keep_duplicates")
-    val duplicateSources = store.data.map { it[keepDuplicates].orEmpty() }
-
-    suspend fun saveOptions(id: String, autoRefresh: Boolean, deduplicate: Boolean) {
-        store.edit {
-            it[booleanPreferencesKey(AUTO_REFRESH_SOURCE_PREFIX + id)] = autoRefresh
-            val ids = it[keepDuplicates].orEmpty()
-            it[keepDuplicates] = if (deduplicate) ids - id else ids + id
-        }
-    }
-
-    suspend fun removeOptions(id: String) {
-        store.edit {
-            it.remove(booleanPreferencesKey(AUTO_REFRESH_SOURCE_PREFIX + id))
-            it[keepDuplicates] = it[keepDuplicates].orEmpty() - id
         }
     }
 }

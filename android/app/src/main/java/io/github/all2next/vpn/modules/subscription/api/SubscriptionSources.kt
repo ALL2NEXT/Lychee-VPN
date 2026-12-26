@@ -14,9 +14,7 @@ internal data class GroupSettings(
 internal data class SubscriptionSettings(
     val url: String,
     val userAgentMode: PersonalSourceUserAgentMode = PersonalSourceUserAgentMode.AUTO,
-    val customUserAgent: String? = null,
-    val autoRefreshOnStartup: Boolean = false,
-    val deduplicate: Boolean = true
+    val customUserAgent: String? = null
 )
 
 internal interface PersonalSourceActions {

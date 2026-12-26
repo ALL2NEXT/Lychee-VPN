@@ -42,7 +42,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -119,36 +118,6 @@ internal fun PersonalIconModeOption(
                 MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
             },
             style = MaterialTheme.typography.bodyMedium
-        )
-    }
-}
-
-@Composable
-internal fun AutoRefreshOnStartupRow(
-    checked: Boolean,
-    enabled: Boolean = true,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "每次重新启动软件后立即更新",
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Text(
-                text = "应用冷启动或进程被系统结束后重新打开时更新此源。",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            enabled = enabled
         )
     }
 }
