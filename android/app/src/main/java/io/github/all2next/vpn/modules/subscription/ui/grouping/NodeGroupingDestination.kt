@@ -46,11 +46,6 @@ data class NodeGroupingDetailRequest(
 }
 
 private sealed interface NodeGroupingDetail {
-    data class Country(
-        val countryCode: String,
-        val countryName: String
-    ) : NodeGroupingDetail
-
     data class Subscription(
         val sourceId: String,
         val sourceName: String
@@ -63,7 +58,6 @@ private sealed interface NodeGroupingDetail {
 }
 
 private fun NodeGroupingDetail.toGroupKey(): NodeGroupKey = when (this) {
-    is NodeGroupingDetail.Country -> NodeGroupKey.Country(countryCode)
     is NodeGroupingDetail.Subscription -> NodeGroupKey.Subscription(sourceId)
     is NodeGroupingDetail.UserGroup -> NodeGroupKey.Imported(groupId)
 }
@@ -71,8 +65,6 @@ private fun NodeGroupingDetail.toGroupKey(): NodeGroupKey = when (this) {
 private val NodeGroupingDetailSaver = listSaver<NodeGroupingDetail?, String>(
     save = { detail ->
         when (detail) {
-            is NodeGroupingDetail.Country ->
-                listOf("country", detail.countryCode, detail.countryName)
             is NodeGroupingDetail.Subscription ->
                 listOf("subscription", detail.sourceId, detail.sourceName)
             is NodeGroupingDetail.UserGroup ->
@@ -82,11 +74,6 @@ private val NodeGroupingDetailSaver = listSaver<NodeGroupingDetail?, String>(
     },
     restore = { saved ->
         when (saved.firstOrNull()) {
-            "country" -> if (saved.size >= 3) {
-                NodeGroupingDetail.Country(saved[1], saved[2])
-            } else {
-                null
-            }
             "subscription" -> if (saved.size >= 3) {
                 NodeGroupingDetail.Subscription(saved[1], saved[2])
             } else {
@@ -103,7 +90,7 @@ private val NodeGroupingDetailSaver = listSaver<NodeGroupingDetail?, String>(
 )
 
 /**
- * 节点分组的统一页面入口，根据底部导航显示地区组或仓库源。
+ * 节点分组的统一页面入口，根据底部导航显示策略组或仓库源。
  * 分组详情的页面状态由本模块维护。
  */
 @Composable
@@ -123,7 +110,12 @@ internal fun NodeGroupingDestination(
     onDetailRequestConsumed: (NodeGroupingDetailRequest) -> Unit = {}
 ) {
     val allSubscriptionNodes by screenState.allSubscriptionNodes.collectAsStateWithLifecycle()
-    val countryGroupingNodes by screenState.countryGroupingNodes.collectAsStateWithLifecycle()
+    if (groupingMode == NodeGroupingMode.REGION) {
+        PolicyGroupingDestination(screenState, reselectEvents, onBack, bottomContentPadding,
+            (detailRequest?.groupKey as? NodeGroupKey.Country)?.countryCode)
+        LaunchedEffect(detailRequest) { detailRequest?.let(onDetailRequestConsumed) }
+        return
+    }
     var detail by rememberSaveable(
         groupingMode,
         stateSaver = NodeGroupingDetailSaver
@@ -150,10 +142,7 @@ internal fun NodeGroupingDestination(
         val request = detailRequest ?: return@LaunchedEffect
         pendingNodeId = request.nodeId
         detail = when (val groupKey = request.groupKey) {
-            is NodeGroupKey.Country -> NodeGroupingDetail.Country(
-                countryCode = groupKey.countryCode,
-                countryName = request.groupName
-            )
+            is NodeGroupKey.Country -> null
             is NodeGroupKey.Subscription -> NodeGroupingDetail.Subscription(
                 sourceId = groupKey.sourceId,
                 sourceName = request.groupName
@@ -168,26 +157,6 @@ internal fun NodeGroupingDestination(
 
     // 线路详情标题显示当前分组名称，测速阶段状态不再替换标题栏副标题。
     when (val currentDetail = detail) {
-        is NodeGroupingDetail.Country -> {
-            val countryNodes = remember(countryGroupingNodes, currentDetail.countryCode) {
-                countryGroupingNodes.filter {
-                    it.getCountryCode() == currentDetail.countryCode
-                }
-            }
-            SubscriptionGroupingDestination(
-                screenState = screenState,
-                nodesOverride = countryNodes,
-                targetNodeId = pendingNodeId,
-                onTargetHandled = { pendingNodeId = null },
-                screenTitle = currentDetail.countryName,
-                onNodeSelected = { node -> onNodeSelected(node, currentDetail.toGroupKey()) },
-                onBack = closeDetail,
-                showBackNavigation = true,
-                bottomContentPadding = bottomContentPadding,
-                reselectEvents = reselectEvents
-            )
-        }
-
         is NodeGroupingDetail.Subscription -> {
             val subscriptionNodes = remember(
                 allSubscriptionNodes,
@@ -232,19 +201,7 @@ internal fun NodeGroupingDestination(
             )
         }
 
-        null -> when (groupingMode) {
-            NodeGroupingMode.REGION -> CountryGroupingDestination(
-                screenState = screenState,
-                onCountrySelected = { onGroupSelected(NodeGroupKey.Country(it)) },
-                onViewCountryDetails = { country ->
-                    detail = NodeGroupingDetail.Country(country.code, country.name)
-                },
-                onBack = onBack,
-                bottomContentPadding = bottomContentPadding,
-                reselectEvents = reselectEvents
-            )
-
-            NodeGroupingMode.WAREHOUSE -> SubscriptionGroupSelectionDestination(
+        null -> SubscriptionGroupSelectionDestination(
                 screenState = screenState,
                 // 点按更新主页筛选范围，长按弹窗中的「详情」进入订阅线路列表。
                 onSubscriptionSelected = { group ->
@@ -268,6 +225,5 @@ internal fun NodeGroupingDestination(
                 bottomContentPadding = bottomContentPadding,
                 reselectEvents = reselectEvents
             )
-        }
     }
 }

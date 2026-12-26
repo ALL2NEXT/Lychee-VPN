@@ -21,7 +21,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 
-import io.github.all2next.vpn.modules.node.data.NodeSelectionPreferences
 import io.github.all2next.vpn.modules.node.api.NodeTestResultSortMode
 import io.github.all2next.vpn.modules.node.grouping.domain.SpeedTestCandidateSelector
 
@@ -29,11 +28,10 @@ import io.github.all2next.vpn.modules.node.grouping.domain.SpeedTestCandidateSel
 internal class NodeTestCoordinator(
     private val applicationContext: android.content.Context,
     private val scope: kotlinx.coroutines.CoroutineScope,
-    private val selection: NodeSelectionPreferences,
     private val resultsStore: NodeTestResultsStore,
     private val repository: NodeRepository,
     private val currentNodeListSnapshot: suspend () -> List<Node>,
-    private val activeConnectionNode: kotlinx.coroutines.flow.StateFlow<Node?>,
+    private val currentNode: kotlinx.coroutines.flow.StateFlow<Node?>,
     private val speedTestSettings: kotlinx.coroutines.flow.StateFlow<SpeedTestSettings>,
     private val preferredConnectionSettings: kotlinx.coroutines.flow.StateFlow<PreferredConnectionSettings>,
     private val hysteriaUpMbps: kotlinx.coroutines.flow.StateFlow<Int>,
@@ -126,12 +124,8 @@ internal class NodeTestCoordinator(
             val progressTitle = "当前节点数据测试"
             updateSpeedTestProgress(progressTitle, "准备测试")
             try {
-                val nodeId = activeConnectionNode.value?.id
-                    ?: selection.selectedNodeId.first()
-                val node = nodeId?.let { repository.findById(it) }
-                if (node == null) {
-                    return@launch
-                }
+                // A refreshed row with the same ID may now describe a different outbound.
+                val node = currentNode.value ?: return@launch
 
                 for (stage in stagesToRun) {
                     currentCoroutineContext().ensureActive()

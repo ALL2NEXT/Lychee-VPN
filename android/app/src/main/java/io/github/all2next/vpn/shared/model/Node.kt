@@ -48,7 +48,7 @@ data class Node(
      */
     fun getRawLinkPlain(): String = rawLink
 
-    /** 获取按地区组查询规则写入的地区代码。 */
+    /** 获取按策略组查询规则写入的地区代码。 */
     fun getCountryCode(): String? = if (country == UNKNOWN_COUNTRY) country else CountryCodeResolver.normalizeCountryCode(country)
 
     /** 未知地区显示通用标记。 */

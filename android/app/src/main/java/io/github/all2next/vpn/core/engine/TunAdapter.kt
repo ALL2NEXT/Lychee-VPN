@@ -42,6 +42,7 @@ private class VpnSession(
 
     // These inputs are disjoint: HEV counts phone traffic, and the core counts
     // only LAN ingress. Whole-core counters would count the phone twice.
+    override fun officialTraffic() = delegate.officialTraffic()
     override fun traffic(): CoreTraffic? = sumTraffic(adapter.traffic(), delegate.lanTraffic())
     override fun runtimeTraffic() = CoreTrafficSamples(adapter.trafficSample(), delegate.runtimeTraffic()?.lan)
 

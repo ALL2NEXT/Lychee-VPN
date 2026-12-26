@@ -1,5 +1,6 @@
 package io.github.all2next.vpn.core.engine
 
+import io.github.all2next.vpn.shared.model.PolicyPool
 import io.github.all2next.vpn.shared.model.protocol.*
 import io.github.all2next.vpn.modules.subscription.importer.toStandardUris
 import android.app.Application
@@ -46,7 +47,7 @@ class SingBoxGeneratedConfigTest {
     ).asJsonObject.getAsJsonArray("outbounds")[0].asJsonObject
 
     private fun smartConfig(node: Node): String = generator.generateConfig(
-        node = node,
+        PolicyPool.single(node),
         proxyMode = ProxyMode.SMART,
         internalSocksEndpoint = LocalSocksEndpoint.unauthenticated(20800),
         smartRoutingSettings = smartRoutingSettings,
@@ -57,7 +58,7 @@ class SingBoxGeneratedConfigTest {
         val directory = File("build/singbox-config-fixtures").apply { mkdirs() }
         File(directory, "$name-probe.json").writeText(generator.generateTestConfig(node, 20800))
         File(directory, "$name-vpn.json").writeText(generator.generateConfig(
-            node = node, proxyMode = ProxyMode.GLOBAL,
+            PolicyPool.single(node), proxyMode = ProxyMode.GLOBAL,
             internalSocksEndpoint = LocalSocksEndpoint.unauthenticated(20800)
         ))
         File(directory, "$name-smart-vpn.json").writeText(smartConfig(node))
@@ -68,7 +69,7 @@ class SingBoxGeneratedConfigTest {
         val sample = node("socks://proxy.example:1080#sample")
         val url = "https://rules.example/geosite-cn.srs"
         val config = generator.generateConfig(
-            node = sample, proxyMode = ProxyMode.SMART,
+            PolicyPool.single(sample), proxyMode = ProxyMode.SMART,
             internalSocksEndpoint = LocalSocksEndpoint.unauthenticated(20800),
             smartRoutingSettings = smartRoutingSettings, ruleSetUrls = mapOf("geosite-cn" to url)
         )
@@ -204,7 +205,7 @@ class SingBoxGeneratedConfigTest {
     fun echDnsQueriesBootstrapDirectlyBeforeProxyIsAvailable() {
         val sample = node("vless://$uuid@edge.example.com:443?security=tls&sni=inner.example.com&echEnabled=true&echQueryServerName=public.example.com")
         val json = JsonParser.parseString(generator.generateConfig(
-            sample, ProxyMode.GLOBAL
+            PolicyPool.single(sample), ProxyMode.GLOBAL
         )).asJsonObject
         val rule = json.getAsJsonObject("dns").getAsJsonArray("rules")[0].asJsonObject
         assertEquals("dns-direct", rule.get("server").asString)

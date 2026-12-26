@@ -11,6 +11,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
 internal interface ConnectionActions {
+    val policyRuntime: StateFlow<io.github.all2next.vpn.shared.model.PolicyRuntime?>
+    fun selectPolicy(path: Map<String, String>)
+    fun applyPolicyChanges()
+    fun measurePolicyNode(tag: String)
     val cellularWarning: StateFlow<String?>
     val vpnState: StateFlow<VpnState>
     val proxyMode: StateFlow<ProxyMode>

@@ -20,13 +20,14 @@ enum class SmartRoutingDomainStrategy(val configValue: String, val title: String
 enum class SmartRoutingRuleAction(val configTag: String) {
     DIRECT("direct"),
     PROXY("proxy"),
-    BLOCK("block");
+    BLOCK("block"),
+    GROUP("policy-");
 
     companion object {
         fun fromOutboundTag(tag: String): SmartRoutingRuleAction = when (tag) {
             "direct" -> DIRECT
             "block" -> BLOCK
-            else -> PROXY
+            else -> if (tag.startsWith("policy-")) GROUP else PROXY
         }
     }
 }
@@ -99,7 +100,7 @@ data class SmartRoutingRule(
     val network: String = "",
     val protocols: List<String> = emptyList(),
     val processes: List<String> = emptyList(),
-    /** 保留 v2rayNG 的原始出口标签，未知标签会由核心按源项目规则回退到 proxy。 */
+    /** 保存内置策略组的稳定标识，旧版默认代理仍为 proxy。 */
     val outboundTag: String = action.configTag
 )
 
@@ -107,7 +108,7 @@ data class SmartRoutingRule(
 val SmartRoutingRule.effectiveOutboundTag: String
     get() = when (outboundTag) {
         "direct", "proxy", "block" -> outboundTag
-        else -> SmartRoutingRuleAction.PROXY.configTag
+        else -> if (outboundTag.startsWith("policy-")) outboundTag else SmartRoutingRuleAction.PROXY.configTag
     }
 
 data class SmartRoutingSettings(

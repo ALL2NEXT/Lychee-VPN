@@ -2,69 +2,44 @@ package io.github.all2next.vpn.modules.node.data
 
 import android.content.Context
 import io.github.all2next.vpn.core.database.AppDatabase
-import io.github.all2next.vpn.core.database.NodeDao
+import io.github.all2next.vpn.core.engine.CoreBackends
 import io.github.all2next.vpn.modules.node.api.ConnectionNodeInventory
 import io.github.all2next.vpn.modules.node.grouping.domain.CountryGroupingSourceResolver
+import io.github.all2next.vpn.modules.node.grouping.domain.buildPolicyPool
 import io.github.all2next.vpn.shared.model.Node
-import io.github.all2next.vpn.shared.model.NodeGroupKey
-import io.github.all2next.vpn.shared.model.NodeType
-import kotlinx.coroutines.flow.first
+import io.github.all2next.vpn.shared.model.PolicyPool
+import io.github.all2next.vpn.shared.model.PolicySettings
+import kotlinx.coroutines.flow.*
 
-internal class RoomConnectionNodeInventory(private val context: Context) : ConnectionNodeInventory {
-    private val settings = NodeSelectionPreferences(context)
+internal fun compatiblePool(nodes: List<Node>, standalone: Node? = null): PolicyPool {
+    fun eligible(node: Node) = node.id.isNotBlank() && node.isAvailable && CoreBackends.registry.supports(node)
+    return buildPolicyPool(nodes.filter(::eligible), standalone?.takeIf(::eligible))
+}
 
-    override suspend fun findNode(raw: String, name: String): Node {
-        val dao = AppDatabase.getInstance(context).nodeDao()
-        val all = dao.getAllNodes().first()
-        if (raw.isNotBlank() && name != "自动选择") {
-            return all.firstOrNull { it.getRawLinkPlain() == raw } ?: error("所选节点已不存在")
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+internal class RoomConnectionNodeInventory(context: Context) : ConnectionNodeInventory {
+    private val preferences = NodeSelectionPreferences(context)
+    private val repository = NodeRepository { AppDatabase.getInstance(context).nodeDao() }
+
+    private fun pools(settings: PolicySettings, standaloneId: String?): Flow<PolicyPool> {
+        val sources = CountryGroupingSourceResolver.resolve(settings.sources)
+        val personal = if (sources.personalGroupIds.isEmpty()) flowOf(emptyList())
+            else repository.forPersonalGroups(sources.personalGroupIds.toList())
+        return combine(repository.all, personal) { all, imported ->
+            compatiblePool(CountryGroupingSourceResolver.nodes(all, imported, sources),
+                standaloneId?.let { id -> all.firstOrNull { it.id == id } })
         }
-        val selectedId = settings.selectedNodeId.first()
-        val selectedGroup = NodeGroupKey.parse(settings.selectedNodeGroupId.first())
-        if (selectedGroup is NodeGroupKey.Country) {
-            val regionNodes = countryGroupingNodes(
-                dao = dao,
-                allNodes = all,
-                selectedSourceIds = settings.countryGroupingSourceIds.first()
-            )
-            val candidates = regionNodes.filter {
-                it.getCountryCode() == selectedGroup.countryCode
-            }
-            candidates.firstOrNull { it.id == selectedId && it.type != NodeType.UNKNOWN }
-                ?.let { return it }
-            return candidates.firstOrNull {
-                it.type != NodeType.UNKNOWN && it.server.isNotBlank() && it.port in 1..65535
-            } ?: error("没有可用节点")
-        }
-        all
-            .firstOrNull { it.id == selectedId && it.type != NodeType.UNKNOWN }
-            ?.let { return it }
-        val candidates = when (selectedGroup) {
-            is NodeGroupKey.Country -> emptyList()
-            is NodeGroupKey.Subscription -> {
-                val nodes = dao.getSubscriptionNodes().first()
-                nodes.filter { it.subscriptionSourceId == selectedGroup.sourceId }.ifEmpty { nodes }
-            }
-            is NodeGroupKey.Imported -> dao.getNodesByGroup(selectedGroup.groupId).first()
-            null -> dao.getSubscriptionNodes().first()
-        }
-        return candidates
-            .firstOrNull { it.type != NodeType.UNKNOWN && it.server.isNotBlank() && it.port in 1..65535 }
-            ?: error("没有可用节点")
     }
 
-    private suspend fun countryGroupingNodes(
-        dao: NodeDao,
-        allNodes: List<Node>,
-        selectedSourceIds: Set<String>?
-    ): List<Node> {
-        if (selectedSourceIds == null) return allNodes
-        val sources = CountryGroupingSourceResolver.resolve(selectedSourceIds)
-        val personalNodes = if (sources.personalGroupIds.isEmpty()) {
-            emptyList()
-        } else {
-            dao.getNodesByGroups(sources.personalGroupIds.toList()).first()
-        }
-        return CountryGroupingSourceResolver.nodes(allNodes, personalNodes, sources)
+    override suspend fun load(settings: PolicySettings, standaloneId: String?) =
+        pools(settings, standaloneId).first()
+
+    override fun observe(standaloneId: String?) = preferences.policy.distinctUntilChanged().flatMapLatest { settings ->
+        pools(settings, standaloneId).map { it to settings }
     }
+
+    override suspend fun saveDirect(id: String, group: io.github.all2next.vpn.shared.model.NodeGroupKey) =
+        preferences.setSelectedNodeGroup(group, id)
+
+    override suspend fun saveSelectors(selectors: Map<String, String>) = preferences.saveSelectors(selectors)
 }

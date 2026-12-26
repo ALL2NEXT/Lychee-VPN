@@ -39,7 +39,7 @@ class ConnectButtonFeedbackTest {
         compose.setContent {
             MaterialTheme {
                 HomeSelectionCard(
-                    name = "测试分组", groupType = "地区组", node = null,
+                    name = "测试分组", groupType = "策略组", node = null,
                     vpnState = VpnState.DISCONNECTED, autoSelecting = false, running = false,
                     onPreferred = { requests++ }, onDirect = { error("Unexpected direct connection") },
                     onCancelSelection = {}, onCancelConnection = {}, onDisconnect = {},
@@ -58,7 +58,7 @@ class ConnectButtonFeedbackTest {
         compose.setContent {
             MaterialTheme {
                 HomeSelectionCard(
-                    name = "测试分组", groupType = "地区组", node = null,
+                    name = "测试分组", groupType = "策略组", node = null,
                     vpnState = state.value, autoSelecting = state.value == VpnState.DISCONNECTED, running = true,
                     onPreferred = {}, onCancelSelection = { actions.add("cancel") }, onCancelConnection = {},
                     onDisconnect = {}, onGroupSwitchClick = { actions.add("group") },
@@ -83,7 +83,7 @@ class ConnectButtonFeedbackTest {
         compose.setContent {
             MaterialTheme {
                 HomeSelectionCard(
-                    name = "测试分组", groupType = "地区组",
+                    name = "测试分组", groupType = "策略组",
                     node = Node("test", "测试线路", NodeType.UNKNOWN, "192.0.2.1", 443, ""),
                     vpnState = VpnState.DISCONNECTED, autoSelecting = false, running = true,
                     onPreferred = {}, onCancelSelection = {}, onCancelConnection = {},
@@ -110,7 +110,7 @@ class ConnectButtonFeedbackTest {
             val renderedState = state
             MaterialTheme {
                 HomeSelectionCard(
-                    name = "测试组", groupType = "地区组",
+                    name = "测试组", groupType = "策略组",
                     node = Node("test", "测试线路", NodeType.UNKNOWN, "192.0.2.1", 443, ""),
                     vpnState = renderedState, autoSelecting = false, running = false,
                     onPreferred = {}, onCancelSelection = {}, onCancelConnection = {},

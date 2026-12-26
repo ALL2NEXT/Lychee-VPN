@@ -3,12 +3,12 @@ package io.github.all2next.vpn.core.engine
 import com.google.gson.JsonObject
 
 /** Session totals from the runner, including its final shutdown snapshot. */
-internal class LanTrafficCounter {
+internal class LanTrafficCounter(private val eventName: String = "lan-traffic") {
     @Volatile var total: CoreTraffic? = null
         private set
 
     fun record(event: JsonObject): CoreTraffic? {
-        if (event.get("event")?.asString != "lan-traffic") return null
+        if (event.get("event")?.asString != eventName) return null
         val snapshot = event.readCoreTraffic() ?: return null
         val previous = total
         total = CoreTraffic(

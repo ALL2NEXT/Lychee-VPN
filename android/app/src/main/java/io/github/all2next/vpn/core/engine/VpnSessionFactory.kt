@@ -10,7 +10,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import io.github.all2next.vpn.core.engine.tun.HevSocksTunAdapter
-import io.github.all2next.vpn.shared.model.Node
+import io.github.all2next.vpn.shared.model.PolicyPool
 import io.github.all2next.vpn.core.engine.VpnRuntimeSettings
 import io.github.all2next.vpn.core.platform.vpn.AndroidVpnHost
 import java.net.InetAddress
@@ -25,24 +25,28 @@ internal class VpnSessionFactory(
 ) {
     suspend fun prepare(
         context: Context,
-        node: Node,
+        pool: PolicyPool,
         settings: VpnRuntimeSettings,
     ): PreparedVpnSession = withContext(Dispatchers.IO) {
         val reservation = PortReservation()
+        var api: PortReservation? = null
         try {
+            api = PortReservation()
             val endpoint = LocalSocksEndpoint(
                 LocalSocksEndpoint.LOOPBACK,
                 reservation.port,
                 SocksCredentials("vpn", UUID.randomUUID().toString().replace("-", ""))
             )
             val request = CoreRequest(
-                node = node,
+                pool = pool,
+                control = ClashEndpoint(api.port, UUID.randomUUID().toString()),
                 endpoint = endpoint,
                 settings = settings,
             )
             val prepared = registry.prepare(context, request)
-            PreparedVpnSession(registry.backend(), prepared, reservation)
+            PreparedVpnSession(registry.backend(), prepared, reservation, api)
         } catch (error: Throwable) {
+            api?.close()
             reservation.close()
             throw error
         }
@@ -80,12 +84,16 @@ internal class VpnSessionFactory(
 internal class PreparedVpnSession(
     internal val backend: CoreBackend,
     internal val core: PreparedCore,
-    private val reservation: PortReservation
+    private val reservation: PortReservation,
+    private val api: PortReservation
 ) : AutoCloseable {
     val endpoint: LocalSocksEndpoint get() = core.request.endpoint
 
-    internal fun releasePortForBinding() = reservation.close()
-    override fun close() = reservation.close()
+    internal fun releasePortForBinding() = close()
+    override fun close() {
+        reservation.close()
+        api.close()
+    }
 }
 
 internal class PortReservation : AutoCloseable {

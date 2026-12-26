@@ -80,7 +80,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private enum class RoutingMenuAction(val title: String) {
     PRESETS("导入预设"),
-    IMPORT_CLIPBOARD("从剪贴板导入"),
     EXPORT_CLIPBOARD("复制到剪贴板")
 }
 
@@ -88,9 +87,18 @@ private enum class RoutingMenuAction(val title: String) {
 @OptIn(ExperimentalFoundationApi::class)
 internal fun CoreRoutingScreen(
     routing: RoutingSettingsController,
+    policyGroups: Map<String, io.github.all2next.vpn.shared.model.PolicyGroup>,
     mode: ProxyMode,
     onBack: () -> Unit
 ) {
+    val targets = remember(policyGroups) {
+        buildMap {
+            put("proxy", "默认代理策略组")
+            put("direct", "直连")
+            put("block", "阻断")
+            policyGroups.values.filter { it.tag != "proxy" }.sortedBy { it.title }.forEach { put(it.tag, it.title) }
+        }
+    }
     val context = LocalContext.current
     val settingsFlow = remember(routing, mode) { routing.routingSettings(mode) }
     val routingSettings by settingsFlow.collectAsStateWithLifecycle()
@@ -284,8 +292,8 @@ internal fun CoreRoutingScreen(
         if (settlingRuleId == ruleId) settlingRuleId = null
     }
 
-    fun importRules(json: String) {
-        routing.importSmartRoutingRules(json, mode) { success ->
+    fun applyPreset(preset: SmartRoutingPreset) {
+        routing.applyPreset(preset, mode) { success ->
             Toast.makeText(
                 context,
                 if (success) "路由规则已导入" else "导入失败，请检查规则 JSON",
@@ -316,17 +324,6 @@ internal fun CoreRoutingScreen(
                             menuExpanded = false
                             when (action) {
                                 RoutingMenuAction.PRESETS -> showPresets = true
-                                RoutingMenuAction.IMPORT_CLIPBOARD -> {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
-                                        as? ClipboardManager
-                                    val text = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }
-                                        ?.getItemAt(0)?.coerceToText(context)?.toString()
-                                    if (text.isNullOrBlank()) {
-                                        Toast.makeText(context, "剪贴板为空", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        importRules(text)
-                                    }
-                                }
                                 RoutingMenuAction.EXPORT_CLIPBOARD -> {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
                                         as? ClipboardManager
@@ -431,6 +428,8 @@ internal fun CoreRoutingScreen(
                 ) {
                     RoutingRuleItem(
                         rule = rule,
+                        target = targets[rule.outboundTag] ?: if (rule.action == io.github.all2next.vpn.shared.model.SmartRoutingRuleAction.GROUP)
+                            "策略组已失效 · 阻断" else "默认代理策略组",
                         isDragging = draggedRuleId == rule.id,
                         onEdit = { editingRuleId = rule.id },
                         onEnabledChange = { enabled ->
@@ -483,6 +482,7 @@ internal fun CoreRoutingScreen(
     if (addingRule || editingRule != null) {
         SmartRoutingRuleEditorDialog(
             initialRule = editingRule,
+            targets = targets,
             onDismiss = {
                 addingRule = false
                 editingRuleId = null
@@ -511,15 +511,7 @@ internal fun CoreRoutingScreen(
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
                                 showPresets = false
-                                val json = runCatching {
-                                    context.assets.open("routing-presets/${preset.assetName}")
-                                        .bufferedReader(Charsets.UTF_8).use { it.readText() }
-                                }.getOrNull()
-                                if (json == null) {
-                                    Toast.makeText(context, "无法读取预设", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    importRules(json)
-                                }
+                                applyPreset(preset)
                             }
                         ) {
                             Text(preset.title, modifier = Modifier.fillMaxWidth())
@@ -538,6 +530,7 @@ internal fun CoreRoutingScreen(
 @Composable
 private fun RoutingRuleItem(
     rule: SmartRoutingRule,
+    target: String,
     isDragging: Boolean,
     onEdit: () -> Unit,
     onEnabledChange: (Boolean) -> Unit,
@@ -591,9 +584,9 @@ private fun RoutingRuleItem(
                 if (rule.outboundTag.isNotBlank()) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = rule.outboundTag,
+                        text = target,
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFFF97910)
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }

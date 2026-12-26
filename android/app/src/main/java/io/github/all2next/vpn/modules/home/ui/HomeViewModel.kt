@@ -52,6 +52,13 @@ internal class HomeViewModel(
     val ipMetadata = whoMetadata.asStateFlow()
     val isHysteriaBandwidthAdapting = connection.isHysteriaBandwidthAdapting
     val currentNode = nodes.currentNode
+    val policyRuntime = connection.policyRuntime
+    val policyPool = nodes.policyPool
+    val policySettings = nodes.policySettings
+
+    fun connectPolicy() {
+        if (!isAutoSelecting.value) connection.selectPolicy(policyPool.value.defaults(policySettings.value.saved))
+    }
     val selectedNodeGroupId = nodes.selectedNodeGroupId
     val countryOptions = nodes.countryOptions
     val subscriptionGroups = nodes.subscriptionGroups

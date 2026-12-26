@@ -6,6 +6,13 @@ import io.github.all2next.vpn.modules.connection.api.IpAddressSnapshot
 import io.github.all2next.vpn.modules.connection.session.ConnectionLifecycle
 import io.github.all2next.vpn.modules.node.api.NodeSelection
 import io.github.all2next.vpn.shared.model.Node
+import io.github.all2next.vpn.modules.node.grouping.domain.buildPolicyPool
+import io.github.all2next.vpn.shared.model.GLOBAL_AUTO
+import io.github.all2next.vpn.shared.model.GLOBAL_SELECTOR
+import io.github.all2next.vpn.shared.model.GLOBAL_MANUAL
+import io.github.all2next.vpn.shared.model.outboundTag
+import io.github.all2next.vpn.shared.model.PolicyRuntime
+import io.github.all2next.vpn.shared.model.PolicyPool
 import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.NodeType
@@ -32,10 +39,10 @@ class ConnectionRequestsTest {
         assertTrue(fixture.dispatched.isEmpty())
         fixture.approvePermission()
         assertEquals(VpnState.CONNECTING, fixture.state)
-        assertNull(fixture.lifecycle.currentNode.value)
+        assertNull(fixture.lifecycle.runtime.value?.exit())
         fixture.completeConnection()
         assertEquals(VpnState.CONNECTED, fixture.state)
-        assertEquals(NODE, fixture.lifecycle.currentNode.value)
+        assertEquals(NODE, fixture.lifecycle.runtime.value?.exit())
         assertTrue(fixture.selection.saved.isEmpty())
     }
 
@@ -131,14 +138,14 @@ class ConnectionRequestsTest {
         fixture.requests.connect()
         fixture.approvePermission()
         val id = fixture.dispatched.single().first
-        assertEquals(NODE, fixture.lifecycle.acceptStart(id))
+        assertEquals(NODE, fixture.lifecycle.acceptStart(id)?.node)
         advanceTimeBy(14_999)
         assertEquals(VpnState.CONNECTING, fixture.state)
         advanceTimeBy(1)
         runCurrent()
         assertEquals(VpnState.DISCONNECTING, fixture.state)
         assertEquals(ConnectionProblem.TIMED_OUT, fixture.problem)
-        assertFalse(fixture.lifecycle.connected(id, NODE))
+        assertFalse(fixture.lifecycle.connected(id, runtime(NODE)))
         fixture.lifecycle.serviceEnded(id)
         assertEquals(VpnState.DISCONNECTED, fixture.state)
         fixture.requests.retry(checkNotNull(fixture.lifecycle.feedback.value))
@@ -154,7 +161,7 @@ class ConnectionRequestsTest {
         runCurrent()
         assertEquals(ConnectionProblem.TIMED_OUT, fixture.problem)
         assertEquals(VpnState.DISCONNECTED, fixture.state)
-        assertNull(fixture.lifecycle.acceptStart(id))
+        assertNull(fixture.lifecycle.acceptStart(id)?.node)
     }
 
     @Test fun cancelDuringIpWaitCancelsPreparationAndNeverDispatches() = runTest {
@@ -182,7 +189,7 @@ class ConnectionRequestsTest {
         fixture.approvePermission()
         val id = fixture.dispatched.single().first
         fixture.requests.cancel()
-        assertNull(fixture.lifecycle.acceptStart(id))
+        assertNull(fixture.lifecycle.acceptStart(id)?.node)
         assertEquals(ConnectionProblem.CANCELLED, fixture.problem)
         assertEquals(VpnState.DISCONNECTED, fixture.state)
     }
@@ -201,7 +208,7 @@ class ConnectionRequestsTest {
         fixture.requests.connect()
         fixture.approvePermission()
         val first = fixture.dispatched.single().first
-        assertEquals(NODE, fixture.lifecycle.acceptStart(first))
+        assertEquals(NODE, fixture.lifecycle.acceptStart(first)?.node)
 
         fixture.requests.selectNode(NODE.copy(id = "obsolete"), GROUP)
         fixture.requests.selectNode(OTHER_NODE, GROUP)
@@ -212,9 +219,9 @@ class ConnectionRequestsTest {
         fixture.lifecycle.serviceEnded(first)
         fixture.approvePermission()
         val current = fixture.completeConnection()
-        assertFalse(fixture.lifecycle.connected(first, NODE))
+        assertFalse(fixture.lifecycle.connected(first, runtime(NODE)))
         fixture.lifecycle.stopService(first, ConnectionProblem.INTERRUPTED)
-        assertEquals(OTHER_NODE, fixture.lifecycle.currentNode.value)
+        assertEquals(OTHER_NODE, fixture.lifecycle.runtime.value?.exit())
         assertEquals(VpnState.CONNECTED, fixture.state)
         assertNotEquals(first, current)
         assertEquals(listOf(OTHER_NODE.id to GROUP), fixture.selection.saved)
@@ -240,7 +247,7 @@ class ConnectionRequestsTest {
         fixture.requests.connectTestWinner(OTHER_NODE, fixture.lifecycle.revision)
         fixture.approvePermission()
         fixture.completeConnection()
-        assertEquals(OTHER_NODE, fixture.lifecycle.currentNode.value)
+        assertEquals(OTHER_NODE, fixture.lifecycle.runtime.value?.exit())
         assertTrue(fixture.selection.saved.isEmpty())
     }
 
@@ -249,7 +256,7 @@ class ConnectionRequestsTest {
         fixture.requests.connectTestWinner(OTHER_NODE, fixture.lifecycle.revision)
         fixture.approvePermission()
         val id = fixture.completeConnection()
-        assertEquals(OTHER_NODE, fixture.lifecycle.currentNode.value)
+        assertEquals(OTHER_NODE, fixture.lifecycle.runtime.value?.exit())
         assertTrue(fixture.selection.saved.isEmpty())
         fixture.requests.disconnect()
         fixture.lifecycle.serviceEnded(id)
@@ -292,7 +299,7 @@ class ConnectionRequestsTest {
         fixture.lifecycle.acceptStart(id)
         fixture.lifecycle.stopService(id, ConnectionProblem.CORE_INIT_FAILED)
         assertEquals(VpnState.DISCONNECTING, fixture.state)
-        assertFalse(fixture.lifecycle.connected(id, NODE))
+        assertFalse(fixture.lifecycle.connected(id, runtime(NODE)))
         fixture.lifecycle.serviceEnded(id)
         assertEquals(ConnectionProblem.CORE_INIT_FAILED, fixture.problem)
         assertEquals(VpnState.DISCONNECTED, fixture.state)
@@ -305,9 +312,40 @@ class ConnectionRequestsTest {
         val id = fixture.completeConnection()
         fixture.lifecycle.serviceEnded(id)
         assertEquals(ConnectionProblem.INTERRUPTED, fixture.problem)
-        assertNull(fixture.lifecycle.currentNode.value)
+        assertNull(fixture.lifecycle.runtime.value?.exit())
         fixture.requests.connect()
         assertEquals(VpnState.PREPARING, fixture.state)
+    }
+
+    @Test fun loadedNodeAndPolicyChangesDoNotDispatchAnotherStartOrPublishIntentAsState() = runTest {
+        val fixture = Fixture(this)
+        fixture.requests.connect(NODE)
+        fixture.approvePermission()
+        val id = fixture.dispatched.single().first
+        val lifecycle = fixture.lifecycle
+        assertNotNull(lifecycle.acceptStart(id))
+        val pool = buildPolicyPool(listOf(NODE, OTHER_NODE))
+        val initial = PolicyRuntime(pool, pool.path(GLOBAL_MANUAL, NODE.outboundTag), emptyMap(), emptyMap())
+        assertTrue(lifecycle.connected(id, initial))
+        val switched = mutableListOf<Map<String, String>>()
+        lifecycle.switch = { _, target -> switched.add(pool.selection(target)) }
+        fixture.requests.selectNode(OTHER_NODE, GROUP)
+        assertEquals(NODE, lifecycle.runtime.value?.exit())
+        assertEquals(OTHER_NODE.outboundTag, switched.single()[GLOBAL_MANUAL])
+        lifecycle.publish(id, initial.copy(selectors = switched.single()))
+        assertEquals(OTHER_NODE, lifecycle.runtime.value?.exit())
+        fixture.requests.selectPolicy(pool.path(GLOBAL_SELECTOR, GLOBAL_AUTO))
+        assertEquals(GLOBAL_AUTO, switched.last()[GLOBAL_SELECTOR])
+        assertEquals(1, fixture.dispatched.size)
+        assertEquals(VpnState.CONNECTED, fixture.state)
+        assertNull(fixture.requests.permissionRequest.value)
+        lifecycle.publish(id, initial.copy(reachable = false))
+        assertNull(lifecycle.runtime.value?.exit())
+        fixture.requests.disconnect()
+        assertEquals(id, lifecycle.serviceStop.value)
+        lifecycle.serviceEnded(id)
+        lifecycle.publish(id, initial)
+        assertNull(lifecycle.runtime.value)
     }
 
     private class Fixture(private val scope: TestScope, beforeIp: suspend () -> Unit = {}) {
@@ -319,7 +357,7 @@ class ConnectionRequestsTest {
         var online = true
         val requests = ConnectionRequests(
             scope.backgroundScope, lifecycle, selection, { online }, beforeIp, { ProxyMode.SMART }
-        ) { id, node, _ -> if (lifecycle.dispatchStart(id, node)) dispatched.add(id to node) }
+        ) { id, node, _ -> if (lifecycle.dispatchStart(id, node)) dispatched.add(id to checkNotNull(node.node)) }
 
         fun approvePermission() {
             scope.runCurrent()
@@ -329,9 +367,9 @@ class ConnectionRequestsTest {
 
         fun completeConnection(): Long {
             val (id, node) = dispatched.last()
-            assertEquals(node, lifecycle.acceptStart(id))
-            assertNull(lifecycle.acceptStart(id))
-            assertTrue(lifecycle.connected(id, node))
+            assertEquals(node, lifecycle.acceptStart(id)?.node)
+            assertNull(lifecycle.acceptStart(id)?.node)
+            assertTrue(lifecycle.connected(id, runtime(node)))
             return id
         }
     }
@@ -347,6 +385,7 @@ class ConnectionRequestsTest {
     }
 
     private companion object {
+        fun runtime(node: Node) = PolicyRuntime(PolicyPool.single(node), emptyMap(), emptyMap(), emptyMap())
         val NODE = Node("default", "Default", NodeType.SOCKS, "localhost", 1080, "socks5://localhost:1080")
         val OTHER_NODE = NODE.copy(id = "other")
         val GROUP = NodeGroupKey.Imported("local")

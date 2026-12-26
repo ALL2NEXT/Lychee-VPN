@@ -29,11 +29,11 @@ flowchart LR
 
 - `core/database` 保存 SQLCipher 打开流程、Room schema、迁移和事务。`NodeEntity` 按原有 `nodes` 列写入。Room 读取使用无注解的 `shared/model/Node` 投影。节点数据层把测试表 JSON 转成带类型的结果，订阅数据层管理私人源属性、图标和节点成员事务。
 - `core/datastore/SettingsDataStore.kt` 维护唯一的 `settings` 委托。节点选择与分组、节点测试、连接、路由与入站、订阅缓存与刷新、首页显示、外观与请求超时各有读写实现。引擎配置维护 VPN 入站模式。
-- 节点组和旧筛选字段、LAN 与本机代理模式首次分离、首页 IP 检测与旧显示开关迁移均在原有编辑边界内更新。VPN 启动先取得一个 `Preferences` 快照，再用引擎和路由的解码器读取该快照中的字段。各页面通过所属业务动作保存设置。
+- 节点组和旧筛选字段、LAN 与本机代理模式首次分离、首页 IP 检测与旧显示开关迁移均在原有编辑边界内更新。VPN 启动先取得一个 `Preferences` 快照，再用引擎、策略组和路由的解码器读取该快照中的字段。各页面通过所属业务动作保存设置。
 - Backend Retrofit 接口、传输模型和缓存读取位于业务数据路径。`account/data` 保留设备标识与账户资料的 SharedPreferences，并用 Android Keystore 保护独立凭证文件。官方 HTTP 请求在加密前注入 Access Token。网络失败时可保留账户资料、订阅缓存和本地 VPN 配置。[客户端鉴权](../../backend/docs/client-auth.md)
 
 ## VPN 服务和引擎
 
-`modules/connection/session/BoxVpnService` 是 Manifest 中的 Android VPN 前台服务。连接模块管理启停 intent、活动节点状态、系统通知及流量上报。Activity 权限回调触发连接动作。系统通知从应用取得显式 Activity intent。连接模块经节点 API 查找保存的节点，经路由快照获取启动参数。
+`modules/connection/session/BoxVpnService` 是 Manifest 中的 Android VPN 前台服务。连接模块管理启停 intent、策略组运行状态、系统通知及流量上报。Activity 权限回调触发连接动作。系统通知从应用取得显式 Activity intent。连接模块经节点 API 获取可用节点池，按启动快照生成多出口路由。策略组切换和运行状态读取经本地 Clash API 完成，当前节点由运行中的默认策略链解析。
 
 `core/platform/vpn/AndroidVpnHost` 管理 Android 网络与 VPN 平台接口。`core/engine` 的 `CoreSessionController` 管理原生会话切换，`VpnSessionFactory` 准备引擎和通道，sing-box 适配器生成运行配置并控制进程，`core/engine/tun` 管理 HEV 和 TUN 文件描述符。进程、JNI 和安全检测桥接继续使用原有原生构建入口。

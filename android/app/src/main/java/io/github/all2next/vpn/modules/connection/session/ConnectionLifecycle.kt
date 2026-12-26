@@ -2,7 +2,8 @@ package io.github.all2next.vpn.modules.connection.session
 
 import io.github.all2next.vpn.modules.connection.api.ConnectionFeedback
 import io.github.all2next.vpn.modules.connection.api.ConnectionProblem
-import io.github.all2next.vpn.shared.model.Node
+import io.github.all2next.vpn.shared.model.PolicyRuntime
+import io.github.all2next.vpn.shared.model.PolicyTarget
 import io.github.all2next.vpn.shared.model.VpnState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -15,8 +16,10 @@ import kotlinx.coroutines.launch
 internal class ConnectionLifecycle(private val scope: CoroutineScope) {
     private val _vpnState = MutableStateFlow(VpnState.DISCONNECTED)
     val vpnState = _vpnState.asStateFlow()
-    private val _currentNode = MutableStateFlow<Node?>(null)
-    val currentNode = _currentNode.asStateFlow()
+    private val _runtime = MutableStateFlow<PolicyRuntime?>(null)
+    val runtime = _runtime.asStateFlow()
+    var switch: ((Long, PolicyTarget) -> Unit)? = null
+    var measure: ((String) -> Unit)? = null
     private val _feedback = MutableStateFlow<ConnectionFeedback?>(null)
     val feedback = _feedback.asStateFlow()
     private val _serviceStop = MutableStateFlow<Long?>(null)
@@ -25,7 +28,7 @@ internal class ConnectionLifecycle(private val scope: CoroutineScope) {
     // A result restored by ActivityResult must not match a new attempt after process death.
     var revision = System.nanoTime()
         private set
-    private var pendingNode: Node? = null
+    private var pendingTarget: PolicyTarget? = null
     private var serviceRequest: Long? = null
     private var readyRequest: Long? = null
     private var deadline: Job? = null
@@ -54,18 +57,18 @@ internal class ConnectionLifecycle(private val scope: CoroutineScope) {
         }
     }
 
-    fun dispatchStart(id: Long, node: Node): Boolean {
+    fun dispatchStart(id: Long, target: PolicyTarget): Boolean {
         if (!isPreparing(id)) return false
-        pendingNode = node
+        pendingTarget = target
         _vpnState.value = VpnState.CONNECTING
         return true
     }
 
-    fun acceptStart(id: Long): Node? {
+    fun acceptStart(id: Long): PolicyTarget? {
         if (id != revision || vpnState.value != VpnState.CONNECTING) return null
-        val node = pendingNode ?: return null
+        val target = pendingTarget ?: return null
         acceptService(id)
-        return node
+        return target
     }
 
     fun launchFailed(id: Long) {
@@ -85,17 +88,34 @@ internal class ConnectionLifecycle(private val scope: CoroutineScope) {
     }
 
     private fun acceptService(id: Long) {
-        pendingNode = null
+        pendingTarget = null
         serviceRequest = id
         readyRequest = null
-        _currentNode.value = null
+        _runtime.value = null
+        switch = null
+        measure = null
     }
 
-    fun connected(id: Long, node: Node): Boolean {
+    fun switchLoaded(target: PolicyTarget): Boolean {
+        if (vpnState.value != VpnState.CONNECTED) return false
+        val action = switch ?: return false
+        val pool = runtime.value?.pool ?: return false
+        if (runCatching { pool.selection(target) }.isFailure) return false
+        _feedback.value = null
+        action(++revision, target)
+        return true
+    }
+
+    fun publish(id: Long, state: PolicyRuntime) {
+        if (readyRequest != id || vpnState.value != VpnState.CONNECTED) return
+        _runtime.value = state
+    }
+
+    fun connected(id: Long, state: PolicyRuntime): Boolean {
         if (id != revision || id != serviceRequest || vpnState.value != VpnState.CONNECTING) return false
         clearDeadline()
         readyRequest = id
-        _currentNode.value = node
+        _runtime.value = state
         _vpnState.value = VpnState.CONNECTED
         return true
     }
@@ -126,7 +146,7 @@ internal class ConnectionLifecycle(private val scope: CoroutineScope) {
             return
         }
         clearDeadline()
-        pendingNode = null
+        pendingTarget = null
         if (problem != null) report(problem, detail)
         _vpnState.value = VpnState.DISCONNECTING
         _serviceStop.value = running
@@ -136,11 +156,13 @@ internal class ConnectionLifecycle(private val scope: CoroutineScope) {
         if (id != serviceRequest) return false
         serviceRequest = null
         readyRequest = null
-        _currentNode.value = null
+        _runtime.value = null
+        switch = null
+        measure = null
         if (_serviceStop.value == id) {
             _serviceStop.value = null
             restoreState(ConnectionProblem.UNKNOWN.takeIf { cleanupFailed && feedback.value == null })
-        } else if (revision == id) {
+        } else if (revision == id || vpnState.value == VpnState.CONNECTED) {
             restoreState(ConnectionProblem.INTERRUPTED)
         }
         return true
@@ -156,7 +178,7 @@ internal class ConnectionLifecycle(private val scope: CoroutineScope) {
 
     private fun restoreState(problem: ConnectionProblem?) {
         clearDeadline()
-        pendingNode = null
+        pendingTarget = null
         if (problem != null) report(problem)
         _vpnState.value = if (readyRequest != null) VpnState.CONNECTED else VpnState.DISCONNECTED
     }

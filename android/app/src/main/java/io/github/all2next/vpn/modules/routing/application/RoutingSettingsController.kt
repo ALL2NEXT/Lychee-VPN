@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
 
 internal class RoutingSettingsController(
     private val scope: CoroutineScope,
-    context: Context,
+    private val context: Context,
     private val restartVpnIfNeeded: (ProxyMode?) -> Unit
 ) {
     private val preferences = RoutingPreferences(context)
@@ -127,14 +127,18 @@ internal class RoutingSettingsController(
         }
     }
 
-    fun importSmartRoutingRules(
-        json: String,
+    fun applyPreset(
+        preset: io.github.all2next.vpn.modules.routing.data.SmartRoutingPreset,
         mode: ProxyMode = ProxyMode.SMART,
         onResult: (Boolean) -> Unit
     ) {
         scope.launch {
             val decoded = runCatching {
-                withContext(Dispatchers.Default) { SmartRoutingRulesCodec.decode(json) }
+                withContext(Dispatchers.IO) {
+                    context.assets.open("routing-presets/${preset.assetName}").bufferedReader().use {
+                        SmartRoutingRulesCodec.decode(it.readText())
+                    }
+                }
             }.getOrNull()
             if (decoded == null) {
                 onResult(false)

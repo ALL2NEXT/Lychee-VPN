@@ -4,12 +4,12 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
-import io.github.all2next.vpn.shared.model.Node
+import io.github.all2next.vpn.shared.model.PolicyTarget
 import io.github.all2next.vpn.shared.model.ProxyMode
 import kotlinx.coroutines.CancellationException
 
 internal object VpnCommands {
-    fun startVpn(context: Context, requestId: Long, node: Node, proxyMode: ProxyMode) {
+    fun startVpn(context: Context, requestId: Long, node: PolicyTarget, proxyMode: ProxyMode) {
         val connection = ServiceManager.connection
         if (!connection.dispatchStart(requestId, node)) return
         try {

@@ -21,7 +21,8 @@ data class VpnRuntimeSettings(
     val dnsSettings: DnsSettings = DnsSettings(),
     val smartRoutingSettings: SmartRoutingSettings = SmartRoutingSettings(),
     val perAppInboundSettings: PerAppInboundSettings = PerAppInboundSettings(),
-    val vpnInboundSettings: VpnInboundSettings = VpnInboundSettings()
+    val vpnInboundSettings: VpnInboundSettings = VpnInboundSettings(),
+    val policy: io.github.all2next.vpn.shared.model.PolicySettings = io.github.all2next.vpn.shared.model.PolicySettings()
 ) {
     @Deprecated("Use ipFamilySettings")
     val ipv6RoutingMode: IPv6RoutingMode

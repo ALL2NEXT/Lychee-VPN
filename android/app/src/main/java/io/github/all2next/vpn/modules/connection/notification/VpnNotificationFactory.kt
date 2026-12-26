@@ -84,6 +84,10 @@ internal class VpnNotificationFactory(
         return render(content)
     }
 
+    fun updateRoute(route: String) {
+        last?.let { publish(it.copy(route = route)) }
+    }
+
     fun updateTraffic(traffic: RuntimeTrafficSnapshot) {
         val current = last ?: return
         publish(current.copy(

@@ -13,6 +13,8 @@ internal interface NodeSelection {
 }
 
 internal interface NodeGroups : NodeSelection {
+    val policyPool: StateFlow<io.github.all2next.vpn.shared.model.PolicyPool>
+    val policySettings: StateFlow<io.github.all2next.vpn.shared.model.PolicySettings>
     val allSubscriptionNodes: StateFlow<List<Node>>
     val allWarehouseNodes: StateFlow<List<Node>>
     val nodes: StateFlow<List<Node>>

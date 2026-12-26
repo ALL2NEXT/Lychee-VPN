@@ -37,6 +37,7 @@ import java.util.UUID
 @Composable
 internal fun SmartRoutingRuleEditorDialog(
     initialRule: SmartRoutingRule?,
+    targets: Map<String, String>,
     onDismiss: () -> Unit,
     onSave: (SmartRoutingRule) -> Unit,
     onDelete: (String) -> Unit
@@ -170,23 +171,22 @@ internal fun SmartRoutingRuleEditorDialog(
                         }
                     }
                     OutlinedTextField(
-                        value = outboundTag,
-                        onValueChange = { outboundTag = it },
+                        value = targets[outboundTag] ?: "请选择出口",
+                        onValueChange = {},
+                        readOnly = true,
                         modifier = Modifier.weight(2f),
-                        label = { Text("出口标签") },
-                        supportingText = { Text("未知标签会按 v2rayNG 规则回退到 proxy") },
+                        label = { Text("路由出口") },
                         trailingIcon = {
                             IconButton(onClick = { outboundMenuExpanded = true }) {
-                                Icon(Icons.Outlined.ArrowDropDown, contentDescription = "出口标签建议")
+                                Icon(Icons.Outlined.ArrowDropDown, contentDescription = "选择路由出口")
                             }
                             AppDropdownMenu(
                                 expanded = outboundMenuExpanded,
                                 onDismissRequest = { outboundMenuExpanded = false }
                             ) {
-                                (listOf("proxy", "direct", "block") + listOfNotNull(initialRule?.outboundTag))
-                                    .distinct().forEach { option ->
+                                targets.forEach { (option, title) ->
                                         DropdownMenuItem(
-                                            text = { Text(option) },
+                                            text = { Text(title) },
                                             onClick = {
                                                 outboundTag = option
                                                 outboundMenuExpanded = false
@@ -211,7 +211,7 @@ internal fun SmartRoutingRuleEditorDialog(
         confirmButton = {
             DialogAction(
                 onClick = { onSave(buildRule()) },
-                enabled = name.isNotBlank()
+                enabled = name.isNotBlank() && outboundTag in targets
             ) { Text("保存") }
         },
         dismissButton = {

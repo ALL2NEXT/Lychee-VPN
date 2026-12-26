@@ -70,7 +70,19 @@ internal fun MainScreen(
         }
     }
 
+    val runtime by viewModel.policyRuntime.collectAsStateWithLifecycle()
+    val policy by viewModel.policySettings.collectAsStateWithLifecycle()
+    val available by viewModel.policyPool.collectAsStateWithLifecycle()
+    val pool = runtime?.pool ?: available
+    val choices = runtime?.selectors ?: pool.defaults(policy.saved)
     val selectedGroup = NodeGroupKey.parse(selectedNodeGroupId)
+    val usePolicy = runtime != null || policy.saved.isNotEmpty() ||
+        (selectedGroup == null && pool.groups.isNotEmpty())
+    val policyName = if (runtime?.reachable == false) "等待内核状态" else {
+        var tag = choices["proxy"]
+        while (tag != null && choices[tag] in pool.groups) tag = choices[tag]
+        pool.groups[tag]?.title ?: pool.nodes[tag]?.getDisplayName() ?: "全局自动选择"
+    }
     val selectedGroupName = when (selectedGroup) {
         is NodeGroupKey.Subscription -> subscriptionGroups
             .firstOrNull { it.sourceId == selectedGroup.sourceId }
@@ -86,7 +98,7 @@ internal fun MainScreen(
     val selectedGroupType = when (selectedGroup) {
         is NodeGroupKey.Subscription -> "官方源"
         is NodeGroupKey.Imported -> "私人源"
-        is NodeGroupKey.Country -> "地区组"
+        is NodeGroupKey.Country -> "策略组"
         null -> null
     }
     // 移动网络提醒
@@ -145,13 +157,14 @@ internal fun MainScreen(
                 )
                 HomeSelectionCard(
                     stacked = stackCards,
-                    name = selectedGroupName,
-                    groupType = selectedGroupType,
+                    name = if (usePolicy) policyName else selectedGroupName,
+                    groupType = if (usePolicy) "策略组" else selectedGroupType,
+                    policy = usePolicy,
                     node = currentNode,
                     vpnState = vpnState,
                     autoSelecting = isAutoSelecting,
                     running = running,
-                    onPreferred = viewModel::connectPreferred,
+                    onPreferred = if (usePolicy) viewModel::connectPolicy else viewModel::connectPreferred,
                     onDirect = {
                         viewModel.connectDirect()
                         vpnState = viewModel.vpnState.value
@@ -167,7 +180,7 @@ internal fun MainScreen(
                     },
                     onGroupSwitchClick = {
                         onBottomNavigationDestinationSelected(
-                            if (selectedGroup is NodeGroupKey.Country) {
+                            if (usePolicy || selectedGroup is NodeGroupKey.Country) {
                                 HomeDestination.NODE_GROUPING
                             } else {
                                 HomeDestination.SUBSCRIPTION_GROUPING
@@ -175,7 +188,8 @@ internal fun MainScreen(
                         )
                     },
                     onNodeClick = {
-                        onOpenCurrentGroupDetails(selectedGroup, selectedGroupName, currentNode)
+                        if (usePolicy) onBottomNavigationDestinationSelected(HomeDestination.NODE_GROUPING)
+                        else onOpenCurrentGroupDetails(selectedGroup, selectedGroupName, currentNode)
                     },
                 )
             }

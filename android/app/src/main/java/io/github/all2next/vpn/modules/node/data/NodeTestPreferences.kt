@@ -20,6 +20,11 @@ internal class NodeTestPreferences(
     private val store: DataStore<Preferences> = context.settingsDataStore
 ) {
     companion object {
+        fun decode(preferences: Preferences): SpeedTestSettings {
+            val key = if (SPEED_TEST_SETTINGS_JSON in preferences) SPEED_TEST_SETTINGS_JSON else LEGACY_MANUAL_SETTINGS
+            return SpeedTestSettingsCodec.decodeSpeedTestSettings(preferences, key)
+        }
+
         private val NODE_LIST_TEST_RESULT_STAGE = stringPreferencesKey("node_list_test_result_stage")
         private val NODE_LIST_TEST_RUN_STARTED_AT = longPreferencesKey("node_list_test_run_started_at")
         private val NODE_LIST_TEST_RESULT_NODE_IDS =
@@ -36,9 +41,7 @@ internal class NodeTestPreferences(
     }
 
     val speedTestSettings: Flow<SpeedTestSettings> = store.data.map { preferences ->
-        // 沿用优选配置的存储键。仅设置过手动测试时，首次保存前读取原手动配置。
-        val key = if (SPEED_TEST_SETTINGS_JSON in preferences) SPEED_TEST_SETTINGS_JSON else LEGACY_MANUAL_SETTINGS
-        SpeedTestSettingsCodec.decodeSpeedTestSettings(preferences, key)
+        decode(preferences)
     }
 
     val preferredConnectionSettings: Flow<PreferredConnectionSettings> = store.data.map { preferences ->

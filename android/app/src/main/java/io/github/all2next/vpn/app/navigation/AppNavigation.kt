@@ -82,7 +82,13 @@ internal fun AppNavigation(
     val home: HomeViewModel = viewModel { client.createHomeViewModel() }
     val grouping = remember(client) {
         NodeGroupingScreenState(
-            client.nodes, client.nodeTests, client.subscriptions, client.settings.skinSettings,
+            client.nodes, client.nodeTests, client.subscriptions, client.connection.policyRuntime,
+            { path ->
+                home.cancelAutoSelection()
+                client.connection.selectPolicy(path)
+            },
+            client.connection::applyPolicyChanges, client.connection::measurePolicyNode,
+            client.settings.skinSettings,
         )
     }
     val skinSettings by client.settings.skinSettings.collectAsStateWithLifecycle()
@@ -414,8 +420,9 @@ internal fun AppNavigation(
                         val mode = backStackEntry.arguments?.getString("mode")
                             ?.let { runCatching { ProxyMode.valueOf(it) }.getOrNull() }
                             ?: ProxyMode.SMART
+                        val pool by client.nodes.policyPool.collectAsStateWithLifecycle()
                         CoreRoutingScreen(
-                            routing = client.routing,
+                            policyGroups = pool.groups,                            routing = client.routing,
                             mode = mode,
                             onBack = { navController.popBackStack() }
                         )

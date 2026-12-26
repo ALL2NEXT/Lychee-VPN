@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"net"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/log"
+	"github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common/bufio"
 	N "github.com/sagernet/sing/common/network"
 )
@@ -18,8 +20,9 @@ const (
 )
 
 type sessionTrafficCounters struct {
-	lan inboundTrafficCounters
-	tun inboundTrafficCounters
+	official officialTracker
+	lan      inboundTrafficCounters
+	tun      inboundTrafficCounters
 }
 
 type inboundTrafficCounters struct {
@@ -103,3 +106,39 @@ func startInboundTrafficReporter(event string, read func() (int64, int64)) func(
 		report()
 	}
 }
+
+// Count the selected leaf for each routed connection. Device ingress totals
+// cannot distinguish private, official and direct traffic in a mixed session.
+type officialTracker struct{ inboundTrafficCounters }
+
+func isOfficial(m adapter.InboundContext) bool {
+	chain := m.OutboundChain
+	return len(chain) > 0 && strings.HasPrefix(chain[len(chain)-1].Tag(), "official-")
+}
+
+func (t *officialTracker) RoutedConnection(_ context.Context, c net.Conn, m adapter.InboundContext, _ adapter.Rule, _ adapter.Outbound) net.Conn {
+	if !isOfficial(m) {
+		return c
+	}
+	return bufio.NewInt64CounterConn(c, []*atomic.Int64{&t.upload}, []*atomic.Int64{&t.download})
+}
+
+func (t *officialTracker) RoutedPacketConnection(_ context.Context, c N.PacketConn, m adapter.InboundContext, _ adapter.Rule, _ adapter.Outbound) N.PacketConn {
+	if !isOfficial(m) {
+		return c
+	}
+	return bufio.NewInt64CounterPacketConn(c, []*atomic.Int64{&t.upload}, nil, []*atomic.Int64{&t.download}, nil)
+}
+
+func (t *officialTracker) RoutedFlow(_ context.Context, m adapter.InboundContext, _ adapter.Rule, _ adapter.Outbound) tun.FlowTracker {
+	if !isOfficial(m) {
+		return nil
+	}
+	return t
+}
+
+func (t *officialTracker) AttachFlow(tun.FlowHandle)     {}
+func (t *officialTracker) CountForward(n int)            { t.upload.Add(int64(n)) }
+func (t *officialTracker) CountReverse(n int)            { t.download.Add(int64(n)) }
+func (t *officialTracker) FlowEstablished()              {}
+func (t *officialTracker) CloseFlow(tun.FlowCloseReason) {}

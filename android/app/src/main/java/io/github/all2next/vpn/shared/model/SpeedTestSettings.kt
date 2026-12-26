@@ -12,7 +12,10 @@ data class SpeedTestSettings(
     val bandwidthTestUrl: String = BandwidthTestTargets.DEFAULT_URL,
     val tcpingConcurrency: Int = 64,
     val urlTestConcurrency: Int = 16,
-    val bandwidthTestConcurrency: Int = 1
+    val bandwidthTestConcurrency: Int = 1,
+    val policyIntervalSeconds: Long = 180,
+    val policyToleranceMs: Long = 50,
+    val policyIdleSeconds: Long = 1800
 ) {
     companion object {
         fun default() = SpeedTestSettings()
@@ -26,6 +29,9 @@ internal object TestLimits {
     val unlockTestConcurrency = 1..8
     val unlockTestRequestConcurrency = 1..16
     val tcpingTimeout = 500L..10_000L step 100L
+    val policyInterval = 10L..86400L
+    val policyTolerance = 1L..65535L
+    val policyIdle = 10L..604800L
     val urlTestTimeout = 1_000L..15_000L step 100L
     val bandwidthDuration = 1_000L..30_000L step 500L
 }

@@ -40,7 +40,7 @@ internal interface NodeDao {
     @Query("SELECT subscriptionSourceId AS sourceId, COALESCE(MAX(subscriptionSourceName), subscriptionSourceId) AS name, COALESCE(MAX(subscriptionUpdatedAt), 0) AS updatedAt FROM nodes WHERE source = 'SUBSCRIPTION' AND subscriptionSourceId IS NOT NULL GROUP BY subscriptionSourceId ORDER BY CAST(subscriptionSourceId AS INTEGER) ASC, name ASC")
     fun getSubscriptionGroups(): Flow<List<SubscriptionGroup>>
 
-    /** 私人源摘要；地区组由应用按地区规则动态汇总。 */
+    /** 私人源摘要；策略组由应用按地区规则动态汇总。 */
     @Query(
         """
         SELECT g.*, COUNT(m.nodeId) AS nodeCount

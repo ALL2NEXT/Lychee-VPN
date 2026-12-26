@@ -180,7 +180,8 @@ internal class ConnectionPreferences(
             // VPN 启动时原子读取当前模式对应的规则与应用范围。
             smartRoutingSettings = routing.routing,
             perAppInboundSettings = routing.perApp,
-            vpnInboundSettings = engine.decodeVpnInboundSettings(preferences)
+            vpnInboundSettings = engine.decodeVpnInboundSettings(preferences),
+            policy = io.github.all2next.vpn.modules.node.assembly.readPolicySnapshot(preferences)
         )
     }
 }

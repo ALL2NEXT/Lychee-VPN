@@ -1,5 +1,6 @@
 package io.github.all2next.vpn.core.engine
 
+import io.github.all2next.vpn.shared.model.PolicyPool
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 
 import io.github.all2next.vpn.shared.model.ProxyMode
@@ -49,7 +50,7 @@ class InboundRoutingConfigTest {
 
     private fun singBox(settings: VpnRuntimeSettings): JsonObject = JsonParser.parseString(
         SingBoxConfigGenerator().generateConfig(
-            node, settings.proxyMode,
+            PolicyPool.single(node), settings.proxyMode,
             dnsSettings = settings.dnsSettings,
             internalSocksEndpoint = LocalSocksEndpoint.unauthenticated(20800),
             lanInbound = settings.lanInbound,

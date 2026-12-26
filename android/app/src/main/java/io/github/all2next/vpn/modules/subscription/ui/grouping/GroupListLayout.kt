@@ -34,6 +34,7 @@ internal fun GroupListLayout(
     placeholder: String,
     onQueryChange: (String) -> Unit,
     onBack: () -> Unit,
+    showBack: Boolean = false,
     filterLabel: String? = null,
     filtered: Boolean = false,
     onFilter: (() -> Unit)? = null,
@@ -44,7 +45,7 @@ internal fun GroupListLayout(
         title = title,
         titleStyle = MainTabTitleStyle,
         onBack = onBack,
-        showBackNavigation = false,
+        showBackNavigation = showBack,
         contentPadding = PaddingValues(horizontal = 16.dp),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         actions = {

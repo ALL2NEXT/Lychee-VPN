@@ -41,6 +41,9 @@ internal object SpeedTestSettingsCodec {
                 ),
                 tcpingTimeoutMs = item.optLong("tcpingTimeoutMs", defaults.tcpingTimeoutMs),
                 urlTestTimeoutMs = item.optLong("urlTestTimeoutMs", defaults.urlTestTimeoutMs),
+                policyIntervalSeconds = item.optLong("policyIntervalSeconds", defaults.policyIntervalSeconds),
+                policyToleranceMs = item.optLong("policyToleranceMs", defaults.policyToleranceMs),
+                policyIdleSeconds = item.optLong("policyIdleSeconds", defaults.policyIdleSeconds),
                 urlTestUrl = item.optString("urlTestUrl", defaults.urlTestUrl),
                 bandwidthTestDurationMs = item.optLong(
                     "bandwidthTestDurationMs",
@@ -74,6 +77,9 @@ internal object SpeedTestSettingsCodec {
             put("unlockTestRequestConcurrency", normalized.unlockTestRequestConcurrency)
             put("tcpingTimeoutMs", normalized.tcpingTimeoutMs)
             put("urlTestTimeoutMs", normalized.urlTestTimeoutMs)
+            put("policyIntervalSeconds", normalized.policyIntervalSeconds)
+            put("policyToleranceMs", normalized.policyToleranceMs)
+            put("policyIdleSeconds", normalized.policyIdleSeconds)
             put("urlTestUrl", normalized.urlTestUrl)
             put("bandwidthTestDurationMs", normalized.bandwidthTestDurationMs)
             put("bandwidthTestUrl", normalized.bandwidthTestUrl)
@@ -96,6 +102,9 @@ internal object SpeedTestSettingsCodec {
         unlockTestRequestConcurrency = unlockTestRequestConcurrency.coerceIn(TestLimits.unlockTestRequestConcurrency),
         tcpingTimeoutMs = TestLimits.tcpingTimeout.snap(tcpingTimeoutMs),
         urlTestTimeoutMs = TestLimits.urlTestTimeout.snap(urlTestTimeoutMs),
+        policyIntervalSeconds = policyIntervalSeconds.coerceIn(TestLimits.policyInterval),
+        policyToleranceMs = policyToleranceMs.coerceIn(TestLimits.policyTolerance),
+        policyIdleSeconds = policyIdleSeconds.coerceIn(TestLimits.policyIdle).coerceAtLeast(policyIntervalSeconds.coerceIn(TestLimits.policyInterval)),
         urlTestUrl = UrlTestTargets.normalize(urlTestUrl) ?: UrlTestTargets.DEFAULT_URL,
         bandwidthTestDurationMs = TestLimits.bandwidthDuration.snap(bandwidthTestDurationMs),
         bandwidthTestUrl = BandwidthTestTargets.normalize(bandwidthTestUrl)

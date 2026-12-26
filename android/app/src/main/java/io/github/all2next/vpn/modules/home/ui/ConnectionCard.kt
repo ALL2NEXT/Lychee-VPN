@@ -57,6 +57,7 @@ internal fun HomeSelectionCard(
     onDisconnect: () -> Unit,
     onGroupSwitchClick: () -> Unit,
     onNodeClick: () -> Unit,
+    policy: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val connected = vpnState == VpnState.CONNECTED
@@ -70,7 +71,7 @@ internal fun HomeSelectionCard(
         else -> null
     }
     val actionButton: @Composable (Boolean) -> Unit = { group ->
-        val action = sharedAction ?: if (group) "优选连接" to onPreferred else "直接连接" to onDirect
+        val action = sharedAction ?: if (group) (if (policy) "策略连接" else "优选连接") to onPreferred else "直接连接" to onDirect
         val enabled = if (sharedAction != null) vpnState != VpnState.DISCONNECTING
             else idle && (if (group) groupType != null && !running else node != null)
         val colors = MaterialTheme.colorScheme

@@ -16,6 +16,30 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], manifest = Config.NONE, application = Application::class)
 class NodeTestPreferencesTest {
+    @Test fun policiesUseOnePreferencesSnapshotAndMigrateCountrySelection() = runBlocking {
+        val store = MemoryPreferences()
+        val context = RuntimeEnvironment.getApplication()
+        val nodes = NodeSelectionPreferences(context, store)
+        nodes.setSelectedNodeGroup(io.github.all2next.vpn.shared.model.NodeGroupKey.Country("HK"))
+        nodes.setCountryGroupingSourceIds(setOf("subscription:a"))
+        val old = store.data.first()
+        val path = mapOf("proxy" to "policy-continent-ASIA", "policy-continent-ASIA" to "policy-country-JP")
+        nodes.saveSelectors(path)
+        NodeTestPreferences(context, store).setSpeedTestSettings(SpeedTestSettings(
+            urlTestUrl = "https://test.example/check", policyIntervalSeconds = 240,
+            policyToleranceMs = 70, policyIdleSeconds = 100
+        ))
+        assertEquals("HK", NodeSelectionPreferences.decodePolicy(old).country)
+        val policy = nodes.policy.first()
+        assertEquals(null, policy.country)
+        assertEquals(path, policy.saved)
+        assertEquals(setOf("subscription:a"), policy.sources)
+        assertEquals("https://test.example/check", policy.test.urlTestUrl)
+        assertEquals(240L, policy.test.policyIntervalSeconds)
+        assertEquals(240L, policy.test.policyIdleSeconds)
+        assertEquals(70L, policy.test.policyToleranceMs)
+    }
+
     @Test
     fun fixedConcurrencyUsesEachStageLimit() = runBlocking {
         val store = MemoryPreferences()

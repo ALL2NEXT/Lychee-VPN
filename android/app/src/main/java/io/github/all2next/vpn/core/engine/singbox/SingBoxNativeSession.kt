@@ -27,6 +27,7 @@ internal class SingBoxNativeSession(
     override val core = ProxyCore.SING_BOX
 
     override fun lanTraffic() = delegate.lanTraffic()
+    override fun officialTraffic() = delegate.officialTraffic()
     override fun traffic() = delegate.traffic()
     override fun runtimeTraffic() = delegate.runtimeTraffic()
 

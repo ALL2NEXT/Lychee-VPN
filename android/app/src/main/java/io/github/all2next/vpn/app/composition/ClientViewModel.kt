@@ -47,7 +47,7 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
     private val accountAccess = AccountManager.get(application)
     private val session = ConnectionSession(viewModelScope)
     private val selection = NodeSelectionPreferences(application)
-    private val catalog = NodeCatalog(viewModelScope, selection, nodeRepository, session.activeConnectionNode)
+    private val catalog = NodeCatalog(viewModelScope, selection, nodeRepository, session.activeConnectionNode, session.runtime)
     val nodes: NodeGroups = catalog
     val locations = NodeLocationSettings(application, viewModelScope, nodeRepository)
 
@@ -68,12 +68,10 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
         application = application,
         scope = viewModelScope,
         preferences = testPreferences,
-        selection = selection,
         resultsStore = nodeTestResults,
         repository = nodeRepository,
         currentNodeListSnapshot = catalog::currentNodeListSnapshot,
         currentNode = nodes.currentNode,
-        activeConnectionNode = session.activeConnectionNode,
         hysteriaUpMbps = connection.hysteriaUpMbps,
         hysteriaDownMbps = connection.hysteriaDownMbps,
     )

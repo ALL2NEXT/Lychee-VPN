@@ -64,7 +64,7 @@ class FloatingCapsuleNavBarTest {
             }
         }
 
-        compose.onNodeWithContentDescription("地区组").performTouchInput { click() }
+        compose.onNodeWithContentDescription("策略组").performTouchInput { click() }
         compose.onNodeWithContentDescription("首页").performTouchInput { click() }
         compose.onNodeWithContentDescription("首页").performTouchInput { click() }
 
@@ -137,7 +137,7 @@ class FloatingCapsuleNavBarTest {
             }
         }
 
-        compose.onNodeWithContentDescription("地区组").performTouchInput { click() }
+        compose.onNodeWithContentDescription("策略组").performTouchInput { click() }
         compose.runOnIdle {
             assertEquals(1, selectedIndex.intValue)
             liquidGlassEnabled.value = true
@@ -213,7 +213,7 @@ class FloatingCapsuleNavBarTest {
         dragAndAssertContinuousSnap(
             startLabel = "我的",
             intermediateFromLabel = "首页",
-            intermediateToLabel = "地区组",
+            intermediateToLabel = "策略组",
             fraction = 0.18f,
             expectedSelection = 0,
             selectedIndex = selectedIndex
@@ -271,7 +271,7 @@ class FloatingCapsuleNavBarTest {
     private companion object {
         val testItems = listOf(
             CapsuleNavItem("首页", Icons.Rounded.Home, Icons.Outlined.Home),
-            CapsuleNavItem("地区组", Icons.Rounded.Public, Icons.Outlined.Public),
+            CapsuleNavItem("策略组", Icons.Rounded.Public, Icons.Outlined.Public),
             CapsuleNavItem("仓库源", Icons.Rounded.Subscriptions, Icons.Outlined.Subscriptions),
             CapsuleNavItem("我的", Icons.Rounded.Contacts, Icons.Outlined.Contacts)
         )

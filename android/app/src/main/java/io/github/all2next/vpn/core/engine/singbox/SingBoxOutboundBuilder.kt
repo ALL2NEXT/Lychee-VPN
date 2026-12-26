@@ -5,6 +5,9 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.shared.model.Node
+import io.github.all2next.vpn.shared.model.PolicyPool
+import io.github.all2next.vpn.shared.model.PolicySettings
+import io.github.all2next.vpn.shared.model.outboundTag
 import io.github.all2next.vpn.shared.model.NodeType
 import io.github.all2next.vpn.shared.model.protocol.*
 import io.github.all2next.vpn.shared.model.protocol.ProtocolOptions.*
@@ -13,24 +16,37 @@ import io.github.all2next.vpn.shared.model.ProxyCore
 
 internal class SingBoxOutboundBuilder {
     internal fun createOutbounds(
-        node: Node,
+        pool: PolicyPool,
+        policy: PolicySettings,
         hysteriaUpMbps: Int,
         hysteriaDownMbps: Int
-    ): JsonArray {
-        val outbounds = JsonArray()
-
-        outbounds.add(createNodeOutbound(node, "proxy", hysteriaUpMbps, hysteriaDownMbps))
-        outbounds.add(JsonObject().apply {
+    ): JsonArray = JsonArray().apply {
+        val defaults = pool.defaults(policy.saved)
+        val test = policy.test
+        require(test.policyIntervalSeconds in 1..test.policyIdleSeconds && test.policyToleranceMs in 1..65535)
+        pool.nodes.forEach { (tag, node) ->
+            add(createNodeOutbound(node, tag, hysteriaUpMbps, hysteriaDownMbps))
+        }
+        pool.groups.values.forEach { group ->
+            add(JsonObject().apply {
+                addProperty("tag", group.tag)
+                addProperty("type", if (group.automatic) "urltest" else "selector")
+                add("outbounds", array(group.members))
+                if (group.automatic) {
+                    addProperty("url", test.urlTestUrl)
+                    addProperty("interval", "${test.policyIntervalSeconds}s")
+                    addProperty("idle_timeout", "${test.policyIdleSeconds}s")
+                    addProperty("tolerance", test.policyToleranceMs)
+                } else {
+                    addProperty("default", defaults.getValue(group.tag))
+                    addProperty("interrupt_exist_connections", true)
+                }
+            })
+        }
+        add(JsonObject().apply {
             addProperty("type", "direct")
             addProperty("tag", "direct")
         })
-
-        outbounds.add(JsonObject().apply {
-            addProperty("type", "block")
-            addProperty("tag", "block")
-        })
-
-        return outbounds
     }
 
     internal fun createNodeOutbound(
@@ -58,12 +74,13 @@ internal class SingBoxOutboundBuilder {
         val dns = config.getAsJsonObject("dns") ?: return config
         val rules = dns.getAsJsonArray("rules") ?: JsonArray()
         val bootstrapRules = JsonArray()
+        val byTag = nodes.associateBy { it.outboundTag } + nodes.associateBy(Node::id)
         outbounds.forEachIndexed { index, element ->
             val outbound = element.asJsonObject
             val tls = outbound.getAsJsonObject("tls") ?: return@forEachIndexed
             val ech = tls.getAsJsonObject("ech") ?: return@forEachIndexed
             if (ech.has("config")) return@forEachIndexed
-            val node = nodes.firstOrNull { it.id == outbound.get("tag")?.asString }
+            val node = byTag[outbound.get("tag")?.asString]
                 ?: nodes.singleOrNull() ?: return@forEachIndexed
             val options = node.spec.security.ech ?: return@forEachIndexed
             val domain = options.queryServerName ?: tls.get("server_name").asString

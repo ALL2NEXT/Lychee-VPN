@@ -23,6 +23,9 @@ import io.github.all2next.vpn.shared.model.decodeRoutingRuleValues
 import io.github.all2next.vpn.shared.model.ExitIpTestTargets
 import io.github.all2next.vpn.core.platform.vpn.TunnelSpec
 import java.io.File
+import io.github.all2next.vpn.shared.model.PolicyPool
+import io.github.all2next.vpn.shared.model.PolicySettings
+import io.github.all2next.vpn.core.engine.ClashEndpoint
 
 /**
  * sing-box 配置生成器
@@ -44,8 +47,10 @@ class SingBoxConfigGenerator {
      * @param ipv6Mode 兼容旧调用方的 IPv6 路由模式。
      */
     internal fun generateConfig(
-        node: Node,
+        pool: PolicyPool,
         proxyMode: ProxyMode,
+        policy: PolicySettings = PolicySettings(),
+        control: ClashEndpoint? = null,
         ipv6Mode: IPv6RoutingMode = IPv6RoutingMode.DISABLED,
         dnsSettings: DnsSettings = DnsSettings(),
         internalSocksEndpoint: LocalSocksEndpoint? = null,
@@ -58,6 +63,8 @@ class SingBoxConfigGenerator {
         ipFamilySettings: IpFamilyRoutingSettings = ipv6Mode.toIpFamilyRoutingSettings(),
         coreTun: TunnelSpec? = null
     ): String {
+        pool.validate()
+        val nodes = pool.nodes.values.toList()
         val phoneInboundTags = buildList {
             add("internal-socks-in")
             if (coreTun != null) add(CORE_TUN_INBOUND_TAG)
@@ -74,7 +81,7 @@ class SingBoxConfigGenerator {
 
         val config = JsonObject().apply {
             // 从节点中提取唯一域名（忽略 IP 地址），以防止路由环路/DNS 死锁
-            val (nodeIPs, nodeDomains) = listOf(node.spec.endpoint.host).partition {
+            val (nodeIPs, nodeDomains) = nodes.map { it.spec.endpoint.host }.distinct().partition {
                 IPV4_ADDRESS.matches(it) || it.contains(":")
             }
                 
@@ -96,7 +103,7 @@ class SingBoxConfigGenerator {
             add(
                 "outbounds",
                 outboundBuilder.createOutbounds(
-                    node,
+                    pool, policy,
                     hysteriaUpMbps,
                     hysteriaDownMbps
                 )
@@ -104,6 +111,7 @@ class SingBoxConfigGenerator {
             add(
                 "route",
                 createRoute(
+                    pool.groups.keys,
                     nodeDomains,
                     nodeIPs,
                     smartRoutingSettings,
@@ -115,9 +123,9 @@ class SingBoxConfigGenerator {
                     ruleSetUrls
                 )
             )
-            add("experimental", createExperimental())
+            add("experimental", createExperimental(control))
         }
-        return gson.toJson(outboundBuilder.completeConfig(config, listOf(node)))
+        return gson.toJson(outboundBuilder.completeConfig(config, nodes))
     }
     
     /**
@@ -205,6 +213,7 @@ class SingBoxConfigGenerator {
         nodes: List<Node>,
         endpoints: List<LocalSocksEndpoint>,
         clashApiPort: Int,
+        secret: String = "",
         hysteriaUpMbps: Int = AppConfig.HYSTERIA_UP_MBPS,
         hysteriaDownMbps: Int = AppConfig.HYSTERIA_DOWN_MBPS
     ): String {
@@ -244,6 +253,7 @@ class SingBoxConfigGenerator {
             add("experimental", JsonObject().apply {
                 add("clash_api", JsonObject().apply {
                     addProperty("external_controller", "127.0.0.1:$clashApiPort")
+                    if (secret.isNotEmpty()) addProperty("secret", secret)
                 })
             })
         }
@@ -404,8 +414,7 @@ class SingBoxConfigGenerator {
                         routingRuleDomains(it).isNotEmpty() &&
                         routingRuleIps(it).isEmpty() &&
                         it.ports.isBlank() && it.network.isBlank() && it.protocols.isEmpty() &&
-                        (it.action == SmartRoutingRuleAction.PROXY ||
-                            it.action == SmartRoutingRuleAction.BLOCK)
+                        it.action != SmartRoutingRuleAction.DIRECT
                 }
                 .flatMap(::routingRuleDomains)
                 .filterNot { it.startsWith("geosite:", ignoreCase = true) }
@@ -580,6 +589,7 @@ class SingBoxConfigGenerator {
     }
 
     private fun createRoute(
+        groupTags: Set<String>,
         nodeDomains: List<String>,
         nodeIPs: List<String>,
         smartRoutingSettings: SmartRoutingSettings,
@@ -623,17 +633,26 @@ class SingBoxConfigGenerator {
             })
         }
         
+        // 4. 代理服务器 IP -> 直接连接 (在所有模式下都需要，避免路由死循环)
+        if (nodeIPs.isNotEmpty()) {
+            rules.add(JsonObject().apply {
+                add("ip_cidr", JsonArray().apply {
+                    nodeIPs.forEach {
+                        if (it.contains(":")) {
+                            // 移除可能存在的方括号 (sing-box ip_cidr 不支持方括号)
+                            val cleanIp = it.replace("[", "").replace("]", "")
+                            add("$cleanIp/128") // IPv6
+                        } else {
+                            add("$it/32") // IPv4
+                        }
+                    }
+                })
+                addProperty("outbound", "direct")
+            })
+        }
+
         val requiredRuleSetTags = linkedSetOf<String>()
         if (routingInboundTags.isNotEmpty()) {
-            fun addRuleSetRule(tag: String, outbound: String) {
-                rules.add(JsonObject().apply {
-                    add("inbound", JsonArray().apply { routingInboundTags.forEach(::add) })
-                    add("rule_set", JsonArray().apply { add(tag) })
-                    addProperty("outbound", outbound)
-                })
-                requiredRuleSetTags += tag
-            }
-
             smartRoutingSettings.rules.filter { it.enabled }.forEach { smartRule ->
                 when (smartRule.type) {
                     SmartRoutingRuleType.DOMESTIC_DOMAIN,
@@ -719,29 +738,16 @@ class SingBoxConfigGenerator {
                             if (smartRule.protocols.isNotEmpty()) add("protocol", JsonArray().apply {
                                 smartRule.protocols.forEach(::add)
                             })
-                            addProperty("outbound", outbound)
+                            if (outbound == "block" || (outbound.startsWith("policy-") && outbound !in groupTags)) {
+                                // An absent named group must never fall through to a later direct rule.
+                                addProperty("action", "reject")
+                            } else {
+                                addProperty("outbound", outbound)
+                            }
                         })
                     }
                 }
             }
-        }
-        
-        // 6. 代理服务器 IP -> 直接连接 (在所有模式下都需要，避免路由死循环)
-        if (nodeIPs.isNotEmpty()) {
-            rules.add(JsonObject().apply {
-                add("ip_cidr", JsonArray().apply {
-                    nodeIPs.forEach { 
-                        if (it.contains(":")) {
-                            // 移除可能存在的方括号 (sing-box ip_cidr 不支持方括号)
-                            val cleanIp = it.replace("[", "").replace("]", "")
-                            add("$cleanIp/128") // IPv6
-                        } else {
-                            add("$it/32") // IPv4
-                        }
-                    }
-                })
-                addProperty("outbound", "direct")
-            })
         }
         
         return JsonObject().apply {
@@ -842,8 +848,12 @@ class SingBoxConfigGenerator {
         return ports.distinct() to ranges.distinct()
     }
     
-    private fun createExperimental(): JsonObject {
+    private fun createExperimental(control: ClashEndpoint?): JsonObject {
         return JsonObject().apply {
+            if (control != null) add("clash_api", JsonObject().apply {
+                addProperty("external_controller", "127.0.0.1:${control.port}")
+                addProperty("secret", control.secret)
+            })
             add("cache_file", JsonObject().apply { addProperty("enabled", true) })
         }
     }

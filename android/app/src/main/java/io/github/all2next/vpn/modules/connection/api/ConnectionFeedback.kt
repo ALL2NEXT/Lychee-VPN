@@ -1,6 +1,7 @@
 package io.github.all2next.vpn.modules.connection.api
 
 internal enum class ConnectionProblem(val message: String) {
+    SWITCH_FAILED("策略切换失败，请检查当前配置"),
     NO_NODES("没有可用节点，请检查订阅或选择其他分组"),
     NO_NETWORK("网络不可用，请检查 Wi-Fi 或移动数据后重试"),
     PERMISSION_DENIED("未授予 VPN 权限，请重试并允许连接"),

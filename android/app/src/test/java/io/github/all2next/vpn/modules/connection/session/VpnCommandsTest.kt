@@ -28,7 +28,7 @@ class VpnCommandsTest {
         }
         val id = checkNotNull(lifecycle.beginPreparation())
         val node = Node("fixture", "Fixture", NodeType.SOCKS, "localhost", 1080, "socks5://localhost:1080")
-        VpnCommands.startVpn(context, id, node, ProxyMode.SMART)
+        VpnCommands.startVpn(context, id, io.github.all2next.vpn.shared.model.PolicyTarget(node), ProxyMode.SMART)
         assertEquals(VpnState.DISCONNECTED, lifecycle.vpnState.value)
         assertEquals(ConnectionProblem.SERVICE_START_FAILED, lifecycle.feedback.value?.problem)
         assertNull(lifecycle.acceptStart(id))

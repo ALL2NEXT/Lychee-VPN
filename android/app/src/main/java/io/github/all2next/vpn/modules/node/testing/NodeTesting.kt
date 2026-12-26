@@ -8,7 +8,6 @@ import io.github.all2next.vpn.modules.node.api.NodeTestResultSortMode
 import io.github.all2next.vpn.modules.node.api.NodeTests
 import io.github.all2next.vpn.modules.node.api.SpeedTestProgress
 import io.github.all2next.vpn.modules.node.api.UnlockTestUiState
-import io.github.all2next.vpn.modules.node.data.NodeSelectionPreferences
 import io.github.all2next.vpn.modules.node.data.NodeTestPreferences
 import io.github.all2next.vpn.modules.node.testing.NodeTestCoordinator
 import io.github.all2next.vpn.modules.node.testing.NodeTestExecutor
@@ -29,12 +28,10 @@ internal class NodeTesting(
     application: Context,
     private val scope: CoroutineScope,
     private val preferences: NodeTestPreferences,
-    selection: NodeSelectionPreferences,
     private val resultsStore: NodeTestResultsStore,
     private val repository: NodeRepository,
     currentNodeListSnapshot: suspend () -> List<Node>,
     currentNode: StateFlow<Node?>,
-    activeConnectionNode: StateFlow<Node?>,
     private val hysteriaUpMbps: StateFlow<Int>,
     private val hysteriaDownMbps: StateFlow<Int>,
 ) : NodeTests {
@@ -95,11 +92,10 @@ internal class NodeTesting(
     private val nodeTestCoordinator = NodeTestCoordinator(
         applicationContext = application.applicationContext,
         scope = scope,
-        selection = selection,
         resultsStore = resultsStore,
         repository = repository,
         currentNodeListSnapshot = currentNodeListSnapshot,
-        activeConnectionNode = activeConnectionNode,
+        currentNode = currentNode,
         speedTestSettings = speedTestSettings,
         preferredConnectionSettings = preferredConnectionSettings,
         hysteriaUpMbps = hysteriaUpMbps,

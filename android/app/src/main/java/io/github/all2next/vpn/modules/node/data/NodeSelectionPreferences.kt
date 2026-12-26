@@ -1,6 +1,7 @@
 package io.github.all2next.vpn.modules.node.data
 
 import android.content.Context
+import io.github.all2next.vpn.shared.model.PolicySettings
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import io.github.all2next.vpn.core.datastore.settingsDataStore
@@ -16,6 +17,20 @@ internal class NodeSelectionPreferences(
     private val store: DataStore<Preferences> = context.settingsDataStore
 ) {
     companion object {
+        private val SELECTORS = stringSetPreferencesKey("policy_selectors")
+
+        fun decodePolicy(prefs: Preferences): PolicySettings {
+            val saved = prefs[SELECTORS].orEmpty().associate { it.substringBefore('=') to it.substringAfter('=') }
+            val legacy = NodeGroupKey.parse(prefs[SELECTED_NODE_GROUP_ID]) as? NodeGroupKey.Country
+            return PolicySettings(
+                sources = prefs[COUNTRY_GROUPING_SOURCE_IDS],
+                saved = saved,
+                directNodeId = prefs[SELECTED_NODE_ID].takeIf { saved.isEmpty() },
+                country = legacy?.countryCode.takeIf { saved.isEmpty() },
+                test = NodeTestPreferences.decode(prefs)
+            )
+        }
+
         private val SELECTED_NODE_ID = stringPreferencesKey("selected_node_id")
         private val SELECTED_SUBSCRIPTION_SOURCE_ID = stringPreferencesKey("selected_subscription_source_id")
         private val SELECTED_COUNTRY_CODE = stringPreferencesKey("selected_country_code")
@@ -23,6 +38,15 @@ internal class NodeSelectionPreferences(
             stringSetPreferencesKey("country_grouping_source_ids")
         private val NODE_GROUPING_MODE = stringPreferencesKey("node_grouping_mode")
         private val SELECTED_NODE_GROUP_ID = stringPreferencesKey("selected_node_group_id")
+    }
+
+    val policy = store.data.map(::decodePolicy)
+
+    suspend fun saveSelectors(selectors: Map<String, String>) {
+        store.edit { prefs ->
+            prefs[SELECTORS] = selectors.mapTo(mutableSetOf()) { (group, member) -> "$group=$member" }
+            prefs.remove(SELECTED_NODE_ID)
+        }
     }
 
     val selectedNodeId: Flow<String?> = store.data.map { preferences ->
@@ -43,7 +67,7 @@ internal class NodeSelectionPreferences(
         CountryCodeResolver.normalizeCountryCode(preferences[SELECTED_COUNTRY_CODE])
     }
 
-    /** 地区组的仓库源筛选；null 表示默认包含全部仓库源。 */
+    /** 策略组的仓库源筛选；null 表示默认包含全部仓库源。 */
     val countryGroupingSourceIds: Flow<Set<String>?> =
         store.data.map { preferences ->
             preferences[COUNTRY_GROUPING_SOURCE_IDS]?.toSet()
@@ -72,6 +96,7 @@ internal class NodeSelectionPreferences(
             if (nodeId == null) {
                 preferences.remove(SELECTED_NODE_ID)
             } else {
+                preferences.remove(SELECTORS)
                 preferences[SELECTED_NODE_ID] = nodeId
             }
         }
@@ -90,6 +115,7 @@ internal class NodeSelectionPreferences(
     /** 分组和旧筛选字段一次保存，避免观察者读到混合状态。 */
     suspend fun setSelectedNodeGroup(group: NodeGroupKey, nodeId: String? = null) {
         store.edit { preferences ->
+            preferences.remove(SELECTORS)
             if (preferences[SELECTED_NODE_GROUP_ID] != group.value) {
                 preferences.remove(SELECTED_NODE_ID)
             }

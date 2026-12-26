@@ -67,7 +67,7 @@ internal class ConnectionIpDetection(
         scope.launch {
             combine(
                 connection.vpnState,
-                connection.currentNode.map { it?.id }.distinctUntilChanged(),
+                connection.runtime.map { it?.exit()?.id }.distinctUntilChanged(),
                 ServiceManager.networkRevision,
                 ipAddressVisible
             ) { state, _, _, enabled -> state to enabled }.collect { (state, enabled) ->

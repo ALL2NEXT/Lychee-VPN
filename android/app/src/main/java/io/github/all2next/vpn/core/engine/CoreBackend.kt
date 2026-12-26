@@ -3,6 +3,7 @@ package io.github.all2next.vpn.core.engine
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 
 import android.content.Context
+import io.github.all2next.vpn.shared.model.PolicyPool
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
@@ -46,19 +47,23 @@ internal data class CoreCapabilities(
 )
 
 internal data class CoreRequest(
-    val node: Node,
+    val pool: PolicyPool,
     val endpoint: LocalSocksEndpoint,
     val settings: VpnRuntimeSettings? = null,
     val hysteriaUpMbps: Int = settings?.hysteriaUpMbps ?: 0,
     val hysteriaDownMbps: Int = settings?.hysteriaDownMbps ?: 0,
+    val control: ClashEndpoint? = null
 ) {
+    constructor(node: Node, endpoint: LocalSocksEndpoint, hysteriaUpMbps: Int, hysteriaDownMbps: Int) :
+        this(PolicyPool.single(node), endpoint, null, hysteriaUpMbps, hysteriaDownMbps)
+
     constructor(
         node: Node,
         socksPort: Int,
         settings: VpnRuntimeSettings? = null,
         hysteriaUpMbps: Int = settings?.hysteriaUpMbps ?: 0,
         hysteriaDownMbps: Int = settings?.hysteriaDownMbps ?: 0
-    ) : this(node, LocalSocksEndpoint.unauthenticated(socksPort), settings, hysteriaUpMbps, hysteriaDownMbps)
+    ) : this(PolicyPool.single(node), LocalSocksEndpoint.unauthenticated(socksPort), settings, hysteriaUpMbps, hysteriaDownMbps)
 
     val isVpn: Boolean get() = settings != null
     val socksPort: Int get() = endpoint.port
@@ -95,6 +100,7 @@ internal interface CoreSession : AutoCloseable {
     val core: ProxyCore
     val endpoint: LocalSocksEndpoint
     val socksPort: Int get() = endpoint.port
+    fun officialTraffic(): CoreTraffic? = null
     fun traffic(): CoreTraffic? = null
     fun runtimeTraffic(): CoreTrafficSamples? = null
     /** Only LAN ingress; excludes the local SOCKS traffic already counted by HEV. */
@@ -135,11 +141,11 @@ internal class CoreRegistry(backends: List<CoreBackend>) {
 
     suspend fun prepare(context: Context, request: CoreRequest): PreparedCore {
         currentCoroutineContext().ensureActive()
-        val backend = resolve(request.node)
+        request.pool.nodes.values.forEach(::resolve)
         return try {
             backend.prepare(context, request)
         } catch (failure: ConfigFailure) {
-            throw CoreSelectionFailure(request.node.diagnosticId() + " " + request.node.type.protocol + " " + failure.message)
+            throw CoreSelectionFailure(failure.message.orEmpty())
         }
     }
 }

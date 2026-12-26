@@ -5,7 +5,7 @@ import io.github.all2next.vpn.modules.node.api.CountryContinent
 import io.github.all2next.vpn.modules.node.api.CountryOption
 import io.github.all2next.vpn.shared.util.CountryCodeResolver
 
-/** 地区组策略：将所选仓库源的节点按地区聚合并统计数量。 */
+/** 策略组策略：将所选仓库源的节点按地区聚合并统计数量。 */
 internal object CountryGroupingStrategy {
     // 按联合国 M49 地理分区归类；北美洲包含中美洲和加勒比地区，南极洲单独列出。
     private val countryCodesByContinent = mapOf(

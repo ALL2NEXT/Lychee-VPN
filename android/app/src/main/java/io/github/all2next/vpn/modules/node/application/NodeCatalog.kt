@@ -1,6 +1,10 @@
 package io.github.all2next.vpn.modules.node.application
 
 import android.util.Log
+import io.github.all2next.vpn.modules.node.data.compatiblePool
+import io.github.all2next.vpn.shared.model.PolicyPool
+import io.github.all2next.vpn.shared.model.PolicySettings
+import io.github.all2next.vpn.shared.model.PolicyRuntime
 import io.github.all2next.vpn.modules.node.data.NodeRepository
 import io.github.all2next.vpn.modules.node.api.NodeGroups
 import io.github.all2next.vpn.modules.node.api.NodeSourceSelection
@@ -25,6 +29,7 @@ internal class NodeCatalog(
     private val preferences: NodeSelectionPreferences,
     private val repository: NodeRepository,
     private val activeConnectionNode: StateFlow<Node?>,
+    private val runtime: StateFlow<PolicyRuntime?>,
 ) : NodeGroups, NodeSourceSelection {
     override val subscriptionGroups = repository.officialGroups
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -53,7 +58,7 @@ internal class NodeCatalog(
 
     override val allSubscriptionNodes = repository.official.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    /** 数据库中的全部节点；地区组会再按已选仓库源筛选。 */
+    /** 数据库中的全部节点；策略组会再按已选仓库源筛选。 */
     override val allWarehouseNodes = repository.all.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     override val countryGroupingSourceIds = preferences.countryGroupingSourceIds
@@ -62,7 +67,7 @@ internal class NodeCatalog(
     private val countryGroupingSources = countryGroupingSourceIds
         .map(CountryGroupingSourceResolver::resolve)
 
-    /** 地区组只汇总所选仓库源中的节点；首次使用时包含全部官方源和私人源。 */
+    /** 策略组只汇总所选仓库源中的节点；首次使用时包含全部官方源和私人源。 */
     override val countryGroupingNodes: StateFlow<List<Node>> =
         combine(allWarehouseNodes, countryGroupingSources) { allNodes, sources ->
             allNodes to sources
@@ -85,6 +90,12 @@ internal class NodeCatalog(
                 }
             }
         }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    override val policyPool = countryGroupingNodes.map { compatiblePool(it) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(scope, SharingStarted.Eagerly, PolicyPool.EMPTY)
+
+    override val policySettings = preferences.policy.stateIn(scope, SharingStarted.Eagerly, PolicySettings())
 
     override val countryOptions = countryGroupingNodes
         .map(CountryGroupingStrategy::groups)
@@ -143,10 +154,13 @@ internal class NodeCatalog(
     override val selectedNodeId = combine(
         preferences.selectedNodeId,
         _isInitialized,
-        activeConnectionNode
-    ) { nodeId, initialized, connectedNode ->
-        // 只有在初始化完成后才发出真实值，否则返回 null
-        if (initialized) connectedNode?.id ?: nodeId else null
+        runtime
+    ) { nodeId, initialized, state ->
+        when {
+            state != null -> state.exit()?.id
+            initialized -> nodeId
+            else -> null
+        }
     }.stateIn(
         scope,
         SharingStarted.Lazily,
@@ -164,13 +178,9 @@ internal class NodeCatalog(
 
     override val currentNode = combine(
         selectedNodeFromDatabase,
-        activeConnectionNode
-    ) { databaseNode, connectedNode ->
-        when {
-            connectedNode == null -> databaseNode
-            databaseNode?.id == connectedNode.id -> databaseNode
-            else -> connectedNode
-        }
+        runtime
+    ) { databaseNode, state ->
+        if (state != null) state.exit() else databaseNode
     }
         .stateIn(scope, SharingStarted.Lazily, null)
 

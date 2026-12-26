@@ -48,6 +48,7 @@ internal class NativeCoreSession(
     private val stopped = AtomicBoolean()
     private val ready = CompletableDeferred<Unit>()
     private val output = NativeProcessOutput()
+    private val officialCounter = LanTrafficCounter("official-traffic")
     private val lanCounter = LanTrafficCounter()
     private val runtimeLan = RuntimeTrafficCounter()
     private val runtimeTun = RuntimeTrafficCounter()
@@ -105,6 +106,7 @@ internal class NativeCoreSession(
                     val event = runCatching { JsonParser.parseString(line).asJsonObject }.getOrNull()
                     when (event?.get("event")?.asString) {
                         "ready" -> ready.complete(Unit)
+                        "official-traffic" -> officialCounter.record(event)
                         "lan-traffic" -> runtimeLan.record(event, lanCounter.record(event))
                         "tun-traffic" -> runtimeTun.record(event)
                         "error" -> {
@@ -168,6 +170,7 @@ internal class NativeCoreSession(
         }
     }
 
+    override fun officialTraffic() = officialCounter.total
     override fun lanTraffic(): CoreTraffic? = lanCounter.total
     // Keep the existing accounting feed. Raw TUN events feed the local monitor.
     override fun traffic(): CoreTraffic? = lanTraffic()

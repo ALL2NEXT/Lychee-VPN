@@ -64,6 +64,7 @@ func run(configPath string, controlPath string, token string, directory string, 
 	if err != nil {
 		return err
 	}
+	instance.Router().AppendTracker(&traffic.official)
 	if err = instance.Start(); err != nil {
 		instance.Close()
 		return err
@@ -71,6 +72,8 @@ func run(configPath string, controlPath string, token string, directory string, 
 	emit(map[string]any{"event": "ready"})
 	stopReporting := startInboundTrafficReporter("lan-traffic", traffic.lan.snapshot)
 	defer stopReporting()
+	stopOfficial := startInboundTrafficReporter("official-traffic", traffic.official.snapshot)
+	defer stopOfficial()
 	if useTun {
 		stopTunReporting := startInboundTrafficReporter("tun-traffic", traffic.tun.snapshot)
 		defer stopTunReporting()
