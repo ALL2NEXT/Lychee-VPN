@@ -25,6 +25,7 @@ class NodeTestPreferencesTest {
         val old = store.data.first()
         val path = mapOf("proxy" to "policy-continent-ASIA", "policy-continent-ASIA" to "policy-country-JP")
         nodes.saveSelectors(path)
+        nodes.setPolicyUnfolded(setOf("proxy", "policy-country-JP"))
         NodeTestPreferences(context, store).setSpeedTestSettings(SpeedTestSettings(
             urlTestUrl = "https://test.example/check", policyIntervalSeconds = 240,
             policyToleranceMs = 70, policyIdleSeconds = 100
@@ -33,6 +34,7 @@ class NodeTestPreferencesTest {
         val policy = nodes.policy.first()
         assertEquals(null, policy.country)
         assertEquals(path, policy.saved)
+        assertEquals(setOf("proxy", "policy-country-JP"), policy.unfolded)
         assertEquals(setOf("subscription:a"), policy.sources)
         assertEquals("https://test.example/check", policy.test.urlTestUrl)
         assertEquals(240L, policy.test.policyIntervalSeconds)

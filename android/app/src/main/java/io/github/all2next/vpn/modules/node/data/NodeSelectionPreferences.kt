@@ -18,6 +18,7 @@ internal class NodeSelectionPreferences(
 ) {
     companion object {
         private val SELECTORS = stringSetPreferencesKey("policy_selectors")
+        private val UNFOLDED = stringSetPreferencesKey("policy_unfolded")
 
         fun decodePolicy(prefs: Preferences): PolicySettings {
             val saved = prefs[SELECTORS].orEmpty().associate { it.substringBefore('=') to it.substringAfter('=') }
@@ -27,7 +28,8 @@ internal class NodeSelectionPreferences(
                 saved = saved,
                 directNodeId = prefs[SELECTED_NODE_ID].takeIf { saved.isEmpty() },
                 country = legacy?.countryCode.takeIf { saved.isEmpty() },
-                test = NodeTestPreferences.decode(prefs)
+                test = NodeTestPreferences.decode(prefs),
+                unfolded = prefs[UNFOLDED].orEmpty()
             )
         }
 
@@ -47,6 +49,10 @@ internal class NodeSelectionPreferences(
             prefs[SELECTORS] = selectors.mapTo(mutableSetOf()) { (group, member) -> "$group=$member" }
             prefs.remove(SELECTED_NODE_ID)
         }
+    }
+
+    suspend fun setPolicyUnfolded(groups: Set<String>) {
+        store.edit { prefs -> prefs[UNFOLDED] = groups }
     }
 
     val selectedNodeId: Flow<String?> = store.data.map { preferences ->

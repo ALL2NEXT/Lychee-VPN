@@ -97,6 +97,10 @@ internal class NodeCatalog(
 
     override val policySettings = preferences.policy.stateIn(scope, SharingStarted.Eagerly, PolicySettings())
 
+    override fun setPolicyUnfolded(groups: Set<String>) {
+        scope.launch { preferences.setPolicyUnfolded(groups) }
+    }
+
     override val countryOptions = countryGroupingNodes
         .map(CountryGroupingStrategy::groups)
         .stateIn(scope, SharingStarted.Eagerly, emptyList())

@@ -25,6 +25,7 @@ class PolicyGroupListTest {
     private var selected: Map<String, String>? = null
     private var measured: List<Node>? = null
     private var filterOpened = false
+    private var unfolded: Set<String> = emptySet()
 
     private fun show(runtime: PolicyRuntime? = null, country: String? = null) {
         val settings = PolicySettings(saved = pool.path(GLOBAL_MANUAL, nodes[72].outboundTag))
@@ -34,8 +35,8 @@ class PolicyGroupListTest {
                     available = pool, runtime = runtime, settings = settings, isLoading = false,
                     noSources = false, filtered = false, testing = false, testingNodes = emptySet(), results = emptyMap(),
                     requestedCountry = country, reselectEvents = emptyFlow(), bottomContentPadding = 0.dp,
-                    onBack = {}, onFilter = { filterOpened = true }, onSelect = { selected = it },
-                    onApply = {}, onMeasure = { measured = listOf(pool.nodes.getValue(it)) }, onTest = { measured = it }
+                    onBack = {}, onFilter = { filterOpened = true }, onUnfoldedChange = { unfolded = it },
+                    onSelect = { selected = it }, onApply = {}, onTest = { measured = it }
                 )
             }
         }
@@ -49,10 +50,12 @@ class PolicyGroupListTest {
         show()
         card("东京线路 0").assertDoesNotExist()
         compose.onNodeWithContentDescription("展开GLOBAL").performClick()
+        compose.runOnIdle { assertTrue(GLOBAL_SELECTOR in unfolded) }
         card("全局手动选择").assertIsSelected()
         card("全局自动选择").performClick()
         compose.runOnIdle { assertEquals(mapOf(GLOBAL_SELECTOR to GLOBAL_AUTO), selected) }
         compose.onNodeWithContentDescription("展开全局自动选择").performClick()
+        compose.runOnIdle { assertTrue(GLOBAL_AUTO in unfolded) }
         compose.onNodeWithContentDescription("收起GLOBAL").performClick()
         compose.onNodeWithContentDescription("收起全局自动选择").assertIsDisplayed()
         val first = card("东京线路 0").getUnclippedBoundsInRoot()
@@ -98,7 +101,9 @@ class PolicyGroupListTest {
         card("东京线路 70").assertIsDisplayed().assertIsSelected()
         compose.onNodeWithText("625 ms").assertIsDisplayed()
         card("东京线路 71").performClick()
-        compose.runOnIdle { assertEquals(pool.path("policy-country-JP", nodes[71].outboundTag), selected) }
+        compose.runOnIdle {
+            assertEquals(mapOf("policy-country-JP" to nodes[71].outboundTag), selected)
+        }
         card("东京线路 70").assertIsSelected()
     }
 }

@@ -30,7 +30,8 @@ data class PolicySettings(
     val saved: Map<String, String> = emptyMap(),
     val directNodeId: String? = null,
     val country: String? = null,
-    val test: SpeedTestSettings = SpeedTestSettings()
+    val test: SpeedTestSettings = SpeedTestSettings(),
+    val unfolded: Set<String> = emptySet()
 )
 
 internal data class PolicyPool(
@@ -67,7 +68,7 @@ internal data class PolicyPool(
         require(visited.size == groups.size)
     }
 
-    /** Select the child first so the parent never points to a half-updated branch. */
+    /** Full selector chain for an explicit leaf target; every child is selected before its parent. */
     fun path(selector: String, member: String): Map<String, String> = buildMap {
         var parent = selector
         var child = member
@@ -88,7 +89,7 @@ internal data class PolicyPool(
             require(nodes[tag]?.sameOutbound(node) == true) { "节点未加载或已变更" }
             return path(if (tag in groups.getValue(GLOBAL_SELECTOR).members) GLOBAL_SELECTOR else GLOBAL_MANUAL, tag)
         }
-        require(GLOBAL_SELECTOR in target.path)
+        require(target.path.isNotEmpty())
         target.path.forEach { (key, member) ->
             val group = groups.getValue(key)
             require(!group.automatic && member in group.members) { "策略组成员已变更" }

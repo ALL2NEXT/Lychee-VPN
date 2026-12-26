@@ -44,7 +44,7 @@ class PolicyListTest {
         assertTrue(pool.listGroups("nothing").isEmpty())
     }
 
-    @Test fun memberClicksAlwaysUseAnExistingSelectorPath() {
+    @Test fun memberClicksStayWithinTheirOwnScope() {
         for (group in pool.listGroups("")) {
             for (member in group.members) {
                 val path = pool.cardPath(group, member)
@@ -53,10 +53,13 @@ class PolicyListTest {
             }
         }
         fun click(group: String) = pool.cardPath(pool.groups.getValue(group), osaka.outboundTag)
-        assertEquals(click(GLOBAL_MANUAL), click(GLOBAL_AUTO))
-        assertEquals(click(japan), click("$japan-auto"))
-        assertEquals(click(japan), click("$asia-auto"))
-        assertEquals(listOf(japan, asia, GLOBAL_SELECTOR), click(japan).keys.toList())
+        assertEquals(mapOf(japan to osaka.outboundTag), click(japan))
+        assertEquals(mapOf(japan to osaka.outboundTag), click("$japan-auto"))
+        assertEquals(mapOf(japan to osaka.outboundTag, asia to japan), click("$asia-auto"))
+        assertEquals(mapOf(GLOBAL_MANUAL to osaka.outboundTag), click(GLOBAL_MANUAL))
+        assertEquals(mapOf(GLOBAL_MANUAL to osaka.outboundTag, GLOBAL_SELECTOR to GLOBAL_MANUAL), click(GLOBAL_AUTO))
+        assertFalse(GLOBAL_SELECTOR in click(japan))
+        assertFalse(asia in click("$japan-auto"))
     }
 
     @Test fun liveChoicesIncludeAutomaticAndNeverFallBackToPreferences() {

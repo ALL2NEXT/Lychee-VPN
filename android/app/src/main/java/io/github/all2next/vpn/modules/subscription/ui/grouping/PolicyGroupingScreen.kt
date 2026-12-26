@@ -89,9 +89,9 @@ internal fun PolicyGroupingDestination(
             draftSourceIds = selectedSourceIds?.intersect(availableSourceIds) ?: availableSourceIds
             sourceDialogVisible = true
         },
+        onUnfoldedChange = screenState::setPolicyUnfolded,
         onSelect = screenState.selectPolicy,
         onApply = screenState.applyChanges,
-        onMeasure = screenState.measure,
         onTest = { screenState.runManualGroupTest(it, ManualGroupTestStage.URL_TEST) }
     )
     if (sourceDialogVisible) {
@@ -199,14 +199,19 @@ internal fun PolicyGroupList(
     bottomContentPadding: Dp,
     onBack: () -> Unit,
     onFilter: () -> Unit,
+    onUnfoldedChange: (Set<String>) -> Unit,
     onSelect: (Map<String, String>) -> Unit,
     onApply: () -> Unit,
-    onMeasure: (String) -> Unit,
     onTest: (List<Node>) -> Unit
 ) {
     val pool = runtime?.pool ?: available
     var query by rememberSaveable { mutableStateOf("") }
-    var expanded by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var expandedOverride by remember { mutableStateOf<Set<String>?>(null) }
+    val expanded = expandedOverride ?: settings.unfolded
+    fun updateExpanded(next: Set<String>) {
+        expandedOverride = next
+        onUnfoldedChange(next)
+    }
     val groups = remember(pool, query) { pool.listGroups(query) }
     val choices = remember(pool, settings, runtime?.selectors, runtime?.automatic, runtime?.reachable) {
         pool.listChoices(settings, runtime)
@@ -214,16 +219,14 @@ internal fun PolicyGroupList(
     val listState = rememberLazyListState()
     var locate by remember { mutableStateOf<PolicyLocation?>(null) }
     var testingGroup by rememberSaveable { mutableStateOf<String?>(null) }
-    // A fresh batch can supply a delay until the live probe history changes.
-    val samples = remember(runtime?.pool, runtime?.delays, runtime?.unavailable) {
-        mutableStateMapOf<String, Long>()
-    }
+    // Results from the latest isolated test batch win until the next batch starts.
+    val samples = remember(runtime?.pool) { mutableStateMapOf<String, Long>() }
     LaunchedEffect(testing) { if (!testing) testingGroup = null }
     LaunchedEffect(requestedCountry) {
         if (requestedCountry != null) {
             val tag = "policy-country-$requestedCountry"
             query = ""
-            if (tag !in expanded) expanded = expanded + tag
+            if (tag !in expanded) updateExpanded(expanded + tag)
             locate = PolicyLocation(tag)
         }
     }
@@ -234,16 +237,10 @@ internal fun PolicyGroupList(
     fun test(group: PolicyGroup, member: String? = null) {
         val targets = pool.testTargets(member?.let(::listOf) ?: group.members, choices)
         if (targets.isEmpty()) return
-        if (runtime != null && targets.size == 1) {
-            val node = targets.single()
-            samples.remove(node.id)
-            onMeasure(node.outboundTag)
-        } else {
-            testingGroup = group.tag
-            val now = System.currentTimeMillis()
-            if (runtime != null) targets.forEach { samples[it.id] = now }
-            onTest(targets)
-        }
+        testingGroup = group.tag.takeIf { member == null }
+        val now = System.currentTimeMillis()
+        if (runtime != null) targets.forEach { samples[it.id] = now }
+        onTest(targets)
     }
 
     GroupListLayout(
@@ -293,7 +290,7 @@ internal fun PolicyGroupList(
                             testing = testing && testingGroup == tag, canTest = canTest,
                             onToggle = {
                                 if (pinned) listState.requestScrollToItem(index)
-                                expanded = if (open) expanded - tag else expanded + tag
+                                updateExpanded(if (open) expanded - tag else expanded + tag)
                             },
                             onLocate = {
                                 if (selected !in group.members) query = ""
@@ -326,15 +323,20 @@ internal fun PolicyGroupList(
                                     node == null -> null
                                     runtime == null -> (result?.urlTestLatency ?: node.urlTestLatency).takeUnless { it == -1 }
                                     !runtime.reachable -> null
-                                    node.outboundTag in runtime.unavailable -> -2
                                     result != null && result.lastTestStage == ManualGroupTestStage.URL_TEST.name &&
                                         result.updatedAt >= (samples[node.id] ?: Long.MAX_VALUE) -> result.urlTestLatency
+                                    node.outboundTag in runtime.unavailable -> -2
                                     else -> runtime.delays[node.outboundTag]
                                 }
+                                val child = pool.groups[member]
+                                val type = if (child != null) {
+                                    val leaf = pool.memberName(node?.outboundTag)
+                                    if (leaf == null) child.typeLabel else "${child.typeLabel}($leaf)"
+                                } else node?.nodeListProtocolLabel().orEmpty()
                                 PolicyMemberCard(
                                     modifier = Modifier.weight(1f),
                                     name = pool.memberName(member).orEmpty(),
-                                    type = pool.groups[member]?.typeLabel ?: node?.nodeListProtocolLabel().orEmpty(),
+                                    type = type,
                                     isSelected = selected == member, delay = delay, testing = node?.id in testingNodes,
                                     canTest = canTest, onSelect = { onSelect(pool.cardPath(group, member)) },
                                     onTest = { test(group, member) }

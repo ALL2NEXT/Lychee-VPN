@@ -19,7 +19,6 @@ internal class ConnectionLifecycle(private val scope: CoroutineScope) {
     private val _runtime = MutableStateFlow<PolicyRuntime?>(null)
     val runtime = _runtime.asStateFlow()
     var switch: ((Long, PolicyTarget) -> Unit)? = null
-    var measure: ((String) -> Unit)? = null
     private val _feedback = MutableStateFlow<ConnectionFeedback?>(null)
     val feedback = _feedback.asStateFlow()
     private val _serviceStop = MutableStateFlow<Long?>(null)
@@ -93,7 +92,6 @@ internal class ConnectionLifecycle(private val scope: CoroutineScope) {
         readyRequest = null
         _runtime.value = null
         switch = null
-        measure = null
     }
 
     fun switchLoaded(target: PolicyTarget): Boolean {
@@ -158,7 +156,6 @@ internal class ConnectionLifecycle(private val scope: CoroutineScope) {
         readyRequest = null
         _runtime.value = null
         switch = null
-        measure = null
         if (_serviceStop.value == id) {
             _serviceStop.value = null
             restoreState(ConnectionProblem.UNKNOWN.takeIf { cleanupFailed && feedback.value == null })

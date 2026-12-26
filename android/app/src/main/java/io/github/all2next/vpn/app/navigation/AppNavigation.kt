@@ -87,7 +87,7 @@ internal fun AppNavigation(
                 home.cancelAutoSelection()
                 client.connection.selectPolicy(path)
             },
-            client.connection::applyPolicyChanges, client.connection::measurePolicyNode,
+            client.connection::applyPolicyChanges,
             client.settings.skinSettings,
         )
     }

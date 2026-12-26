@@ -56,15 +56,6 @@ internal class PolicySession(
                 }
             }
         }
-        connection.measure = { tag ->
-            if (tag in pool.nodes) scope.launch {
-                val ms = runCatching { api.measure(tag, settings.test.urlTestUrl, settings.test.urlTestTimeoutMs) }
-                lock.withLock {
-                    if (ms.isSuccess && ms.getOrNull() == null) failed = failed + tag
-                    refresh()
-                }
-            }
-        }
         scope.launch {
             inventory.observe(standaloneId).catch {
                 lock.withLock {

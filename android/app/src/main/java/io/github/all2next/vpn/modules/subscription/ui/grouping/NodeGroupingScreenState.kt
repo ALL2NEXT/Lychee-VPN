@@ -13,7 +13,6 @@ internal class NodeGroupingScreenState(
     val runtime: StateFlow<io.github.all2next.vpn.shared.model.PolicyRuntime?>,
     val selectPolicy: (Map<String, String>) -> Unit,
     val applyChanges: () -> Unit,
-    val measure: (String) -> Unit,
     val skinSettings: StateFlow<SkinSettings>,
 ) : NodeGroups by groups, NodeTests by tests, SubscriptionSources by sources {
     fun setCountryGroupingSourceIds(sourceIds: Set<String>) {

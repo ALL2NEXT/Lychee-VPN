@@ -48,7 +48,6 @@ internal class ConnectionController(
     override val policyRuntime = lifecycle.runtime
     override fun selectPolicy(path: Map<String, String>) = requests.selectPolicy(path)
     override fun applyPolicyChanges() = restartVpnIfNeeded()
-    override fun measurePolicyNode(tag: String) { lifecycle.measure?.invoke(tag) }
     private val hysteriaBandwidthAdaptation = HysteriaBandwidthAdaptation(
         scope = scope,
         preferences = preferences,

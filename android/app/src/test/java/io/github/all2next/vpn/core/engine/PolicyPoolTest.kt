@@ -62,6 +62,20 @@ class PolicyPoolTest {
         buildPolicyPool(emptyList(), hk).validate()
     }
 
+    @Test fun groupSelectionIsIndependentOfAncestorsAndGlobal() {
+        val pool = buildPolicyPool(listOf(jp, hk))
+        val japanOnly = mapOf(japan to jp.outboundTag)
+        assertEquals(japanOnly, pool.selection(PolicyTarget(path = japanOnly)))
+        assertEquals(mapOf(japan to jp.outboundTag, asia to japan),
+            pool.selection(PolicyTarget(path = mapOf(japan to jp.outboundTag, asia to japan))))
+        assertThrows(IllegalArgumentException::class.java) { pool.selection(PolicyTarget()) }
+        assertThrows(IllegalArgumentException::class.java) {
+            pool.selection(PolicyTarget(path = mapOf("$japan-auto" to jp.outboundTag)))
+        }
+        assertEquals(mapOf(GLOBAL_MANUAL to jp.outboundTag, GLOBAL_SELECTOR to GLOBAL_MANUAL),
+            pool.selection(PolicyTarget(node = jp)))
+    }
+
     @Test fun rejectBadReferencesAndCycles() {
         val pool = buildPolicyPool(listOf(jp))
         assertThrows(IllegalArgumentException::class.java) { PolicyPool.EMPTY.validate() }

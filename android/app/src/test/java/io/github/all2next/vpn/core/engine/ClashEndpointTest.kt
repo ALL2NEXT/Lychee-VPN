@@ -43,6 +43,24 @@ class ClashEndpointTest {
         }
     }
 
+    @Test fun subgroupSelectionOnlyUpdatesThatSelector() {
+        MockWebServer().use { server ->
+            server.enqueue(snapshot("node-a"))
+            server.enqueue(MockResponse().setResponseCode(204))
+            server.enqueue(snapshot("node-b"))
+            val api = ClashEndpoint(server.port, "test")
+            val result = api.select(pool, mapOf("policy-manual" to "node-b"))
+            assertEquals("node-b", result.selectors["policy-manual"])
+            assertEquals("policy-manual", result.selectors[GLOBAL_SELECTOR])
+            assertEquals("/proxies", server.takeRequest().path)
+            val change = server.takeRequest()
+            assertEquals("PUT", change.method)
+            assertEquals("/proxies/policy-manual", change.path)
+            assertEquals("""{"name":"node-b"}""", change.body.readUtf8())
+            assertEquals("/proxies", server.takeRequest().path)
+        }
+    }
+
     @Test fun unconfirmedSwitchRollsBackWithoutReportingRequestedMember() {
         MockWebServer().use { server ->
             server.enqueue(snapshot("node-a"))

@@ -49,13 +49,18 @@ internal fun PolicyPool.listChoices(settings: PolicySettings, runtime: PolicyRun
     return defaults(saved)
 }
 
-// A URLTest only reports its choice. A card tap needs the existing manual branch in that scope.
+// Selecting inside a selector only changes that group; ancestors and GLOBAL keep their own choices.
+// sing-box URLTest cannot be pinned, so a URLTest tap selects the member through the owning selector
+// at the same scope, never above it.
 internal fun PolicyPool.cardPath(group: PolicyGroup, member: String): Map<String, String> {
-    if (!group.automatic) return path(group.tag, member)
-    val parent = groups.values.single { !it.automatic && group.tag in it.members }
-    val selector = if (member in parent.members) parent else parent.members.asSequence()
+    if (!group.automatic) return mapOf(group.tag to member)
+    val owner = groups.values.single { !it.automatic && group.tag in it.members }
+    val selector = if (member in owner.members) owner else owner.members.asSequence()
         .mapNotNull(groups::get).first { !it.automatic && member in it.members }
-    return path(selector.tag, member)
+    return buildMap {
+        if (selector !== owner) put(selector.tag, member)
+        put(owner.tag, if (selector === owner) member else selector.tag)
+    }
 }
 
 internal fun PolicyPool.selectedNode(tag: String, choices: Map<String, String>): Node? {
