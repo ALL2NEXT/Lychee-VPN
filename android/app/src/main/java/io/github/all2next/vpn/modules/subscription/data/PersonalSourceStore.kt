@@ -97,8 +97,6 @@ internal class PersonalSourceStore(private val openDao: suspend () -> NodeDao) {
             members = memberRows(group.id, nodes)
         )
 
-    suspend fun move(groupId: String, up: Boolean) = openDao().moveGroup(groupId, up)
-
     suspend fun delete(groupId: String) = openDao().deleteNodeGroupWithNodes(groupId)
 
     private fun memberRows(groupId: String, nodes: List<Node>, offset: Int = 0) =

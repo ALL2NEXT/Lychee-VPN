@@ -91,6 +91,9 @@ class PersonalSourcesTest {
     @Test fun legacyLocalGroupKeepsIdentityAndOrder() = runBlocking {
         store.create(PersonalSource("a", "old", "SUBSCRIPTION", createdAt = 1), emptyList())
         store.create(PersonalSource("b", "other", createdAt = 2), emptyList())
+        withContext(Dispatchers.IO) {
+            db.openHelper.writableDatabase.execSQL("UPDATE node_groups SET sortOrder = -1 WHERE id = 'b'")
+        }
         append("a", uri)
         val node = store.nodes("a").single()
         assertEquals(GroupSaveResult.SAVED, result<GroupSaveResult> { sources.updateGroup("a", GroupSettings("new"), it) })
@@ -98,7 +101,6 @@ class PersonalSourcesTest {
             sources.updateLocalGroupNode("a", node.id, "edited", "", it)
         })
         assertEquals("edited", store.nodes("a").single().name)
-        store.move("b", true)
         assertEquals(listOf("imported:b", "imported:a"), store.summaries.first().map { it.id })
         assertEquals("new", store.read("a")?.name)
         assertEquals(node.id, store.nodes("a").single().id)

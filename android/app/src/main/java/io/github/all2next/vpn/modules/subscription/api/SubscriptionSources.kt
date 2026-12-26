@@ -22,7 +22,6 @@ internal interface PersonalSourceActions {
 
     fun createGroup(settings: GroupSettings, onResult: (GroupSaveResult) -> Unit)
     fun updateGroup(groupId: String, settings: GroupSettings, onResult: (GroupSaveResult) -> Unit)
-    fun moveGroup(groupId: String, up: Boolean)
 
     fun importNodes(
         groupId: String,

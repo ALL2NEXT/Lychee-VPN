@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.foundation.background
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -141,8 +139,6 @@ internal fun SubscriptionGroupActionsDialog(
     onViewDetails: () -> Unit,
     onRefresh: (() -> Unit)?,
     onImport: (() -> Unit)? = null,
-    onMoveUp: (() -> Unit)? = null,
-    onMoveDown: (() -> Unit)? = null,
     onDelete: () -> Unit,
     deleteLabel: String = "删除",
     onEdit: (() -> Unit)? = null
@@ -166,12 +162,6 @@ internal fun SubscriptionGroupActionsDialog(
                 }
                 if (onImport != null) SubscriptionGroupActionRow("导入节点", Icons.Rounded.Folder) {
                     selectAction(onImport)
-                }
-                if (onMoveUp != null) SubscriptionGroupActionRow("上移", Icons.Rounded.KeyboardArrowUp) {
-                    selectAction(onMoveUp)
-                }
-                if (onMoveDown != null) SubscriptionGroupActionRow("下移", Icons.Rounded.KeyboardArrowDown) {
-                    selectAction(onMoveDown)
                 }
                 if (onEdit != null) {
                     SubscriptionGroupActionRow("编辑", Icons.Rounded.Edit) {

@@ -82,7 +82,6 @@ internal fun SubscriptionGroupSelectionDestination(
         onImport = onImport,
         onCreate = screenState::createGroup,
         onUpdate = screenState::updateGroup,
-        onMove = screenState::moveGroup,
         onDeleteSubscriptionGroup = onDeleteSubscriptionGroup,
         onRefreshOfficialSubscription = { sourceId, onResult ->
             screenState.refreshOfficialSubscription(sourceId, onResult)
@@ -114,7 +113,6 @@ private fun SubscriptionGroupSelectionScreen(
     onImport: (NodeGroupSummary) -> Unit,
     onCreate: (GroupSettings, (GroupSaveResult) -> Unit) -> Unit,
     onUpdate: (String, GroupSettings, (GroupSaveResult) -> Unit) -> Unit,
-    onMove: (String, Boolean) -> Unit,
     onDeleteSubscriptionGroup: (String, (Boolean) -> Unit) -> Unit,
     onRefreshOfficialSubscription: (String, (OfficialSubscriptionRefreshResult) -> Unit) -> Unit,
     onRefreshUserGroup: (String, (SubscriptionGroupRefreshResult) -> Unit) -> Unit,
@@ -375,8 +373,6 @@ private fun SubscriptionGroupSelectionScreen(
                     onDismissRequest = { actionGroupId = null },
                     onViewDetails = { onViewUserGroupDetails(group) },
                     onImport = if (group.subscriptionUrl.isNullOrBlank()) ({ onImport(group) }) else null,
-                    onMoveUp = if (group != userGroups.first()) ({ onMove(groupKey.groupId, true) }) else null,
-                    onMoveDown = if (group != userGroups.last()) ({ onMove(groupKey.groupId, false) }) else null,
                     onRefresh = if (group.subscriptionUrl.isNullOrBlank()) null else ({
                         onRefreshUserGroup(groupKey.groupId) { result ->
                             val message = when (result) {

@@ -52,10 +52,6 @@ internal class PersonalSources(
         }
     }
 
-    override fun moveGroup(groupId: String, up: Boolean) {
-        scope.launch(Dispatchers.IO) { store.move(groupId, up) }
-    }
-
     private suspend fun save(id: String, settings: GroupSettings, creating: Boolean): GroupSaveResult {
         val old = if (creating) null else store.read(id) ?: return GroupSaveResult.NOT_FOUND
         val group = settings.prepare(id, old) ?: return GroupSaveResult.INVALID
