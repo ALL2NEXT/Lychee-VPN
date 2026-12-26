@@ -1,32 +1,25 @@
 package io.github.all2next.vpn.modules.subscription.ui.grouping
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.all2next.vpn.R
-import io.github.all2next.vpn.modules.node.api.CountryContinent
+import io.github.all2next.vpn.modules.node.api.NodeTestResult
 import io.github.all2next.vpn.modules.node.api.ui.nodeListProtocolLabel
 import io.github.all2next.vpn.shared.model.*
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
@@ -83,146 +76,24 @@ internal fun PolicyGroupingDestination(
     var sourceDialogVisible by rememberSaveable { mutableStateOf(false) }
     var draftSourceIds by remember { mutableStateOf(emptySet<String>()) }
     val availableSourceIds = sourceOptions.mapTo(mutableSetOf()) { it.id }
-    var page by rememberSaveable { mutableStateOf(GLOBAL_SELECTOR) }
-    var query by rememberSaveable(page) { mutableStateOf("") }
-    val current = runtime
-    val pool = current?.pool ?: available
-    val group = pool.groups[page] ?: pool.groups[GLOBAL_SELECTOR]
-    val root = group?.tag == GLOBAL_SELECTOR || group == null
-    val choices = current?.selectors ?: prefs.saved
-    val listState = rememberLazyListState()
-    LaunchedEffect(requestedCountry) {
-        if (requestedCountry != null) page = "policy-country-$requestedCountry"
-    }
-    LaunchedEffect(page) { listState.scrollToItem(0) }
-    LaunchedEffect(reselectEvents) {
-        reselectEvents.collect { page = GLOBAL_SELECTOR; listState.animateScrollToItem(0) }
-    }
-    val filter = query.trim()
-    val members = remember(pool, group, filter) {
-        fun matches(tag: String): Boolean {
-            val node = pool.nodes[tag]
-            val item = pool.groups[tag]
-            return filter.isEmpty() || tag.substringAfterLast('-').contains(filter, true) ||
-                item?.title?.contains(filter, true) == true || node?.name?.contains(filter, true) == true ||
-                node?.getConnectionGroupName()?.contains(filter, true) == true ||
-                item?.members?.any { pool.groups[it]?.title?.contains(filter, true) == true ||
-                    pool.nodes[it]?.name?.contains(filter, true) == true } == true
-        }
-        group?.members.orEmpty().filter(::matches)
-    }
-    key(page) {
-        GroupListLayout(
-            title = if (root) "策略组" else group.title,
-            query = query,
-            placeholder = if (root) "搜索策略组或地区代码" else "搜索地区、节点或来源",
-            onQueryChange = { query = it },
-            showBack = !root,
-            onBack = {
-                if (root) onBack() else page = pool.groups.values.firstOrNull {
-                    !it.automatic && page in it.members
-                }?.tag ?: GLOBAL_SELECTOR
-            },
-            filterLabel = "选择参与策略组的仓库源",
-            filtered = selectedSourceIds != null,
-            onFilter = {
-                draftSourceIds = selectedSourceIds?.intersect(availableSourceIds) ?: availableSourceIds
-                sourceDialogVisible = true
-            }
-        ) {
-            LazyColumn(
-                state = listState, modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 12.dp, bottom = bottomContentPadding),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (root || current?.pending == true) item {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)) {
-                        Text(when {
-                            current == null -> "GLOBAL · 选择策略后连接"
-                            !current.reachable -> "暂时无法读取内核状态"
-                            else -> "GLOBAL · 默认出口  ${current.exit()?.getDisplayName() ?: "等待内核选择"}"
-                        }, style = MaterialTheme.typography.titleSmall)
-                        if (current != null && current.activeExits.isNotEmpty()) {
-                            val names = current.activeExits.mapNotNull { pool.nodes[it]?.getDisplayName() }
-                            Text("活跃出口  ${names.joinToString("、")}", style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (current?.pending == true) {
-                            Text("正在使用已加载的配置。新配置有 ${available.nodes.size} 个有效节点。",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            TextButton(onClick = screenState.applyChanges, enabled = available.nodes.isNotEmpty()) {
-                                Text(if (available.nodes.isEmpty()) "无可用节点，暂不能应用" else "重建连接并应用")
-                            }
-                        }
-                    }
-                }
-                if (members.isEmpty()) item {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
-                        if (isLoading) CircularProgressIndicator() else Text(when {
-                            filter.isNotEmpty() -> "没有匹配的策略组或节点"
-                            selectedSourceIds?.isEmpty() == true -> "请点击右上角选择仓库源"
-                            else -> "暂无可用节点"
-                        })
-                    }
-                }
-                items(members, key = { it }) { tag ->
-                    val child = pool.groups[tag]
-                    val node = pool.nodes[tag]
-                    val selector = checkNotNull(group).tag
-                    val selected = choices[selector] == tag
-                    val details = child != null && !child.automatic
-                    val title = child?.title ?: node?.getDisplayName().orEmpty()
-                    val colors = MaterialTheme.colorScheme
-                    Surface(shape = RoundedCornerShape(18.dp),
-                        color = if (selected) colors.secondaryContainer else colors.surface) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            val select = { screenState.selectPolicy(pool.path(selector, tag)) }
-                            RadioButton(selected, onClick = select)
-                            Row(Modifier.weight(1f).clickable(role = Role.Button,
-                                onClickLabel = if (details) "查看$title" else "选择$title",
-                                onClick = { if (details) page = tag else select() }
-                            ).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                val continent = CountryContinent.entries.firstOrNull { tag == "policy-continent-${it.name}" }
-                                if (continent != null) ContinentIcon(continent)
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    val subtitle = if (node != null) {
-                                        "${node.nodeListProtocolLabel()} · ${node.getConnectionGroupName()}"
-                                    } else {
-                                        val count = if (child?.automatic == true || tag == GLOBAL_MANUAL) child?.members?.size
-                                            else pool.groups["$tag-auto"]?.members?.size
-                                        val chosen = current?.exit(tag)?.getDisplayName()
-                                        "${count ?: 0} 个节点" + (chosen?.let { " · $it" } ?: "")
-                                    }
-                                    Text(subtitle, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
-                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                            if (details) {
-                                IconButton(onClick = { page = tag }) {
-                                    Icon(Icons.Rounded.ChevronRight, "查看${title}详情")
-                                }
-                            } else if (node != null) {
-                                val delay = if (current != null) current.delays[tag] else node.urlTestLatency.takeIf { it > 0 }
-                                TextButton(onClick = { screenState.measure(tag) }, enabled = current?.reachable == true) {
-                                    Text(when {
-                                        delay != null -> "$delay ms"
-                                        current?.unavailable?.contains(tag) == true -> "不可用"
-                                        current != null -> "测速"
-                                        else -> "未测试"
-                                    })
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-    }
+    val testing by screenState.isTesting.collectAsStateWithLifecycle()
+    val testingNodes by screenState.testingNodeIds.collectAsStateWithLifecycle()
+    val results by screenState.allNodeTestResults.collectAsStateWithLifecycle()
+    PolicyGroupList(
+        available = available, runtime = runtime, settings = prefs, isLoading = isLoading,
+        noSources = selectedSourceIds?.isEmpty() == true, filtered = selectedSourceIds != null,
+        testing = testing, testingNodes = testingNodes, results = results,
+        requestedCountry = requestedCountry, reselectEvents = reselectEvents, bottomContentPadding = bottomContentPadding,
+        onBack = onBack,
+        onFilter = {
+            draftSourceIds = selectedSourceIds?.intersect(availableSourceIds) ?: availableSourceIds
+            sourceDialogVisible = true
+        },
+        onSelect = screenState.selectPolicy,
+        onApply = screenState.applyChanges,
+        onMeasure = screenState.measure,
+        onTest = { screenState.runManualGroupTest(it, ManualGroupTestStage.URL_TEST) }
+    )
     if (sourceDialogVisible) {
         AppAlertDialog(
             contentScrolls = true,
@@ -311,23 +182,193 @@ internal fun PolicyGroupingDestination(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ContinentIcon(continent: CountryContinent) {
-    val colors = MaterialTheme.colorScheme
-    val dark = colors.surface.luminance() < 0.5f
-    val (map, tint) = when (continent) {
-        CountryContinent.ASIA -> R.drawable.continent_asia to Color(0xFF1681F5)
-        CountryContinent.NORTH_AMERICA -> R.drawable.continent_north_america to Color(0xFF20AA72)
-        CountryContinent.EUROPE -> R.drawable.continent_europe to Color(0xFF8957E5)
-        CountryContinent.AFRICA -> R.drawable.continent_africa to Color(0xFFE6A119)
-        CountryContinent.SOUTH_AMERICA -> R.drawable.continent_south_america to Color(0xFFF47735)
-        CountryContinent.OCEANIA -> R.drawable.continent_oceania to Color(0xFF10ABC5)
-        CountryContinent.ANTARCTICA -> R.drawable.continent_antarctica to Color(0xFF72A2CF)
-        CountryContinent.UNKNOWN -> null to colors.onSurfaceVariant
+internal fun PolicyGroupList(
+    available: PolicyPool,
+    runtime: PolicyRuntime?,
+    settings: PolicySettings,
+    isLoading: Boolean,
+    noSources: Boolean,
+    filtered: Boolean,
+    testing: Boolean,
+    testingNodes: Set<String>,
+    results: Map<String, NodeTestResult>,
+    requestedCountry: String?,
+    reselectEvents: Flow<Unit>,
+    bottomContentPadding: Dp,
+    onBack: () -> Unit,
+    onFilter: () -> Unit,
+    onSelect: (Map<String, String>) -> Unit,
+    onApply: () -> Unit,
+    onMeasure: (String) -> Unit,
+    onTest: (List<Node>) -> Unit
+) {
+    val pool = runtime?.pool ?: available
+    var query by rememberSaveable { mutableStateOf("") }
+    var expanded by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val groups = remember(pool, query) { pool.listGroups(query) }
+    val choices = remember(pool, settings, runtime?.selectors, runtime?.automatic, runtime?.reachable) {
+        pool.listChoices(settings, runtime)
     }
-    Box(Modifier.size(42.dp).background(tint.copy(alpha = if (dark) 0.22f else 0.12f), RoundedCornerShape(12.dp)),
-        contentAlignment = Alignment.Center) {
-        if (map == null) Text("🌐", fontSize = 24.sp)
-        else Icon(painterResource(map), null, Modifier.size(32.dp), tint = tint)
+    val listState = rememberLazyListState()
+    var locate by remember { mutableStateOf<PolicyLocation?>(null) }
+    var testingGroup by rememberSaveable { mutableStateOf<String?>(null) }
+    // A fresh batch can supply a delay until the live probe history changes.
+    val samples = remember(runtime?.pool, runtime?.delays, runtime?.unavailable) {
+        mutableStateMapOf<String, Long>()
+    }
+    LaunchedEffect(testing) { if (!testing) testingGroup = null }
+    LaunchedEffect(requestedCountry) {
+        if (requestedCountry != null) {
+            val tag = "policy-country-$requestedCountry"
+            query = ""
+            if (tag !in expanded) expanded = expanded + tag
+            locate = PolicyLocation(tag)
+        }
+    }
+    LaunchedEffect(reselectEvents) {
+        reselectEvents.collect { listState.animateScrollToItem(0) }
+    }
+
+    fun test(group: PolicyGroup, member: String? = null) {
+        val targets = pool.testTargets(member?.let(::listOf) ?: group.members, choices)
+        if (targets.isEmpty()) return
+        if (runtime != null && targets.size == 1) {
+            val node = targets.single()
+            samples.remove(node.id)
+            onMeasure(node.outboundTag)
+        } else {
+            testingGroup = group.tag
+            val now = System.currentTimeMillis()
+            if (runtime != null) targets.forEach { samples[it.id] = now }
+            onTest(targets)
+        }
+    }
+
+    GroupListLayout(
+        title = "策略组", query = query, placeholder = "搜索策略组、地区代码、节点或来源",
+        onQueryChange = {
+            query = it
+            locate = null
+            listState.requestScrollToItem(0)
+        },
+        onBack = onBack, filterLabel = "选择参与策略组的仓库源", filtered = filtered, onFilter = onFilter
+    ) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val columns = policyColumns(maxWidth.value - 20f, LocalDensity.current.fontScale)
+            val statusCount = if (runtime == null) 0 else 1
+            LaunchedEffect(locate, groups, columns, expanded, statusCount) {
+                val target = locate ?: return@LaunchedEffect
+                val index = groups.itemIndex(target.header, target.member, expanded, columns)
+                    ?: return@LaunchedEffect
+                listState.animateScrollToItem(index + statusCount, -target.inset)
+                locate = null
+            }
+            LazyColumn(
+                state = listState, modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = bottomContentPadding + 8.dp)
+            ) {
+                if (runtime != null) item(key = "status") {
+                    PolicySessionStatus(runtime, available.nodes.size, onApply)
+                }
+                if (groups.isEmpty()) item {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
+                        if (isLoading) CircularProgressIndicator() else Text(when {
+                            query.isNotBlank() -> "没有匹配的策略组或节点"
+                            noSources -> "请点击右上角选择仓库源"
+                            else -> "暂无可用节点"
+                        })
+                    }
+                }
+                for (group in groups) {
+                    val tag = group.tag
+                    val open = tag in expanded
+                    val selected = choices[tag]
+                    val canTest = !testing && runtime?.reachable != false
+                    stickyHeader(key = tag, contentType = "policy-header") { index ->
+                        val pinned by remember(index) { derivedStateOf { listState.firstVisibleItemIndex > index } }
+                        PolicyHeader(
+                            group = group, selectedName = pool.memberName(selected), expanded = open, pinned = pinned,
+                            testing = testing && testingGroup == tag, canTest = canTest,
+                            onToggle = {
+                                if (pinned) listState.requestScrollToItem(index)
+                                expanded = if (open) expanded - tag else expanded + tag
+                            },
+                            onLocate = {
+                                if (selected !in group.members) query = ""
+                                val height = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == tag }?.size
+                                locate = PolicyLocation(tag, selected, height ?: 0)
+                            },
+                            onTest = { test(group) }
+                        )
+                    }
+                    if (!open) continue
+                    val rows = group.rowCount(columns)
+                    items(rows, key = { "$tag/$it" }, contentType = { "policy-row" }) { index ->
+                        val last = index == rows - 1
+                        val bottom = if (last) 24.dp else 0.dp
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(0.dp, 0.dp, bottom, bottom))
+                                .padding(start = 10.dp, end = 10.dp, bottom = if (last) 10.dp else 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            repeat(columns) { column ->
+                                val member = group.members.getOrNull(index * columns + column)
+                                if (member == null) {
+                                    Spacer(Modifier.weight(1f))
+                                    return@repeat
+                                }
+                                val node = pool.selectedNode(member, choices)
+                                val result = results[node?.id]
+                                val delay = when {
+                                    node == null -> null
+                                    runtime == null -> (result?.urlTestLatency ?: node.urlTestLatency).takeUnless { it == -1 }
+                                    !runtime.reachable -> null
+                                    node.outboundTag in runtime.unavailable -> -2
+                                    result != null && result.lastTestStage == ManualGroupTestStage.URL_TEST.name &&
+                                        result.updatedAt >= (samples[node.id] ?: Long.MAX_VALUE) -> result.urlTestLatency
+                                    else -> runtime.delays[node.outboundTag]
+                                }
+                                PolicyMemberCard(
+                                    modifier = Modifier.weight(1f),
+                                    name = pool.memberName(member).orEmpty(),
+                                    type = pool.groups[member]?.typeLabel ?: node?.nodeListProtocolLabel().orEmpty(),
+                                    isSelected = selected == member, delay = delay, testing = node?.id in testingNodes,
+                                    canTest = canTest, onSelect = { onSelect(pool.cardPath(group, member)) },
+                                    onTest = { test(group, member) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class PolicyLocation(val header: String, val member: String? = null, val inset: Int = 0)
+
+@Composable
+private fun PolicySessionStatus(runtime: PolicyRuntime, availableCount: Int, onApply: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)) {
+        Text(
+            if (!runtime.reachable) "暂时无法读取内核状态"
+            else "GLOBAL · 默认出口  ${runtime.exit()?.getDisplayName() ?: "等待内核选择"}",
+            style = MaterialTheme.typography.titleSmall
+        )
+        if (runtime.activeExits.isNotEmpty()) {
+            val names = runtime.activeExits.mapNotNull { runtime.pool.nodes[it]?.getDisplayName() }
+            Text("活跃出口  ${names.joinToString("、")}", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (runtime.pending) {
+            Text("正在使用已加载的配置。新配置有 $availableCount 个有效节点。",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = onApply, enabled = availableCount > 0) {
+                Text(if (availableCount == 0) "无可用节点，暂不能应用" else "重建连接并应用")
+            }
+        }
     }
 }
