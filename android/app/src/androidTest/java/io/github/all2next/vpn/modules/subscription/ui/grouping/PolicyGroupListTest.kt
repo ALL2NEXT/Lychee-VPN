@@ -51,18 +51,18 @@ class PolicyGroupListTest {
         card("东京线路 0").assertDoesNotExist()
         compose.onNodeWithContentDescription("展开GLOBAL").performClick()
         compose.runOnIdle { assertTrue(GLOBAL_SELECTOR in unfolded) }
-        card("全局手动选择").assertIsSelected()
-        card("全局自动选择").performClick()
+        card("全球手动选择").assertIsSelected()
+        card("全球自动选择").performClick()
         compose.runOnIdle { assertEquals(mapOf(GLOBAL_SELECTOR to GLOBAL_AUTO), selected) }
-        compose.onNodeWithContentDescription("展开全局自动选择").performClick()
+        compose.onNodeWithContentDescription("展开全球自动选择").performClick()
         compose.runOnIdle { assertTrue(GLOBAL_AUTO in unfolded) }
         compose.onNodeWithContentDescription("收起GLOBAL").performClick()
-        compose.onNodeWithContentDescription("收起全局自动选择").assertIsDisplayed()
+        compose.onNodeWithContentDescription("收起全球自动选择").assertIsDisplayed()
         val first = card("东京线路 0").getUnclippedBoundsInRoot()
         val second = card("东京线路 1").getUnclippedBoundsInRoot()
         assertEquals(first.top, second.top)
         assertTrue(first.right < second.left)
-        compose.onNodeWithContentDescription("测速全局自动选择").performClick()
+        compose.onNodeWithContentDescription("测速全球自动选择").performClick()
         compose.runOnIdle { assertEquals(nodes, measured) }
         compose.onNodeWithContentDescription("测速 东京线路 0").performClick()
         compose.runOnIdle {
@@ -77,14 +77,14 @@ class PolicyGroupListTest {
 
     @Test fun locateRevealsSelectedRowAfterSearchAndKeepsHeaderAvailable() {
         show()
-        compose.onNodeWithContentDescription("展开全局手动选择").performClick()
+        compose.onNodeWithContentDescription("展开全球手动选择").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("东京线路 1")
-        compose.onNodeWithContentDescription("测速全局手动选择").performClick()
+        compose.onNodeWithContentDescription("测速全球手动选择").performClick()
         compose.runOnIdle { assertEquals(nodes.filter { it.name.startsWith("东京线路 1") }, measured) }
-        compose.onNodeWithContentDescription("定位全局手动选择当前成员").performClick()
+        compose.onNodeWithContentDescription("定位全球手动选择当前成员").performClick()
         card("东京线路 72").assertIsDisplayed().assertIsSelected()
-        compose.onNodeWithContentDescription("收起全局手动选择").performClick()
-        compose.onNodeWithContentDescription("展开全局手动选择").assertIsDisplayed()
+        compose.onNodeWithContentDescription("收起全球手动选择").performClick()
+        compose.onNodeWithContentDescription("展开全球手动选择").assertIsDisplayed()
         card("东京线路 72").assertDoesNotExist()
         compose.runOnIdle { assertNull(selected) }
     }

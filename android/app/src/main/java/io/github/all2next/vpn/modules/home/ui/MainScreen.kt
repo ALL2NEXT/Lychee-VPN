@@ -81,7 +81,7 @@ internal fun MainScreen(
     val policyName = if (runtime?.reachable == false) "等待内核状态" else {
         var tag = choices["proxy"]
         while (tag != null && choices[tag] in pool.groups) tag = choices[tag]
-        pool.groups[tag]?.title ?: pool.nodes[tag]?.getDisplayName() ?: "全局自动选择"
+        pool.groups[tag]?.title ?: pool.nodes[tag]?.getDisplayName() ?: "全球自动选择"
     }
     val selectedGroupName = when (selectedGroup) {
         is NodeGroupKey.Subscription -> subscriptionGroups

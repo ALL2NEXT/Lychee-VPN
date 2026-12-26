@@ -337,6 +337,7 @@ internal fun PolicyGroupList(
                                     modifier = Modifier.weight(1f),
                                     name = pool.memberName(member).orEmpty(),
                                     type = type,
+                                    iconTag = member.takeIf { child != null },
                                     isSelected = selected == member, delay = delay, testing = node?.id in testingNodes,
                                     canTest = canTest, onSelect = { onSelect(pool.cardPath(group, member)) },
                                     onTest = { test(group, member) }

@@ -15,8 +15,8 @@ internal fun buildPolicyPool(eligible: List<Node>, standalone: Node? = null): Po
     }
     val root = mutableListOf<String>()
     if (nodes.isNotEmpty()) {
-        root += group(GLOBAL_AUTO, "全局自动选择", nodes.keys.toList(), true)
-        root += group(GLOBAL_MANUAL, "全局手动选择", nodes.keys.toList())
+        root += group(GLOBAL_AUTO, "全球自动选择", nodes.keys.toList(), true)
+        root += group(GLOBAL_MANUAL, "全球手动选择", nodes.keys.toList())
         val countries = CountryGroupingStrategy.groups(nodes.values.toList())
         val codes = countries.mapTo(mutableSetOf()) { it.code }
         val byCountry = nodes.values.groupBy { it.getCountryCode()?.takeIf(codes::contains) ?: Node.UNKNOWN_COUNTRY }
