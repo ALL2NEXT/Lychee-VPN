@@ -66,19 +66,8 @@ fun SkinSettingsScreen(
             SettingsListSectionHeader("首页模块")
             SettingsListSwitchRow(
                 icon = Icons.Outlined.Public,
-                title = "显示入口检测",
-                subtitle = "线路服务器的 IP、地区和网络组织",
-                checked = homeModuleSettings.showEntryTest,
-                onCheckedChange = { enabled ->
-                    onHomeModuleSettingsChanged(
-                        homeModuleSettings.copy(showEntryTest = enabled)
-                    )
-                }
-            )
-            SettingsListSwitchRow(
-                icon = Icons.Outlined.Public,
-                title = "显示出口检测",
-                subtitle = "原始和出口 IP、地区和网络组织",
+                title = "显示公网 IP",
+                subtitle = "当前公网 IP、地区、类型、质量和组织",
                 checked = homeModuleSettings.showIpAddressTest,
                 onCheckedChange = { enabled ->
                     onHomeModuleSettingsChanged(

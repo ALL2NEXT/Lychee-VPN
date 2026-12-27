@@ -2,7 +2,6 @@ package io.github.all2next.vpn.modules.home.ui
 
 import io.github.all2next.vpn.modules.node.api.ui.unlockTestIconResource
 import androidx.compose.foundation.Image
-import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -46,8 +45,6 @@ import java.util.Locale
 internal fun HomeTestsCard(
     viewModel: HomeViewModel,
     displayStages: List<SpeedTestStage>,
-    showExit: Boolean,
-    showEntry: Boolean,
     vpnState: VpnState,
     running: Boolean
 ) {
@@ -108,17 +105,6 @@ internal fun HomeTestsCard(
                         } else Modifier)
                 }
             }
-        }
-    }
-    if (showExit || showEntry) {
-        QualityPanel("IP 信息") {
-            val entry by viewModel.entrySnapshot.collectAsStateWithLifecycle()
-            val state by viewModel.ipAddressDetectionState.collectAsStateWithLifecycle()
-            val metadata by viewModel.ipMetadata.collectAsStateWithLifecycle()
-            HomeAddressRows(
-                state.takeIf { showExit }, entry.takeIf { showEntry },
-                IpAddressTestSettings.DEFAULT, metadata, vpnState == VpnState.CONNECTED
-            )
         }
     }
     if (showUnlockDetails) {

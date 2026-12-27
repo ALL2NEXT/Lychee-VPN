@@ -45,6 +45,7 @@ internal class ConnectionController(
     override val cellularWarning = ServiceManager.cellularWarning
     private val lifecycle = ServiceManager.connection
     override val vpnState = lifecycle.vpnState
+    override val connectedSince = lifecycle.connectedSince
     override val policyRuntime = lifecycle.runtime
     override fun selectPolicy(path: Map<String, String>) = requests.selectPolicy(path)
     override fun applyPolicyChanges() = restartVpnIfNeeded()

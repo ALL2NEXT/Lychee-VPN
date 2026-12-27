@@ -1,31 +1,40 @@
 package io.github.all2next.vpn.modules.home.ui
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Link
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.material3.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import io.github.all2next.vpn.shared.model.Node
-
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.VpnState
 import kotlinx.coroutines.flow.StateFlow
 
@@ -43,110 +52,83 @@ internal fun rememberConnectionButtonState(source: StateFlow<VpnState>): Mutable
 
 @Composable
 internal fun HomeSelectionCard(
-    stacked: Boolean = false,
-    name: String,
-    groupType: String?,
+    groupName: String,
     node: Node?,
-    vpnState: VpnState,
-    running: Boolean,
-    onPolicyConnect: () -> Unit,
-    onDirect: () -> Unit,
-    onCancelConnection: () -> Unit,
-    onDisconnect: () -> Unit,
-    onGroupSwitchClick: () -> Unit,
+    onGroupClick: () -> Unit,
     onNodeClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val connected = vpnState == VpnState.CONNECTED
-    val connecting = vpnState == VpnState.PREPARING || vpnState == VpnState.CONNECTING
-    val idle = connected || vpnState == VpnState.DISCONNECTED
-    val sharedAction = when {
-        vpnState == VpnState.DISCONNECTING -> "断开中" to onDisconnect
-        connected -> "断开连接" to onDisconnect
-        connecting -> "取消连接" to onCancelConnection
-        else -> null
-    }
-    val actionButton: @Composable (Boolean) -> Unit = { group ->
-        val action = sharedAction ?: if (group) "策略连接" to onPolicyConnect else "直接连接" to onDirect
-        val enabled = if (sharedAction != null) vpnState != VpnState.DISCONNECTING
-            else idle && (if (group) groupType != null && !running else node != null)
-        val colors = MaterialTheme.colorScheme
-        Button(
-            onClick = action.second,
-            enabled = enabled,
-            modifier = Modifier.fillMaxWidth(),
-            colors = if (group) {
-                ButtonDefaults.buttonColors(
-                    containerColor = colors.surface,
-                    contentColor = colors.primary,
-                    disabledContainerColor = LocalContentColor.current.copy(alpha = 0.16f),
-                    disabledContentColor = LocalContentColor.current.copy(alpha = 0.7f)
-                )
-            } else {
-                ButtonDefaults.buttonColors(containerColor = colors.onSurface, contentColor = colors.surface)
-            },
-            contentPadding = actionPadding
-        ) { Text(action.first) }
-    }
-    val cards: @Composable (Modifier) -> Unit = { card ->
-        SelectionTile(card, Icons.Outlined.Layers, "分组", name, groupType ?: "选择分组后连接", onGroupSwitchClick, true) {
-            actionButton(true)
-        }
-        SelectionTile(
-            card, Icons.Outlined.Link, if (connected) "当前线路" else "线路",
-            node?.let { "${it.getRegionMarker()} ${it.getDisplayName()}".trim() } ?: "未选择线路",
-            node?.type?.name ?: "选择线路后直连", onNodeClick, false
-        ) {
-            actionButton(false)
-        }
-    }
-    if (stacked) {
-        Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) { cards(Modifier.fillMaxWidth()) }
-    } else {
-        Row(modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            cards(Modifier.weight(1f).fillMaxHeight())
-        }
-    }
-}
-private val actionPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
-
-@Composable
-private fun SelectionTile(
-    modifier: Modifier,
-    icon: ImageVector,
-    label: String,
-    value: String,
-    detail: String,
-    onSelect: () -> Unit,
-    emphasized: Boolean,
-    actions: @Composable () -> Unit
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
-        onClick = onSelect,
-        modifier = modifier.semantics { role = Role.Button },
-        shape = RoundedCornerShape(22.dp),
-        color = if (emphasized) colors.primary else colors.surface,
-        contentColor = if (emphasized) colors.onPrimary else colors.onSurface) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(icon, null, Modifier.size(18.dp), tint = if (emphasized) colors.onPrimary else colors.primary)
-                    Text(label, Modifier.weight(1f).padding(start = 6.dp), style = MaterialTheme.typography.labelLarge)
-                    Icon(Icons.Outlined.ChevronRight, null, Modifier.size(18.dp))
-                }
-                if (emphasized) {
-                    Text(value, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                } else {
-                    Text(value, Modifier.fillMaxWidth().padding(top = 8.dp),
-                        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                }
-                Text(detail, style = MaterialTheme.typography.bodySmall, maxLines = 1,
-                    color = LocalContentColor.current.copy(alpha = 0.8f), overflow = TextOverflow.Ellipsis)
-            }
-            Spacer(Modifier.weight(1f))
-            actions()
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = colors.surface,
+    ) {
+        Column {
+            SelectionRow(
+                icon = Icons.Outlined.Layers,
+                label = "组",
+                value = groupName,
+                onClick = onGroupClick,
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 14.dp),
+                color = colors.outlineVariant.copy(alpha = 0.55f),
+            )
+            SelectionRow(
+                icon = Icons.Outlined.Link,
+                label = "线路",
+                value = node?.let { "${it.getRegionMarker()} ${it.getDisplayName()}".trim() }
+                    ?: "未选择线路",
+                onClick = onNodeClick,
+            )
         }
+    }
+}
+
+@Composable
+private fun SelectionRow(
+    icon: ImageVector,
+    label: String,
+    value: String,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 58.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            modifier = Modifier.size(19.dp),
+            tint = colors.primary,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.onSurface,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Icon(
+            Icons.Outlined.ChevronRight,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = colors.onSurfaceVariant,
+        )
     }
 }

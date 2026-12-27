@@ -13,8 +13,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import io.github.all2next.vpn.modules.node.data.NodeSelectionPreferences
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -57,17 +59,17 @@ class MainActivityConnectionTest {
         automation.serviceInfo = accessibility
         compose.waitUntil(timeoutMillis = 10_000) {
             compose.onAllNodesWithText("仅本地使用").fetchSemanticsNodes().isNotEmpty() ||
-                compose.onAllNodesWithText("直接连接").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithContentDescription("连接").fetchSemanticsNodes().isNotEmpty()
         }
         if (compose.onAllNodesWithText("仅本地使用").fetchSemanticsNodes().isNotEmpty()) {
             compose.onNodeWithText("仅本地使用").performClick()
         }
-        waitForButton("直接连接")
+        waitForPowerButton("连接")
         assertTrue("The emulator must use a clean test database", runBlocking(Dispatchers.IO) { dao.getAllNodes().first().isEmpty() })
     }
 
-    @Test fun directConnectionRequiresASelectedNode() {
-        compose.onNodeWithText("直接连接").assertIsNotEnabled()
+    @Test fun connectionPowerButtonRequiresASelectedNode() {
+        compose.onNodeWithContentDescription("连接").assertIsNotEnabled()
         compose.onNodeWithText("未选择线路").assertIsDisplayed()
         assertEquals(VpnState.DISCONNECTED, ServiceManager.connection.vpnState.value)
     }
@@ -98,7 +100,7 @@ class MainActivityConnectionTest {
         compose.waitUntil(timeoutMillis = 18_000) { ServiceManager.connection.feedback.value != null }
         assertEquals(ConnectionProblem.CORE_INIT_FAILED, ServiceManager.connection.feedback.value?.problem)
         waitForText(ConnectionProblem.CORE_INIT_FAILED.message)
-        waitForButton("直接连接")
+        waitForPowerButton("连接")
         assertFalse(isVpnRunning())
     }
 
@@ -109,7 +111,7 @@ class MainActivityConnectionTest {
         tapConnect()
         clickVpnPermission(allow = false)
         waitForText(ConnectionProblem.PERMISSION_DENIED.message)
-        waitForButton("直接连接")
+        waitForPowerButton("连接")
         compose.onNodeWithText("重试").performClick()
         clickVpnPermission(allow = true)
         clickSystemButton(
@@ -117,7 +119,7 @@ class MainActivityConnectionTest {
             "com.android.permissioncontroller:id/permission_deny_button",
             labels = listOf("Don't allow", "Don’t allow", "不允许")
         )
-        waitForButton("断开连接")
+        waitForPowerButton("断开连接")
         assertTrue(isVpnRunning())
         assertEquals(PackageManager.PERMISSION_DENIED, ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS))
 
@@ -125,31 +127,30 @@ class MainActivityConnectionTest {
         assertTrue(isVpnRunning())
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         compose.activityRule.scenario.recreate()
-        waitForButton("断开连接")
+        waitForPowerButton("断开连接")
 
-        compose.onAllNodesWithText("断开连接")[0].performTouchInput { click() }
-        waitForButton("直接连接")
+        compose.onNodeWithContentDescription("断开连接").performTouchInput { click() }
+        waitForPowerButton("连接")
         waitForAppWindow()
         assertFalse(isVpnRunning())
         tapConnect()
-        waitForButton("断开连接")
+        waitForPowerButton("断开连接")
         waitForAppWindow()
         assertTrue(isVpnRunning())
-        compose.onAllNodesWithText("断开连接")[1].performTouchInput { click() }
-        waitForButton("直接连接")
+        compose.onNodeWithContentDescription("断开连接").performTouchInput { click() }
+        waitForPowerButton("连接")
         assertFalse(isVpnRunning())
     }
 
-    private fun tapConnect() = compose.onNodeWithText("直接连接").performTouchInput { click() }
+    private fun tapConnect() = compose.onNodeWithContentDescription("连接").performTouchInput { click() }
 
-    private fun waitForButton(description: String) {
+    private fun waitForPowerButton(description: String) {
         compose.waitUntil(timeoutMillis = 18_000) {
-            compose.onAllNodesWithText(description).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty()
         }
-        val buttons = compose.onAllNodesWithText(description)
-        val count = if (description == "断开连接") 2 else 1
-        buttons.assertCountEquals(count)
-        repeat(count) { buttons[it].assertIsDisplayed() }
+        val buttons = compose.onAllNodesWithContentDescription(description)
+        buttons.assertCountEquals(1)
+        buttons[0].assertIsDisplayed()
     }
 
     private fun waitForText(text: String) {

@@ -1,34 +1,53 @@
 package io.github.all2next.vpn.modules.home.ui
 
-import io.github.all2next.vpn.shared.model.VpnState
-import kotlinx.coroutines.flow.first
-import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.all2next.vpn.modules.connection.api.ConnectionActions
+import io.github.all2next.vpn.modules.connection.api.IpAddressProbeResult
 import io.github.all2next.vpn.modules.connection.api.IpAddressSnapshot
 import io.github.all2next.vpn.modules.home.application.HomeDisplaySettings
 import io.github.all2next.vpn.modules.home.application.collectHomeMetadata
-import io.github.all2next.vpn.modules.home.data.IpWhoLookup
 import io.github.all2next.vpn.modules.home.data.IpMetadata
+import io.github.all2next.vpn.modules.home.data.IpQuality
+import io.github.all2next.vpn.modules.home.data.IpQualityLookup
+import io.github.all2next.vpn.modules.home.data.IpWhoLookup
 import io.github.all2next.vpn.modules.node.api.NodeGroups
 import io.github.all2next.vpn.modules.node.api.NodeTests
+import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.SkinSettings
 import io.github.all2next.vpn.shared.model.SpeedTestStage
+import io.github.all2next.vpn.shared.model.VpnState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.drop
+
+internal data class HomeCurrentIp(
+    val snapshot: IpAddressSnapshot = IpAddressSnapshot(),
+    val address: String? = null,
+    val metadata: IpMetadata? = null,
+    val quality: IpQuality? = null,
+    val qualityLoading: Boolean = false,
+)
+
+private data class IpQualityState(
+    val address: String? = null,
+    val loading: Boolean = false,
+    val quality: IpQuality? = null,
+)
+
+private fun IpAddressSnapshot.firstAddressProbe(): IpAddressProbeResult? =
+    (ipv4Results + ipv6Results).firstOrNull { !it.address.isNullOrBlank() }
 
 internal class HomeViewModel(
     private val connection: ConnectionActions,
@@ -36,24 +55,55 @@ internal class HomeViewModel(
     private val tests: NodeTests,
     private val homeSettings: HomeDisplaySettings,
     val skinSettings: StateFlow<SkinSettings>,
-    private val ipLocationLookup: IpWhoLookup = IpWhoLookup()
+    private val ipLocationLookup: IpWhoLookup = IpWhoLookup(),
+    private val ipQualityLookup: IpQualityLookup = IpQualityLookup(),
 ) : ViewModel() {
     val proxyMode = connection.proxyMode
     val lanInboundSettings = connection.lanInboundSettings
     val cellularWarning = connection.cellularWarning
     val vpnState = connection.vpnState
+    val connectedSince = connection.connectedSince
     val ipAddressDetectionState = connection.ipAddressDetectionState
+
     private val whoMetadata = MutableStateFlow<Map<String, IpMetadata>>(emptyMap())
-    val ipMetadata = whoMetadata.asStateFlow()
+    private val qualityState = MutableStateFlow(IpQualityState())
+    private val currentIpSnapshot = combine(ipAddressDetectionState, vpnState) { detection, state ->
+        if (state == VpnState.CONNECTED) detection.after else detection.before
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, IpAddressSnapshot())
+    private val currentIpKey = currentIpSnapshot
+        .map { it.firstAddressProbe()?.let { probe -> probe.normalizedAddress ?: probe.address } }
+        .distinctUntilChanged()
+
+    val currentIp = combine(
+        currentIpSnapshot,
+        currentIpKey,
+        whoMetadata,
+        qualityState,
+    ) { snapshot, key, metadata, quality ->
+        HomeCurrentIp(
+            snapshot = snapshot,
+            address = snapshot.firstAddressProbe()?.address,
+            metadata = key?.let(metadata::get),
+            quality = quality.quality.takeIf { quality.address == key },
+            qualityLoading = quality.loading && quality.address == key,
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, HomeCurrentIp())
+
     val isHysteriaBandwidthAdapting = connection.isHysteriaBandwidthAdapting
     val currentNode = nodes.currentNode
     val policyRuntime = connection.policyRuntime
     val policyPool = nodes.policyPool
     val policySettings = nodes.policySettings
 
-    fun connectPolicy() {
-        connection.selectPolicy(policyPool.value.initialSelectors(policySettings.value))
+    private fun connectPolicy() {
+        val path = policyPool.value.initialSelectors(policySettings.value)
+        if (path.isNotEmpty()) {
+            connection.selectPolicy(path)
+        } else {
+            currentNode.value?.let(connection::connectDirect)
+        }
     }
+
     val homeTestNode = tests.homeTestNode
     val homeMetrics = combine(currentNode, tests.allNodeTestResults) { node, results ->
         node?.let { results[it.id] }
@@ -67,11 +117,6 @@ internal class HomeViewModel(
     }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val homeModuleSettings = homeSettings.homeModuleSettings
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val entrySnapshot = homeModuleSettings.map { it.showEntryTest }.distinctUntilChanged()
-        .flatMapLatest { if (it) connection.entryDetection else flowOf(IpAddressSnapshot()) }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, IpAddressSnapshot())
-
     init {
         viewModelScope.launch {
             vpnState.drop(1).collectLatest { state ->
@@ -80,9 +125,24 @@ internal class HomeViewModel(
         }
         viewModelScope.launch {
             collectHomeMetadata(
-                ipAddressDetectionState, entrySnapshot, flowOf(IpAddressTestSettings.DEFAULT),
-                ipLocationLookup::lookup, whoMetadata
+                ipAddressDetectionState,
+                flowOf(IpAddressTestSettings.DEFAULT),
+                ipLocationLookup::lookup,
+                whoMetadata,
             )
+        }
+        viewModelScope.launch {
+            currentIpKey.collectLatest { address ->
+                if (address == null) {
+                    qualityState.value = IpQualityState()
+                    return@collectLatest
+                }
+                qualityState.value = IpQualityState(address = address, loading = true)
+                qualityState.value = IpQualityState(
+                    address = address,
+                    quality = ipQualityLookup.lookup(address),
+                )
+            }
         }
     }
 
@@ -110,14 +170,14 @@ internal class HomeViewModel(
 
     fun clearSelectionMessage() { _selectionMessage.value = null }
 
-    fun connectDirect() {
-        val node = currentNode.value ?: return
-        connection.connectDirect(node)
+    fun toggleConnection() {
+        when (vpnState.value) {
+            VpnState.DISCONNECTED -> connectPolicy()
+            VpnState.PREPARING, VpnState.CONNECTING -> connection.cancelConnection()
+            VpnState.CONNECTED -> connection.disconnect()
+            VpnState.DISCONNECTING -> Unit
+        }
     }
-
-    fun disconnect() = connection.disconnect()
-
-    fun cancelConnection() = connection.cancelConnection()
 
     fun startCurrentNodeDataTest(stages: List<SpeedTestStage>) {
         if (stages.isEmpty()) return
@@ -136,5 +196,4 @@ internal class HomeViewModel(
     }
 
     fun stopCurrentTest() = tests.cancelTests(connection::cancelHysteriaBandwidthAdaptation)
-
 }

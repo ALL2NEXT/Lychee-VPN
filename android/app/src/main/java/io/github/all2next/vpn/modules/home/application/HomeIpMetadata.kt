@@ -20,7 +20,6 @@ import kotlinx.coroutines.sync.withPermit
 
 private fun requests(
     state: IpAddressDetectionState,
-    entry: IpAddressSnapshot,
     settings: IpAddressTestSettings,
 ): Set<String> = buildSet {
     fun addSnapshot(snapshot: IpAddressSnapshot) {
@@ -33,21 +32,19 @@ private fun requests(
         }
     }
     addSnapshot(state.before)
-    addSnapshot(entry)
     addSnapshot(state.after)
 }
 
 internal suspend fun collectHomeMetadata(
     state: Flow<IpAddressDetectionState>,
-    entry: Flow<IpAddressSnapshot>,
     settings: Flow<IpAddressTestSettings>,
     lookup: suspend (String) -> IpMetadata,
     output: MutableStateFlow<Map<String, IpMetadata>>,
 ) = coroutineScope {
     val concurrency = Semaphore(4)
     val jobs = mutableMapOf<String, Job>()
-    combine(state, entry, settings) { current, node, options ->
-        requests(current, node, options)
+    combine(state, settings) { current, options ->
+        requests(current, options)
     }.flowOn(Dispatchers.Default).distinctUntilChanged().collect { addresses ->
         // 同一地址只查询一次，所有位置都不再使用时取消任务。
         val stale = jobs.keys - addresses

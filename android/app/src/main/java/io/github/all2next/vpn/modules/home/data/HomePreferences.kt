@@ -61,7 +61,6 @@ internal class HomePreferences(
         }.getOrNull() ?: return defaults
         return HomeModuleSettings(
             autoLinkTest = json.optBoolean("autoLinkTest", defaults.autoLinkTest),
-            showEntryTest = json.optBoolean("showEntryTest", defaults.showEntryTest),
             showIpAddressTest = json.optBoolean("showIpAddressTest", defaults.showIpAddressTest),
         )
     }
@@ -69,7 +68,6 @@ internal class HomePreferences(
     private fun encodeHomeModuleSettings(settings: HomeModuleSettings): String =
         JSONObject().apply {
             put("autoLinkTest", settings.autoLinkTest)
-            put("showEntryTest", settings.showEntryTest)
             put("showIpAddressTest", settings.showIpAddressTest)
         }.toString()
 }

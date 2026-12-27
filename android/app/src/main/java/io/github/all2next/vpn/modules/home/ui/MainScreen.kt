@@ -51,10 +51,11 @@ internal fun MainScreen(
     var vpnState by rememberConnectionButtonState(viewModel.vpnState)
     val homeModuleSettings by viewModel.homeModuleSettings.collectAsStateWithLifecycle()
     val currentNode by viewModel.currentNode.collectAsStateWithLifecycle()
+    val connectedSince by viewModel.connectedSince.collectAsStateWithLifecycle()
+    val currentIp by viewModel.currentIp.collectAsStateWithLifecycle()
     val skin by viewModel.skinSettings.collectAsStateWithLifecycle()
     val stages = skin.homeTestDisplayStages
     val running by viewModel.isNetworkTesting.collectAsStateWithLifecycle()
-    val showIp = homeModuleSettings.showIpAddressTest
     val selectionMessage by viewModel.selectionMessage.collectAsStateWithLifecycle()
     LaunchedEffect(selectionMessage) {
         selectionMessage?.let {
@@ -113,11 +114,30 @@ internal fun MainScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                HomeConnectionStatusCard(
+                    vpnState = vpnState,
+                    connectedSince = connectedSince,
+                    ip = currentIp,
+                    ipDetectionEnabled = homeModuleSettings.showIpAddressTest,
+                    onPowerClick = {
+                        viewModel.toggleConnection()
+                        vpnState = viewModel.vpnState.value
+                    },
+                    canConnect = pool.nodes.isNotEmpty() || currentNode != null,
+                )
+                HomeSelectionCard(
+                    groupName = policyName,
+                    node = currentNode,
+                    onGroupClick = {
+                        onBottomNavigationDestinationSelected(HomeDestination.NODE_GROUPING)
+                    },
+                    onNodeClick = {
+                        onBottomNavigationDestinationSelected(HomeDestination.NODE_GROUPING)
+                    },
+                )
                 HomeTestsCard(
                     viewModel = viewModel,
                     displayStages = stages,
-                    showExit = showIp,
-                    showEntry = homeModuleSettings.showEntryTest,
                     vpnState = vpnState,
                     running = running
                 )
@@ -125,33 +145,6 @@ internal fun MainScreen(
                 HomeProxyModeControls(
                     proxyMode, lanInbound, stackCards,
                     viewModel::setProxyMode, viewModel::setLanInboundProxyMode
-                )
-                HomeSelectionCard(
-                    stacked = stackCards,
-                    name = policyName,
-                    groupType = "策略组".takeIf { pool.nodes.isNotEmpty() },
-                    node = currentNode,
-                    vpnState = vpnState,
-                    running = running,
-                    onPolicyConnect = viewModel::connectPolicy,
-                    onDirect = {
-                        viewModel.connectDirect()
-                        vpnState = viewModel.vpnState.value
-                    },
-                    onCancelConnection = {
-                        viewModel.cancelConnection()
-                        vpnState = viewModel.vpnState.value
-                    },
-                    onDisconnect = {
-                        viewModel.disconnect()
-                        vpnState = viewModel.vpnState.value
-                    },
-                    onGroupSwitchClick = {
-                        onBottomNavigationDestinationSelected(HomeDestination.NODE_GROUPING)
-                    },
-                    onNodeClick = {
-                        onBottomNavigationDestinationSelected(HomeDestination.NODE_GROUPING)
-                    },
                 )
             }
         }

@@ -18,6 +18,8 @@ internal class ConnectionLifecycle(private val scope: CoroutineScope) {
     val vpnState = _vpnState.asStateFlow()
     private val _runtime = MutableStateFlow<PolicyRuntime?>(null)
     val runtime = _runtime.asStateFlow()
+    private val _connectedSince = MutableStateFlow<Long?>(null)
+    val connectedSince = _connectedSince.asStateFlow()
     var switch: ((Long, PolicyTarget) -> Unit)? = null
     private val _feedback = MutableStateFlow<ConnectionFeedback?>(null)
     val feedback = _feedback.asStateFlow()
@@ -37,6 +39,7 @@ internal class ConnectionLifecycle(private val scope: CoroutineScope) {
         if (state != VpnState.DISCONNECTED && !(allowConnected && state == VpnState.CONNECTED)) return null
         val id = ++revision
         _feedback.value = null
+        _connectedSince.value = null
         _vpnState.value = VpnState.PREPARING
         return id
     }
@@ -114,6 +117,7 @@ internal class ConnectionLifecycle(private val scope: CoroutineScope) {
         clearDeadline()
         readyRequest = id
         _runtime.value = state
+        _connectedSince.value = System.currentTimeMillis()
         _vpnState.value = VpnState.CONNECTED
         return true
     }
@@ -155,6 +159,7 @@ internal class ConnectionLifecycle(private val scope: CoroutineScope) {
         serviceRequest = null
         readyRequest = null
         _runtime.value = null
+        _connectedSince.value = null
         switch = null
         if (_serviceStop.value == id) {
             _serviceStop.value = null

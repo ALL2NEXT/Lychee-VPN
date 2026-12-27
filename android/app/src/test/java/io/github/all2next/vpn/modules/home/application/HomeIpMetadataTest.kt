@@ -21,13 +21,12 @@ class HomeIpMetadataTest {
         val detail = IpMetadata("US", 123L, "Remote")
         val state = MutableStateFlow(IpAddressDetectionState(snapshot("1.1.1.1"), snapshot("8.8.8.8")))
         val job = launch {
-            collectHomeMetadata(state, flowOf(snapshot("8.8.4.4")), flowOf(IpAddressTestSettings()),
-                { detail }, output)
+            collectHomeMetadata(state, flowOf(IpAddressTestSettings()), { detail }, output)
         }
         withTimeout(5000) {
-            assertEquals(setOf("1.1.1.1", "8.8.8.8", "8.8.4.4"), output.first { it.size == 3 }.keys)
+            assertEquals(setOf("1.1.1.1", "8.8.8.8"), output.first { it.size == 2 }.keys)
             state.value = IpAddressDetectionState(snapshot("1.1.1.1"), IpAddressSnapshot())
-            output.first { it.keys == setOf("1.1.1.1", "8.8.4.4") }
+            output.first { it.keys == setOf("1.1.1.1") }
         }
         job.cancelAndJoin()
     }
@@ -39,7 +38,7 @@ class HomeIpMetadataTest {
         val task = launch {
             collectHomeMetadata(
                 flowOf(IpAddressDetectionState(snapshot("1.1.1.1"), snapshot("1.1.1.1"))),
-                flowOf(snapshot("1.1.1.1")), flowOf(IpAddressTestSettings()),
+                flowOf(IpAddressTestSettings()),
                 { calls.add(it); IpMetadata("JP", 123L, "Remote") }, output
             )
         }
@@ -53,7 +52,6 @@ class HomeIpMetadataTest {
         fun snapshot(ip: String) = IpAddressSnapshot(ipv4Results = listOf(IpAddressProbeResult("test", ip)))
         val original = snapshot("1.1.1.1")
         val state = MutableStateFlow(IpAddressDetectionState(original, IpAddressSnapshot()))
-        val entry = MutableStateFlow(snapshot("8.8.8.8"))
         val output = MutableStateFlow(emptyMap<String, IpMetadata>())
         val calls = mutableListOf<String>()
         val stopped = mutableSetOf<String>()
@@ -65,10 +63,12 @@ class HomeIpMetadataTest {
             IpMetadata(null, null, null)
         }
         val settings = MutableStateFlow(IpAddressTestSettings())
-        val task = launch { collectHomeMetadata(state, entry, settings, lookup, output) }
+        val task = launch { collectHomeMetadata(state, settings, lookup, output) }
         withTimeout(5000) {
-            output.first { it.size == 1 }
-            entry.value = snapshot("8.8.4.4")
+            output.first { it.keys == setOf("1.1.1.1") }
+            state.value = IpAddressDetectionState(original, snapshot("8.8.8.8"))
+            while ("8.8.8.8" !in calls) kotlinx.coroutines.yield()
+            state.value = IpAddressDetectionState(original, snapshot("8.8.4.4"))
             output.first { it.keys == setOf("1.1.1.1", "8.8.4.4") }
         }
         withTimeout(5000) { while ("8.8.8.8" !in stopped) kotlinx.coroutines.yield() }

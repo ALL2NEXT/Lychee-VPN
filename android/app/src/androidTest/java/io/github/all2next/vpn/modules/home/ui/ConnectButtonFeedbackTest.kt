@@ -4,27 +4,30 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import io.github.all2next.vpn.shared.model.Node
-import io.github.all2next.vpn.shared.model.NodeType
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.all2next.vpn.modules.connection.session.ConnectionLifecycle
+import io.github.all2next.vpn.shared.model.Node
+import io.github.all2next.vpn.shared.model.NodeType
 import io.github.all2next.vpn.shared.model.VpnState
 import java.util.concurrent.atomic.AtomicLong
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -34,69 +37,67 @@ import org.junit.runner.RunWith
 class ConnectButtonFeedbackTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun policyConnectionTriggersOnceForSelectedGroup() {
+    @Test fun selectionCardOnlyContainsGroupAndLineRows() {
+        val actions = mutableListOf<String>()
+        compose.setContent {
+            MaterialTheme {
+                HomeSelectionCard(
+                    groupName = "测试分组",
+                    node = Node("test", "测试线路", NodeType.UNKNOWN, "192.0.2.1", 443, ""),
+                    onGroupClick = { actions += "group" },
+                    onNodeClick = { actions += "node" },
+                )
+            }
+        }
+
+        compose.onNodeWithText("组").performClick()
+        compose.onNodeWithText("线路").performClick()
+        compose.runOnIdle { assertEquals(listOf("group", "node"), actions) }
+    }
+
+    @Test fun powerButtonUsesTheSingleConnectionAction() {
+        val state = mutableStateOf(VpnState.DISCONNECTED)
         var requests = 0
         compose.setContent {
             MaterialTheme {
-                HomeSelectionCard(
-                    name = "测试分组", groupType = "策略组", node = null,
-                    vpnState = VpnState.DISCONNECTED, running = false,
-                    onPolicyConnect = { requests++ }, onDirect = { error("Unexpected direct connection") },
-                    onCancelConnection = {}, onDisconnect = {},
-                    onGroupSwitchClick = {}, onNodeClick = {}
+                HomeConnectionStatusCard(
+                    vpnState = state.value,
+                    connectedSince = null,
+                    ip = HomeCurrentIp(),
+                    ipDetectionEnabled = false,
+                    onPowerClick = { requests++ },
                 )
             }
         }
-        compose.runOnIdle { org.junit.Assert.assertEquals(0, requests) }
-        compose.onNodeWithText("策略连接").assertIsEnabled().performClick()
-        compose.runOnIdle { org.junit.Assert.assertEquals(1, requests) }
+
+        compose.onNodeWithContentDescription("连接").assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals(1, requests)
+            state.value = VpnState.CONNECTED
+        }
+        compose.onNodeWithContentDescription("断开连接").assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals(2, requests)
+            state.value = VpnState.DISCONNECTING
+        }
+        compose.onNodeWithContentDescription("正在断开").assertExists()
     }
 
-    @Test fun navigationRemainsAvailableDuringSelectionAndConnectionChanges() {
-        val actions = mutableListOf<String>()
-        val state = androidx.compose.runtime.mutableStateOf(VpnState.DISCONNECTED)
+    @Test fun powerButtonStaysDisabledUntilALineIsAvailable() {
         compose.setContent {
             MaterialTheme {
-                HomeSelectionCard(
-                    name = "测试分组", groupType = "策略组", node = null,
-                    vpnState = state.value, running = true,
-                    onPolicyConnect = {}, onCancelConnection = {},
-                    onDisconnect = {}, onGroupSwitchClick = { actions.add("group") },
-                    onNodeClick = { actions.add("node") }, onDirect = {}
+                HomeConnectionStatusCard(
+                    vpnState = VpnState.DISCONNECTED,
+                    connectedSince = null,
+                    ip = HomeCurrentIp(),
+                    ipDetectionEnabled = false,
+                    onPowerClick = {},
+                    canConnect = false,
                 )
             }
         }
-        for (vpn in VpnState.entries) {
-            compose.runOnIdle { state.value = vpn }
-            compose.onNodeWithText("分组").assertIsEnabled().performClick()
-            compose.onNodeWithText(if (vpn == VpnState.CONNECTED) "当前线路" else "线路")
-                .assertIsEnabled().performClick()
-            compose.runOnIdle {
-                org.junit.Assert.assertEquals(listOf("group", "node"), actions)
-                actions.clear()
-            }
-        }
-    }
 
-    @Test fun nodeTestAllowsSelectionAndDirectConnection() {
-        val actions = mutableListOf<String>()
-        compose.setContent {
-            MaterialTheme {
-                HomeSelectionCard(
-                    name = "测试分组", groupType = "策略组",
-                    node = Node("test", "测试线路", NodeType.UNKNOWN, "192.0.2.1", 443, ""),
-                    vpnState = VpnState.DISCONNECTED, running = true,
-                    onPolicyConnect = {}, onCancelConnection = {},
-                    onDisconnect = {}, onGroupSwitchClick = { actions.add("group") },
-                    onNodeClick = { actions.add("node") }, onDirect = { actions.add("direct") }
-                )
-            }
-        }
-        compose.onNodeWithText("策略连接").assertIsNotEnabled()
-        compose.onNodeWithText("分组").assertIsEnabled().performClick()
-        compose.onNodeWithText("线路").assertIsEnabled().performClick()
-        compose.onNodeWithText("直接连接").assertIsEnabled().performClick()
-        compose.runOnIdle { org.junit.Assert.assertEquals(listOf("group", "node", "direct"), actions) }
+        compose.onNodeWithContentDescription("连接").assertIsNotEnabled()
     }
 
     @Test fun touchDrawsPreparingOnTheFirstFramesWithConnectionStillPending() {
@@ -109,13 +110,12 @@ class ConnectButtonFeedbackTest {
             var state by rememberConnectionButtonState(connection.vpnState)
             val renderedState = state
             MaterialTheme {
-                HomeSelectionCard(
-                    name = "测试组", groupType = "策略组",
-                    node = Node("test", "测试线路", NodeType.UNKNOWN, "192.0.2.1", 443, ""),
-                    vpnState = renderedState, running = false,
-                    onPolicyConnect = {}, onCancelConnection = {},
-                    onDisconnect = {}, onGroupSwitchClick = {}, onNodeClick = {},
-                    onDirect = {
+                HomeConnectionStatusCard(
+                    vpnState = renderedState,
+                    connectedSince = null,
+                    ip = HomeCurrentIp(),
+                    ipDetectionEnabled = false,
+                    onPowerClick = {
                         clicked.set(SystemClock.elapsedRealtimeNanos())
                         connection.beginPreparation()
                         state = connection.vpnState.value
@@ -125,17 +125,16 @@ class ConnectButtonFeedbackTest {
                         if (renderedState == VpnState.PREPARING && clicked.get() > 0) {
                             drawn.compareAndSet(0, SystemClock.elapsedRealtimeNanos())
                         }
-                    }
+                    },
                 )
             }
         }
 
         val samples = List(11) {
-            compose.onNodeWithText("直接连接").performTouchInput { click() }
-            compose.onAllNodesWithText("准备连接").assertCountEquals(0)
-            val cancel = compose.onAllNodesWithText("取消连接")
-            cancel.assertCountEquals(2)
-            repeat(2) { cancel[it].assertIsDisplayed().assertIsEnabled() }
+            compose.onNodeWithContentDescription("连接").performTouchInput { click() }
+            val cancel = compose.onAllNodesWithContentDescription("取消连接")
+            cancel.assertCountEquals(1)
+            cancel[0].assertIsDisplayed().assertIsEnabled()
             compose.waitUntil(timeoutMillis = 2_000) { drawn.get() > 0 }
             val elapsedMs = (drawn.get() - clicked.get()) / 1_000_000.0
             compose.runOnIdle {

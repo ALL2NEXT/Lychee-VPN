@@ -46,6 +46,21 @@ class ConnectionRequestsTest {
         assertTrue(fixture.selection.saved.isEmpty())
     }
 
+    @Test fun connectedSinceTracksTheActiveConnectionAndClearsOnEnd() = runTest {
+        val fixture = Fixture(this)
+        assertNull(fixture.lifecycle.connectedSince.value)
+        fixture.requests.connect()
+        fixture.approvePermission()
+        val id = fixture.completeConnection()
+
+        assertNotNull(fixture.lifecycle.connectedSince.value)
+
+        fixture.requests.disconnect()
+        assertEquals(id, fixture.lifecycle.serviceStop.value)
+        fixture.lifecycle.serviceEnded(id)
+        assertNull(fixture.lifecycle.connectedSince.value)
+    }
+
     @Test fun noNodesOrNetworkReturnsFeedbackBeforeRequestingPermission() = runTest {
         val fixture = Fixture(this)
         fixture.selection.defaultNode = null

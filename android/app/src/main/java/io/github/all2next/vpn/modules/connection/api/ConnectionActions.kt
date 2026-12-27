@@ -16,6 +16,7 @@ internal interface ConnectionActions {
     fun applyPolicyChanges()
     val cellularWarning: StateFlow<String?>
     val vpnState: StateFlow<VpnState>
+    val connectedSince: StateFlow<Long?>
     val proxyMode: StateFlow<ProxyMode>
     val vpnInboundSettings: StateFlow<VpnInboundSettings>
     val lanInboundSettings: StateFlow<LanInboundSettings>
