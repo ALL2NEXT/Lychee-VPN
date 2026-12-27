@@ -127,7 +127,8 @@ class ProtocolPipelineTest {
         assertEquals("masque-client", endpoint["type"].asString)
         assertEquals("192.0.2.1/32", endpoint.getAsJsonArray("address").single().asString)
         assertEquals(2, endpoint["version"].asInt)
-        assertFalse(endpoint["capsule_include_context_id"].asBoolean)
+        assertTrue(endpoint["disable_capsule_context_id"].asBoolean)
+        assertFalse(endpoint.has("capsule_include_context_id"))
         assertEquals("cf-connect-ip", endpoint.getAsJsonObject("headers")["Cf-Connect-Proto"].asString)
         val pin = java.security.MessageDigest.getInstance("SHA-256").digest(keys.public.encoded)
         assertEquals(encode(pin), endpoint.getAsJsonObject("tls").getAsJsonArray("certificate_public_key_sha256").single().asString)
@@ -172,7 +173,7 @@ class ProtocolPipelineTest {
             nodes("$scheme://$auth@edge.example:443?$query").single()
         fun core(query: String) = CoreBackends.registry.resolve(node(query)).id
 
-        // sing-box v1.15.0-beta.3 实际支持的传输层、安全层与扩展参数。
+        // 随包 sing-box 实际支持的传输层、安全层与扩展参数。
         assertEquals(ProxyCore.SING_BOX, core("security=reality&pbk=$pbk&sni=edge.example&type=tcp&flow=xtls-rprx-vision"))
         assertEquals(ProxyCore.SING_BOX, core("security=reality&pbk=$pbk&type=ws&path=%2Fws"))
         assertEquals(ProxyCore.SING_BOX, core("security=tls&type=ws&path=%2Fws&allowInsecure=1"))

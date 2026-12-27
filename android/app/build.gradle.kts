@@ -115,12 +115,9 @@ val generatedSingBoxJniDir = layout.buildDirectory.dir("generated/singbox/jniLib
 val singBoxBuildTags = listOf(
     "with_gvisor", "with_quic", "with_wireguard", "with_utls",
     "with_naive_outbound", "with_clash_api", "with_conntrack",
-    "badlinkname", "tfogo_checklinkname0", "with_tailscale",
-    "ts_omit_logtail", "ts_omit_ssh", "ts_omit_drive", "ts_omit_taildrop",
-    "ts_omit_webclient", "ts_omit_doctor", "ts_omit_capture", "ts_omit_kube",
-    "ts_omit_aws", "ts_omit_synology", "ts_omit_bird"
+    "badlinkname", "tfogo_checklinkname0", "with_tailscale"
 ).joinToString(",")
-val singBoxCoreVersion = "1.15.0-beta.3"
+val singBoxCoreVersion = "1.15.0-beta.6"
 val hevSourceDir = rootProject.file("../third_party/hev-socks5-tunnel")
 val hevRunnerDir = rootProject.file("native/hev-runner")
 val generatedHevJniDir = layout.buildDirectory.dir("generated/hev/jniLibs")

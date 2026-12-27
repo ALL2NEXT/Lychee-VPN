@@ -192,7 +192,7 @@ internal class SingBoxOutboundBuilder {
                         addProperty("port", endpoint.port)
                         addProperty("public_key", p.publicKey)
                         p.preShared?.let { addProperty("pre_shared_key", it) }
-                        add("allowed_ips", array(p.allowed.ifEmpty { listOf("0.0.0.0/0", "::/0") }))
+                        if (p.allowed.isNotEmpty()) add("allowed_ips", array(p.allowed))
                         p.reserved?.let { bytes -> add("reserved", JsonArray().apply { bytes.forEach(::add) }) }
                         p.keepalive?.let { addProperty("persistent_keepalive_interval", it) }
                     })
@@ -229,7 +229,7 @@ internal class SingBoxOutboundBuilder {
                 // WARP uses plain HTTP/2 CONNECT and capsules without a context ID.
                 addProperty("version", 2)
                 addProperty("http2_connect_mode", "plain")
-                addProperty("capsule_include_context_id", false)
+                addProperty("disable_capsule_context_id", true)
                 addProperty("path", p.path ?: "/")
                 add("headers", JsonObject().apply {
                     val host = p.host ?: "cloudflareaccess.com"

@@ -20,7 +20,7 @@ internal data class CompatibilityResult(
 internal object CoreCompatibility {
     private val singBoxFeatures = BuildConfig.SING_BOX_BUILD_TAGS.split(',').toSet()
 
-    // 与 third_party/sing-box v1.15.0-beta.3 的 option.OutboundUTLSOptions 枚举保持一致。
+    // 与 third_party/sing-box 的 option.OutboundUTLSOptions 枚举保持一致。
     private val SING_BOX_FINGERPRINTS = setOf(
         "chrome_psk", "chrome_psk_shuffle", "chrome_padding_psk_shuffle", "chrome_pq", "chrome_pq_psk",
         "chrome", "firefox", "edge", "safari", "360", "qq", "ios", "android", "random", "randomized"

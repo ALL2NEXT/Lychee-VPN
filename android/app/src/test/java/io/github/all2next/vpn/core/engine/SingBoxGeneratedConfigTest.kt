@@ -350,13 +350,23 @@ class SingBoxGeneratedConfigTest {
     @Test
     fun wireguardUsesTheNewEndpointFormatInEveryConfiguration() {
         val key = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
-        val sample = node("wireguard://${Uri.encode(key)}@wg.example.com:51820?publickey=${Uri.encode(key)}&address=10.0.0.2%2F32&reserved=1,2,3")
+        val link = "wireguard://${Uri.encode(key)}@wg.example.com:51820?publickey=${Uri.encode(key)}&address=10.0.0.2%2F32&reserved=1,2,3"
+        val sample = node(link)
         val config = JsonParser.parseString(generator.generateTestConfig(sample, 20800)).asJsonObject
         assertFalse(config.getAsJsonArray("outbounds").any { it.asJsonObject.get("type").asString == "wireguard" })
         val endpoint = config.getAsJsonArray("endpoints")[0].asJsonObject
         assertEquals("10.0.0.2/32", endpoint.getAsJsonArray("address")[0].asString)
-        assertEquals("wg.example.com", endpoint.getAsJsonArray("peers")[0].asJsonObject.get("address").asString)
+        val peer = endpoint.getAsJsonArray("peers").single().asJsonObject
+        assertEquals("wg.example.com", peer["address"].asString)
+        assertFalse(peer.has("allowed_ips"))
         export("wireguard", sample)
+
+        val restricted = node("$link&allowed_ips=192.0.2.0%2F24")
+        val restrictedConfig = JsonParser.parseString(generator.generateTestConfig(restricted, 20800)).asJsonObject
+        val restrictedPeer = restrictedConfig.getAsJsonArray("endpoints").single().asJsonObject
+            .getAsJsonArray("peers").single().asJsonObject
+        assertEquals("192.0.2.0/24", restrictedPeer.getAsJsonArray("allowed_ips").single().asString)
+        export("wireguard-restricted", restricted)
     }
 
     @Test(expected = IllegalArgumentException::class)
