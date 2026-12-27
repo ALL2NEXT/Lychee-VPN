@@ -161,7 +161,6 @@ internal class ConnectionPreferences(
         val engine = EnginePreferences(context)
         return VpnRuntimeSettings(
             proxyMode = mode,
-            ipFamilySettings = routing.ipFamily,
             // 关闭 Hy2 带宽参数时必须向所有核心都传 0，避免运行时仍启用 Brutal。
             hysteriaUpMbps = if (hysteriaBandwidthEnabled) {
                 (preferences[HYSTERIA_UP_MBPS]

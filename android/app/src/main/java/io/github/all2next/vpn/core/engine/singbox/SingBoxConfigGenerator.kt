@@ -8,9 +8,6 @@ import io.github.all2next.vpn.core.engine.CORE_TUN_INBOUND_TAG
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.ProxyMode
-import io.github.all2next.vpn.shared.model.IpFamilyRoutingSettings
-import io.github.all2next.vpn.shared.model.IPv6RoutingMode
-import io.github.all2next.vpn.shared.model.toIpFamilyRoutingSettings
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.DnsDomainStrategy
 import io.github.all2next.vpn.shared.model.DnsSettings
@@ -42,16 +39,12 @@ class SingBoxConfigGenerator {
     private val gson: Gson = Gson()
     private val outboundBuilder = SingBoxOutboundBuilder()
     
-    /**
-     * 生成完整的sing-box配置
-     * @param ipv6Mode 兼容旧调用方的 IPv6 路由模式。
-     */
+    /** 生成完整的 sing-box 配置。 */
     internal fun generateConfig(
         pool: PolicyPool,
         proxyMode: ProxyMode,
         policy: PolicySettings = PolicySettings(),
         control: ClashEndpoint? = null,
-        ipv6Mode: IPv6RoutingMode = IPv6RoutingMode.DISABLED,
         dnsSettings: DnsSettings = DnsSettings(),
         internalSocksEndpoint: LocalSocksEndpoint? = null,
         lanInbound: LanInboundSettings = LanInboundSettings(),
@@ -60,7 +53,6 @@ class SingBoxConfigGenerator {
         smartRoutingSettings: SmartRoutingSettings = SmartRoutingSettings(),
         ruleSetDirectory: File? = null,
         ruleSetUrls: Map<String, String> = emptyMap(),
-        ipFamilySettings: IpFamilyRoutingSettings = ipv6Mode.toIpFamilyRoutingSettings(),
         coreTun: TunnelSpec? = null
     ): String {
         pool.validate()
@@ -90,7 +82,6 @@ class SingBoxConfigGenerator {
                 "dns",
                 createDnsConfig(
                     nodeDomains,
-                    ipFamilySettings,
                     dnsSettings,
                     lanInbound.enabled,
                     smartRoutingSettings,
@@ -116,7 +107,7 @@ class SingBoxConfigGenerator {
                     nodeIPs,
                     smartRoutingSettings,
                     dnsSettings.dnsRoutingEnabled,
-                    resolveDnsStrategy(dnsSettings.directDomainStrategy, ipFamilySettings),
+                    dnsSettings.directDomainStrategy.singBoxStrategy(),
                     smartInboundTags,
                     routingInboundTags,
                     ruleSetDirectory,
@@ -296,66 +287,14 @@ class SingBoxConfigGenerator {
         }
     }
     
-    @Deprecated("Use IpFamilyRoutingSettings")
-    private fun createDnsConfig(
-        proxyMode: ProxyMode,
-        nodeDomains: List<String>,
-        ipv6Mode: IPv6RoutingMode,
-        dnsSettings: DnsSettings,
-        lanInboundEnabled: Boolean
-    ): JsonObject = createDnsConfig(
-        proxyMode,
-        nodeDomains,
-        ipv6Mode.toIpFamilyRoutingSettings(),
-        dnsSettings,
-        lanInboundEnabled
-    )
-
-    private fun createDnsConfig(
-        proxyMode: ProxyMode,
-        nodeDomains: List<String>,
-        ipFamilySettings: IpFamilyRoutingSettings,
-        dnsSettings: DnsSettings,
-        lanInboundEnabled: Boolean
-    ): JsonObject = createDnsConfig(
-        nodeDomains,
-        ipFamilySettings,
-        dnsSettings,
-        lanInboundEnabled,
-        SmartRoutingSettings(),
-        if (proxyMode == ProxyMode.SMART) {
-            buildList {
-                add("internal-socks-in")
-                if (lanInboundEnabled) add("lan-socks-in")
-            }
-        } else emptyList()
-    )
-
-    @Deprecated("Use IpFamilyRoutingSettings")
     private fun createDnsConfig(
         nodeDomains: List<String>,
-        ipv6Mode: IPv6RoutingMode,
-        dnsSettings: DnsSettings,
-        lanInboundEnabled: Boolean,
-        smartRoutingSettings: SmartRoutingSettings,
-        smartInboundTags: List<String>
-    ): JsonObject = createDnsConfig(
-        nodeDomains,
-        ipv6Mode.toIpFamilyRoutingSettings(),
-        dnsSettings,
-        lanInboundEnabled,
-        smartRoutingSettings,
-        smartInboundTags
-    )
-
-    private fun createDnsConfig(
-        nodeDomains: List<String>,
-        ipFamilySettings: IpFamilyRoutingSettings,
         dnsSettings: DnsSettings,
         lanInboundEnabled: Boolean,
         smartRoutingSettings: SmartRoutingSettings,
         smartInboundTags: List<String>
     ): JsonObject {
+        val serverAddressStrategy = dnsSettings.serverDomainStrategy.singBoxStrategy()
         val servers = JsonArray().apply {
             // 使用系统 DNS 解析自定义 DNS 服务器的域名，避免解析链路自引用。
             add(JsonObject().apply {
@@ -371,11 +310,7 @@ class SingBoxConfigGenerator {
                         tag = "dns-direct",
                         detour = null,
                         domainResolver = "dns-local",
-                        serverAddressStrategy = resolveDnsStrategy(
-                            dnsSettings.serverDomainStrategy,
-                            ipFamilySettings,
-                            forServerAddress = true
-                        )
+                        serverAddressStrategy = serverAddressStrategy
                     )
                 }
             dnsSettings.remoteDns.lineSequence()
@@ -387,11 +322,7 @@ class SingBoxConfigGenerator {
                         tag = "dns-remote",
                         detour = "proxy",
                         domainResolver = "dns-direct",
-                        serverAddressStrategy = resolveDnsStrategy(
-                            dnsSettings.serverDomainStrategy,
-                            ipFamilySettings,
-                            forServerAddress = true
-                        )
+                        serverAddressStrategy = serverAddressStrategy
                     )
                 }
         }
@@ -451,12 +382,8 @@ class SingBoxConfigGenerator {
             servers.add(JsonObject().apply {
                 addProperty("type", "fakeip")
                 addProperty("tag", "dns-fake")
-                if (ipFamilySettings.normalized().ipv4Enabled) {
-                    addProperty("inet4_range", "198.18.0.0/15")
-                }
-                if (ipFamilySettings.normalized().ipv6Enabled) {
-                    addProperty("inet6_range", "fc00::/18")
-                }
+                addProperty("inet4_range", "198.18.0.0/15")
+                addProperty("inet6_range", "fc00::/18")
             })
             rules.add(JsonObject().apply {
                 add("inbound", JsonArray().apply {
@@ -472,10 +399,7 @@ class SingBoxConfigGenerator {
             add("servers", servers)
             add("rules", rules)
             addProperty("final", "dns-remote")
-            addProperty("strategy", resolveDnsStrategy(
-                dnsSettings.remoteDomainStrategy,
-                ipFamilySettings
-            ))
+            dnsSettings.remoteDomainStrategy.singBoxStrategy()?.let { addProperty("strategy", it) }
         }
     }
 
@@ -484,7 +408,7 @@ class SingBoxConfigGenerator {
         tag: String,
         detour: String?,
         domainResolver: String,
-        serverAddressStrategy: String
+        serverAddressStrategy: String?
     ) {
         val uri = runCatching {
             java.net.URI(if (address.contains("://")) address else "udp://$address")
@@ -511,7 +435,7 @@ class SingBoxConfigGenerator {
             detour?.let { addProperty("detour", it) }
             add("domain_resolver", JsonObject().apply {
                 addProperty("server", domainResolver)
-                addProperty("strategy", serverAddressStrategy)
+                serverAddressStrategy?.let { addProperty("strategy", it) }
             })
             if (type == "https") {
                 addProperty("path", uri.path?.takeIf(String::isNotBlank) ?: "/dns-query")
@@ -520,18 +444,8 @@ class SingBoxConfigGenerator {
         })
     }
 
-    @Deprecated("Use IpFamilyRoutingSettings")
-    private fun resolveDnsStrategy(
-        strategy: DnsDomainStrategy,
-        ipv6Mode: IPv6RoutingMode,
-        forServerAddress: Boolean = false
-    ): String = resolveDnsStrategy(strategy, ipv6Mode.toIpFamilyRoutingSettings(), forServerAddress)
-
-    private fun resolveDnsStrategy(
-        strategy: DnsDomainStrategy,
-        ipFamilySettings: IpFamilyRoutingSettings,
-        forServerAddress: Boolean = false
-    ): String = ipFamilySettings.resolveDnsStrategy(strategy, forServerAddress).configValue
+    private fun DnsDomainStrategy.singBoxStrategy(): String? =
+        takeUnless { it == DnsDomainStrategy.AUTO }?.configValue
     
     private fun createInbounds(
         endpoint: LocalSocksEndpoint?,
@@ -594,7 +508,7 @@ class SingBoxConfigGenerator {
         nodeIPs: List<String>,
         smartRoutingSettings: SmartRoutingSettings,
         dnsRoutingEnabled: Boolean,
-        directStrategy: String,
+        directStrategy: String?,
         smartInboundTags: List<String>,
         routingInboundTags: List<String>,
         ruleSetDirectory: File?,
@@ -791,7 +705,7 @@ class SingBoxConfigGenerator {
             addProperty("final", "proxy")
             add("default_domain_resolver", JsonObject().apply {
                 addProperty("server", "dns-direct")
-                addProperty("strategy", directStrategy)
+                directStrategy?.let { addProperty("strategy", it) }
             })
         }
     }

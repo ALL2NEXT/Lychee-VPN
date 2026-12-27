@@ -3,7 +3,6 @@ package io.github.all2next.vpn.core.engine
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 
 import android.content.Context
-import io.github.all2next.vpn.shared.model.IpFamilyRoutingSettings
 import io.github.all2next.vpn.core.platform.vpn.TunProvider
 
 /**
@@ -15,7 +14,6 @@ internal interface TunAdapter {
         context: Context,
         tunProvider: TunProvider,
         endpoint: LocalSocksEndpoint,
-        ipFamilySettings: IpFamilyRoutingSettings,
         onFailure: (String) -> Unit
     ): TunAdapterSession
 }

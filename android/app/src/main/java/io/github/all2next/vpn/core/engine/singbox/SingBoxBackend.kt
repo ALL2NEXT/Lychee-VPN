@@ -42,7 +42,6 @@ internal class SingBoxBackend : CoreBackend {
                     control = request.control,
                     policy = settings.policy,
                     proxyMode = settings.proxyMode,
-                    ipFamilySettings = settings.ipFamilySettings,
                     internalSocksEndpoint = request.endpoint,
                     lanInbound = settings.lanInbound,
                     dnsSettings = settings.dnsSettings,

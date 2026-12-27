@@ -21,8 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.all2next.vpn.shared.model.IpAddressFamily
-import io.github.all2next.vpn.shared.model.IpFamilyRoutingSettings
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
 import io.github.all2next.vpn.shared.ui.DialogAction
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
@@ -34,9 +32,6 @@ import kotlinx.coroutines.flow.StateFlow
 internal fun NetworkSettingsScreen(
     serviceRequestTimeoutFlow: StateFlow<Long>,
     onServiceRequestTimeoutChanged: (Long) -> Unit,
-    ipFamilySettingsFlow: StateFlow<IpFamilyRoutingSettings>,
-    onIpFamilyEnabled: (IpAddressFamily, Boolean) -> Unit,
-    onPreferredIpFamilyChanged: (IpAddressFamily) -> Unit,
     hysteriaBandwidthContent: @Composable () -> Unit,
     onBack: () -> Unit
 ) {
@@ -52,11 +47,7 @@ internal fun NetworkSettingsScreen(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
         ) {
-            RoutingConnectionSettings(
-                ipFamilySettingsFlow = ipFamilySettingsFlow,
-                onIpFamilyEnabled = onIpFamilyEnabled,
-                onPreferredIpFamilyChanged = onPreferredIpFamilyChanged
-            )
+            RoutingConnectionSettings()
 
             SettingsListSectionHeader("Hysteria 带宽")
             hysteriaBandwidthContent()

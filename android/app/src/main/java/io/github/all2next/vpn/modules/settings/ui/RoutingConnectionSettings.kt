@@ -1,147 +1,25 @@
 package io.github.all2next.vpn.modules.settings.ui
 
-import androidx.compose.runtime.getValue
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.all2next.vpn.core.platform.configuration.AppConfig
-import io.github.all2next.vpn.shared.model.IpAddressFamily
-import io.github.all2next.vpn.shared.model.IpFamilyRoutingSettings
 import io.github.all2next.vpn.shared.ui.components.SettingsListSectionHeader
-import kotlinx.coroutines.flow.StateFlow
 
 @Composable
-internal fun RoutingConnectionSettings(
-    ipFamilySettingsFlow: StateFlow<IpFamilyRoutingSettings>,
-    onIpFamilyEnabled: (IpAddressFamily, Boolean) -> Unit,
-    onPreferredIpFamilyChanged: (IpAddressFamily) -> Unit
-) {
-    val ipFamilySettings by ipFamilySettingsFlow.collectAsStateWithLifecycle()
-
+internal fun RoutingConnectionSettings() {
     Column(modifier = Modifier.fillMaxWidth()) {
-        SettingsListSectionHeader("IP 协议")
-        val canSelectPriority = ipFamilySettings.ipv4Enabled && ipFamilySettings.ipv6Enabled
-        IpFamilySettingRow(
-            title = "IPv4",
-            enabled = ipFamilySettings.ipv4Enabled,
-            preferred = ipFamilySettings.preferredFamily == IpAddressFamily.IPV4,
-            canToggle = ipFamilySettings.ipv6Enabled || !ipFamilySettings.ipv4Enabled,
-            canSelectPriority = canSelectPriority,
-            onEnabledChange = { onIpFamilyEnabled(IpAddressFamily.IPV4, it) },
-            onPrioritySelected = { onPreferredIpFamilyChanged(IpAddressFamily.IPV4) }
-        )
-        IpFamilySettingRow(
-            title = "IPv6",
-            enabled = ipFamilySettings.ipv6Enabled,
-            preferred = ipFamilySettings.preferredFamily == IpAddressFamily.IPV6,
-            canToggle = ipFamilySettings.ipv4Enabled || !ipFamilySettings.ipv6Enabled,
-            canSelectPriority = canSelectPriority,
-            onEnabledChange = { onIpFamilyEnabled(IpAddressFamily.IPV6, it) },
-            onPrioritySelected = { onPreferredIpFamilyChanged(IpAddressFamily.IPV6) }
-        )
+        SettingsListSectionHeader("嗅探")
         Text(
-            text = "双栈时可选择优先协议；只启用一种时自动使用该协议。至少保留一种协议开启。" +
-                "关闭后，该类型流量不会进入 ${AppConfig.BRAND_NAME}，可能改走当前网络。",
+            text = "• 识别 HTTP、TLS、QUIC 等流量的目标域名信息，嗅探结果用于恢复目标信息并参与路由规则匹配。",
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
             fontSize = 13.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurface
         )
-
-        SettingsListSectionHeader("嗅探")
-        RoutingSettingsRuleText("识别 HTTP、TLS、QUIC 等流量的目标域名信息，嗅探结果用于恢复目标信息并参与路由规则匹配。")
     }
-}
-
-@Composable
-private fun IpFamilySettingRow(
-    title: String,
-    enabled: Boolean,
-    preferred: Boolean,
-    canToggle: Boolean,
-    canSelectPriority: Boolean,
-    onEnabledChange: (Boolean) -> Unit,
-    onPrioritySelected: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .padding(horizontal = 24.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = Icons.Outlined.SwapHoriz,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 4.dp)
-        )
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 12.dp, end = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            Text(
-                text = title,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = if (enabled) "纳入 VPN 路由" else "不经 ${AppConfig.BRAND_NAME}",
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "优先",
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            RadioButton(
-                selected = preferred,
-                onClick = if (canSelectPriority) onPrioritySelected else null,
-                enabled = canSelectPriority,
-                modifier = Modifier.semantics { contentDescription = "优先 $title" }
-            )
-            Switch(
-                checked = enabled,
-                onCheckedChange = onEnabledChange,
-                enabled = canToggle,
-                modifier = Modifier
-                    .padding(start = 4.dp, end = 4.dp)
-                    .semantics { contentDescription = "启用 $title 路由" }
-            )
-        }
-    }
-}
-
-@Composable
-private fun RoutingSettingsRuleText(text: String) {
-    Text(
-        text = "• $text",
-        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-        fontSize = 13.sp,
-        color = MaterialTheme.colorScheme.onSurface
-    )
 }

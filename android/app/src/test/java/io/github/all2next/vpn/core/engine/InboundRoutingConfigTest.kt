@@ -4,7 +4,6 @@ import io.github.all2next.vpn.shared.model.PolicyPool
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 
 import io.github.all2next.vpn.shared.model.ProxyMode
-import io.github.all2next.vpn.shared.model.IPv6RoutingMode
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
@@ -44,7 +43,7 @@ class InboundRoutingConfigTest {
     ))
 
     private fun settings(local: ProxyMode, lan: ProxyMode, enabled: Boolean = true) =
-        VpnRuntimeSettings(local, IPv6RoutingMode.DISABLED, 0, 0,
+        VpnRuntimeSettings(local, 0, 0,
             lanInbound = LanInboundSettings(enabled = enabled, password = "", proxyMode = lan),
             smartRoutingSettings = routing)
 

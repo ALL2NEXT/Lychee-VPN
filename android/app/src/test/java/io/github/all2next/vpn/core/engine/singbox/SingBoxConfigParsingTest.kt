@@ -9,9 +9,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 import io.github.all2next.vpn.shared.model.DnsSettings
-import io.github.all2next.vpn.shared.model.IPv6RoutingMode
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
+import io.github.all2next.vpn.shared.model.PolicyPool
 import io.github.all2next.vpn.shared.model.ProxyMode
 
 class SingBoxConfigParsingTest {
@@ -101,22 +101,16 @@ class SingBoxConfigParsingTest {
 
     @Test
     fun dnsServersUseSingBox114DomainResolverFormat() {
-        val method = SingBoxConfigGenerator::class.java.getDeclaredMethod(
-            "createDnsConfig",
-            ProxyMode::class.java,
-            List::class.java,
-            IPv6RoutingMode::class.java,
-            DnsSettings::class.java,
-            Boolean::class.javaPrimitiveType
-        ).apply { isAccessible = true }
-        val dns = method.invoke(
-            SingBoxConfigGenerator(),
-            ProxyMode.GLOBAL,
-            emptyList<String>(),
-            IPv6RoutingMode.DISABLED,
-            DnsSettings(),
-            false
-        ) as com.google.gson.JsonObject
+        val node = Node(
+            "sample", "sample", NodeType.SOCKS, "127.0.0.1", 1080, "socks://127.0.0.1:1080"
+        )
+        val dns = JsonParser.parseString(
+            SingBoxConfigGenerator().generateConfig(
+                PolicyPool.single(node),
+                ProxyMode.GLOBAL,
+                dnsSettings = DnsSettings()
+            )
+        ).asJsonObject.getAsJsonObject("dns")
 
         val direct = dns.getAsJsonArray("servers")[1].asJsonObject
         assertFalse(direct.has("strategy"))

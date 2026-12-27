@@ -8,7 +8,11 @@ import android.net.Uri
 import io.github.all2next.vpn.BuildConfig
 import com.google.gson.JsonParser
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
+import io.github.all2next.vpn.core.platform.vpn.vpnTunnelSpec
 import io.github.all2next.vpn.core.engine.singbox.SingBoxConfigGenerator
+import io.github.all2next.vpn.modules.node.grouping.domain.buildPolicyPool
+import io.github.all2next.vpn.shared.model.DnsDomainStrategy
+import io.github.all2next.vpn.shared.model.DnsSettings
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
 import io.github.all2next.vpn.shared.model.ProxyMode
@@ -105,6 +109,99 @@ class SingBoxGeneratedConfigTest {
         }
         assertTrue(domesticIndex > index)
     }
+
+    @Test
+    fun dnsPoliciesRemainIndependentFromDualStackTunnelAndFakeIp() {
+        val sample = node("socks://proxy.example:1080#sample")
+        val dnsSettings = DnsSettings(
+            remoteDomainStrategy = DnsDomainStrategy.PREFER_IPV6,
+            directDomainStrategy = DnsDomainStrategy.IPV4_ONLY,
+            serverDomainStrategy = DnsDomainStrategy.PREFER_IPV4,
+            fakeDnsEnabled = true
+        )
+        val config = JsonParser.parseString(generator.generateConfig(
+            PolicyPool.single(sample),
+            ProxyMode.GLOBAL,
+            dnsSettings = dnsSettings,
+            coreTun = vpnTunnelSpec()
+        )).asJsonObject
+
+        val tun = config.getAsJsonArray("inbounds").map { it.asJsonObject }
+            .single { it["type"].asString == "tun" }
+        assertEquals(
+            listOf("172.19.0.1/30", "fdfe:dcba:9876::1/126"),
+            tun.getAsJsonArray("address").map { it.asString }
+        )
+        val dns = config.getAsJsonObject("dns")
+        assertEquals("prefer_ipv6", dns["strategy"].asString)
+        val servers = dns.getAsJsonArray("servers").map { it.asJsonObject }
+        val fakeIp = servers.single { it["tag"].asString == "dns-fake" }
+        assertEquals("198.18.0.0/15", fakeIp["inet4_range"].asString)
+        assertEquals("fc00::/18", fakeIp["inet6_range"].asString)
+        for (tag in listOf("dns-direct", "dns-remote")) {
+            val resolver = servers.single { it["tag"].asString == tag }
+                .getAsJsonObject("domain_resolver")
+            assertEquals("prefer_ipv4", resolver["strategy"].asString)
+        }
+        val routeResolver = config.getAsJsonObject("route")
+            .getAsJsonObject("default_domain_resolver")
+        assertEquals("ipv4_only", routeResolver["strategy"].asString)
+    }
+
+    @Test
+    fun singleStackEndpointsNeverLoosenDualStackTunnelOrFallBackToDirect() {
+        val ipv4Node = node("socks://192.0.2.10:1080#IPv4%20endpoint")
+        val ipv6Node = node("socks://[2001:db8::10]:1080#IPv6%20endpoint")
+        val pool = buildPolicyPool(listOf(ipv4Node, ipv6Node))
+        val routing = SmartRoutingSettings(rules = listOf(
+            SmartRoutingSettings.custom(
+                "IPv4 target", SmartRoutingRuleType.CUSTOM_IP,
+                SmartRoutingRuleAction.PROXY, listOf("203.0.113.0/24")
+            ),
+            SmartRoutingSettings.custom(
+                "IPv6 target", SmartRoutingRuleType.CUSTOM_IP,
+                SmartRoutingRuleAction.PROXY, listOf("2001:db8:abcd::/48")
+            )
+        ))
+        val tunnel = vpnTunnelSpec()
+        val config = JsonParser.parseString(generator.generateConfig(
+            pool,
+            ProxyMode.GLOBAL,
+            smartRoutingSettings = routing,
+            coreTun = tunnel
+        )).asJsonObject
+
+        assertEquals(
+            listOf("0.0.0.0/0", "::/0"),
+            tunnel.routes.map { it.cidr }
+        )
+        val route = config.getAsJsonObject("route")
+        assertEquals("proxy", route["final"].asString)
+        val rules = route.getAsJsonArray("rules").map { it.asJsonObject }
+        for (target in listOf("203.0.113.0/24", "2001:db8:abcd::/48")) {
+            val rule = rules.single { target in it.stringValues("ip_cidr") }
+            assertEquals("proxy", rule["outbound"].asString)
+        }
+
+        val bootstrapCidrs = setOf("192.0.2.10/32", "2001:db8::10/128")
+        val directRules = rules.filter { it["outbound"]?.asString == "direct" }
+        assertTrue(directRules.any { it["ip_is_private"]?.asBoolean == true })
+        for (rule in directRules.filterNot { it["ip_is_private"]?.asBoolean == true }) {
+            val cidrs = rule.stringValues("ip_cidr")
+            assertTrue(cidrs.isNotEmpty() && cidrs.all(bootstrapCidrs::contains))
+        }
+        assertFalse(rules.any {
+            it["outbound"]?.asString == "direct" &&
+                it.stringValues("ip_cidr").any { cidr -> cidr == "0.0.0.0/0" || cidr == "::/0" }
+        })
+        val outbounds = config.getAsJsonArray("outbounds").map { it.asJsonObject }
+        for (group in outbounds.filter { it["type"]?.asString in setOf("selector", "urltest") }) {
+            assertFalse("direct" in group.stringValues("outbounds"))
+        }
+    }
+
+    private fun com.google.gson.JsonObject.stringValues(name: String): List<String> =
+        getAsJsonArray(name)?.map { it.asString }.orEmpty()
 
     @Test
     fun shadowsocksCredentialsSurviveSubscriptionImportAndConfigurationGeneration() {
@@ -214,7 +311,7 @@ class SingBoxGeneratedConfigTest {
         assertTrue(json.getAsJsonObject("dns").getAsJsonArray("rules").none { it.asJsonObject.has("strategy") })
         val resolver = json.getAsJsonObject("route").getAsJsonObject("default_domain_resolver")
         assertEquals("dns-direct", resolver["server"].asString)
-        assertTrue(resolver.has("strategy"))
+        assertFalse(resolver.has("strategy"))
         assertFalse(outbound(sample).getAsJsonObject("tls").getAsJsonObject("ech").has("config"))
         export("ech-dns", sample)
     }

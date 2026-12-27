@@ -9,7 +9,6 @@ import android.util.Log
 import com.google.gson.JsonParser
 import kotlinx.coroutines.*
 import io.github.all2next.vpn.core.engine.*
-import io.github.all2next.vpn.shared.model.IpFamilyRoutingSettings
 import io.github.all2next.vpn.core.platform.vpn.TunProvider
 import io.github.all2next.vpn.core.platform.process.NativeRunnerControl
 import io.github.all2next.vpn.core.platform.process.awaitExit
@@ -31,11 +30,10 @@ internal class HevSocksTunAdapter : TunAdapter {
         context: Context,
         tunProvider: TunProvider,
         endpoint: LocalSocksEndpoint,
-        ipFamilySettings: IpFamilyRoutingSettings,
         onFailure: (String) -> Unit
     ): TunAdapterSession {
         currentCoroutineContext().ensureActive()
-        tunProvider.openTun(HevSocksTunConfig.tunnel(ipFamilySettings))
+        tunProvider.openTun(HevSocksTunConfig.tunnel())
         return try {
             HevNativeSession(context, tunProvider, onFailure)
                 .start(HevSocksTunConfig.render(endpoint))

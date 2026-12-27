@@ -87,7 +87,7 @@ internal class SingBoxOutboundBuilder {
             val serverTag = options.dnsServer?.let { address ->
                 val tag = "dns-ech-$index"
                 dns.getAsJsonArray("servers").addDnsServer(
-                    address, tag, null, "dns-local", "prefer_ipv4"
+                    address, tag, null, "dns-local", null
                 )
                 tag
             } ?: "dns-direct"
@@ -349,7 +349,7 @@ private fun JsonArray.addDnsServer(
     tag: String,
     detour: String?,
     domainResolver: String,
-    serverAddressStrategy: String
+    serverAddressStrategy: String?
 ) {
     val uri = runCatching {
         java.net.URI(if (address.contains("://")) address else "udp://$address")
@@ -376,7 +376,7 @@ private fun JsonArray.addDnsServer(
         detour?.let { addProperty("detour", it) }
         add("domain_resolver", JsonObject().apply {
             addProperty("server", domainResolver)
-            addProperty("strategy", serverAddressStrategy)
+            serverAddressStrategy?.let { addProperty("strategy", it) }
         })
         if (type == "https") {
             addProperty("path", uri.path?.takeIf(String::isNotBlank) ?: "/dns-query")

@@ -1,9 +1,6 @@
 package io.github.all2next.vpn.modules.routing.application
 
 import android.content.Context
-import io.github.all2next.vpn.modules.routing.data.RoutingProfilePreferences
-import io.github.all2next.vpn.shared.model.IpAddressFamily
-import io.github.all2next.vpn.shared.model.IpFamilyRoutingSettings
 import io.github.all2next.vpn.modules.routing.data.RoutingPreferences
 import io.github.all2next.vpn.shared.model.DnsDomainStrategy
 import io.github.all2next.vpn.shared.model.DnsSettings
@@ -25,7 +22,6 @@ internal class RoutingSettingsController(
     private val restartVpnIfNeeded: (ProxyMode?) -> Unit
 ) {
     private val preferences = RoutingPreferences(context)
-    private val profiles = RoutingProfilePreferences(context)
     val dnsSettings = preferences.dnsSettings.stateIn(
         scope,
         SharingStarted.Eagerly,
@@ -187,23 +183,4 @@ internal class RoutingSettingsController(
         }
     }
 
-    val ipFamilySettings = profiles.ipFamilySettings.stateIn(
-        scope,
-        SharingStarted.Lazily,
-        IpFamilyRoutingSettings.DEFAULT
-    )
-
-    fun setIpFamilyEnabled(family: IpAddressFamily, enabled: Boolean) {
-        scope.launch {
-            profiles.setIpFamilyEnabled(family, enabled)
-            restartVpnIfNeeded(null)
-        }
-    }
-
-    fun setPreferredIpFamily(family: IpAddressFamily) {
-        scope.launch {
-            profiles.setPreferredIpFamily(family)
-            restartVpnIfNeeded(null)
-        }
-    }
 }

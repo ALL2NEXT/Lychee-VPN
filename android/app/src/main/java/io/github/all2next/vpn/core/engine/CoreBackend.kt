@@ -71,7 +71,7 @@ internal data class CoreRequest(
         settings?.vpnInboundSettings?.mode ?: VpnInboundMode.HEV
 
     fun coreTun() =
-        settings?.takeIf { inboundMode().usesCoreTun }?.let { vpnTunnelSpec(it.ipFamilySettings) }
+        settings?.takeIf { inboundMode().usesCoreTun }?.let { vpnTunnelSpec() }
 }
 
 internal data class PreparedCore(val core: ProxyCore, val request: CoreRequest, val config: String) {

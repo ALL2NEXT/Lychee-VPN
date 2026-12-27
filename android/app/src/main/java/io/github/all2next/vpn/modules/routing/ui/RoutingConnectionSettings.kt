@@ -42,7 +42,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.shared.model.DnsDomainStrategy
 import io.github.all2next.vpn.shared.model.DnsSettings
-import io.github.all2next.vpn.shared.model.IpAddressFamily
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
 import io.github.all2next.vpn.shared.ui.DialogAction
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
@@ -127,7 +126,7 @@ internal fun DnsSettingsScreen(
                 onCheckedChange = routing::setFakeDnsEnabled
             )
             Text(
-                text = "DNS 请求由代理服务接管并处理。IP 协议设置会影响未单独指定策略时的 DNS 地址选择。",
+                text = "DNS 请求由代理服务接管并处理；域名解析按上方独立策略执行，不受 VPN 地址族影响。",
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant

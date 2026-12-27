@@ -70,7 +70,6 @@ internal class VpnSessionFactory(
                 context,
                 host,
                 prepared.endpoint,
-                prepared.core.request.settings!!.ipFamilySettings,
                 onFailure
             )
             combineCoreSession(core, adapter)

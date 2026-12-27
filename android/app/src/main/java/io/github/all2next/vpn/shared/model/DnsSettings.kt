@@ -2,7 +2,7 @@ package io.github.all2next.vpn.shared.model
 
 import java.net.URI
 
-/** DNS 域名解析策略；auto 会根据启用的 IP 协议和优先项选择实际策略。 */
+/** DNS 域名解析策略；auto 保留上游结果，由内核按实际可用地址族独立解析。 */
 enum class DnsDomainStrategy(
     val configValue: String,
     val displayName: String

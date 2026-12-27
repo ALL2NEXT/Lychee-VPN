@@ -346,9 +346,6 @@ internal fun AppNavigation(
                         NetworkSettingsScreen(
                             serviceRequestTimeoutFlow = client.settings.serviceRequestTimeoutMs,
                             onServiceRequestTimeoutChanged = client.settings::setServiceRequestTimeoutMs,
-                            ipFamilySettingsFlow = client.routing.ipFamilySettings,
-                            onIpFamilyEnabled = client.routing::setIpFamilyEnabled,
-                            onPreferredIpFamilyChanged = client.routing::setPreferredIpFamily,
                             hysteriaBandwidthContent = {
                                 HysteriaBandwidthSettingsContent(
                                     enabledFlow = client.connection.hysteriaBandwidthEnabled,

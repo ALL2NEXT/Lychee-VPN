@@ -14,7 +14,6 @@ import java.io.FileDescriptor
 import java.net.NetworkInterface
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.R
-import io.github.all2next.vpn.shared.model.IpFamilyRoutingSettings
 import io.github.all2next.vpn.shared.model.PerAppInboundSettings
 
 internal data class IpPrefix(val address: String, val length: Int) {
@@ -27,19 +26,21 @@ internal data class TunnelSpec(
     val dnsServers: List<String>
 )
 
-internal fun vpnTunnelSpec(settings: IpFamilyRoutingSettings): TunnelSpec {
-    val families = settings.normalized()
-    val addresses = buildList {
-        if (families.ipv4Enabled) add(IpPrefix("172.19.0.1", 30))
-        if (families.ipv6Enabled) add(IpPrefix("fdfe:dcba:9876::1", 126))
-    }
-    val routes = buildList {
-        if (families.ipv4Enabled) add(IpPrefix("0.0.0.0", 0))
-        if (families.ipv6Enabled) add(IpPrefix("::", 0))
-    }
-    val dns = if (families.ipv4Enabled) AppConfig.VPN_DNS_PRIMARY else AppConfig.VPN_DNS_PRIMARY_IPV6
-    return TunnelSpec(AppConfig.VPN_MTU, addresses, routes, listOf(dns))
-}
+internal fun vpnTunnelSpec() = TunnelSpec(
+    mtu = AppConfig.VPN_MTU,
+    addresses = listOf(
+        IpPrefix("172.19.0.1", 30),
+        IpPrefix("fdfe:dcba:9876::1", 126)
+    ),
+    routes = listOf(
+        IpPrefix("0.0.0.0", 0),
+        IpPrefix("::", 0)
+    ),
+    dnsServers = listOf(
+        AppConfig.VPN_DNS_PRIMARY,
+        AppConfig.VPN_DNS_PRIMARY_IPV6
+    )
+)
 
 /** Core-facing view of the physical network. It never exposes the Android TUN. */
 internal interface UnderlayController {
@@ -149,13 +150,19 @@ internal class AndroidVpnHost(
 
     @Synchronized override fun openTun(spec: TunnelSpec): Int = try {
         check(!closed && tun == null) { "TUN is already owned by another session" }
-        require(spec.addresses.isNotEmpty() && spec.routes.isNotEmpty()) {
-            "TUN addresses and routes must not be empty"
+        require(spec.addresses.any { ':' !in it.address } && spec.addresses.any { ':' in it.address }) {
+            "TUN must include IPv4 and IPv6 addresses"
+        }
+        require(spec.routes.any { it.length == 0 && ':' !in it.address } &&
+            spec.routes.any { it.length == 0 && ':' in it.address }) {
+            "TUN must capture IPv4 and IPv6 default routes"
         }
         val builder = service.Builder()
             .setSession(service.getString(R.string.app_name))
             .setMtu(spec.mtu)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
+        // Adding both address families and default routes implicitly allows both
+        // through VpnService. Never add family-specific bypasses or exclude routes.
         spec.addresses.forEach { builder.addAddress(it.address, it.length) }
         spec.routes.forEach { builder.addRoute(it.address, it.length) }
         spec.dnsServers.forEach(builder::addDnsServer)

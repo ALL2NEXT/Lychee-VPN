@@ -5,7 +5,6 @@ import android.app.Application
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import io.github.all2next.vpn.core.engine.singbox.SingBoxConfigGenerator
-import io.github.all2next.vpn.shared.model.IpFamilyRoutingSettings
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.SmartRoutingRuleAction
 import io.github.all2next.vpn.shared.model.SmartRoutingRuleType
@@ -30,7 +29,6 @@ class CoreTunConfigTest {
     private val primary = requireNotNull(parser.parseNodeLink("socks5://proxy.example:1080#Primary"))
     private val settings = VpnRuntimeSettings(
         proxyMode = ProxyMode.SMART,
-        ipFamilySettings = IpFamilyRoutingSettings(ipv6Enabled = true),
         hysteriaUpMbps = 0,
         hysteriaDownMbps = 0,
         smartRoutingSettings = SmartRoutingSettings(rules = listOf(
@@ -51,7 +49,6 @@ class CoreTunConfigTest {
         val config = SingBoxConfigGenerator().generateConfig(
             PolicyPool.single(primary),
             proxyMode = runtime.proxyMode,
-            ipFamilySettings = runtime.ipFamilySettings,
             internalSocksEndpoint = request.endpoint,
             smartRoutingSettings = runtime.smartRoutingSettings,
             ruleSetDirectory = File("src/main/assets/rule-sets"),
