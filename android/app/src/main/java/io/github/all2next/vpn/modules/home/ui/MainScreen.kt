@@ -70,9 +70,7 @@ internal fun MainScreen(
     val pool = runtime?.pool ?: available
     val choices = runtime?.selectors ?: remember(pool, policy) { pool.initialSelectors(policy) }
     val policyName = if (runtime?.reachable == false) "等待内核状态" else {
-        var tag = choices[GLOBAL_SELECTOR]
-        while (tag != null && choices[tag] in pool.groups) tag = choices[tag]
-        pool.groups[tag]?.title ?: pool.nodes[tag]?.getDisplayName() ?: "暂无可用策略"
+        selectedPolicyGroupName(pool, choices)
     }
     // 移动网络提醒
     val cellularWarning by viewModel.cellularWarning.collectAsStateWithLifecycle()

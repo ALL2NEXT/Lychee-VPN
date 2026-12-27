@@ -3,22 +3,21 @@ package io.github.all2next.vpn.modules.subscription.ui.grouping
 import io.github.all2next.vpn.shared.model.*
 import kotlin.math.ceil
 
-internal val PolicyGroup.typeLabel get() = if (automatic) "URLTest" else "Selector"
-
 internal fun PolicyPool.memberName(tag: String?): String? =
     groups[tag]?.title ?: nodes[tag]?.getDisplayName()
 
-// Only GLOBAL and its direct groups have headers. Country URLTests are member cards.
+// GLOBAL remains the backing selector, while only its direct visible groups have headers.
 internal fun PolicyPool.listGroups(query: String): List<PolicyGroup> {
     val root = groups[GLOBAL_SELECTOR] ?: return emptyList()
-    val headers = listOf(root) + root.members.mapNotNull(groups::get)
+    val headers = root.members.mapNotNull(groups::get)
     val filter = query.trim()
     if (filter.isEmpty()) return headers
 
     val matches = mutableSetOf<String>()
     for (group in groups.values) {
-        if (group.title.contains(filter, true) || group.countryCode?.contains(filter, true) == true ||
-            group.typeLabel.contains(filter, true)) matches += group.tag
+        if (group.title.contains(filter, true) || group.countryCode?.contains(filter, true) == true) {
+            matches += group.tag
+        }
     }
     for ((tag, node) in nodes) {
         if (node.name.contains(filter, true) || node.getConnectionGroupName().contains(filter, true)) matches += tag

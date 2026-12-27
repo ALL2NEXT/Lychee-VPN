@@ -320,7 +320,7 @@ internal fun PolicyGroupList(
                                 else "自动选择 · ${pool.memberName(autoExit)}",
                             testing = testing && testingGroup == tag, canTest = canTest,
                             active = choices[GLOBAL_SELECTOR] == tag,
-                            onSelectCountry = { onSelect(pool.path(GLOBAL_SELECTOR, tag)) },
+                            onSelect = { onSelect(pool.path(GLOBAL_SELECTOR, tag)) },
                             onToggle = {
                                 if (pinned) listState.requestScrollToItem(index)
                                 updateExpanded(if (open) expanded - tag else expanded + tag)
@@ -364,8 +364,7 @@ internal fun PolicyGroupList(
                                 }
                                 val child = pool.groups[member]
                                 val type = if (child != null) {
-                                    val leaf = pool.memberName(node?.outboundTag)
-                                    if (leaf == null) child.typeLabel else "${child.typeLabel}($leaf)"
+                                    pool.memberName(node?.outboundTag).orEmpty()
                                 } else node?.nodeListProtocolLabel().orEmpty()
                                 PolicyMemberCard(
                                     modifier = Modifier.weight(1f),
@@ -392,7 +391,7 @@ private fun PolicySessionStatus(runtime: PolicyRuntime, availableCount: Int, onA
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)) {
         Text(
             if (!runtime.reachable) "暂时无法读取内核状态"
-            else "GLOBAL · 默认出口  ${runtime.exit()?.getDisplayName() ?: "等待内核选择"}",
+            else "当前出口  ${runtime.exit()?.getDisplayName() ?: "等待内核选择"}",
             style = MaterialTheme.typography.titleSmall
         )
         if (runtime.activeExits.isNotEmpty()) {

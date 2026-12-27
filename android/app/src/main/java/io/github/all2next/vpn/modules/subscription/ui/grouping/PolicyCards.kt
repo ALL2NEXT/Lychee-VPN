@@ -41,7 +41,7 @@ internal fun PolicyHeader(
     testing: Boolean,
     canTest: Boolean,
     active: Boolean,
-    onSelectCountry: () -> Unit,
+    onSelect: () -> Unit,
     onToggle: () -> Unit,
     onLocate: () -> Unit,
     onTest: () -> Unit
@@ -60,9 +60,10 @@ internal fun PolicyHeader(
         Row(
             Modifier.clickable(
                 role = Role.Button,
-                onClickLabel = if (country) "使用${group.title}自动选择" else action,
-                onClick = if (country) onSelectCountry else onToggle
+                onClickLabel = if (country) "使用${group.title}自动选择" else "选择${group.title}",
+                onClick = onSelect
             )
+                .semantics { selected = active }
                 .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -94,8 +95,6 @@ internal fun PolicyHeader(
                         else Icon(Icons.Rounded.Bolt, null, Modifier.size(21.dp))
                     }
                 }
-            } else {
-                Text(group.typeLabel, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
             }
             Spacer(Modifier.width(6.dp))
             Box(Modifier.clip(CircleShape).background(colors.surfaceContainerHigh)) {

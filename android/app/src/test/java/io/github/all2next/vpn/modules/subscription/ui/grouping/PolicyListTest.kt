@@ -19,19 +19,19 @@ class PolicyListTest {
     @Test fun flatListIncludesCountryAutomaticChoiceAndNodesExactlyOncePerCountry() {
         val groups = pool.listGroups("")
         val tags = groups.map { it.tag }
-        assertEquals(listOf(GLOBAL_SELECTOR, GLOBAL_AUTO, GLOBAL_MANUAL,
+        assertEquals(listOf(GLOBAL_AUTO, GLOBAL_MANUAL,
             "policy-country-HK", "policy-country-DE", japan, "policy-country-ZZ"), tags)
         assertEquals(listOf("$japan-auto", tokyo.outboundTag, osaka.outboundTag),
             groups.single { it.tag == japan }.members)
         assertEquals(3, groups.count { tokyo.outboundTag in it.members })
-        assertEquals(listOf("中国香港", "德国", "日本", "未知地区"), groups.drop(3).map { it.title })
+        assertEquals(listOf("中国香港", "德国", "日本", "未知地区"), groups.drop(2).map { it.title })
         assertTrue(PolicyPool.EMPTY.listGroups("").isEmpty())
-        assertEquals(listOf(GLOBAL_SELECTOR), buildPolicyPool(emptyList(), tokyo).listGroups("").map { it.tag })
+        assertTrue(buildPolicyPool(emptyList(), tokyo).listGroups("").isEmpty())
     }
 
     @Test fun searchFindsBothTypesAndRestrictsTestsToMatchingMembers() {
         val codes = pool.listGroups(" jp ").map { it.tag }
-        assertEquals(listOf(GLOBAL_SELECTOR, japan), codes)
+        assertEquals(listOf(japan), codes)
         val auto = pool.listGroups("日本自动选择").single()
         assertEquals(japan, auto.tag)
         assertEquals(listOf("$japan-auto"), auto.members)
@@ -41,6 +41,8 @@ class PolicyListTest {
         assertEquals(3, matches.size)
         assertTrue(matches.all { it.members == listOf(osaka.outboundTag) })
         assertEquals(listOf(osaka), pool.testTargets(matches.flatMap { it.members }, emptyMap()))
+        assertTrue(pool.listGroups("selector").isEmpty())
+        assertTrue(pool.listGroups("urltest").isEmpty())
         assertTrue(pool.listGroups("nothing").isEmpty())
     }
 
@@ -80,11 +82,11 @@ class PolicyListTest {
     @Test fun locateIncludesOnlyExpandedRowsAboveTargetAndReflows() {
         val groups = pool.listGroups("")
         val expanded = listOf(GLOBAL_AUTO, GLOBAL_MANUAL)
-        val last = groups[2].members.last()
-        assertEquals(8, groups.itemIndex(GLOBAL_MANUAL, last, expanded, 2))
-        assertEquals(6, groups.itemIndex(GLOBAL_MANUAL, last, expanded, 3))
-        assertEquals(5, groups.itemIndex(GLOBAL_MANUAL, last, listOf(GLOBAL_MANUAL), 2))
-        assertEquals(2, groups.itemIndex(GLOBAL_MANUAL, last, emptyList(), 2))
+        val last = pool.groups.getValue(GLOBAL_MANUAL).members.last()
+        assertEquals(7, groups.itemIndex(GLOBAL_MANUAL, last, expanded, 2))
+        assertEquals(5, groups.itemIndex(GLOBAL_MANUAL, last, expanded, 3))
+        assertEquals(4, groups.itemIndex(GLOBAL_MANUAL, last, listOf(GLOBAL_MANUAL), 2))
+        assertEquals(1, groups.itemIndex(GLOBAL_MANUAL, last, emptyList(), 2))
         assertNull(groups.itemIndex("missing", null, expanded, 2))
         assertEquals(2, policyColumns(328f, 1f))
         assertEquals(3, policyColumns(660f, 1f))
