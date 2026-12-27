@@ -2,6 +2,8 @@ package io.github.all2next.vpn.modules.routing.data
 
 import android.content.Context
 import io.github.all2next.vpn.core.datastore.settingsDataStore
+import io.github.all2next.vpn.core.datastore.SMART_ROUTING_RULES_JSON
+import io.github.all2next.vpn.core.datastore.GLOBAL_ROUTING_RULES_JSON
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import io.github.all2next.vpn.shared.model.DnsDomainStrategy
@@ -27,10 +29,8 @@ private val DNS_DIRECT_STRATEGY = stringPreferencesKey("dns_direct_strategy")
 private val DNS_SERVER_STRATEGY = stringPreferencesKey("dns_server_strategy")
 private val DNS_ROUTING_ENABLED = booleanPreferencesKey("dns_routing_enabled")
 private val DNS_FAKE_ENABLED = booleanPreferencesKey("dns_fake_enabled")
-private val SMART_ROUTING_RULES_JSON = stringPreferencesKey("smart_routing_rules_json")
 private val SMART_ROUTING_DOMAIN_STRATEGY =
     stringPreferencesKey("smart_routing_domain_strategy")
-private val GLOBAL_ROUTING_RULES_JSON = stringPreferencesKey("global_routing_rules_json")
 private val GLOBAL_ROUTING_DOMAIN_STRATEGY =
     stringPreferencesKey("global_routing_domain_strategy")
 

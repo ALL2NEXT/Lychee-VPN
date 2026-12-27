@@ -224,7 +224,7 @@ internal fun PolicyGroupList(
     LaunchedEffect(testing) { if (!testing) testingGroup = null }
     LaunchedEffect(requestedCountry) {
         if (requestedCountry != null) {
-            val tag = "policy-country-$requestedCountry"
+            val tag = countrySelector(requestedCountry)
             query = ""
             if (tag !in expanded) updateExpanded(expanded + tag)
             locate = PolicyLocation(tag)
@@ -282,20 +282,26 @@ internal fun PolicyGroupList(
                     val tag = group.tag
                     val open = tag in expanded
                     val selected = choices[tag]
+                    val autoExit = if (group.countryCode != null && selected == "$tag-auto") choices[selected] else null
                     val canTest = !testing && runtime?.reachable != false
                     stickyHeader(key = tag, contentType = "policy-header") { index ->
                         val pinned by remember(index) { derivedStateOf { listState.firstVisibleItemIndex > index } }
                         PolicyHeader(
-                            group = group, selectedName = pool.memberName(selected), expanded = open, pinned = pinned,
+                            group = group, expanded = open, pinned = pinned,
+                            selectedName = if (autoExit == null) pool.memberName(selected)
+                                else "自动选择 · ${pool.memberName(autoExit)}",
                             testing = testing && testingGroup == tag, canTest = canTest,
+                            active = choices[GLOBAL_SELECTOR] == tag,
+                            onSelectCountry = { onSelect(pool.path(GLOBAL_SELECTOR, tag)) },
                             onToggle = {
                                 if (pinned) listState.requestScrollToItem(index)
                                 updateExpanded(if (open) expanded - tag else expanded + tag)
                             },
                             onLocate = {
-                                if (selected !in group.members) query = ""
+                                val member = autoExit ?: selected
+                                if (member !in group.members) query = ""
                                 val height = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == tag }?.size
-                                locate = PolicyLocation(tag, selected, height ?: 0)
+                                locate = PolicyLocation(tag, member, height ?: 0)
                             },
                             onTest = { test(group) }
                         )
@@ -339,7 +345,7 @@ internal fun PolicyGroupList(
                                     type = type,
                                     iconTag = member.takeIf { child != null },
                                     isSelected = selected == member, delay = delay, testing = node?.id in testingNodes,
-                                    canTest = canTest, onSelect = { onSelect(pool.cardPath(group, member)) },
+                                    canTest = canTest, onSelect = { onSelect(pool.path(tag, member)) },
                                     onTest = { test(group, member) }
                                 )
                             }

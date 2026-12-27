@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.collect
 import io.github.all2next.vpn.shared.ui.MainTabTitleStyle
+import io.github.all2next.vpn.shared.model.GLOBAL_SELECTOR
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.ProxyMode
 
@@ -66,9 +67,9 @@ internal fun MainScreen(
     val policy by viewModel.policySettings.collectAsStateWithLifecycle()
     val available by viewModel.policyPool.collectAsStateWithLifecycle()
     val pool = runtime?.pool ?: available
-    val choices = runtime?.selectors ?: pool.defaults(policy.saved)
+    val choices = runtime?.selectors ?: remember(pool, policy) { pool.initialSelectors(policy) }
     val policyName = if (runtime?.reachable == false) "等待内核状态" else {
-        var tag = choices["proxy"]
+        var tag = choices[GLOBAL_SELECTOR]
         while (tag != null && choices[tag] in pool.groups) tag = choices[tag]
         pool.groups[tag]?.title ?: pool.nodes[tag]?.getDisplayName() ?: "暂无可用策略"
     }

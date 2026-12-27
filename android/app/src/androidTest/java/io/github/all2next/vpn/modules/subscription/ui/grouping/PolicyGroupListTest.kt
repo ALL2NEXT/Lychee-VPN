@@ -89,21 +89,50 @@ class PolicyGroupListTest {
         compose.runOnIdle { assertNull(selected) }
     }
 
+    @Test fun tappingCountryInGlobalOrOnHeaderResetsManualPickAndArrowOnlyExpands() {
+        val japan = "policy-country-JP"
+        val previous = pool.path(japan, nodes[6].outboundTag)
+        show(PolicyRuntime(pool, previous, emptyMap(), emptyMap()))
+        val auto = mapOf(japan to "$japan-auto", GLOBAL_SELECTOR to japan)
+        compose.onNodeWithContentDescription("展开日本自动选择").assertDoesNotExist()
+        compose.onNode(hasText("日本") and hasText("东京线路 6")).performClick()
+        compose.runOnIdle {
+            assertEquals(auto, selected)
+            assertTrue(unfolded.isEmpty())
+            selected = null
+        }
+        compose.onNodeWithContentDescription("展开GLOBAL").performClick()
+        card("日本").performClick()
+        compose.runOnIdle { assertEquals(auto, selected) }
+        compose.onNodeWithContentDescription("收起GLOBAL").performClick()
+        compose.runOnIdle { selected = null }
+        compose.onNodeWithContentDescription("展开日本").performClick()
+        compose.runOnIdle {
+            assertTrue(japan in unfolded)
+            assertNull(selected)
+        }
+        compose.onNode(hasScrollToIndexAction()).performScrollToKey(japan)
+        card("日本自动选择").assertIsDisplayed().assertIsNotSelected().performClick()
+        compose.runOnIdle { assertEquals(auto, selected) }
+        card("东京线路 0").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(pool.path(japan, nodes[0].outboundTag), selected) }
+    }
+
     @Test fun incomingCountryOpensInPlaceAndLiveUrlTestChoiceCanBeLocated() {
         val member = nodes[70].outboundTag
+        val japan = "policy-country-JP"
         val live = PolicyRuntime(
-            pool, pool.defaults(emptyMap()), mapOf("policy-country-JP-auto" to member), mapOf(member to 625)
+            pool, pool.defaults(pool.path(GLOBAL_SELECTOR, japan)), mapOf("$japan-auto" to member), mapOf(member to 625)
         )
         show(live, country = "JP")
-        compose.onNodeWithContentDescription("收起日本").performClick()
-        compose.onNodeWithContentDescription("展开日本自动选择").performClick()
-        compose.onNodeWithContentDescription("定位日本自动选择当前成员").performClick()
-        card("东京线路 70").assertIsDisplayed().assertIsSelected()
+        card("日本自动选择").assertIsSelected()
+        compose.onNodeWithContentDescription("定位日本当前成员").performClick()
+        card("东京线路 70").assertIsDisplayed().assertIsNotSelected()
         compose.onNodeWithText("625 ms").assertIsDisplayed()
         card("东京线路 71").performClick()
         compose.runOnIdle {
-            assertEquals(mapOf("policy-country-JP" to nodes[71].outboundTag), selected)
+            assertEquals(mapOf(japan to nodes[71].outboundTag, GLOBAL_SELECTOR to japan), selected)
         }
-        card("东京线路 70").assertIsSelected()
+        card("东京线路 71").assertIsNotSelected()
     }
 }

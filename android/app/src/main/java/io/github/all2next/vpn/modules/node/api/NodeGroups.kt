@@ -22,7 +22,6 @@ internal interface NodeGroups : NodeSelection {
     val selectedNodeGroupId: StateFlow<String?>
     val countryGroupingNodes: StateFlow<List<Node>>
     val countryGroupingSourceIds: StateFlow<Set<String>?>
-    val countryOptions: StateFlow<List<CountryOption>>
     val subscriptionGroups: StateFlow<List<SubscriptionGroup>>
 
     fun observeNodeGroupNodes(groupId: String): Flow<List<Node>>

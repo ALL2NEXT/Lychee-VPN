@@ -142,7 +142,7 @@ func TestGeneratedPoliciesLive(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		p := state()
-		if p["proxy"].Now != "policy-continent-ASIA" || p["policy-continent-ASIA"].Now != "policy-country-JP" {
+		if p["proxy"].Now != "policy-country-JP" || p["policy-country-JP"].Now != "official-a" {
 			t.Fatalf("wrong selectors: %v", p)
 		}
 		if p["policy-auto"].Now != "" && len(p["official-a"].History) > 0 && len(p["node-b"].History) > 0 {
@@ -185,9 +185,16 @@ func TestGeneratedPoliciesLive(t *testing.T) {
 	if up, _ := tracker.snapshot(); up == 0 {
 		t.Fatal("official traffic missing")
 	}
-	call("PUT", "/policy-continent-ASIA", "{\"name\":\"policy-country-HK\"}", 204)
+	call("PUT", "/policy-country-HK", "{\"name\":\"node-b\"}", 204)
+	call("PUT", "/proxy", "{\"name\":\"policy-country-HK\"}", 204)
 	check("default.example", "Hong Kong")
 	check("jp.example", "Japan")
+	call("PUT", "/policy-country-JP", "{\"name\":\"policy-country-JP-auto\"}", 204)
+	call("PUT", "/proxy", "{\"name\":\"policy-country-JP\"}", 204)
+	check("default.example", "Japan")
+	if p := state(); p["policy-country-JP"].Now != "policy-country-JP-auto" || p["policy-country-JP-auto"].Now != "official-a" {
+		t.Fatalf("country URLTest selection not reflected: %v", p)
+	}
 	call("PUT", "/policy-manual", "{\"name\":\"official-a\"}", 204)
 	call("PUT", "/proxy", "{\"name\":\"policy-manual\"}", 204)
 	check("default.example", "Japan")

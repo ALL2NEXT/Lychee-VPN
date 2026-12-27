@@ -43,20 +43,34 @@ class ClashEndpointTest {
         }
     }
 
-    @Test fun subgroupSelectionOnlyUpdatesThatSelector() {
+    @Test fun countrySwitchSetsChildBeforeGlobalAndReadsBackTheAutomaticExit() {
+        val country = "policy-country-JP"
+        val policies = pool.copy(groups = mapOf(
+            GLOBAL_SELECTOR to PolicyGroup(GLOBAL_SELECTOR, "GLOBAL", listOf(GLOBAL_AUTO, country)),
+            GLOBAL_AUTO to pool.groups.getValue(GLOBAL_AUTO),
+            country to PolicyGroup(country, "日本", listOf("$country-auto", "node-a", "node-b")),
+            "$country-auto" to PolicyGroup("$country-auto", "日本自动选择", listOf("node-a", "node-b"), true)
+        ))
+        fun state(root: String, child: String) = MockResponse().setBody("""{"proxies":{
+            "proxy":{"now":"$root"},"policy-auto":{"now":"node-a"},"$country":{"now":"$child"},
+            "$country-auto":{"now":"node-b"},"node-a":{"history":[]},"node-b":{"history":[]}
+        }}""")
         MockWebServer().use { server ->
-            server.enqueue(snapshot("node-a"))
+            server.enqueue(state(GLOBAL_AUTO, "node-a"))
             server.enqueue(MockResponse().setResponseCode(204))
-            server.enqueue(snapshot("node-b"))
+            server.enqueue(MockResponse().setResponseCode(204))
+            server.enqueue(state(country, "$country-auto"))
             val api = ClashEndpoint(server.port, "test")
-            val result = api.select(pool, mapOf("policy-manual" to "node-b"))
-            assertEquals("node-b", result.selectors["policy-manual"])
-            assertEquals("policy-manual", result.selectors[GLOBAL_SELECTOR])
+            val result = api.select(policies, policies.path(GLOBAL_SELECTOR, country))
+            assertEquals(second, result.exit())
             assertEquals("/proxies", server.takeRequest().path)
             val change = server.takeRequest()
             assertEquals("PUT", change.method)
-            assertEquals("/proxies/policy-manual", change.path)
-            assertEquals("""{"name":"node-b"}""", change.body.readUtf8())
+            assertEquals("/proxies/$country", change.path)
+            assertEquals("""{"name":"$country-auto"}""", change.body.readUtf8())
+            val parent = server.takeRequest()
+            assertEquals("/proxies/proxy", parent.path)
+            assertEquals("""{"name":"$country"}""", parent.body.readUtf8())
             assertEquals("/proxies", server.takeRequest().path)
         }
     }

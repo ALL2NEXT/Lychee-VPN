@@ -2,6 +2,7 @@ package io.github.all2next.vpn.modules.node.application
 
 import android.util.Log
 import io.github.all2next.vpn.modules.node.data.compatiblePool
+import io.github.all2next.vpn.shared.model.GLOBAL_SELECTOR
 import io.github.all2next.vpn.shared.model.PolicyPool
 import io.github.all2next.vpn.shared.model.PolicySettings
 import io.github.all2next.vpn.shared.model.PolicyRuntime
@@ -10,7 +11,6 @@ import io.github.all2next.vpn.modules.node.api.NodeGroups
 import io.github.all2next.vpn.modules.node.api.NodeSourceSelection
 import io.github.all2next.vpn.modules.node.api.NodeTestResultSortMode
 import io.github.all2next.vpn.modules.node.data.NodeSelectionPreferences
-import io.github.all2next.vpn.modules.node.api.CountryGroupingStrategy
 import io.github.all2next.vpn.modules.node.grouping.domain.NodeTestResultOrdering
 import io.github.all2next.vpn.modules.node.grouping.domain.SubscriptionGroupingStrategy
 import io.github.all2next.vpn.modules.node.grouping.domain.CountryGroupingSourceResolver
@@ -105,10 +105,6 @@ internal class NodeCatalog(
         scope.launch { preferences.setPolicyUnfolded(groups) }
     }
 
-    override val countryOptions = countryGroupingNodes
-        .map(CountryGroupingStrategy::groups)
-        .stateIn(scope, SharingStarted.Eagerly, emptyList())
-
     private val subscriptionNodes: Flow<List<Node>> = activeSubscriptionSourceId
         .flatMapLatest { sourceId ->
             if (sourceId.isNullOrBlank()) repository.official else repository.forOfficialSource(sourceId)
@@ -160,13 +156,14 @@ internal class NodeCatalog(
     private val _isInitialized = MutableStateFlow(false)
 
     override val selectedNodeId = combine(
-        preferences.selectedNodeId,
+        policySettings,
+        policyPool,
         _isInitialized,
         runtime
-    ) { nodeId, initialized, state ->
+    ) { policy, pool, initialized, state ->
         when {
             state != null -> state.exit()?.id
-            initialized -> nodeId
+            initialized -> policy.directNodeId ?: pool.selectedNode(GLOBAL_SELECTOR, pool.initialSelectors(policy))?.id
             else -> null
         }
     }.stateIn(

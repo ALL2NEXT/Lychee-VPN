@@ -8,30 +8,22 @@ internal val PolicyGroup.typeLabel get() = if (automatic) "URLTest" else "Select
 internal fun PolicyPool.memberName(tag: String?): String? =
     groups[tag]?.title ?: nodes[tag]?.getDisplayName()
 
-// Keep sibling order from the pool, placing each automatic group just after its selector.
+// Only GLOBAL and its direct groups have headers. Country URLTests are member cards.
 internal fun PolicyPool.listGroups(query: String): List<PolicyGroup> {
-    val order = groups.keys.withIndex().associate { it.value to it.index }
-    val sorted = groups.values.sortedWith(compareBy<PolicyGroup> {
-        when {
-            it.tag == GLOBAL_SELECTOR -> 0
-            it.tag == GLOBAL_AUTO || it.tag == GLOBAL_MANUAL -> 1
-            it.tag.startsWith("policy-continent-") -> 2
-            else -> 3
-        }
-    }.thenBy { order[it.tag.removeSuffix("-auto")] ?: order[it.tag] }.thenBy { it.automatic })
+    val root = groups[GLOBAL_SELECTOR] ?: return emptyList()
+    val headers = listOf(root) + root.members.mapNotNull(groups::get)
     val filter = query.trim()
-    if (filter.isEmpty()) return sorted
+    if (filter.isEmpty()) return headers
 
     val matches = mutableSetOf<String>()
-    for (group in sorted) {
-        val code = group.tag.removeSuffix("-auto").substringAfterLast('-')
-        if (group.title.contains(filter, true) || code.contains(filter, true) ||
+    for (group in groups.values) {
+        if (group.title.contains(filter, true) || group.countryCode?.contains(filter, true) == true ||
             group.typeLabel.contains(filter, true)) matches += group.tag
     }
     for ((tag, node) in nodes) {
         if (node.name.contains(filter, true) || node.getConnectionGroupName().contains(filter, true)) matches += tag
     }
-    return sorted.mapNotNull { group ->
+    return headers.mapNotNull { group ->
         if (group.tag in matches) group
         else group.members.filter(matches::contains).takeIf { it.isNotEmpty() }?.let { group.copy(members = it) }
     }
@@ -39,37 +31,7 @@ internal fun PolicyPool.listGroups(query: String): List<PolicyGroup> {
 
 internal fun PolicyPool.listChoices(settings: PolicySettings, runtime: PolicyRuntime?): Map<String, String> {
     if (runtime != null) return if (runtime.reachable) runtime.selectors + runtime.automatic else emptyMap()
-    val direct = settings.directNodeId?.let { id -> nodes.values.find { it.id == id } }
-    val country = groups["policy-country-${settings.country}"]
-    val saved = when {
-        direct != null -> selection(PolicyTarget(node = direct))
-        settings.country != null && country != null -> path(country.tag, "${country.tag}-auto")
-        else -> settings.saved
-    }
-    return defaults(saved)
-}
-
-// Selecting inside a selector only changes that group; ancestors and GLOBAL keep their own choices.
-// sing-box URLTest cannot be pinned, so a URLTest tap selects the member through the owning selector
-// at the same scope, never above it.
-internal fun PolicyPool.cardPath(group: PolicyGroup, member: String): Map<String, String> {
-    if (!group.automatic) return mapOf(group.tag to member)
-    val owner = groups.values.single { !it.automatic && group.tag in it.members }
-    val selector = if (member in owner.members) owner else owner.members.asSequence()
-        .mapNotNull(groups::get).first { !it.automatic && member in it.members }
-    return buildMap {
-        if (selector !== owner) put(selector.tag, member)
-        put(owner.tag, if (selector === owner) member else selector.tag)
-    }
-}
-
-internal fun PolicyPool.selectedNode(tag: String, choices: Map<String, String>): Node? {
-    var next = tag
-    repeat(groups.size + 1) {
-        nodes[next]?.let { return it }
-        next = choices[next] ?: return null
-    }
-    return null
+    return initialSelectors(settings)
 }
 
 // Test the visible members' actual exits once. Without a live automatic choice, test its nodes

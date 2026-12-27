@@ -15,51 +15,53 @@ class PolicyListTest {
     private val osaka = node("2", "JP")
     private val pool = buildPolicyPool(listOf(tokyo, osaka, node("3", "HK"), node("4", "DE"), node("5", null)))
     private val japan = "policy-country-JP"
-    private val asia = "policy-continent-ASIA"
 
-    @Test fun flatOrderRetainsEveryGroupAndRepeatedMember() {
+    @Test fun flatListIncludesCountryAutomaticChoiceAndNodesExactlyOncePerCountry() {
         val groups = pool.listGroups("")
-        assertEquals(pool.groups, groups.associateBy { it.tag })
-        assertEquals(pool.groups.size, groups.size)
         val tags = groups.map { it.tag }
-        assertEquals(listOf(GLOBAL_SELECTOR, GLOBAL_AUTO, GLOBAL_MANUAL), tags.take(3))
-        assertEquals(6, tags.drop(3).takeWhile { it.startsWith("policy-continent-") }.size)
-        assertTrue(tags.drop(9).all { it.startsWith("policy-country-") })
-        for (parent in listOf(asia, japan, "policy-continent-UNKNOWN", "policy-country-ZZ")) {
-            assertEquals("$parent-auto", tags[tags.indexOf(parent) + 1])
-        }
-        assertEquals(5, groups.count { tokyo.outboundTag in it.members })
+        assertEquals(listOf(GLOBAL_SELECTOR, GLOBAL_AUTO, GLOBAL_MANUAL,
+            "policy-country-HK", "policy-country-DE", japan, "policy-country-ZZ"), tags)
+        assertEquals(listOf("$japan-auto", tokyo.outboundTag, osaka.outboundTag),
+            groups.single { it.tag == japan }.members)
+        assertEquals(3, groups.count { tokyo.outboundTag in it.members })
+        assertEquals(listOf("中国香港", "德国", "日本", "未知地区"), groups.drop(3).map { it.title })
         assertTrue(PolicyPool.EMPTY.listGroups("").isEmpty())
         assertEquals(listOf(GLOBAL_SELECTOR), buildPolicyPool(emptyList(), tokyo).listGroups("").map { it.tag })
     }
 
     @Test fun searchFindsBothTypesAndRestrictsTestsToMatchingMembers() {
         val codes = pool.listGroups(" jp ").map { it.tag }
-        assertTrue(codes.containsAll(listOf(japan, "$japan-auto")))
+        assertEquals(listOf(GLOBAL_SELECTOR, japan), codes)
+        val auto = pool.listGroups("日本自动选择").single()
+        assertEquals(japan, auto.tag)
+        assertEquals(listOf("$japan-auto"), auto.members)
+        assertEquals(listOf(tokyo, osaka), pool.testTargets(auto.members, emptyMap()))
         val matches = pool.listGroups("source 2")
         assertEquals(pool.listGroups("线路 2"), matches)
-        assertEquals(5, matches.size)
+        assertEquals(3, matches.size)
         assertTrue(matches.all { it.members == listOf(osaka.outboundTag) })
         assertEquals(listOf(osaka), pool.testTargets(matches.flatMap { it.members }, emptyMap()))
         assertTrue(pool.listGroups("nothing").isEmpty())
     }
 
-    @Test fun memberClicksStayWithinTheirOwnScope() {
+    @Test fun everyCardSelectsTheCompletePathChildFirst() {
         for (group in pool.listGroups("")) {
             for (member in group.members) {
-                val path = pool.cardPath(group, member)
-                assertEquals(member, path.values.first())
+                val path = pool.path(group.tag, member)
+                assertEquals(GLOBAL_SELECTOR, path.keys.last())
+                assertTrue(member in path.values)
                 assertEquals(path, pool.selection(PolicyTarget(path = path)))
+                val offline = pool.listChoices(PolicySettings(saved = path), null)
+                if (member in pool.nodes) assertEquals(pool.nodes[member], pool.selectedNode(GLOBAL_SELECTOR, offline))
             }
         }
-        fun click(group: String) = pool.cardPath(pool.groups.getValue(group), osaka.outboundTag)
-        assertEquals(mapOf(japan to osaka.outboundTag), click(japan))
-        assertEquals(mapOf(japan to osaka.outboundTag), click("$japan-auto"))
-        assertEquals(mapOf(japan to osaka.outboundTag, asia to japan), click("$asia-auto"))
-        assertEquals(mapOf(GLOBAL_MANUAL to osaka.outboundTag), click(GLOBAL_MANUAL))
-        assertEquals(mapOf(GLOBAL_MANUAL to osaka.outboundTag, GLOBAL_SELECTOR to GLOBAL_MANUAL), click(GLOBAL_AUTO))
-        assertFalse(GLOBAL_SELECTOR in click(japan))
-        assertFalse(asia in click("$japan-auto"))
+        val auto = mapOf(japan to "$japan-auto", GLOBAL_SELECTOR to japan)
+        assertEquals(auto, pool.path(GLOBAL_SELECTOR, japan))
+        assertEquals(auto, pool.path(japan, "$japan-auto"))
+        assertEquals(mapOf(japan to osaka.outboundTag, GLOBAL_SELECTOR to japan), pool.path(japan, osaka.outboundTag))
+        val manual = mapOf(GLOBAL_MANUAL to osaka.outboundTag, GLOBAL_SELECTOR to GLOBAL_MANUAL)
+        assertEquals(manual, pool.path(GLOBAL_MANUAL, osaka.outboundTag))
+        assertEquals(manual, pool.path(GLOBAL_AUTO, osaka.outboundTag))
     }
 
     @Test fun liveChoicesIncludeAutomaticAndNeverFallBackToPreferences() {

@@ -15,17 +15,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.all2next.vpn.R
-import io.github.all2next.vpn.modules.node.api.CountryContinent
+import io.github.all2next.vpn.shared.model.COUNTRY_PREFIX
 import io.github.all2next.vpn.shared.model.GLOBAL_MANUAL
 import io.github.all2next.vpn.shared.model.GLOBAL_SELECTOR
 import io.github.all2next.vpn.shared.model.Node
@@ -43,6 +40,8 @@ internal fun PolicyHeader(
     pinned: Boolean,
     testing: Boolean,
     canTest: Boolean,
+    active: Boolean,
+    onSelectCountry: () -> Unit,
     onToggle: () -> Unit,
     onLocate: () -> Unit,
     onTest: () -> Unit
@@ -50,6 +49,7 @@ internal fun PolicyHeader(
     val colors = MaterialTheme.colorScheme
     val bottom = if (expanded && !pinned) 0.dp else 24.dp
     val action = if (expanded) "收起" else "展开"
+    val country = group.countryCode != null
     val rotation by animateFloatAsState(if (expanded) 180f else 0f, label = "策略组箭头")
     Surface(
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -58,12 +58,20 @@ internal fun PolicyHeader(
         shadowElevation = if (pinned) 3.dp else 0.dp
     ) {
         Row(
-            Modifier.clickable(role = Role.Button, onClickLabel = action, onClick = onToggle)
+            Modifier.clickable(
+                role = Role.Button,
+                onClickLabel = if (country) "使用${group.title}自动选择" else action,
+                onClick = if (country) onSelectCountry else onToggle
+            )
                 .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             PolicyGroupIcon(group.tag, group.title, size = 40.dp, corner = 14.dp)
             Spacer(Modifier.width(12.dp))
+            if (active) {
+                Icon(Icons.Rounded.Check, "当前策略", Modifier.size(18.dp), tint = colors.primary)
+                Spacer(Modifier.width(4.dp))
+            }
             Column(Modifier.weight(1f).padding(end = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     group.title, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold,
@@ -119,29 +127,7 @@ internal fun PolicyGroupIcon(tag: String, title: String, size: Dp = 40.dp, corne
         }
         return
     }
-    val continent = tag.takeIf { it.startsWith("policy-continent-") }
-        ?.removePrefix("policy-continent-")?.let { name -> CountryContinent.entries.firstOrNull { it.name == name } }
-    if (continent != null) {
-        val (map, tint) = when (continent) {
-            CountryContinent.ASIA -> R.drawable.continent_asia to Color(0xFF1681F5)
-            CountryContinent.NORTH_AMERICA -> R.drawable.continent_north_america to Color(0xFF20AA72)
-            CountryContinent.EUROPE -> R.drawable.continent_europe to Color(0xFF8957E5)
-            CountryContinent.AFRICA -> R.drawable.continent_africa to Color(0xFFE6A119)
-            CountryContinent.SOUTH_AMERICA -> R.drawable.continent_south_america to Color(0xFFF47735)
-            CountryContinent.OCEANIA -> R.drawable.continent_oceania to Color(0xFF10ABC5)
-            CountryContinent.ANTARCTICA -> R.drawable.continent_antarctica to Color(0xFF72A2CF)
-            CountryContinent.UNKNOWN -> null to colors.onSurfaceVariant
-        }
-        Box(
-            Modifier.size(size).background(tint.copy(alpha = if (dark) 0.22f else 0.12f), RoundedCornerShape(corner)),
-            contentAlignment = Alignment.Center
-        ) {
-            if (map == null) Text("🌐", fontSize = if (size >= 40.dp) 24.sp else 18.sp)
-            else Icon(painterResource(map), continent.title, Modifier.size(size * 0.78f), tint = tint)
-        }
-        return
-    }
-    val code = tag.takeIf { it.startsWith("policy-country-") }?.removePrefix("policy-country-")
+    val code = tag.takeIf { it.startsWith(COUNTRY_PREFIX) }?.removePrefix(COUNTRY_PREFIX)
         ?.takeIf { it.length == 2 && it.all(Char::isLetter) }
     if (code != null) {
         val marker = when {

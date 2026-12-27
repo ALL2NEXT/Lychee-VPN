@@ -194,20 +194,10 @@ class BoxVpnService : VpnService() {
                     val pool = inventory.load(policy, directId)
                     problem = ConnectionProblem.NO_NODES
                     check(pool.nodes.isNotEmpty())
-                    val requested = when {
-                        target?.reload == true -> target.path
-                        target != null && (target.node != null || target.path.isNotEmpty()) -> pool.selection(target)
-                        directId != null -> {
-                            val node = pool.nodes.values.firstOrNull { it.id == directId } ?: error("所选节点已失效")
-                            pool.selection(PolicyTarget(node))
-                        }
-                        policy.country != null && "policy-country-${policy.country}" in pool.groups -> {
-                            val tag = "policy-country-${policy.country}"
-                            pool.path(tag, "$tag-auto")
-                        }
-                        else -> emptyMap()
+                    if (directId != null && target?.reload != true) {
+                        check(pool.nodes.values.any { it.id == directId }) { "所选节点已失效" }
                     }
-                    val desired = pool.defaults(policy.saved + requested)
+                    val desired = pool.initialSelectors(policy, target)
                     val settings = snapshot.copy(policy = policy.copy(saved = desired))
                     problem = ConnectionProblem.CORE_INIT_FAILED
                     val prepared = sessionFactory.prepare(applicationContext, pool, settings)

@@ -4,6 +4,8 @@ package io.github.all2next.vpn.shared.model
 const val GLOBAL_SELECTOR = "proxy"
 const val GLOBAL_AUTO = "policy-auto"
 const val GLOBAL_MANUAL = "policy-manual"
+internal const val COUNTRY_PREFIX = "policy-country-"
+internal fun countrySelector(code: String) = "$COUNTRY_PREFIX$code"
 
 internal val Node.outboundTag: String
     get() = if (source == NodeSource.SUBSCRIPTION && !subscriptionSourceId.isNullOrBlank()) {
@@ -15,7 +17,10 @@ internal data class PolicyGroup(
     val title: String,
     val members: List<String>,
     val automatic: Boolean = false
-)
+) {
+    val countryCode: String?
+        get() = if (!automatic && tag.startsWith(COUNTRY_PREFIX)) tag.removePrefix(COUNTRY_PREFIX) else null
+}
 
 /** A requested path is independent of what the running core has actually selected. */
 internal data class PolicyTarget(
@@ -68,17 +73,19 @@ internal data class PolicyPool(
         require(visited.size == groups.size)
     }
 
-    /** Full selector chain for an explicit leaf target; every child is selected before its parent. */
+    /** A country tap always restores automatic selection, even after a manual pick. */
     fun path(selector: String, member: String): Map<String, String> = buildMap {
-        var parent = selector
-        var child = member
-        while (true) {
-            val group = groups.getValue(parent)
-            require(!group.automatic && child in group.members && parent !in this)
-            put(parent, child)
-            if (parent == GLOBAL_SELECTOR) break
-            child = parent
-            parent = groups.values.single { !it.automatic && child in it.members }.tag
+        // A URLTest cannot be pinned. Its global node cards use the global manual selector.
+        val owner = if (selector == GLOBAL_AUTO) GLOBAL_MANUAL else selector
+        val group = groups.getValue(owner)
+        require(!group.automatic && member in group.members)
+        if (owner == GLOBAL_SELECTOR) {
+            if (groups[member]?.countryCode != null) put(member, "$member-auto")
+            put(GLOBAL_SELECTOR, member)
+        } else {
+            require(owner in groups.getValue(GLOBAL_SELECTOR).members)
+            put(owner, member)
+            put(GLOBAL_SELECTOR, owner)
         }
     }
 
@@ -89,7 +96,7 @@ internal data class PolicyPool(
             require(nodes[tag]?.sameOutbound(node) == true) { "节点未加载或已变更" }
             return path(if (tag in groups.getValue(GLOBAL_SELECTOR).members) GLOBAL_SELECTOR else GLOBAL_MANUAL, tag)
         }
-        require(target.path.isNotEmpty())
+        require(GLOBAL_SELECTOR in target.path)
         target.path.forEach { (key, member) ->
             val group = groups.getValue(key)
             require(!group.automatic && member in group.members) { "策略组成员已变更" }
@@ -97,10 +104,33 @@ internal data class PolicyPool(
         return target.path
     }
 
+    /** The list, home screen and VPN startup resolve the same preference snapshot. */
+    fun initialSelectors(settings: PolicySettings, target: PolicyTarget? = null): Map<String, String> {
+        val country = settings.country?.let(::countrySelector)
+        val requested = when {
+            target?.reload == true -> target.path
+            target != null && (target.node != null || target.path.isNotEmpty()) -> selection(target)
+            settings.directNodeId != null -> nodes.values.firstOrNull { it.id == settings.directNodeId }
+                ?.let { selection(PolicyTarget(it)) }.orEmpty()
+            country != null && country in groups -> path(GLOBAL_SELECTOR, country)
+            else -> emptyMap()
+        }
+        return defaults(settings.saved + requested)
+    }
+
     fun defaults(saved: Map<String, String>): Map<String, String> =
         groups.filterValues { !it.automatic }.mapValues { (tag, group) ->
             saved[tag]?.takeIf { it in group.members } ?: group.members.first()
         }
+
+    fun selectedNode(tag: String, selectors: Map<String, String>, automatic: Map<String, String> = emptyMap()): Node? {
+        var next = tag
+        repeat(groups.size + 1) {
+            nodes[next]?.let { return it }
+            next = selectors[next] ?: automatic[next] ?: return null
+        }
+        return null
+    }
 
     fun sameConfiguration(other: PolicyPool): Boolean =
         groups == other.groups && nodes.size == other.nodes.size &&
@@ -130,13 +160,6 @@ internal data class PolicyRuntime(
         reload = true
     )
 
-    fun exit(tag: String = GLOBAL_SELECTOR): Node? {
-        if (!reachable) return null
-        var next = tag
-        repeat(pool.groups.size + 1) {
-            pool.nodes[next]?.let { return it }
-            next = selectors[next] ?: automatic[next] ?: return null
-        }
-        return null
-    }
+    fun exit(tag: String = GLOBAL_SELECTOR): Node? =
+        if (reachable) pool.selectedNode(tag, selectors, automatic) else null
 }

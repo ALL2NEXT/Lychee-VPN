@@ -52,7 +52,7 @@ internal class HomeViewModel(
     val policySettings = nodes.policySettings
 
     fun connectPolicy() {
-        connection.selectPolicy(policyPool.value.defaults(policySettings.value.saved))
+        connection.selectPolicy(policyPool.value.initialSelectors(policySettings.value))
     }
     val homeTestNode = tests.homeTestNode
     val homeMetrics = combine(currentNode, tests.allNodeTestResults) { node, results ->

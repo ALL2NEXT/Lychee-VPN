@@ -23,7 +23,7 @@ class NodeTestPreferencesTest {
         nodes.setSelectedNodeGroup(io.github.all2next.vpn.shared.model.NodeGroupKey.Country("HK"))
         nodes.setCountryGroupingSourceIds(setOf("subscription:a"))
         val old = store.data.first()
-        val path = mapOf("proxy" to "policy-continent-ASIA", "policy-continent-ASIA" to "policy-country-JP")
+        val path = mapOf("proxy" to "policy-country-JP", "policy-country-JP" to "policy-country-JP-auto")
         nodes.saveSelectors(path)
         nodes.setPolicyUnfolded(setOf("proxy", "policy-country-JP"))
         NodeTestPreferences(context, store).setSpeedTestSettings(SpeedTestSettings(
@@ -45,11 +45,11 @@ class NodeTestPreferencesTest {
     @Test fun disconnectedPolicySelectionMergesWithoutClearingOtherSelectors() = runBlocking {
         val store = MemoryPreferences()
         val nodes = NodeSelectionPreferences(RuntimeEnvironment.getApplication(), store)
-        nodes.saveSelectors(mapOf("proxy" to "policy-continent-ASIA", "policy-country-HK" to "node-b"))
-        nodes.mergeSelectors(mapOf("policy-country-JP" to "node-a"))
+        nodes.saveSelectors(mapOf("proxy" to "policy-country-HK", "policy-country-HK" to "node-b"))
+        nodes.mergeSelectors(mapOf("policy-country-JP" to "node-a", "proxy" to "policy-country-JP"))
         assertEquals(
             mapOf(
-                "proxy" to "policy-continent-ASIA",
+                "proxy" to "policy-country-JP",
                 "policy-country-HK" to "node-b",
                 "policy-country-JP" to "node-a"
             ),

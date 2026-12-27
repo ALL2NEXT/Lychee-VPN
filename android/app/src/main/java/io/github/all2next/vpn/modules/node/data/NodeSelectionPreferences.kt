@@ -5,6 +5,8 @@ import io.github.all2next.vpn.shared.model.PolicySettings
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import io.github.all2next.vpn.core.datastore.settingsDataStore
+import io.github.all2next.vpn.core.datastore.POLICY_SELECTORS as SELECTORS
+import io.github.all2next.vpn.core.datastore.POLICY_UNFOLDED as UNFOLDED
 import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.NodeGroupingMode
 import io.github.all2next.vpn.shared.util.CountryCodeResolver
@@ -17,9 +19,6 @@ internal class NodeSelectionPreferences(
     private val store: DataStore<Preferences> = context.settingsDataStore
 ) {
     companion object {
-        private val SELECTORS = stringSetPreferencesKey("policy_selectors")
-        private val UNFOLDED = stringSetPreferencesKey("policy_unfolded")
-
         fun decodePolicy(prefs: Preferences): PolicySettings {
             val saved = prefs[SELECTORS].orEmpty().associate { it.substringBefore('=') to it.substringAfter('=') }
             val legacy = NodeGroupKey.parse(prefs[SELECTED_NODE_GROUP_ID]) as? NodeGroupKey.Country

@@ -1,6 +1,5 @@
 package io.github.all2next.vpn.modules.node.location
 
-import io.github.all2next.vpn.modules.node.api.CountryGroupingStrategy
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
 import java.io.File
@@ -41,7 +40,7 @@ class NodeLocationResolverTest {
         assertEquals(2, queries.size)
         assertTrue(queries.values.all { it == 1 })
         assertEquals(80, result.count { it.country == "JP" })
-        assertEquals(40, CountryGroupingStrategy.groups(result).single { it.name == "未知地区" }.nodeCount)
+        assertEquals(40, result.count { it.country == Node.UNKNOWN_COUNTRY })
         assertTrue(result.none { it.country == "HK" })
     }
 
