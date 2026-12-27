@@ -52,7 +52,7 @@ private val homeNavigationItems = listOf(
         unselectedIcon = Icons.Outlined.Home
     ),
     CapsuleNavItem(
-        label = "策略组",
+        label = "地区",
         selectedIcon = Icons.Rounded.Public,
         unselectedIcon = Icons.Outlined.Public
     ),

@@ -93,7 +93,7 @@ internal fun CoreRoutingScreen(
 ) {
     val targets = remember(policyGroups) {
         buildMap {
-            put("proxy", "默认代理策略组")
+            put("proxy", "默认代理")
             put("direct", "直连")
             put("block", "阻断")
             policyGroups.values.filter { it.tag != "proxy" }.sortedBy { it.title }.forEach { put(it.tag, it.title) }
@@ -429,7 +429,7 @@ internal fun CoreRoutingScreen(
                     RoutingRuleItem(
                         rule = rule,
                         target = targets[rule.outboundTag] ?: if (rule.action == io.github.all2next.vpn.shared.model.SmartRoutingRuleAction.GROUP)
-                            "策略组已失效 · 阻断" else "默认代理策略组",
+                            "地区已失效 · 阻断" else "默认代理",
                         isDragging = draggedRuleId == rule.id,
                         onEdit = { editingRuleId = rule.id },
                         onEnabledChange = { enabled ->

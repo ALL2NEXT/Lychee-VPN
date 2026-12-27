@@ -83,7 +83,7 @@ internal fun SpeedTestSettingsEditorContent(
                 TestValueRow("204 URL 地址", settings.urlTestUrl, UrlTestTargets::normalize) { value ->
                     persistSettings { it.copy(urlTestUrl = value) }
                 }
-                SettingsListSectionHeader("策略组自动选择")
+                SettingsListSectionHeader("地区自动选择")
                 NumericInput("测速间隔", draftSettings.policyIntervalSeconds, TestLimits.policyInterval, " 秒") { value ->
                     persistSettings { it.copy(policyIntervalSeconds = value, policyIdleSeconds = maxOf(value, it.policyIdleSeconds)) }
                 }

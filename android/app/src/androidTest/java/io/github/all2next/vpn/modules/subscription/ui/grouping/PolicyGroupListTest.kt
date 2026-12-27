@@ -65,8 +65,17 @@ class PolicyGroupListTest {
     @Test fun sourceActionUsesSourceLabelAndShowsFilteredState() {
         show(filtered = true)
 
+        compose.onNodeWithText("地区").assertIsDisplayed()
         compose.onNodeWithContentDescription("来源，已筛选").assertExists().performClick()
         compose.runOnIdle { assertTrue(filterOpened) }
+    }
+
+    @Test fun emptySearchUsesRegionTerminology() {
+        show()
+
+        compose.onNode(hasSetTextAction()).performTextInput("不存在")
+
+        compose.onNodeWithText("没有匹配的地区或节点").assertIsDisplayed()
     }
 
     private fun card(title: String) = compose.onNode(

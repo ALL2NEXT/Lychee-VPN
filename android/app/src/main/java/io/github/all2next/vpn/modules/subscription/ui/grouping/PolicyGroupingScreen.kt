@@ -103,7 +103,7 @@ internal fun PolicyGroupingDestination(
                 val selectedCount = draftSourceIds.count { it in availableSourceIds }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "勾选参与策略组的来源。未勾选的来源不会纳入策略组；修改后列表会立即刷新，已连接时需要重建连接才能应用新配置。",
+                        text = "勾选参与地区的来源。未勾选的来源不会纳入地区；修改后列表会立即刷新，已连接时需要重建连接才能应用新配置。",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -272,7 +272,7 @@ internal fun PolicyGroupList(
     }
 
     GroupListLayout(
-        title = "策略组", query = query, placeholder = "搜索策略组、地区代码、节点或来源",
+        title = "地区", query = query, placeholder = "搜索地区、地区代码、节点或来源",
         onQueryChange = {
             query = it
             locate = null
@@ -300,7 +300,7 @@ internal fun PolicyGroupList(
                 if (groups.isEmpty()) item {
                     Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
                         if (isLoading) CircularProgressIndicator() else Text(when {
-                            query.isNotBlank() -> "没有匹配的策略组或节点"
+                            query.isNotBlank() -> "没有匹配的地区或节点"
                             noSources -> "请点击右上角“来源”选择来源"
                             else -> "暂无可用节点"
                         })
