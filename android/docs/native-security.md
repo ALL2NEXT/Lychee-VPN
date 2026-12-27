@@ -5,47 +5,43 @@ native 安全代码直接放在 `app/src/main/cpp/security/`，不再包含 `det
 | 文件 | 检测与默认处置 |
 | --- | --- |
 | `screenshot_capture_detector.cpp` | Activity 创建时设置 `FLAG_SECURE`，禁止应用窗口截图和普通录屏；不采集截图事件 |
-| `blacklist_detector.cpp` | 命中软件包名单时上报风险数据 |
-| `adb_detector.cpp` | USB 调试开关开启时上报风险数据 |
-| `developer_mode_detector.cpp` | 开发者选项开启时上报风险数据 |
+| `blacklist_detector.cpp` | 命中软件包名单时生成检测代码 |
+| `adb_detector.cpp` | USB 调试开关开启时生成检测代码 |
+| `developer_mode_detector.cpp` | 开发者选项开启时生成检测代码 |
 | `signature_detector.cpp` | 上报签名不匹配或签名信息不可读取 |
-| `xposed_detector.cpp` | 检查核心类、ClassLoader/DEX 路径、方法缓存、Hook 回调、调用栈、映射与文件；命中后上报 |
-| `lsposed_detector.cpp` | 检查 LSPosed 类、加载器、调用栈、LSPlant 映射及已知 Java 方法的异常 native 标志；命中后上报 |
-| `root_detector.cpp` | 检查 su/PATH、Magisk/KernelSU/APatch 文件、专属挂载、SELinux 域、有效 capabilities 与 Magisk 服务；命中后上报 |
-| `lspatch_detector.cpp` | 检查 ApplicationInfo 组件工厂/Application、metadata、加载器类、APK assets、私有缓存与映射；命中后上报 |
-| `npatch_detector.cpp` | 检查 NPatch 组件、metadata、加载器类、APK 配置/原始包、私有目录结构与原生库映射；命中后上报 |
+| `xposed_detector.cpp` | 检查核心类、ClassLoader/DEX 路径、方法缓存、Hook 回调、调用栈、映射与文件；命中后生成检测代码 |
+| `lsposed_detector.cpp` | 检查 LSPosed 类、加载器、调用栈、LSPlant 映射及已知 Java 方法的异常 native 标志；命中后生成检测代码 |
+| `root_detector.cpp` | 检查 su/PATH、Magisk/KernelSU/APatch 文件、专属挂载、SELinux 域、有效 capabilities 与 Magisk 服务；命中后生成检测代码 |
+| `lspatch_detector.cpp` | 检查 ApplicationInfo 组件工厂/Application、metadata、加载器类、APK assets、私有缓存与映射；命中后生成检测代码 |
+| `npatch_detector.cpp` | 检查 NPatch 组件、metadata、加载器类、APK 配置/原始包、私有目录结构与原生库映射；命中后生成检测代码 |
 | `capture_proxy_detector.cpp` | 保持系统代理隔离；记录 HTTP/PAC 系统代理或代理检测不可用情况 |
 | `security.cpp / security.h` | 调度检测、收集风险代码并写入日志 |
 | `detection_utils.cpp / detection_utils.h` | 有界文件/目录读取、arm64 直接系统调用、代码字节对比、ClassLoader、ApplicationInfo、系统设置和软件包查询辅助方法 |
 
-Kotlin 的 `security` 包负责 JNI 调用、Android 窗口、网络请求和待上报队列等平台能力。
-
 ## 执行时机
 
-启动、Activity 回到前台和 VPN 建连前执行完整扫描；Activity 可见或 VPN 运行期间每 30 秒复检。系统代理变化时和每次业务请求前刷新代理策略。扫描结果由 Kotlin 写入本地待上报队列，上传失败时保留并在后续机会重试。风险命中本身不会终止进程或拦截请求；只有不符合 TLS、代理或明文传输策略的单个请求会被拒绝。
+[NativeSecurityDetector](../app/src/main/java/io/github/all2next/vpn/core/platform/security/NativeSecurityDetector.kt) 管理 JNI 调用、窗口保护和网络检测状态。进程启动时按构建配置注册代理变化监听。窗口保护在 Activity 上应用，完整环境扫描由官方源更新流程触发。
 
-安全检测通过 `nativeScan` 自动执行。所有可上报的检测结果都通过同一队列上传。后台接受风控报告后，会将报告设备当前关联账号的 `identity_type` 自动设为 `bot`。截图只通过 `FLAG_SECURE` 禁止，不采集截图事件。侧栏和登录页不提供手动检测入口，应用不弹出安全检测 Toast。
+[SecurityMonitoring](../app/src/main/java/io/github/all2next/vpn/modules/security/api/SecurityMonitoring.kt) 整理本次扫描结果，去掉空值和重复代码并排序。原生库不可用或扫描失败也会产生检测代码。截图保护使用 `FLAG_SECURE`，应用不采集截图事件。
 
-原生库无法加载或扫描失败会作为风险代码上报，不会结束进程。普通网络超时、断网和请求取消不作为抓包命中。
+## 官方源请求与后台处理
 
-## 风险数据上报
-
-客户端上报检测代码、设备 ID 和服务端时间；同一设备与代码归并计数，不上传截图或原始请求内容。客户端进程内会对代码去重；本地最多保留 64 个代码，每批最多上传 20 个。断网、离线模式或上传失败时保留队列，在后续前台/账户同步等机会重试。
-
-后台 `/api/account/security-report` 校验设备和代码后，在同一数据库批处理中保存报告并把当前关联账号身份设为 `bot`。报告仍保留在管理端供后续查看；自动分类不会封禁账号或设备。
+- 获取官方目录和下载托管订阅时，客户端在业务请求中携带 `securityStatus` 和 `securityCodes`。检测结果随请求进入[加密传输](encrypted-transport.md)。
+- 后端按已认证设备更新最近检查状态和时间。发现异常时按设备和代码累计记录，管理员可在“环境异常”页面复核。该写入流程不改变账号的 `identity_type`。
+- 后端按订阅安全策略和设备状态决定是否下发官方内容。请求参数、返回错误与处理条件见[官方源环境检测](../../backend/docs/client-auth.md#官方源环境检测)。
 
 ## 抓包防护
 
-系统代理隔离从首次扫描之前持续生效，不依赖检测是否命中。以下情况会拒绝对应的网络请求并上报风险代码，应用进程继续运行：
+开启相应网络保护后，以下情况会拒绝对应的网络请求并记录风险代码，应用进程继续运行。
 
 - TLS 证书、信任链或主机名验证失败。
 - 业务请求试图通过不允许的外部代理路由发送。
 - 业务请求试图向外部地址发送未加密 HTTP。
 - HTTPS 连接尝试重定向降级到 HTTP。
 
-API、订阅、图标、测速下载、公网 IP 查询、分应用规则及 Geo/规则资源下载接入统一网络策略。固定回环地址和显式的 HTTP 节点连通性探测保留原用途，不承载应用账户请求；HTTPS 节点探测同样禁止降级。VPN/TUN 接口本身不作为抓包证据。
+API、订阅、测速下载、公网 IP 查询、分应用规则及 Geo/规则资源下载接入统一网络策略。固定回环地址和显式的 HTTP 节点连通性探测保留原用途，不承载应用账户请求；HTTPS 节点探测同样禁止降级。VPN/TUN 接口本身不作为抓包证据。
 
-抓包相关网络事件通过 JNI 回到 Kotlin 上报队列。系统 HTTP/PAC 代理仍会被隔离；这些网络安全措施只影响对应请求，不触发进程退出。
+网络检测事件由 Kotlin 维护在进程内。系统 HTTP/PAC 代理仍会被隔离；这些网络安全措施只影响对应请求，不触发进程退出。
 
 ## 注入与提权检查
 
@@ -63,13 +59,13 @@ LSPatch/NPatch 只检查本应用的组件、metadata、资产、私有目录和
 
 ## 构建开关
 
-Release 默认开启检测、报告和相关防护。Debug 默认关闭检测、截图和代理防护，但保留上报通道，便于显式启用检测时验证报告链路。
+Release 默认开启检测、截图和代理防护。Debug 默认关闭这三类开关。下表列出 Release 默认值。
 
 | Gradle 属性 | 默认值 | 行为 |
 | --- | --- | --- |
 | `security.blockScreenshots` | true | 预先禁止窗口截图，不依赖截图回调开关 |
 | `security.blockHttpProxy` | true | 保持代理绕过及网络发送路径防护 |
-| `security.reportFindings` | true | 将检测结果写入本地队列并上报，后台把关联账号身份标记为机器人 |
+| `security.reportFindings` | true | 生成 `BuildConfig.SECURITY_REPORT_FINDINGS`。当前官方源请求直接使用本次扫描结果，未读取此字段 |
 
 检测开关为 `detectCapture`、`detectXposed`、`detectLsposed`、`detectRoot`、`detectLspatch`、`detectNpatch`、`verifySignature`、`detectBlacklist`、`detectAdb`、`detectDeveloperMode`，均使用 `security.` 前缀。代理防护开启时，即使关闭 `detectCapture`，仍会检查系统代理。
 

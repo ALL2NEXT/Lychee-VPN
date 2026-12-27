@@ -6,7 +6,7 @@
 
 | 模块 | 所有权 | 公开入口 |
 | --- | --- | --- |
-| `account` | 账号身份、密码验证、资料、设备同步和管理读模型 | `routes.ts` 提供登录、同步、删除、资料和用户管理。`index.ts` 提供账号投影、密码和注册所用的默认值。`policy.ts` 提供 `normalizeAccountType` |
+| `account` | 账号身份、密码验证、资料、设备同步和管理读模型 | `routes.ts` 提供登录、同步、密码修改、删除、资料和用户管理。`index.ts` 提供账号投影、密码和注册所用的默认值。`policy.ts` 提供 `normalizeAccountType` |
 | `device` | 设备身份和资料、当前绑定、历史关联、用户 IP 关联、设备读模型 | `routes.ts` 提供设备及关联列表。`index.ts` 提供 `readDeviceStatus`、`bindLoginDevice`、`syncUserDevice`、`recordUserIpRelation`、`pruneUserIpRelations` 以及设备字段归一化 |
 | `session` | Opaque Token、会话、刷新与重放检测、认证端点限流 | `index.ts` 提供发证准备、Access Token 验证、清理、限流及 `AuthContext`。`routes.ts` 提供刷新和退出 |
 | `security` | 官方源环境检测记录、订阅安全策略、人工审核、设备级异常聚合与封禁 | `routes.ts` 提供策略管理、设备异常分页与复核、设备封禁、安全账号。`index.ts` 提供官方源安全评估、策略读写、检测结果解析 |
@@ -22,7 +22,7 @@
 
 设备无账户归属。历史关联从三元关系去重，当前登录从会话查询。没有可信 IP 时跳过关系写入，保留会话。
 
-`security` 负责设备环境审核、安全策略、设备封禁和 IP 关系。环境汇总不保存触发账户。
+`security` 负责设备环境审核、安全策略和设备封禁。环境汇总按设备与检测代码记录。`device` 负责账户、设备和 IP 三元关系，`middleware/observe-request.ts` 在请求结束时调用 `recordUserIpRelation`。
 
 ## 源码依赖图
 

@@ -1,139 +1,65 @@
-# Lychee VPN Cloudflare R2 部署
+# Cloudflare R2 的 APK 同步与下载
 
-客户端正式发布使用三段式数字 SemVer `MAJOR.MINOR.PATCH` 和 `vMAJOR.MINOR.PATCH` Tag。版本与下载同步规则见[版本管理文档](../../docs/version-management.md)。
+[同步工作流](../../.github/workflows/sync-apk-to-r2.yml) 从已有 GitHub Release 下载 APK，在 R2 保存版本对象和校验文件。构建 APK、发布 Release、同步对象和修改后台更新配置分别进行。发布边界见[版本管理](../../docs/version-management.md)。
 
-无论是API文件还是APP文件下载都可以使用Cloudflare R2对象存储！这里用 **自定义域名 `download.example.com`** 做演示，给出**Cloudflare 配置步骤 + 可直接用的 GitHub Actions** （并把下载链接设计成 **稳定的 latest 永久链接**）。
+## 发布前核对
 
-------
+- 按 [Android 构建说明](../../android/README.md#常用命令)生成正式 APK。核对包名、签名、版本号和单调递增的版本代码。
+- 工作流检出仓库**默认分支**。附件名从 [branding.properties](../../android/branding.properties) 的 `releaseApkName` 读取，当前版本从 [version.properties](../../android/version.properties) 的 `VERSION_NAME` 读取。手动同步历史 Release 时也使用这两个文件。
+- 版本号必须是三段式数字，Tag 为 `vMAJOR.MINOR.PATCH`。在取得发布授权后，将名称完全匹配的 APK 作为对应 Release 的附件。不得覆盖历史附件。
 
-> [!CAUTION]
->
-> 截止2026年2月12日，按 Cloudflare R2 **官方免费额度**来算，目前**31MB APK** 每月大概能支持的“免费下载次数”主要看 **请求次数（Class B operations）**，不是看流量，因为 **R2 出网（egress）不收费**。
->
-> ### R2 免费额度（每月）
->
-> - **存储：10GB-month**（31MB 很轻松）
-> - **Class B 操作：1000 万次 / 月**（包含 `GetObject/HeadObject` 等读取请求）
-> - **Egress：免费**（出网流量不收费）
->
-> ### 换算成“下载次数/月”
->
-> 一次 APK 下载通常至少触发 **1 次 `GET`**（= 1 次 Class B）。有些客户端下载/浏览器可能会多一个 `HEAD` 或重试（那就算 2 次甚至更多）。
->
-> - **最理想（1 次请求/下载）**：`10,000,000 ÷ 1` ≈ **1000 万次下载/月**
-> - **更保守（2 次请求/下载）**：`10,000,000 ÷ 2` ≈ **500 万次下载/月**
-> - **再保守（3 次请求/下载）**：≈ **333 万次下载/月**
->
-> > 注意：31MB 的“流量”本身不是 R2 的瓶颈（因为 egress 免费），真正先到上限的是“每次下载产生的读取请求数”。
->
-> ### 超出免费额度会怎样？会不会爆炸扣费？
->
->  超出后是按量计费，R2 的 **Class B** 价格是 **$0.36 / 百万次请求（Standard）**。
->  所以就算你到 2000 万次下载/月（假设 1 请求/次），超出的 1000 万次请求大约也就是 **$3.6/月** 量级（不含存储等极小项）。
+## 工作流配置
 
-------
+在仓库的 Actions Secrets 中核对以下值。继续使用既有存储桶和公开域名，文中的 `download.example.com` 仅为示例。
 
-## 一、Cloudflare R2 + 自定义域名配置（一次性）
+| Secret | 工作流用途 |
+| --- | --- |
+| `R2_ACCOUNT_ID` | 组成 `https://<ACCOUNT_ID>.r2.cloudflarestorage.com` |
+| `R2_BUCKET` | 指定正式对象所在的存储桶 |
+| `R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY` | 为工作流中的 AWS CLI 提供 R2 访问凭证 |
+| `R2_PUBLIC_BASE` | 可选，用于在任务输出中打印下载地址，例如 `https://download.example.com` |
 
-### 0) 前提
+`R2_PUBLIC_BASE` 只影响工作流输出。后端托管模式另有 `R2_PUBLIC_BASE_URL` 和存储配置，见[后台存储手册](../../backend/docs/storage.md#apk-资源来源与安装包管理)。
 
-确保 `example.com` 这个域名已经在 Cloudflare 里（DNS 托管到 Cloudflare）。
+## 同步规则
 
-> R2 的“自定义域名”能力依赖 Cloudflare 的域名/规则体系。
+Release 的 `published`、`edited` 事件会触发工作流。已授权的手动同步使用 `workflow_dispatch` 并填写现有 Release 的完整 `tag`。
 
-------
+| 情况 | 版本目录 | `latest/` |
+| --- | --- | --- |
+| Tag 等于默认分支的 `v<VERSION_NAME>` | 同步 APK 和校验文件 | 比较已有校验值，内容变化时更新 |
+| 其他有效版本 Tag | 只同步该版本的 APK 和校验文件 | 保持不变 |
+| 版本格式错误、附件缺失或版本对象内容冲突 | 停止并报告错误 | 不更新 |
 
-### 1) 创建 R2 Bucket
+工作流在下载后生成 `<releaseApkName>.sha256`。版本对象使用条件写入。已有对象与本地文件的 SHA-256 一致时可重复同步，内容不同则停止。APK 和校验文件分别写入，重试前应核对两者。
 
-Cloudflare Dashboard → **R2 Object Storage** → Create bucket
-已有存储桶继续使用其部署名称。首次配置时可以使用独立的名称，例如 `vpn-download`。
+## 下载地址与后台配置
 
-------
+以 `v1.0.0` 和 `lychee-vpn.apk` 为例，公开域名下的地址如下。
 
-### 2) 给 Bucket 绑定自定义域名
+```text
+https://download.example.com/v1.0.0/lychee-vpn.apk
+https://download.example.com/v1.0.0/lychee-vpn.apk.sha256
+https://download.example.com/latest/lychee-vpn.apk
+https://download.example.com/latest/lychee-vpn.apk.sha256
+```
 
-进入这个 bucket 的设置页面，找到 **Custom domains**（自定义域名）：
+版本目录适合固定到具体版本。使用固定地址时，核对 `latest/` 的缓存策略及实际返回的校验文件，避免客户端拿到旧包。
 
-- 添加：`download.example.com`
+在 Lychee Admin 打开“客户端管理 → 版本更新”。
 
-Cloudflare 会在你的 DNS 里自动生成一个 **R2 只读记录**（通常不用你手动建 CNAME）。
+- **远程链接**填写对应的应用版本和源文件 URL。保存会立即发布，操作前核对地址实际返回的 APK。
+- **Cloudflare R2**从托管清单选择版本化对象，执行后台校验后再显式发布。清单不列出 `latest/`。工作流生成的 `.sha256` 只提供文件摘要，后台仍需核验 APK 身份、版本和签名。
 
-完成后，你的文件就可以用这种形式访问：
+完成授权发布后，核对 `/api/app/update` 返回的 `latestAppVersion` 和 `appDownloadUrl`。工作流本身不会修改这两个字段。
 
-- `https://download.example.com/latest/lychee-vpn.apk`
-- `https://download.example.com/v1.0.0/lychee-vpn.apk`
+## 常见问题
 
-------
+| 现象 | 优先检查 |
+| --- | --- |
+| 找不到 Release 附件 | Tag 是否完整，附件名是否与默认分支的 `releaseApkName` 相同 |
+| 版本目录有文件，固定地址未更新 | 比对 Tag 和默认分支版本，再核对公开域名的缓存 |
+| 任务未打印下载地址 | 检查可选的 `R2_PUBLIC_BASE` 和上传步骤的结果 |
+| 后台显示待校验 | 在托管清单核对具体版本并执行校验，不要重新覆盖对象 |
 
-### 3) 强烈建议：给这个域名开启缓存（否则每次下载都算 R2 请求）
-
-Cloudflare 文档明确提到：默认只缓存部分文件类型，要缓存桶里的所有文件需要设置 **Cache Everything**。
-
-做法（两种任选一种）：
-
-**做法 A：Cache Rules（推荐）**
-
-- Rules → Cache Rules → Create rule
-  - When incoming requests match:
-    - Hostname equals `download.example.com`
-  - Cache eligibility: **Eligible for cache**（或 “Cache everything” 类似选项）
-  - 版本目录可使用较长的 Edge TTL，例如 7 天。为 `/latest/*` 设置较短的 TTL，以便及时分发更新。
-  - 也可以加 “Tiered Cache/Smart Tiered Cache”（加速回源）
-
-**做法 B：Page Rules（老方式）**
-
-- Rules → Page Rules
-  - URL pattern：`https://download.example.com/*`
-  - Setting：**Cache Level: Cache Everything**
-
-> 这样大多数下载会命中 Cloudflare 边缘缓存，R2 的 Class B 请求数会大幅下降（更不容易触免费额度上限）。
-
-------
-
-## 二、生成 R2 S3 API 凭证（给 GitHub Actions 用）
-
-Cloudflare R2 → **API / Tokens**（R2 tokens）创建一个 **R2 Access Key**：
-
-你会得到三样东西：
-
-- **Access Key ID**
-- **Secret Access Key**（创建时只显示一次，务必保存）
-- **Account ID**（仪表盘可见）
-
-并且 S3 endpoint 是：
- `https://<ACCOUNT_ID>.r2.cloudflarestorage.com` 
-
-------
-
-## 三、在 GitHub 仓库里添加 Secrets（必做）
-
-GitHub → Settings → Secrets and variables → Actions → New repository secret
-
-新增这些：
-
-- `R2_ACCOUNT_ID`：你的 Cloudflare Account ID
-- `R2_ACCESS_KEY_ID`：R2 Access Key ID，即访问密钥 ID
-- `R2_SECRET_ACCESS_KEY`：R2 Secret Access Key，即机密访问密钥
-- `R2_BUCKET` 为实际部署的存储桶名称
-- `R2_PUBLIC_BASE`：`https://download.example.com`  你自定义的域名
-
-## 四、同步 GitHub Release
-
-GitHub Actions 从 `android/branding.properties` 的 `releaseApkName` 读取正式 APK 附件名。[发布同步工作流](../../.github/workflows/sync-apk-to-r2.yml)
-
-在获得发布授权后，将 `lychee-vpn.apk` 上传到对应的 GitHub Release。发布或编辑 Release 会触发同步。[Android 构建说明](../../android/README.md)
-
-工作流上传以下对象及各自的 `.sha256` 校验文件。
-
-- `/<tag>/lychee-vpn.apk` 是指定版本的下载地址。
-- `/latest/lychee-vpn.apk` 是固定下载地址。只有 Tag 与当前 `android/version.properties` 版本完全匹配的 Release 才能更新 `latest/`。
-
-工作流首次写入版本化对象时使用 R2 的条件写入。重跑时通过 SHA-256 校验已有对象，同内容视为已同步，内容冲突时停止。
-
-## 五、配置下载地址
-
-将 `https://download.example.com/latest/lychee-vpn.apk` 中的域名替换为实际下载域名，然后在 Lychee Admin 的「客户端配置」→「更新管理」填写该地址。
-
-## 六、上传其他订阅文件
-
-`backupNodes` 可直接上传到 R2 存储桶的 `apis/`。先填写存储桶、凭证、订阅来源与加密配置，即可用脚本更新 `apis/nodes`。 [R2 上传脚本](upload_r2.sh)
+订阅文件的 `apis/nodes` 使用[单独的上传脚本](../README.md#订阅脚本)。

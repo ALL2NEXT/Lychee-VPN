@@ -21,6 +21,10 @@ Android 客户端采用三段式数字 SemVer。唯一可信配置位于 [`andro
 
 客户端通过 `/api/app/update` 获取后台配置中的真实版本号与下载地址。更新检查和订阅版本范围均逐段进行数字比较，例如 `1.10.0` 晚于 `1.2.0`。Android 使用单调递增的 `versionCode` 判定安装顺序。
 
+## 本地核对
+
+在 `android/` 下执行 `.\gradlew.bat :app:validateClientVersion :app:validateBranding`。这些任务校验本地格式和品牌字段。正式发布前还需对照历史正式包核实 `versionCode`，并从待发布 APK 读取包名、版本号和版本代码。
+
 ## 发布与下载同步
 
 版本号自动提升只更新本地配置和变更记录，不自动发布软件。创建 Git Tag、GitHub Release、上传 APK 或修改线上 `latestAppVersion` 都需要用户明确授权。获得发布授权后，核对以下内容一致：
@@ -29,6 +33,6 @@ Android 客户端采用三段式数字 SemVer。唯一可信配置位于 [`andro
 2. Tag `vMAJOR.MINOR.PATCH`、GitHub Release 和 APK 的 `versionName`。
 3. 后端管理配置中的 `latestAppVersion`。
 
-不得覆盖历史 Tag、Release 附件或版本化下载对象。R2 的版本目录保存各自版本。只有 Tag 与当前 `VERSION_NAME` 完全匹配的 Release 才能更新 `latest/`。
+不得覆盖历史 Tag、Release 附件或版本化下载对象。R2 的版本目录保存各自版本。只有 Tag 与默认分支 `android/version.properties` 中的 `VERSION_NAME` 完全匹配的 Release 才能更新 `latest/`。工作流从同一分支的 `android/branding.properties` 读取附件名。详见 [R2 同步规则](../apis/Cloudflare%20R2部署/README.md)。
 
-`latestAppVersion` 是线上管理配置，不由客户端构建或版本提升自动修改。客户端、TypeScript 后端、sing-box、Xray 和 hev-socks5-tunnel 使用各自独立版本，不得互相替代。
+`latestAppVersion` 是线上管理配置，不由客户端构建或版本提升自动修改。客户端、TypeScript 后端、sing-box 和 hev-socks5-tunnel 独立管理版本。随包内核可以使用预发布版本，客户端仍使用三段式数字版本。

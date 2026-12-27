@@ -1,8 +1,8 @@
 # Android 与后端的 AES-GCM 通信
 
-Android 的账号、配置、通知、托管订阅、代理应用名单及上报接口通过 `POST /api/transport` 传输。请求方法、路径、查询参数、Content-Type、正文和时间戳一起加密；服务端解密后交给原有路由。响应状态码、响应头和正文也一起加密，校验成功后恢复成原有 Retrofit/OkHttp 响应。
+Android 的账号、配置、通知、托管订阅、代理应用名单及流量上报接口通过 `POST /api/transport` 传输。请求方法、路径、查询参数、Content-Type、正文和时间戳一起加密；服务端解密后交给原有路由。响应状态码、响应头和正文也一起加密，校验成功后恢复成原有 Retrofit/OkHttp 响应。
 
-第三方订阅、图标、规则下载和测速仍使用各自的 HTTP 协议。应用和代理节点之间的 VPN 协议由原有核心负责。
+第三方订阅、规则下载和测速仍使用各自的 HTTP 协议。应用和代理节点之间的 VPN 协议由原有核心负责。
 
 ## 首次配置服务端
 
@@ -22,7 +22,7 @@ npx.cmd wrangler secret put CLIENT_TRANSPORT_PRIVATE_KEY
 
 本地 Wrangler 将生成文件中的整行配置放入 `backend/.dev.vars`。Linux 将同一行放入服务的环境文件，例如 `/etc/vpn-backend/backend.env`，然后重启服务。
 
-将 Android 与使用同一版本协议的后端配套运行，配置服务端私钥并绑定 `USERS_DB`。后端未配置密钥时，公钥接口返回 503，Android 请求失败。已配置密钥时，客户端业务接口的直接明文请求返回 426。管理后台和健康检查使用各自的 HTTP 入口。
+将 Android 与使用同一版本协议的后端配套运行，配置服务端私钥，按[后端初始化说明](../../backend/README.md#本地验证)准备 `USERS_DB` 与 `SUBSCRIPTIONS_DB`。后端未配置密钥时，公钥接口返回 503，Android 请求失败。已配置密钥时，客户端业务接口的直接明文请求返回 426。管理后台和健康检查使用各自的 HTTP 入口。
 
 ## 密钥和报文
 
@@ -45,19 +45,26 @@ Kotlin 负责 HTTP 拦截和报文编码，AES、随机数、RSA 和认证校验
 服务端协议测试：
 
 ```powershell
-cd backend
+Push-Location backend
 npm.cmd run build
 node --test tests/client-transport.test.mjs
+Pop-Location
 ```
 
-额外验证实际 C++ 和 WebCrypto 的互通，在仓库根目录构建宿主测试程序（Windows 需要 C++ 编译器；其他系统去掉 `Release/` 和 `.exe`）：
+### 验证 C++ 与 WebCrypto 互通
+
+没有设置 `NATIVE_TRANSPORT_TEST_EXE` 时，后端测试会跳过依赖原生程序的用例。以下 PowerShell 命令从仓库根目录执行，假设已完成后端依赖安装和构建，并使用 Visual Studio 多配置生成器。单配置生成器通常直接在构建目录生成可执行文件，按实际路径设置变量。
+
+CMake 缓存包含绝对路径。移动过仓库或更换编译器后，若 `CMakeCache.txt` 中的 `CMAKE_HOME_DIRECTORY` 与当前源码目录不符，选一个新的 `$buildDir`，再重新配置和构建。
 
 ```powershell
-cmake -S android/app/src/main/cpp/transport -B android/.cxx/transport-host -DTRANSPORT_BUILD_TESTS=ON
-cmake --build android/.cxx/transport-host --config Release
-$env:NATIVE_TRANSPORT_TEST_EXE = (Resolve-Path android/.cxx/transport-host/Release/transport-interop.exe).Path
-cd backend
+$buildDir = 'android/.cxx/transport-host'
+cmake -S android/app/src/main/cpp/transport -B $buildDir -DTRANSPORT_BUILD_TESTS=ON
+cmake --build $buildDir --config Release
+$env:NATIVE_TRANSPORT_TEST_EXE = (Resolve-Path "$buildDir/Release/transport-interop.exe").Path
+Push-Location backend
 node --test tests/client-transport.test.mjs
+Pop-Location
 ```
 
 HTTP 拦截器测试为 `BackendTransportInterceptorTest`，覆盖加密包装、业务错误恢复、公钥缓存、切换后端、第三方请求和重定向拒绝。

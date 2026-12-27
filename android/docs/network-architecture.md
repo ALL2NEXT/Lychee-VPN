@@ -1,46 +1,33 @@
-# 网络与订阅代码组织
+# 网络与订阅
 
-应用源码命名空间为 `io.github.all2next.vpn`。公共 HTTP 与传输层在 `core/network`，各功能维护自己的 Retrofit 接口和数据类型。
+以下路径相对于 [Android 源码根目录](../app/src/main/java/io/github/all2next/vpn/)。公共 HTTP 客户端位于 `core/network/NetworkClient.kt`，具体业务维护自己的 Retrofit 接口。订阅请求按目标地址选择凭证和 User-Agent，导入后再统一生成节点。
 
-```text
-core/network/
-├── NetworkClient.kt            Retrofit 实例、通用拦截器和转换器
-├── socks/                      本机 SOCKS 端点与 HTTP 探测
-├── security/                   业务 HTTP 请求的网络策略
-└── transport/                  加密通信拦截和密钥引导
+## 请求边界
 
-modules/
-├── account/data/               账号 API、账号偏好、设备身份和上报请求
-├── subscription/
-│   ├── official/               后端订阅列表加载与刷新
-│   ├── importer/               混合输入、格式转换与二维码
-│   └── SubscriptionParser.kt  下载与节点构建
-├── node/
-│   ├── location/               节点地区和 GeoIP
-│   ├── grouping/data/          私人源和图标
-│   └── testing/                延迟、带宽、链路类型与解锁测试
-├── notification/data/          公告 API 与模型
-└── settings/update/            客户端应用更新查询
-```
+[SubscriptionRequests.kt](../app/src/main/java/io/github/all2next/vpn/modules/subscription/SubscriptionRequests.kt) 将相对地址解析到后端，再比较协议、主机和端口。界面上的“官方源”和“私人源”分类不能代替目标地址判断。
 
-## 订阅导入流程
+| 请求 | 客户端行为 | 关键实现 |
+| --- | --- | --- |
+| 官方后端 | 应用 UA 取 `brandName`。受保护接口使用账户会话，经加密传输发送。 | `core/network/auth/`、`core/network/transport/` |
+| 官方订阅目录与下载 | 读取 `/api/client` 的来源、版本和设置，再按需获取 `/api/subscription/<id>`。两类请求均携带环境检测结果。 | `modules/subscription/official/`、`SubscriptionApi.kt` |
+| 第三方订阅 | 自动模式按 `ThirdPartySubscriptionUserAgents.automatic` 的顺序尝试。自定义模式只使用指定 UA。第三方请求不携带官方会话。 | `modules/subscription/SubscriptionParser.kt` |
+| 应用更新 | 请求 `/api/app/update`，比较数值版本并读取下载地址。 | `modules/settings/update/` |
 
-Android 与自有后端的接口经统一拦截器封装为 native AES-256-GCM 通信，服务端也需配置密钥；协议和部署步骤见 [加密通信说明](encrypted-transport.md)。
+第三方 UA 中的版本字符串用于订阅格式匹配。升级随包内核时，应独立核对这些匹配规则。官方源权限及错误处理见[客户端鉴权](../../backend/docs/client-auth.md)和[原生安全检测](native-security.md)。
 
-1. 输入框接收手动输入、剪贴板、二维码或文件内容。
-2. `SubscriptionInputDetector` 使用 `SubscriptionTextNormalizer` 递归解码并拆成明文片段，区分配置之外的远程订阅地址与本地配置。
-3. 本地配置保存为 `LocalSubscriptionContent`，直接携带片段列表进入转换器。多份 YAML/JSON 的边界保留在列表中，不拼接后再次解码。
-4. 远程响应使用 `SubscriptionConverter` 的字符串入口，先归一化，再复用同一套片段转换流程。
-5. YAML/JSON 解析器读取节点字段，`NodeUriEncoder` 统一编码节点 URI，并补充连接参数。
-6. `SubscriptionParser` 将 URI 解析成应用节点；`PersonalSources` 负责私人源导入和更新，`PersonalSourceStore` 保存组及成员。
+## 从输入到节点
 
-## 依赖边界
+1. `SubscriptionInputDetector` 区分远程地址和本地内容。`SubscriptionTextNormalizer` 负责解码与分片，保留多份文档之间的边界。远程响应经 `SubscriptionParser` 读取，必要时解压 GZIP。
+2. [SubscriptionConverter](../app/src/main/java/io/github/all2next/vpn/modules/subscription/importer/SubscriptionConverter.kt) 逐片尝试 JSON、Clash YAML 和 URI。格式适配器统一产出 `ProtocolInput`。
+3. `ProtocolInput.normalize()` 生成 `NodeSpec`。`StructuredInput.export` 提供可导出的链接，`NodeSpecCodec` 将结构化参数保存在 `nodeSpecJson`。导入报告分别记录可读节点与字段问题。
+4. `NodeValidator` 检查参数，`CoreCompatibility` 检查随包内核的协议能力。最终运行配置还要通过 [sing-box 运行器校验](native-core-design.md#升级与验证)。导入成功不保证远端可连接。
 
-- `SubscriptionTextNormalizer` 只处理文本与配置边界，不调用格式解析器。
-- `SubscriptionConverter` 调度格式解析器；`NodeUriEncoder` 不反向依赖转换器或解析器。
-- `JsonSubscriptionParser` 将 JSON 字段映射到编码器使用的连接参数。`ClashYamlParser` 的原生出站 YAML 分支可以复用 JSON 适配器。
-- `SubscriptionParser` 提供本地内容与远程抓取入口，格式适配器不发起网络请求。
-- 节点测试共用 `modules/node/testing/common` 的测试会话和 `core/network/socks` 的探测能力，各测试类型在自己的子包内维护。
-- 私人源图标属于节点分组的数据能力。远程图标加载使用公共客户端，本地图标存储管理应用私有文件。
+## 来源与持久化
 
-相关单元测试按生产代码的包结构组织于 `app/src/test/java`。
+- `modules/subscription/application/PersonalSources.kt` 处理私人分组的创建、编辑、导入和刷新。`PersonalGroup.kt` 定义合并规则，`data/PersonalSourceStore.kt` 保存分组及成员。
+- 普通分组按原始链接去重后追加。订阅分组刷新时按链接逐条匹配旧记录，保留重复条目并复用可匹配的节点 ID。获取失败时保留已有分组内容。
+- `modules/node/location/NodeLocationResolver.kt` 按服务器地址批量解析和查询地区。`modules/node/grouping/domain/PolicyGroups.kt` 将筛选后的节点汇总到全球和地区策略组。
+
+## 相关验证
+
+[ProtocolPipelineTest](../app/src/test/java/io/github/all2next/vpn/core/engine/ProtocolPipelineTest.kt) 覆盖跨格式导入和协议参数。[SingBoxGeneratedConfigTest](../app/src/test/java/io/github/all2next/vpn/core/engine/SingBoxGeneratedConfigTest.kt) 导出探测与 VPN 配置。账户凭证和请求包装见[加密通信](encrypted-transport.md)。

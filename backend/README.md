@@ -36,23 +36,31 @@ Worker 固定从上游获取 Android 代理应用包名列表，业务正文为 
 
 ## Cloudflare 绑定
 
-Worker 绑定 `USERS_DB` 和 `SUBSCRIPTIONS_DB`。两份 Wrangler 配置沿用同一个 Worker 和用户库。部署时填写实际订阅库的数据库 ID。管理入口、访问令牌和传输密钥由 `ADMIN_PATH`、`ADMIN_TOKEN`、`CLIENT_TRANSPORT_PRIVATE_KEY` Worker Secrets 提供。
+两份 Wrangler 配置指向同一个 Worker，均声明 `USERS_DB` 和 `SUBSCRIPTIONS_DB`。部署前核对目标环境的现有绑定。管理入口、访问令牌和传输密钥由 `ADMIN_PATH`、`ADMIN_TOKEN`、`CLIENT_TRANSPORT_PRIVATE_KEY` Worker Secrets 提供。
 
-管理页面位于 `https://<WORKER_HOST>/<ADMIN_PATH>`，管理 API 通过 `Authorization: Bearer <ADMIN_TOKEN>` 鉴权。[Cloudflare 创建绑定、迁移和部署步骤](docs/storage.md#cloudflare-worker)
+管理页面位于 `https://<WORKER_HOST>/<ADMIN_PATH>`，管理 API 通过 `Authorization: Bearer <ADMIN_TOKEN>` 鉴权。[Cloudflare 绑定核对、迁移和部署步骤](docs/storage.md#cloudflare-worker)
 
 ## 数据库初始化
 
-Worker 的 `/health` 检查用户库版本与绑定。空用户库通过 `schema.sql` 初始化，当前版本为 v48。Linux 在启动时应用用户库和订阅库迁移。已有安装先在维护窗口运行独立迁移工具并验证备份。[数据库表结构、旧数据迁移和回滚](docs/storage.md)
+Worker 的 `/health` 检查用户库版本与绑定。空用户库通过 `schema.sql` 初始化，当前版本见[用户库结构](docs/storage.md#表结构)。Linux 在启动时应用用户库和订阅库迁移。已有安装先在维护窗口运行独立迁移工具并验证备份。[数据库表结构、旧数据迁移和回滚](docs/storage.md)
 
 ## APK 下载配置
 
-管理后台「客户端管理 → 版本更新」支持直连、现有 Worker 通用 CDN 代理、R2 版本化对象和 Linux 本地静态文件。更新 API 始终只向客户端提供 `latestAppVersion` 与最终 `appDownloadUrl`。R2 路径使用 `vMAJOR.MINOR.PATCH/<releaseApkName>`，由现有 Release 同步工作流上传；Linux 本地文件由 [独立 Nginx 站点示例](deploy/linux/lychee-apk-download.nginx.conf) 从 `/var/lib/lychee-vpn/apk/` 提供。
+在 Lychee Admin 的“客户端管理 → 版本更新”中选择资源来源。`/api/app/update` 向客户端提供 `latestAppVersion` 与最终的 `appDownloadUrl`。
 
-Worker 部署用 `DOWNLOAD_PROXY_PUBLIC_BASE_URL` 指向当前现有 Worker 公开域名。Linux 若要在管理后台启用 CDN 模式，还需一次性设置 `DOWNLOAD_PROXY_WORKER_ADMIN_URL`（现有 Worker 的 `/<ADMIN_PATH>/api/cdn-proxy-sync` 完整 HTTPS 地址）和 `DOWNLOAD_PROXY_WORKER_ADMIN_TOKEN`（该 Worker 的现有管理令牌）。Linux 默认从管理 API 地址推导公开域名；两者不同时，再设置 `DOWNLOAD_PROXY_PUBLIC_BASE_URL`。这些值不出现在管理页面，日常改源地址只在 Linux 后台保存。相关细节见[存储与部署说明](docs/storage.md#apk-下载模式)。
+| 来源 | 可用环境 | 生效方式 |
+| --- | --- | --- |
+| 远程链接 | Worker、Linux | 保存远程配置会立即发布填写的版本和分发策略 |
+| Cloudflare R2 | 已配置相应存储的 Worker 或 Linux | 使用 `vMAJOR.MINOR.PATCH/<releaseApkName>` 目录。已有对象须通过后台校验，再显式发布 |
+| 本机文件 | Linux | 文件由[独立 Nginx 站点](deploy/linux/lychee-apk-download.nginx.conf)提供，上传、校验和发布分开进行 |
+
+[Release 同步工作流](../.github/workflows/sync-apk-to-r2.yml)只负责复制对象和校验文件。同步到 R2 不会更改后台当前发布。
+
+Worker 部署用 `DOWNLOAD_PROXY_PUBLIC_BASE_URL` 指向当前现有 Worker 公开域名。Linux 若要在管理后台启用 CDN 模式，还需一次性设置 `DOWNLOAD_PROXY_WORKER_ADMIN_URL`（现有 Worker 的 `/<ADMIN_PATH>/api/cdn-proxy-sync` 完整 HTTPS 地址）和 `DOWNLOAD_PROXY_WORKER_ADMIN_TOKEN`（该 Worker 的现有管理令牌）。Linux 默认从管理 API 地址推导公开域名；两者不同时，再设置 `DOWNLOAD_PROXY_PUBLIC_BASE_URL`。这些值不出现在管理页面，日常改源地址只在 Linux 后台保存。相关细节见[存储与部署说明](docs/storage.md#apk-资源来源与安装包管理)。
 
 ## 兼容性说明
 
-配套 Android 客户端使用 `POST /api/account/register` 或 `/api/account/login` 获取会话，并用 Access Token 调用 `/api/account/sync`。升级安装需要重新登录，旧客户端的设备 ID 同步流程已移除。部署入口为 `backend/serverless.js`。[本地初始化与升级顺序](docs/client-auth.md#本地初始化和部署顺序)
+配套 Android 客户端使用 `POST /api/account/register` 或 `/api/account/login` 获取会话，并用 Access Token 调用 `/api/account/sync`。从旧设备 ID 鉴权迁入会话鉴权时需重新登录。每个账号仅保留一个有效登录会话。部署入口为 `backend/serverless.js`。[本地初始化与升级顺序](docs/client-auth.md#本地初始化和部署顺序)
 
 仍运行旧版 schema v25 的独立 Worker 可以在备份后使用 `migrations/users/0028_remove_guests_legacy.sql` 清理游客并禁止再创建空邮箱账号。该脚本保留 v25 版本号。v38 用户库的设备归属迁移脚本为 `migrations/users/0029_account_device_ip_stats_and_device_cleanup.sql`；正常部署由用户库 schema 迁移器按序应用对应结构改造。
 
@@ -72,9 +80,10 @@ GET /<ADMIN_PATH>/api/ip-relations?limit=50&offset=0
 ```
 
 IP 查询为默认分组方向，`direction=user` 与 `direction=device` 分别按账户和设备分组；无效 IP、UID 或设备 ID 返回 `400`。
+
 ## 环境异常
 
-后台“环境异常”页面展示客户端检测上报。
+后台“环境异常”页面按设备汇总官方源请求携带的检测结果。接口参数和策略条件见[官方源环境检测](docs/client-auth.md#官方源环境检测)。
 
 ## 订阅分组
 
@@ -97,7 +106,9 @@ npm run linux:build
 
 `npm test` 验证架构边界、严格类型、主 Worker dry-run 和本地 Worker 与 SQLite 集成。两种 Worker 构建均为 dry-run。Wrangler 将类型生成到 `.wrangler/worker-configuration.d.ts`。Worker 与 Linux 构建共用 `scripts/build-admin-ui.mjs`，将管理页面及浏览器模块打包进服务。
 
-使用空目录启动本地 Worker 时，先将两个 schema 初始化到同一个持久化目录：
+完整验证 C++ 与 WebCrypto 互通时，先按[原生测试步骤](../android/docs/encrypted-transport.md#验证-c-与-webcrypto-互通)构建测试程序并设置 `NATIVE_TRANSPORT_TEST_EXE`，再在同一终端运行 `npm test`。缺少该变量时相关测试会跳过。
+
+本地联调前按[加密通信说明](../android/docs/encrypted-transport.md)准备开发密钥，管理页面还需要 `ADMIN_PATH` 和 `ADMIN_TOKEN`。使用空目录启动本地 Worker 时，先将两个 schema 初始化到同一个持久化目录。
 
 ```sh
 npx wrangler d1 execute USERS_DB --local --file schema.sql --persist-to .wrangler/dev-storage
@@ -105,9 +116,11 @@ npx wrangler d1 migrations apply SUBSCRIPTIONS_DB --local --persist-to .wrangler
 npm run dev -- --persist-to .wrangler/dev-storage
 ```
 
+启动后请求 `GET /health`，核对 `bindings.usersDb`、`bindings.subscriptionsDb` 和 `database.initialized`。健康检查仅报告绑定和用户库版本，订阅库还应单独检查迁移结果。
+
 ## Worker 部署
 
-`wrangler.jsonc` 与 `wrangler.tiered.jsonc` 指向同一个 `lychee-backend` Worker 和两库资源。维护者按[存储部署手册](docs/storage.md#cloudflare-worker)填写订阅库 ID，完成初始化或备份迁移，并在获得发布授权后部署。GitHub Actions 验证本地 D1 迁移、两个 Worker dry-run 和 Linux 构建。
+`wrangler.jsonc` 与 `wrangler.tiered.jsonc` 指向同一个 `lychee-backend` Worker 和两库资源。维护者按[存储部署手册](docs/storage.md#cloudflare-worker)核对现有 D1 绑定，完成初始化或备份迁移，并在获得发布授权后部署。GitHub Actions 验证本地 D1 迁移、两个 Worker dry-run 和 Linux 构建。
 
 ## Linux 独立部署
 
@@ -121,23 +134,26 @@ npm ci
 npm run linux:build
 ```
 
-新装时把完整的 `dist/linux/` 目录复制到服务器的 `/opt/vpn-backend/dist/linux/`。该目录包含运行入口、订阅库迁移 SQL。
+新装时把完整的 `dist/linux/` 目录复制到服务器的 `/opt/vpn-backend/dist/linux/`。保留入口文件和 `migrations/subscriptions/` 的相对位置。
 
-准备环境变量后可直接启动：
+在源码目录中可用 `npm run linux:start`。仅复制构建产物时，进入 `/opt/vpn-backend`，从环境文件加载管理路径、管理令牌和客户端传输私钥后，直接运行入口文件。
 
 ```sh
-export ADMIN_PATH='替换成随机后台路径'
-export ADMIN_TOKEN='替换成高强度管理令牌'
+export ADMIN_PATH="${ADMIN_PATH:?请先配置后台路径}"
+export ADMIN_TOKEN="${ADMIN_TOKEN:?请先配置管理令牌}"
+export CLIENT_TRANSPORT_PRIVATE_KEY="${CLIENT_TRANSPORT_PRIVATE_KEY:?请先配置客户端传输私钥}"
 export HOST='127.0.0.1'
 export PORT='8788'
 export LINUX_DATA_DIR='/var/lib/vpn-backend'
-npm run linux:start
+node dist/linux/server.mjs
 ```
 
 `ADMIN_PATH` 只允许 1 到 128 位字母、数字、下划线或连字符；未设置有效后台路径或 `ADMIN_TOKEN` 时服务会拒绝启动。SQLite 数据目录中会生成 `users.sqlite` 和 `subscriptions.sqlite`。默认开发数据目录为 `backend/data/linux`，正式部署建议设置为专用持久化目录并纳入备份。
 
-新装时将 `vpn-backend.service` 安装到 `/etc/systemd/system/`，创建运行用户和组 `vpn-backend`，并创建权限为 `600` 的 `/etc/vpn-backend/backend.env`。环境文件至少包含 `ADMIN_PATH`、`ADMIN_TOKEN` 和 `CLIENT_TRANSPORT_PRIVATE_KEY`。服务默认将数据存放于 `/var/lib/vpn-backend`。确认数据目录归运行用户所有后，运行 `systemctl enable --now vpn-backend.service`。[systemd 单元模板](deploy/linux/vpn-backend.service)
+使用 [systemd 模板](deploy/linux/vpn-backend.service) 时，先核对 Node 路径、`www-data` 附加组和两个可写目录。模板指定 `APK_STORAGE_DIR=/var/lib/lychee-vpn/apk`，目录准备方式见 [prepare-apk-storage.sh](deploy/linux/prepare-apk-storage.sh)。
+
+新装时将 `vpn-backend.service` 安装到 `/etc/systemd/system/`，创建运行用户和组 `vpn-backend`，并创建权限为 `600` 的 `/etc/vpn-backend/backend.env`。环境文件至少包含 `ADMIN_PATH`、`ADMIN_TOKEN` 和 `CLIENT_TRANSPORT_PRIVATE_KEY`。服务默认将数据存放于 `/var/lib/vpn-backend`。确认数据目录归运行用户所有后，运行 `systemctl enable --now vpn-backend.service`。
 
 默认监听地址是 `127.0.0.1:8788`。受信任的本机反向代理应覆盖 `CF-Connecting-IP`。对外部直连请求，Linux 使用 TCP 来源 IP。Linux 和 Worker 每日 `19:00 UTC` 清理过期关联和过期鉴权数据。[Nginx 模板](deploy/linux/vpn-admin.nginx.conf)
 
-Linux 版使用 Node.js 内置的 `node:sqlite`，该 API 在 Node.js 文档中仍标记为实验性；升级 Node.js 前应先在备份数据上验证兼容性，参见 [Node.js SQLite 文档](https://nodejs.org/api/sqlite.html)。Cloudflare Worker 的 `serverless.js`、Wrangler 配置和部署方式继续用于原有 Worker 环境。
+Linux 版使用 Node.js 内置的 `node:sqlite`。升级 Node.js 前应先在备份数据上验证兼容性。

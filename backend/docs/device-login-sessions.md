@@ -11,13 +11,15 @@
 
 ## 接口
 
+客户端业务路径见[登录会话](client-auth.md)。管理端路径包含部署配置的 `/<ADMIN_PATH>` 前缀，使用管理员凭证。
+
 | 路径 | 用途 |
 | --- | --- |
 | POST /api/account/login | 通过邮箱和密码签发新会话 |
 | POST /api/account/devices | 返回经认证的当前设备 |
-| GET /api/users/{uid}/device-sessions | 管理端查看当前有效会话 |
-| DELETE /api/users/{uid}/device-sessions/{deviceRowId} | 管理端撤销指定设备的有效会话 |
-| DELETE /api/users/{uid}/device-sessions | 管理端撤销账户的有效会话 |
+| GET `/<ADMIN_PATH>/api/users/{uid}/device-sessions` | 管理端查看当前有效会话 |
+| DELETE `/<ADMIN_PATH>/api/users/{uid}/device-sessions/{deviceRowId}` | 管理端撤销指定设备的有效会话 |
+| DELETE `/<ADMIN_PATH>/api/users/{uid}/device-sessions` | 管理端撤销账户的有效会话 |
 
 ## 从 v47 升级
 

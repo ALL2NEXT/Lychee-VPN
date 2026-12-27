@@ -1,6 +1,6 @@
 # Lychee VPN 工程架构
 
-`android/` 是独立 Android Gradle 工程。`backend/` 同时包含服务端和 Web 管理后台，两个部署入口共用业务模块。`third_party/` 保存构建锁定的 sing-box、Xray 和 HEV 外部源码。`apis/` 存放 APK 与订阅文件的对象存储部署说明。
+`android/` 是独立 Android Gradle 工程。`backend/` 同时包含服务端和 Web 管理后台，两个部署入口共用业务模块。`third_party/` 保存构建锁定的 sing-box 和 HEV 外部源码。`apis/` 存放 APK 与订阅文件的对象存储部署说明。
 
 ## Android
 
@@ -20,13 +20,13 @@
 | 目录 | 查找内容 |
 | --- | --- |
 | `backend/serverless.js`、`backend/server/entry/` | Worker D1 与 Linux Node/SQLite 入口及数据库适配 |
-| `backend/server/app/`、`server/middleware/` | 加密传输、请求观测、路由分发与综合 API 组装 |
-| `backend/server/modules/` | 账号、设备、安全、注册、会员、订阅、流量、配置、通知、分析和系统日志 |
-| `backend/server/infrastructure/`、`server/shared/` | 可移植存储、HTTP、传输、数据库引导和公共工具 |
+| `backend/server/app/`、`backend/server/middleware/` | 加密传输、请求观测、路由分发与综合 API 组装 |
+| `backend/server/modules/` | 账号、设备、会话、安全、注册、会员、订阅、流量、配置、通知和分析 |
+| `backend/server/infrastructure/`、`backend/server/shared/` | 可移植存储、HTTP、传输、数据库引导和公共工具 |
 | `backend/contracts/` | 服务端与管理页使用的 API 契约 |
 | `backend/migrations/`、`backend/schema.sql` | 订阅迁移、历史用户迁移和用户 schema 副本 |
 
-服务以模块化单体运行。应用使用业务模块的 `routes.ts` 组装 HTTP 入口，跨模块能力通过 `index.ts` 与 `policy.ts` 公开。设备模块管理身份、绑定和历史关联，安全模块作出客户端授权决定。综合状态接口在应用层组合。订阅模块维护正文快照与来源版本。配置模块保存应用展示、版本和注册策略。历史数据由独立的存储迁移工具导入。[后台架构与迁移清单](../backend/docs/architecture.md) · [模块边界和依赖图](../backend/docs/module-boundaries.md)
+服务以模块化单体运行。应用使用业务模块的 `routes.ts` 组装 HTTP 入口，跨模块能力通过 `index.ts` 与 `policy.ts` 公开。会话模块验证登录凭证，设备模块管理设备与 IP 关联，安全模块执行官方源访问策略。综合状态接口在应用层组合。订阅模块维护正文快照与来源版本。配置模块保存应用展示、版本和注册策略。历史数据由独立的存储迁移工具导入。[后台架构与迁移清单](../backend/docs/architecture.md) · [模块边界和依赖图](../backend/docs/module-boundaries.md)
 
 ## Web 管理后台
 
@@ -50,11 +50,11 @@ Worker 和 Linux 构建共用 esbuild 浏览器模块入口。管理地址返回
 | Android 首页原控制器 | `modules/home/ui/HomeViewModel.kt` 读取各业务公开能力。具体职责按所有权迁入相应模块。 |
 | Android 原集中式设置 | 业务 DataStore 读写由各模块持有，引擎设置在 `core/engine/`。存储委托位于 `core/datastore/`。 |
 | Android 节点与来源 | 节点选择、测试及地区划分位于 `modules/node/`。订阅和私人源位于 `modules/subscription/`。 |
-| 后端 `src/` 内的服务端和管理页 | `backend/server/` 与 `backend/admin-ui/`，详细路径见[后台源码迁移](../backend/docs/architecture.md#文件迁移与拆分) |
+| 后端 `src/` 内的服务端和管理页 | `backend/server/` 与 `backend/admin-ui/`，详细路径见[后台源码架构](../backend/docs/architecture.md) |
 
 ## 构建和部署
 
-首次构建 Android 前在仓库根目录执行 `git submodule update --init --recursive`。Gradle 使用 JDK 17、Android SDK 37、NDK `28.0.13004108`、CMake `3.22.1` 和 Go 1.26。Windows 使用 `gradlew.bat`，其他系统使用 `./gradlew`。在 `android/` 下运行以下任务。
+首次构建 Android 前按[第三方源码说明](../third_party/README.md)初始化子模块。工具链和签名配置见 [Android 构建准备](../android/README.md#构建准备)。在 `android/` 下运行以下任务，Linux 和 macOS 使用 `./gradlew`。
 
 ```powershell
 .\gradlew.bat :architectureCheck :architectureCheckTest
@@ -63,16 +63,15 @@ Worker 和 Linux 构建共用 esbuild 浏览器模块入口。管理地址返回
 .\gradlew.bat :app:stageReleaseApk
 ```
 
-SDK、签名和内核说明见 [Android README](../android/README.md)。后端使用 Node.js 22.18.0 或以上，在 `backend/` 下运行。
+Android CI 还会使用运行器加载和启动导出的配置，步骤见[内核验证](../android/docs/native-core-design.md#升级与验证)。
+
+后端使用 Node.js 22.18.0 或以上，在 `backend/` 下运行。
 
 ```text
 npm ci
-npm run typecheck
-npm run architecture
 npm test
-npm run build
 npm run build:tiered
 npm run linux:build
 ```
 
-Worker 构建使用 dry-run，普通和分级配置分别为 `wrangler.jsonc` 和 `wrangler.tiered.jsonc`。Linux 部署产物为 `dist/linux/`，包含 `server.mjs` 和订阅迁移。绑定、运行环境变量与正式部署步骤见[后端 README](../backend/README.md)。
+`npm test` 已包含架构检查、类型检查、普通 Worker 构建和测试。Worker 构建使用 dry-run，普通和分级配置分别为 `wrangler.jsonc` 和 `wrangler.tiered.jsonc`。Linux 部署产物为 `dist/linux/`，包含 `server.mjs` 和订阅迁移。绑定、运行环境变量与正式部署步骤见[后端 README](../backend/README.md)。

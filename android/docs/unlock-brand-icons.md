@@ -1,6 +1,8 @@
 ﻿# 首页解锁测试品牌图标
 
-首页第四项解锁测试的 12 个服务图标均作为本地 Android 资源打包，不在运行时请求网络。
+首页解锁结果和“设置 → 节点测试设置 → 解锁测试”共用本地 Android 图标。支持的服务以 [UnlockTestCatalog](../app/src/main/java/io/github/all2next/vpn/shared/model/UnlockTestCatalog.kt) 为准，[UnlockTestIcons](../app/src/main/java/io/github/all2next/vpn/modules/node/api/ui/UnlockTestIcons.kt) 将服务 ID 映射到 drawable。Sora 和 ChatGPT 共用同一资源，未匹配的 ID 使用通用钥匙图标。
+
+以下是已有的图标来源记录。新增服务时一并核对目录、图标映射和素材来源。
 
 Simple Icons 矢量资源固定取自仓库提交 `9f1c11219a45e1440271e98a143490594a4aba6d`：
 
