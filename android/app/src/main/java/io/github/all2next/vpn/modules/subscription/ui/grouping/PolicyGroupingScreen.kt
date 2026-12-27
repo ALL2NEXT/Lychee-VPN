@@ -204,7 +204,13 @@ internal fun PolicyGroupList(
     onApply: () -> Unit,
     onTest: (List<Node>) -> Unit
 ) {
-    val pool = runtime?.pool ?: available
+    // 来源筛选变化后立即展示新配置池；旧内核池仅在配置一致时继续作为交互状态来源。
+    val runtimePool = runtime?.takeIf { current ->
+        !current.pending &&
+            (available.nodes.isEmpty() || current.pool.sameConfiguration(available))
+    }?.pool
+    val pool = runtimePool ?: available
+    val liveRuntime = runtime?.takeIf { runtimePool != null }
     var query by rememberSaveable { mutableStateOf("") }
     var expandedOverride by remember { mutableStateOf<Set<String>?>(null) }
     val expanded = expandedOverride ?: settings.unfolded
@@ -213,14 +219,14 @@ internal fun PolicyGroupList(
         onUnfoldedChange(next)
     }
     val groups = remember(pool, query) { pool.listGroups(query) }
-    val choices = remember(pool, settings, runtime?.selectors, runtime?.automatic, runtime?.reachable) {
-        pool.listChoices(settings, runtime)
+    val choices = remember(pool, settings, liveRuntime?.selectors, liveRuntime?.automatic, liveRuntime?.reachable) {
+        pool.listChoices(settings, liveRuntime)
     }
     val listState = rememberLazyListState()
     var locate by remember { mutableStateOf<PolicyLocation?>(null) }
     var testingGroup by rememberSaveable { mutableStateOf<String?>(null) }
     // Results from the latest isolated test batch win until the next batch starts.
-    val samples = remember(runtime?.pool) { mutableStateMapOf<String, Long>() }
+    val samples = remember(liveRuntime?.pool) { mutableStateMapOf<String, Long>() }
     LaunchedEffect(testing) { if (!testing) testingGroup = null }
     LaunchedEffect(requestedCountry) {
         if (requestedCountry != null) {
@@ -283,7 +289,7 @@ internal fun PolicyGroupList(
                     val open = tag in expanded
                     val selected = choices[tag]
                     val autoExit = if (group.countryCode != null && selected == "$tag-auto") choices[selected] else null
-                    val canTest = !testing && runtime?.reachable != false
+                    val canTest = !testing && liveRuntime?.reachable != false
                     stickyHeader(key = tag, contentType = "policy-header") { index ->
                         val pinned by remember(index) { derivedStateOf { listState.firstVisibleItemIndex > index } }
                         PolicyHeader(
@@ -327,12 +333,12 @@ internal fun PolicyGroupList(
                                 val result = results[node?.id]
                                 val delay = when {
                                     node == null -> null
-                                    runtime == null -> (result?.urlTestLatency ?: node.urlTestLatency).takeUnless { it == -1 }
-                                    !runtime.reachable -> null
+                                    liveRuntime == null -> (result?.urlTestLatency ?: node.urlTestLatency).takeUnless { it == -1 }
+                                    !liveRuntime.reachable -> null
                                     result != null && result.lastTestStage == ManualGroupTestStage.URL_TEST.name &&
                                         result.updatedAt >= (samples[node.id] ?: Long.MAX_VALUE) -> result.urlTestLatency
-                                    node.outboundTag in runtime.unavailable -> -2
-                                    else -> runtime.delays[node.outboundTag]
+                                    node.outboundTag in liveRuntime.unavailable -> -2
+                                    else -> liveRuntime.delays[node.outboundTag]
                                 }
                                 val child = pool.groups[member]
                                 val type = if (child != null) {

@@ -27,12 +27,16 @@ class PolicyGroupListTest {
     private var filterOpened = false
     private var unfolded: Set<String> = emptySet()
 
-    private fun show(runtime: PolicyRuntime? = null, country: String? = null) {
-        val settings = PolicySettings(saved = pool.path(GLOBAL_MANUAL, nodes[72].outboundTag))
+    private fun show(
+        runtime: PolicyRuntime? = null,
+        country: String? = null,
+        available: PolicyPool = pool,
+        settings: PolicySettings = PolicySettings(saved = pool.path(GLOBAL_MANUAL, nodes[72].outboundTag)),
+    ) {
         compose.setContent {
             MaterialTheme {
                 PolicyGroupList(
-                    available = pool, runtime = runtime, settings = settings, isLoading = false,
+                    available = available, runtime = runtime, settings = settings, isLoading = false,
                     noSources = false, filtered = false, testing = false, testingNodes = emptySet(), results = emptyMap(),
                     requestedCountry = country, reselectEvents = emptyFlow(), bottomContentPadding = 0.dp,
                     onBack = {}, onFilter = { filterOpened = true }, onUnfoldedChange = { unfolded = it },
@@ -40,6 +44,21 @@ class PolicyGroupListTest {
                 )
             }
         }
+    }
+
+    @Test fun sourceChangesAppearImmediatelyBeforeTheRunningCoreMarksThemPending() {
+        val hongKong = Node(
+            "hk", "香港线路", NodeType.SOCKS, "hk.example.org", 1080,
+            "socks://hk.example.org:1080", country = "HK"
+        )
+        val updated = buildPolicyPool(nodes + hongKong)
+        val loaded = buildPolicyPool(nodes)
+        val runtime = PolicyRuntime(loaded, emptyMap(), emptyMap(), emptyMap())
+
+        show(runtime = runtime, available = updated, settings = PolicySettings())
+
+        compose.onNodeWithText("中国香港").assertExists()
+        compose.onNodeWithText("日本").assertExists()
     }
 
     private fun card(title: String) = compose.onNode(
