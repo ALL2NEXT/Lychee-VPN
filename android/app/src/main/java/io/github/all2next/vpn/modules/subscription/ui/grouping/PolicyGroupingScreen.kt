@@ -141,7 +141,7 @@ internal fun PolicyGroupingDestination(
                     }
                     if (sourceOptions.isEmpty()) {
                         Text(
-                            text = "暂无可用来源，请先在仓库源中添加官方或私人订阅。",
+                            text = "暂无可用来源，请先在“仓库”中添加官方或私人订阅。",
                             modifier = Modifier.padding(vertical = 12.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

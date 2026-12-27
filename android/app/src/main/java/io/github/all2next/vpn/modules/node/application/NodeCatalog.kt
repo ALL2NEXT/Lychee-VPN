@@ -58,7 +58,7 @@ internal class NodeCatalog(
 
     override val allSubscriptionNodes = repository.official.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    /** 数据库中的全部节点；策略组会再按已选仓库源筛选。 */
+    /** 数据库中的全部节点；策略组会再按已选仓库筛选。 */
     override val allWarehouseNodes = repository.all.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     override val countryGroupingSourceIds = preferences.countryGroupingSourceIds
@@ -67,7 +67,7 @@ internal class NodeCatalog(
     private val countryGroupingSources = countryGroupingSourceIds
         .map(CountryGroupingSourceResolver::resolve)
 
-    /** 策略组只汇总所选仓库源中的节点；首次使用时包含全部官方源和私人源。 */
+    /** 策略组只汇总所选仓库中的节点；首次使用时包含全部官方源和私人源。 */
     override val countryGroupingNodes: StateFlow<List<Node>> =
         combine(allWarehouseNodes, countryGroupingSources) { allNodes, sources ->
             allNodes to sources
@@ -110,7 +110,7 @@ internal class NodeCatalog(
             if (sourceId.isNullOrBlank()) repository.official else repository.forOfficialSource(sourceId)
         }
 
-    /** 仓库源详情页使用的私人源节点流。 */
+    /** 仓库详情页使用的私人源节点流。 */
     override fun observeNodeGroupNodes(groupId: String): Flow<List<Node>> =
         repository.forPersonalGroup(groupId)
 

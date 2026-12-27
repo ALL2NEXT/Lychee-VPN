@@ -44,7 +44,7 @@ private fun SpeedTestSettingsPage(
     // 每个子页单独持有导航栏的返回状态，列表滚动状态留在外层。
     key(detailTitle) {
         AppScreenScaffold(
-            title = detailTitle ?: "测试基础参数",
+            title = detailTitle ?: "节点测试设置",
             contentPadding = PaddingValues(0.dp),
             onBack = {
                 if (stageEditor != null) editingStage = null else onBack()

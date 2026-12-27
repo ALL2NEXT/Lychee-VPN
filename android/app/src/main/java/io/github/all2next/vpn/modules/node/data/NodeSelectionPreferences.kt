@@ -81,7 +81,7 @@ internal class NodeSelectionPreferences(
         CountryCodeResolver.normalizeCountryCode(preferences[SELECTED_COUNTRY_CODE])
     }
 
-    /** 策略组的仓库源筛选；null 表示默认包含全部仓库源。 */
+    /** 策略组的仓库筛选；null 表示默认包含全部仓库。 */
     val countryGroupingSourceIds: Flow<Set<String>?> =
         store.data.map { preferences ->
             preferences[COUNTRY_GROUPING_SOURCE_IDS]?.toSet()

@@ -51,7 +51,7 @@ internal fun SettingsScreen(
             }
             SettingsListSectionHeader("测速")
             SettingsGroup {
-                SettingsListRow(Icons.Outlined.FlashOn, "测试基础参数", "", onClick = { navigateTo(AppRoute.SPEED_TEST_SETTINGS) })
+                SettingsListRow(Icons.Outlined.FlashOn, "节点测试设置", "", onClick = { navigateTo(AppRoute.SPEED_TEST_SETTINGS) })
             }
             SettingsListSectionHeader("内核与资源")
             SettingsGroup {

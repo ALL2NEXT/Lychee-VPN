@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.Flow
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeSource
 
-/** 仓库源详情页面的状态绑定入口。 */
+/** 仓库详情页面的状态绑定入口。 */
 @Composable
 internal fun SubscriptionGroupingDestination(
     screenState: NodeGroupingScreenState,
@@ -26,7 +26,7 @@ internal fun SubscriptionGroupingDestination(
     nodesOverride: List<Node>? = null,
     targetNodeId: String?,
     onTargetHandled: () -> Unit,
-    screenTitle: String = "仓库源",
+    screenTitle: String = "仓库",
     onImport: (() -> Unit)? = null,
     personalGroupId: String? = null
 ) {

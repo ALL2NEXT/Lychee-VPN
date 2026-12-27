@@ -90,7 +90,7 @@ private val NodeGroupingDetailSaver = listSaver<NodeGroupingDetail?, String>(
 )
 
 /**
- * 节点分组的统一页面入口，根据底部导航显示策略组或仓库源。
+ * 节点分组的统一页面入口，根据底部导航显示地区或仓库。
  * 分组详情的页面状态由本模块维护。
  */
 @Composable

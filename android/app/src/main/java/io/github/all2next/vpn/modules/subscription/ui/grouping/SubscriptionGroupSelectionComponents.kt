@@ -266,7 +266,7 @@ private fun GroupCard(
             .semantics { this.selected = selected }
             .combinedClickable(
                 role = Role.Button,
-                onLongClickLabel = "打开仓库源操作",
+                onLongClickLabel = "打开仓库操作菜单",
                 onLongClick = if (isRefreshing) null else onLongClick,
                 onClick = onClick
             )
@@ -284,7 +284,7 @@ private fun GroupCard(
             Text(subtitle, color = muted, fontSize = 13.sp, lineHeight = 18.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Crossfade(targetState = isRefreshing, label = "仓库源更新") { refreshing ->
+        Crossfade(targetState = isRefreshing, label = "仓库更新") { refreshing ->
             if (refreshing) {
                 CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
             } else {

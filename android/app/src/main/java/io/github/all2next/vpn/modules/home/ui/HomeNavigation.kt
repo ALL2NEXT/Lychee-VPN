@@ -18,11 +18,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Subscriptions
+import androidx.compose.material.icons.outlined.Warehouse
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Subscriptions
+import androidx.compose.material.icons.rounded.Warehouse
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import io.github.all2next.vpn.shared.ui.theme.MonetThemeOverlay
@@ -57,9 +57,9 @@ private val homeNavigationItems = listOf(
         unselectedIcon = Icons.Outlined.Public
     ),
     CapsuleNavItem(
-        label = "仓库源",
-        selectedIcon = Icons.Rounded.Subscriptions,
-        unselectedIcon = Icons.Outlined.Subscriptions
+        label = "仓库",
+        selectedIcon = Icons.Rounded.Warehouse,
+        unselectedIcon = Icons.Outlined.Warehouse
     ),
     CapsuleNavItem(
         label = "设置",

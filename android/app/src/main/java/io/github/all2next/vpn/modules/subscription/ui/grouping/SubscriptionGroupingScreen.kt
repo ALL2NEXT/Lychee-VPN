@@ -83,7 +83,7 @@ internal fun SubscriptionGroupingScreen(
     reselectEvents: Flow<Unit>,
     showBackNavigation: Boolean = true,
     bottomContentPadding: Dp = 16.dp,
-    screenTitle: String = "仓库源",
+    screenTitle: String = "仓库",
     onImport: (() -> Unit)? = null,
     onUpdateNode: ((Node, String, String, (String, Boolean) -> Unit) -> Unit)? = null,
     onDeleteNode: ((Node, (String, Boolean) -> Unit) -> Unit)? = null,
