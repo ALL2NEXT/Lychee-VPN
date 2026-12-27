@@ -32,12 +32,13 @@ class PolicyGroupListTest {
         country: String? = null,
         available: PolicyPool = pool,
         settings: PolicySettings = PolicySettings(saved = pool.path(GLOBAL_MANUAL, nodes[72].outboundTag)),
+        filtered: Boolean = false,
     ) {
         compose.setContent {
             MaterialTheme {
                 PolicyGroupList(
                     available = available, runtime = runtime, settings = settings, isLoading = false,
-                    noSources = false, filtered = false, testing = false, testingNodes = emptySet(), results = emptyMap(),
+                    noSources = false, filtered = filtered, testing = false, testingNodes = emptySet(), results = emptyMap(),
                     requestedCountry = country, reselectEvents = emptyFlow(), bottomContentPadding = 0.dp,
                     onBack = {}, onFilter = { filterOpened = true }, onUnfoldedChange = { unfolded = it },
                     onSelect = { selected = it }, onApply = {}, onTest = { measured = it }
@@ -59,6 +60,13 @@ class PolicyGroupListTest {
 
         compose.onNodeWithText("中国香港").assertExists()
         compose.onNodeWithText("日本").assertExists()
+    }
+
+    @Test fun sourceActionUsesSourceLabelAndShowsFilteredState() {
+        show(filtered = true)
+
+        compose.onNodeWithContentDescription("来源，已筛选").assertExists().performClick()
+        compose.runOnIdle { assertTrue(filterOpened) }
     }
 
     private fun card(title: String) = compose.onNode(
@@ -90,7 +98,7 @@ class PolicyGroupListTest {
         }
         card("东京线路 1").performClick()
         compose.runOnIdle { assertEquals(pool.path(GLOBAL_MANUAL, nodes[1].outboundTag), selected) }
-        compose.onNodeWithContentDescription("选择参与策略组的仓库源").performClick()
+        compose.onNodeWithContentDescription("来源").performClick()
         compose.runOnIdle { assertTrue(filterOpened) }
     }
 

@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -18,6 +19,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -50,9 +52,27 @@ internal fun GroupListLayout(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         actions = {
             if (onFilter != null && filterLabel != null) {
-                IconButton(onClick = onFilter) {
-                    Icon(if (filtered) Icons.Rounded.FilterAlt else Icons.Rounded.FilterList,
-                        if (filtered) "$filterLabel，已筛选" else filterLabel, tint = MaterialTheme.colorScheme.primary)
+                val description = if (filtered) "$filterLabel，已筛选" else filterLabel
+                TextButton(
+                    onClick = onFilter,
+                    modifier = Modifier.semantics { contentDescription = description },
+                    contentPadding = PaddingValues(horizontal = 10.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.Subscriptions,
+                        contentDescription = null,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(filterLabel, style = MaterialTheme.typography.labelLarge)
+                    if (filtered) {
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            Modifier
+                                .size(6.dp)
+                                .background(MaterialTheme.colorScheme.primary, CircleShape)
+                        )
+                    }
                 }
             }
             if (onCreateGroup != null) {

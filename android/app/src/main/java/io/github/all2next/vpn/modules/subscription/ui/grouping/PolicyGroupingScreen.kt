@@ -98,28 +98,50 @@ internal fun PolicyGroupingDestination(
         AppAlertDialog(
             contentScrolls = true,
             onDismissRequest = { sourceDialogVisible = false },
-            title = { Text("选择仓库源") },
+            title = { Text("来源") },
             text = {
-                Column {
+                val selectedCount = draftSourceIds.count { it in availableSourceIds }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "所选仓库源中的节点会按地区重新汇总。",
+                        text = "勾选参与策略组的来源。未勾选的来源不会纳入策略组；修改后列表会立即刷新，已连接时需要重建连接才能应用新配置。",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium
                     )
+                    if (sourceOptions.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "已选择 $selectedCount / ${sourceOptions.size}",
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End
                     ) {
-                        TextButton(onClick = { draftSourceIds = availableSourceIds }) {
+                        TextButton(
+                            onClick = { draftSourceIds = availableSourceIds },
+                            enabled = selectedCount < sourceOptions.size
+                        ) {
                             Text("全选")
                         }
-                        TextButton(onClick = { draftSourceIds = emptySet() }) {
+                        TextButton(
+                            onClick = { draftSourceIds = emptySet() },
+                            enabled = selectedCount > 0
+                        ) {
                             Text("清空")
                         }
                     }
                     if (sourceOptions.isEmpty()) {
                         Text(
-                            text = "暂无仓库源",
+                            text = "暂无可用来源，请先在仓库源中添加官方或私人订阅。",
                             modifier = Modifier.padding(vertical = 12.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -140,7 +162,7 @@ internal fun PolicyGroupingDestination(
                                                 draftSourceIds + option.id
                                             }
                                         }
-                                        .padding(vertical = 8.dp),
+                                        .padding(horizontal = 4.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
@@ -256,7 +278,7 @@ internal fun PolicyGroupList(
             locate = null
             listState.requestScrollToItem(0)
         },
-        onBack = onBack, filterLabel = "选择参与策略组的仓库源", filtered = filtered, onFilter = onFilter
+        onBack = onBack, filterLabel = "来源", filtered = filtered, onFilter = onFilter
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val columns = policyColumns(maxWidth.value - 20f, LocalDensity.current.fontScale)
@@ -279,7 +301,7 @@ internal fun PolicyGroupList(
                     Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
                         if (isLoading) CircularProgressIndicator() else Text(when {
                             query.isNotBlank() -> "没有匹配的策略组或节点"
-                            noSources -> "请点击右上角选择仓库源"
+                            noSources -> "请点击右上角“来源”选择来源"
                             else -> "暂无可用节点"
                         })
                     }
