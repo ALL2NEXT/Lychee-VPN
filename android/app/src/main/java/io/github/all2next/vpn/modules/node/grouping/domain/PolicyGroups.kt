@@ -23,8 +23,8 @@ internal fun buildPolicyPool(eligible: List<Node>, standalone: Node? = null): Po
     }
     val root = mutableListOf<String>()
     if (nodes.isNotEmpty()) {
-        root += group(GLOBAL_AUTO, "全球自动选择", nodes.keys.toList(), true)
-        root += group(GLOBAL_MANUAL, "全球手动选择", nodes.keys.toList())
+        val auto = group(GLOBAL_AUTO, "全球自动选择", nodes.keys.toList(), true)
+        root += group(GLOBAL_MANUAL, "全球", listOf(auto) + nodes.keys)
         val byCountry = nodes.values.groupBy({ it.getCountryCode() ?: Node.UNKNOWN_COUNTRY }, Node::outboundTag)
         val titles = byCountry.keys.associateWith(::countryTitle)
         val codes = byCountry.keys.sortedWith(compareBy({ it == Node.UNKNOWN_COUNTRY }, { titles[it] }, { it }))

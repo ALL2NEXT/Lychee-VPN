@@ -33,19 +33,20 @@ internal fun PolicyPool.listChoices(settings: PolicySettings, runtime: PolicyRun
     return initialSelectors(settings)
 }
 
-// Test the visible members' actual exits once. Without a live automatic choice, test its nodes
-// independently, never treating a probe result as a selection.
-internal fun PolicyPool.testTargets(members: List<String>, choices: Map<String, String>): List<Node> {
+// A group test covers every candidate leaf. Live URLTest choices must not narrow the test.
+internal fun PolicyPool.testTargets(
+    members: List<String>,
+    @Suppress("UNUSED_PARAMETER") choices: Map<String, String>
+): List<Node> {
     val targets = linkedMapOf<String, Node>()
     val visited = mutableSetOf<String>()
     fun collect(tag: String) {
         if (!visited.add(tag)) return
         val node = nodes[tag]
-        val selected = choices[tag]
-        when {
-            node != null -> targets[tag] = node
-            selected != null -> collect(selected)
-            else -> groups[tag]?.members?.forEach(::collect)
+        if (node != null) {
+            targets[tag] = node
+        } else {
+            groups[tag]?.members?.forEach(::collect)
         }
     }
     members.forEach(::collect)

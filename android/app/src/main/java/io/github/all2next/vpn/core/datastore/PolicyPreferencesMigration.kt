@@ -4,6 +4,7 @@ import androidx.datastore.core.DataMigration
 import androidx.datastore.preferences.core.*
 import io.github.all2next.vpn.shared.model.COUNTRY_PREFIX
 import io.github.all2next.vpn.shared.model.GLOBAL_AUTO
+import io.github.all2next.vpn.shared.model.GLOBAL_MANUAL
 import io.github.all2next.vpn.shared.model.GLOBAL_SELECTOR
 import io.github.all2next.vpn.shared.model.SmartRoutingRuleAction
 import org.json.JSONArray
@@ -19,28 +20,58 @@ internal object PolicyPreferencesMigration : DataMigration<Preferences> {
     private val routingKeys = listOf(SMART_ROUTING_RULES_JSON, GLOBAL_ROUTING_RULES_JSON)
 
     override suspend fun shouldMigrate(currentData: Preferences): Boolean =
-        currentData[POLICY_SELECTORS].orEmpty().any { REMOVED_PREFIX in it } ||
-            currentData[POLICY_UNFOLDED].orEmpty().any { it.startsWith(REMOVED_PREFIX) || isCountryAuto(it) } ||
+        currentData[POLICY_SELECTORS].orEmpty().any {
+            REMOVED_PREFIX in it || isLegacyGlobalAuto(it)
+        } ||
+            currentData[POLICY_UNFOLDED].orEmpty().any {
+                it.startsWith(REMOVED_PREFIX) || isCountryAuto(it) || it == GLOBAL_AUTO
+            } ||
             routingKeys.any { currentData[it]?.contains(REMOVED_PREFIX) == true }
 
     private fun isCountryAuto(tag: String) = tag.startsWith(COUNTRY_PREFIX) && tag.endsWith("-auto")
+    private fun isLegacyGlobalAuto(entry: String): Boolean {
+        val key = entry.substringBefore('=')
+        val value = entry.substringAfter('=', "")
+        return key == GLOBAL_AUTO || (key == GLOBAL_SELECTOR && value == GLOBAL_AUTO)
+    }
 
     override suspend fun migrate(currentData: Preferences): Preferences = currentData.toMutablePreferences().apply {
         this[POLICY_SELECTORS]?.let { entries ->
             val saved = entries.associate { it.substringBefore('=') to it.substringAfter('=') }
             val root = saved[GLOBAL_SELECTOR]
             val selected = saved[root]
-            this[POLICY_SELECTORS] = buildSet {
-                if (root != null && root.startsWith(REMOVED_PREFIX)) {
-                    val country = selected?.takeIf { it.startsWith(COUNTRY_PREFIX) && !isCountryAuto(it) }
-                    add("$GLOBAL_SELECTOR=${country ?: GLOBAL_AUTO}")
+            val migrated = linkedMapOf<String, String>()
+            saved.forEach { (key, value) ->
+                if (key == GLOBAL_AUTO || key.startsWith(REMOVED_PREFIX) || value.startsWith(REMOVED_PREFIX)) {
+                    return@forEach
                 }
-                entries.filterTo(this) { !it.startsWith(REMOVED_PREFIX) && !it.substringAfter('=').startsWith(REMOVED_PREFIX) }
+                migrated[key] = value
+            }
+            if (root != null && root.startsWith(REMOVED_PREFIX)) {
+                val country = selected?.takeIf { it.startsWith(COUNTRY_PREFIX) && !isCountryAuto(it) }
+                if (country != null) {
+                    migrated[GLOBAL_SELECTOR] = country
+                } else {
+                    migrated[GLOBAL_SELECTOR] = GLOBAL_MANUAL
+                    migrated[GLOBAL_MANUAL] = GLOBAL_AUTO
+                }
+            } else if (root == GLOBAL_AUTO) {
+                migrated[GLOBAL_SELECTOR] = GLOBAL_MANUAL
+                migrated[GLOBAL_MANUAL] = GLOBAL_AUTO
+            }
+            this[POLICY_SELECTORS] = buildSet {
+                migrated.forEach { (key, value) -> add("$key=$value") }
             }
         }
         this[POLICY_UNFOLDED]?.let { tags ->
             this[POLICY_UNFOLDED] = tags.filterNot { it.startsWith(REMOVED_PREFIX) }
-                .mapTo(mutableSetOf()) { if (isCountryAuto(it)) it.removeSuffix("-auto") else it }
+                .mapTo(mutableSetOf()) {
+                    when {
+                        isCountryAuto(it) -> it.removeSuffix("-auto")
+                        it == GLOBAL_AUTO -> GLOBAL_MANUAL
+                        else -> it
+                    }
+                }
         }
         for (key in routingKeys) {
             val raw = this[key]?.takeIf { REMOVED_PREFIX in it } ?: continue

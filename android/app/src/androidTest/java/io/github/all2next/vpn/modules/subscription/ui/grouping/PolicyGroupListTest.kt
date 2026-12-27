@@ -73,47 +73,57 @@ class PolicyGroupListTest {
         hasText(title) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
     )
 
-    @Test fun hiddenGlobalKeepsGroupAndNodeSelectionWithExpansion() {
+    @Test fun mergedGlobalKeepsGroupAndNodeSelectionWithExpansion() {
         show()
         compose.onNodeWithText("GLOBAL").assertDoesNotExist()
         compose.onNodeWithText("Selector").assertDoesNotExist()
         compose.onNodeWithText("URLTest").assertDoesNotExist()
         card("东京线路 0").assertDoesNotExist()
         compose.onNodeWithContentDescription("当前策略").assertIsDisplayed()
-        compose.onNodeWithText("全球手动选择").assertIsDisplayed()
-        compose.onNodeWithText("全球自动选择").performClick()
-        compose.runOnIdle { assertEquals(mapOf(GLOBAL_SELECTOR to GLOBAL_AUTO), selected) }
-        compose.onNodeWithContentDescription("展开全球自动选择").performClick()
-        compose.runOnIdle { assertTrue(GLOBAL_AUTO in unfolded) }
-        compose.onNodeWithContentDescription("收起全球自动选择").assertIsDisplayed()
+        compose.onNodeWithText("全球手动选择").assertDoesNotExist()
+        compose.onNodeWithText("全球").assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals(pool.path(GLOBAL_SELECTOR, GLOBAL_MANUAL), selected)
+            selected = null
+        }
+        compose.onNodeWithContentDescription("展开全球").performClick()
+        compose.runOnIdle {
+            assertTrue(GLOBAL_MANUAL in unfolded)
+            assertNull(selected)
+        }
+        compose.onNodeWithContentDescription("收起全球").assertIsDisplayed()
+        val auto = card("全球自动选择").getUnclippedBoundsInRoot()
         val first = card("东京线路 0").getUnclippedBoundsInRoot()
-        val second = card("东京线路 1").getUnclippedBoundsInRoot()
-        assertEquals(first.top, second.top)
-        assertTrue(first.right < second.left)
-        compose.onNodeWithContentDescription("测速全球自动选择").performClick()
+        assertEquals(auto.top, first.top)
+        assertTrue(auto.right < first.left)
+        compose.onNodeWithContentDescription("测速全球").performClick()
+        compose.runOnIdle { assertEquals(nodes, measured) }
+        compose.onNodeWithContentDescription("测速 全球自动选择").performClick()
         compose.runOnIdle { assertEquals(nodes, measured) }
         compose.onNodeWithContentDescription("测速 东京线路 0").performClick()
         compose.runOnIdle {
             assertEquals(listOf(nodes[0]), measured)
         }
+        card("全球自动选择").performClick()
+        compose.runOnIdle { assertEquals(pool.path(GLOBAL_MANUAL, GLOBAL_AUTO), selected) }
         card("东京线路 1").performClick()
-        compose.runOnIdle { assertEquals(pool.path(GLOBAL_AUTO, nodes[1].outboundTag), selected) }
-        compose.onNodeWithContentDescription("收起全球自动选择").performClick()
-        compose.runOnIdle { assertFalse(GLOBAL_AUTO in unfolded) }
+        compose.runOnIdle { assertEquals(pool.path(GLOBAL_MANUAL, nodes[1].outboundTag), selected) }
+        compose.onNodeWithContentDescription("收起全球").performClick()
+        compose.runOnIdle { assertFalse(GLOBAL_MANUAL in unfolded) }
         compose.onNodeWithContentDescription("来源").performClick()
         compose.runOnIdle { assertTrue(filterOpened) }
     }
 
     @Test fun locateRevealsSelectedRowAfterSearchAndKeepsHeaderAvailable() {
         show()
-        compose.onNodeWithContentDescription("展开全球手动选择").performClick()
+        compose.onNodeWithContentDescription("展开全球").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("东京线路 1")
-        compose.onNodeWithContentDescription("测速全球手动选择").performClick()
+        compose.onNodeWithContentDescription("测速全球").performClick()
         compose.runOnIdle { assertEquals(nodes.filter { it.name.startsWith("东京线路 1") }, measured) }
-        compose.onNodeWithContentDescription("定位全球手动选择当前成员").performClick()
+        compose.onNodeWithContentDescription("定位全球当前成员").performClick()
         card("东京线路 72").assertIsDisplayed().assertIsSelected()
-        compose.onNodeWithContentDescription("收起全球手动选择").performClick()
-        compose.onNodeWithContentDescription("展开全球手动选择").assertIsDisplayed()
+        compose.onNodeWithContentDescription("收起全球").performClick()
+        compose.onNodeWithContentDescription("展开全球").assertIsDisplayed()
         card("东京线路 72").assertDoesNotExist()
         compose.runOnIdle { assertNull(selected) }
     }
@@ -159,5 +169,21 @@ class PolicyGroupListTest {
             assertEquals(mapOf(japan to nodes[71].outboundTag, GLOBAL_SELECTOR to japan), selected)
         }
         card("东京线路 71").assertIsNotSelected()
+    }
+
+    @Test fun liveGlobalAutomaticExitIsShownAndLocatedInsideMergedGroup() {
+        val member = nodes[70].outboundTag
+        val live = PolicyRuntime(
+            pool, pool.defaults(pool.path(GLOBAL_SELECTOR, GLOBAL_MANUAL)),
+            mapOf(GLOBAL_AUTO to member), mapOf(member to 625)
+        )
+        show(live, settings = PolicySettings(unfolded = setOf(GLOBAL_MANUAL)))
+
+        compose.onNodeWithText("全球").assertIsDisplayed()
+        compose.onNodeWithText("自动选择 · 东京线路 70").assertIsDisplayed()
+        card("全球自动选择").assertIsSelected()
+        compose.onNodeWithContentDescription("定位全球当前成员").performClick()
+        card("东京线路 70").assertIsDisplayed().assertIsNotSelected()
+        compose.onNodeWithText("625 ms").assertIsDisplayed()
     }
 }

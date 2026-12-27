@@ -49,7 +49,6 @@ internal fun PolicyHeader(
     val colors = MaterialTheme.colorScheme
     val bottom = if (expanded && !pinned) 0.dp else 24.dp
     val action = if (expanded) "收起" else "展开"
-    val country = group.countryCode != null
     val rotation by animateFloatAsState(if (expanded) 180f else 0f, label = "策略组箭头")
     Surface(
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -60,7 +59,7 @@ internal fun PolicyHeader(
         Row(
             Modifier.clickable(
                 role = Role.Button,
-                onClickLabel = if (country) "使用${group.title}自动选择" else "选择${group.title}",
+                onClickLabel = "使用${group.title}自动选择",
                 onClick = onSelect
             )
                 .semantics { selected = active }

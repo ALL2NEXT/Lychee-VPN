@@ -34,9 +34,12 @@ class PolicyPoolTest {
             node("gone", "FR", 20301).copy(isAvailable = false), jp.copy(id = "invalid", type = NodeType.UNKNOWN)))
         pool.validate()
         assertEquals(3, pool.nodes.size)
-        assertEquals(listOf(jp.outboundTag, hk.outboundTag, unknown.outboundTag), pool.groups.getValue(GLOBAL_AUTO).members)
+        val nodeTags = listOf(jp.outboundTag, hk.outboundTag, unknown.outboundTag)
+        assertEquals(nodeTags, pool.groups.getValue(GLOBAL_AUTO).members)
+        assertEquals(listOf(GLOBAL_AUTO) + nodeTags, pool.groups.getValue(GLOBAL_MANUAL).members)
         val countries = listOf(hongKong, japan, "policy-country-ZZ")
-        assertEquals(listOf(GLOBAL_AUTO, GLOBAL_MANUAL) + countries, pool.groups.getValue(GLOBAL_SELECTOR).members)
+        assertEquals(listOf(GLOBAL_MANUAL) + countries, pool.groups.getValue(GLOBAL_SELECTOR).members)
+        assertFalse(GLOBAL_AUTO in pool.groups.getValue(GLOBAL_SELECTOR).members)
         assertEquals(3 + 2 * countries.size, pool.groups.size)
         for (tag in countries) {
             val auto = pool.groups.getValue("$tag-auto")
@@ -53,15 +56,19 @@ class PolicyPoolTest {
         val path = pool.path(japan, jp.outboundTag)
         assertEquals(listOf(japan, GLOBAL_SELECTOR), path.keys.toList())
         assertEquals(jp, PolicyRuntime(pool, path, emptyMap(), emptyMap()).exit())
-        assertNull(PolicyRuntime(pool, mapOf(GLOBAL_SELECTOR to GLOBAL_AUTO), emptyMap(), emptyMap()).exit())
-        assertEquals(hk, PolicyRuntime(pool, mapOf(GLOBAL_SELECTOR to GLOBAL_AUTO),
+        val globalAuto = pool.path(GLOBAL_SELECTOR, GLOBAL_MANUAL)
+        assertEquals(listOf(GLOBAL_MANUAL to GLOBAL_AUTO, GLOBAL_SELECTOR to GLOBAL_MANUAL), globalAuto.toList())
+        assertEquals(globalAuto, pool.path(GLOBAL_MANUAL, GLOBAL_AUTO))
+        assertEquals(globalAuto, pool.selection(PolicyTarget(path = mapOf(GLOBAL_SELECTOR to GLOBAL_AUTO))))
+        assertNull(PolicyRuntime(pool, globalAuto, emptyMap(), emptyMap()).exit())
+        assertEquals(hk, PolicyRuntime(pool, globalAuto,
             mapOf(GLOBAL_AUTO to hk.outboundTag), emptyMap()).exit())
     }
 
     @Test fun explicitWarehousePickDoesNotEnterFilteredGroups() {
         val pool = buildPolicyPool(listOf(jp), hk)
         pool.validate()
-        assertEquals(listOf(jp.outboundTag), pool.groups.getValue(GLOBAL_MANUAL).members)
+        assertEquals(listOf(GLOBAL_AUTO, jp.outboundTag), pool.groups.getValue(GLOBAL_MANUAL).members)
         assertEquals(mapOf(GLOBAL_SELECTOR to hk.outboundTag), pool.selection(PolicyTarget(hk)))
         assertFalse(hongKong in pool.groups)
         assertTrue(runCatching { pool.selection(PolicyTarget(hk.copy(port = 9999))) }.isFailure)
@@ -80,11 +87,14 @@ class PolicyPoolTest {
         assertEquals(pool.defaults(auto), pool.initialSelectors(PolicySettings(country = "JP")))
         assertEquals(pool.defaults(pool.path(GLOBAL_MANUAL, hk.outboundTag)),
             pool.initialSelectors(PolicySettings(country = "JP", directNodeId = hk.id)))
-        assertEquals(GLOBAL_AUTO, buildPolicyPool(listOf(hk)).initialSelectors(saved)[GLOBAL_SELECTOR])
+        val rebuilt = buildPolicyPool(listOf(hk)).initialSelectors(saved)
+        assertEquals(GLOBAL_MANUAL, rebuilt[GLOBAL_SELECTOR])
+        assertEquals(GLOBAL_AUTO, rebuilt[GLOBAL_MANUAL])
         assertThrows(IllegalArgumentException::class.java) { pool.selection(PolicyTarget()) }
         assertThrows(IllegalArgumentException::class.java) {
             pool.selection(PolicyTarget(path = auto + ("$japan-auto" to jp.outboundTag)))
         }
+        assertThrows(IllegalArgumentException::class.java) { pool.path(GLOBAL_AUTO, jp.outboundTag) }
         assertEquals(mapOf(GLOBAL_MANUAL to jp.outboundTag, GLOBAL_SELECTOR to GLOBAL_MANUAL),
             pool.selection(PolicyTarget(node = jp)))
     }
@@ -137,9 +147,18 @@ class PolicyPoolTest {
         assertEquals(4, out.count { it["type"].asString == "selector" })
         assertEquals(3, out.count { it["type"].asString == "urltest" })
         assertEquals(japan, out.single { it["tag"].asString == GLOBAL_SELECTOR }["default"].asString)
+        assertEquals(
+            listOf(GLOBAL_MANUAL, hongKong, japan),
+            out.single { it["tag"].asString == GLOBAL_SELECTOR }["outbounds"].asJsonArray.map { it.asString }
+        )
+        assertEquals(
+            listOf(GLOBAL_AUTO, jp.outboundTag, hk.outboundTag),
+            out.single { it["tag"].asString == GLOBAL_MANUAL }["outbounds"].asJsonArray.map { it.asString }
+        )
         assertEquals(jp.outboundTag, out.single { it["tag"].asString == japan }["default"].asString)
         assertEquals(out.size, out.distinctBy { it["tag"].asString }.size)
         val auto = out.single { it["tag"].asString == GLOBAL_AUTO }
+        assertEquals(listOf(jp.outboundTag, hk.outboundTag), auto["outbounds"].asJsonArray.map { it.asString })
         assertEquals("120s", auto["interval"].asString)
         assertEquals(15, auto["tolerance"].asInt)
         assertEquals("300s", auto["idle_timeout"].asString)

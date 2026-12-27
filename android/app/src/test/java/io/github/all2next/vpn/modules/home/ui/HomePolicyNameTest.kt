@@ -6,6 +6,7 @@ import io.github.all2next.vpn.shared.model.GLOBAL_MANUAL
 import io.github.all2next.vpn.shared.model.GLOBAL_SELECTOR
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
+import io.github.all2next.vpn.shared.model.outboundTag
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -19,15 +20,21 @@ class HomePolicyNameTest {
 
     @Test fun resolvesVisibleGroupsWithoutShowingGlobalAsItsName() {
         assertEquals(
-            "全球自动选择",
-            selectedPolicyGroupName(pool, mapOf(GLOBAL_SELECTOR to GLOBAL_AUTO))
+            "全球",
+            selectedPolicyGroupName(
+                pool,
+                mapOf(GLOBAL_SELECTOR to GLOBAL_MANUAL, GLOBAL_MANUAL to GLOBAL_AUTO)
+            )
         )
         assertEquals(
-            "全球手动选择",
-            selectedPolicyGroupName(pool, mapOf(GLOBAL_SELECTOR to GLOBAL_MANUAL))
+            "全球",
+            selectedPolicyGroupName(
+                pool,
+                mapOf(GLOBAL_SELECTOR to GLOBAL_MANUAL, GLOBAL_MANUAL to node.outboundTag)
+            )
         )
         assertEquals(
-            "日本自动选择",
+            "日本",
             selectedPolicyGroupName(
                 pool,
                 mapOf(GLOBAL_SELECTOR to japan, japan to "$japan-auto")
@@ -36,6 +43,10 @@ class HomePolicyNameTest {
         assertEquals(
             "暂无可用策略",
             selectedPolicyGroupName(pool, mapOf(GLOBAL_SELECTOR to GLOBAL_SELECTOR))
+        )
+        assertEquals(
+            "全球",
+            selectedPolicyGroupName(pool, mapOf(GLOBAL_SELECTOR to GLOBAL_AUTO))
         )
     }
 }

@@ -145,6 +145,9 @@ func TestGeneratedPoliciesLive(t *testing.T) {
 		if p["proxy"].Now != "policy-country-JP" || p["policy-country-JP"].Now != "official-a" {
 			t.Fatalf("wrong selectors: %v", p)
 		}
+		if p["policy-manual"].Now != "policy-auto" {
+			t.Fatalf("global group did not start on its automatic branch: %v", p)
+		}
 		if p["policy-auto"].Now != "" && len(p["official-a"].History) > 0 && len(p["node-b"].History) > 0 {
 			break
 		}

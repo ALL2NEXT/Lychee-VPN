@@ -310,7 +310,8 @@ internal fun PolicyGroupList(
                     val tag = group.tag
                     val open = tag in expanded
                     val selected = choices[tag]
-                    val autoExit = if (group.countryCode != null && selected == "$tag-auto") choices[selected] else null
+                    val autoExit = selected?.let(pool.groups::get)?.takeIf(PolicyGroup::automatic)
+                        ?.let { choices[it.tag] }
                     val canTest = !testing && liveRuntime?.reachable != false
                     stickyHeader(key = tag, contentType = "policy-header") { index ->
                         val pinned by remember(index) { derivedStateOf { listState.firstVisibleItemIndex > index } }

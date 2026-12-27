@@ -19,12 +19,15 @@ class PolicyListTest {
     @Test fun flatListIncludesCountryAutomaticChoiceAndNodesExactlyOncePerCountry() {
         val groups = pool.listGroups("")
         val tags = groups.map { it.tag }
-        assertEquals(listOf(GLOBAL_AUTO, GLOBAL_MANUAL,
+        assertEquals(listOf(GLOBAL_MANUAL,
             "policy-country-HK", "policy-country-DE", japan, "policy-country-ZZ"), tags)
+        val global = groups.first()
+        assertEquals("全球", global.title)
+        assertEquals(listOf(GLOBAL_AUTO) + pool.nodes.keys, global.members)
         assertEquals(listOf("$japan-auto", tokyo.outboundTag, osaka.outboundTag),
             groups.single { it.tag == japan }.members)
-        assertEquals(3, groups.count { tokyo.outboundTag in it.members })
-        assertEquals(listOf("中国香港", "德国", "日本", "未知地区"), groups.drop(2).map { it.title })
+        assertEquals(2, groups.count { tokyo.outboundTag in it.members })
+        assertEquals(listOf("全球", "中国香港", "德国", "日本", "未知地区"), groups.map { it.title })
         assertTrue(PolicyPool.EMPTY.listGroups("").isEmpty())
         assertTrue(buildPolicyPool(emptyList(), tokyo).listGroups("").isEmpty())
     }
@@ -36,9 +39,13 @@ class PolicyListTest {
         assertEquals(japan, auto.tag)
         assertEquals(listOf("$japan-auto"), auto.members)
         assertEquals(listOf(tokyo, osaka), pool.testTargets(auto.members, emptyMap()))
+        val globalAuto = pool.listGroups("全球自动选择").single()
+        assertEquals(GLOBAL_MANUAL, globalAuto.tag)
+        assertEquals(listOf(GLOBAL_AUTO), globalAuto.members)
+        assertEquals(pool.nodes.values.toList(), pool.testTargets(globalAuto.members, emptyMap()))
         val matches = pool.listGroups("source 2")
         assertEquals(pool.listGroups("线路 2"), matches)
-        assertEquals(3, matches.size)
+        assertEquals(2, matches.size)
         assertTrue(matches.all { it.members == listOf(osaka.outboundTag) })
         assertEquals(listOf(osaka), pool.testTargets(matches.flatMap { it.members }, emptyMap()))
         assertTrue(pool.listGroups("selector").isEmpty())
@@ -61,9 +68,12 @@ class PolicyListTest {
         assertEquals(auto, pool.path(GLOBAL_SELECTOR, japan))
         assertEquals(auto, pool.path(japan, "$japan-auto"))
         assertEquals(mapOf(japan to osaka.outboundTag, GLOBAL_SELECTOR to japan), pool.path(japan, osaka.outboundTag))
-        val manual = mapOf(GLOBAL_MANUAL to osaka.outboundTag, GLOBAL_SELECTOR to GLOBAL_MANUAL)
-        assertEquals(manual, pool.path(GLOBAL_MANUAL, osaka.outboundTag))
-        assertEquals(manual, pool.path(GLOBAL_AUTO, osaka.outboundTag))
+        val globalAuto = mapOf(GLOBAL_MANUAL to GLOBAL_AUTO, GLOBAL_SELECTOR to GLOBAL_MANUAL)
+        assertEquals(globalAuto, pool.path(GLOBAL_SELECTOR, GLOBAL_MANUAL))
+        assertEquals(globalAuto, pool.path(GLOBAL_MANUAL, GLOBAL_AUTO))
+        val globalNode = mapOf(GLOBAL_MANUAL to osaka.outboundTag, GLOBAL_SELECTOR to GLOBAL_MANUAL)
+        assertEquals(globalNode, pool.path(GLOBAL_MANUAL, osaka.outboundTag))
+        assertThrows(IllegalArgumentException::class.java) { pool.path(GLOBAL_AUTO, osaka.outboundTag) }
     }
 
     @Test fun liveChoicesIncludeAutomaticAndNeverFallBackToPreferences() {
@@ -74,19 +84,25 @@ class PolicyListTest {
         val live = PolicyRuntime(pool, pool.defaults(emptyMap()), mapOf(GLOBAL_AUTO to tokyo.outboundTag), emptyMap())
         val choices = pool.listChoices(saved, live)
         assertEquals(tokyo, pool.selectedNode(GLOBAL_SELECTOR, choices))
-        assertEquals(listOf(tokyo), pool.testTargets(listOf(GLOBAL_AUTO, GLOBAL_MANUAL, tokyo.outboundTag), choices))
+        assertEquals(
+            pool.nodes.values.toList(),
+            pool.testTargets(listOf(GLOBAL_AUTO, GLOBAL_MANUAL, tokyo.outboundTag), choices)
+        )
+        assertEquals(pool.nodes.values.toList(), pool.testTargets(listOf(GLOBAL_MANUAL), choices))
         assertTrue(pool.listChoices(saved, live.copy(reachable = false)).isEmpty())
         assertEquals(listOf(tokyo, osaka), pool.testTargets(listOf(japan), pool.defaults(emptyMap())))
     }
 
     @Test fun locateIncludesOnlyExpandedRowsAboveTargetAndReflows() {
         val groups = pool.listGroups("")
-        val expanded = listOf(GLOBAL_AUTO, GLOBAL_MANUAL)
+        val expanded = listOf(GLOBAL_MANUAL)
         val last = pool.groups.getValue(GLOBAL_MANUAL).members.last()
-        assertEquals(7, groups.itemIndex(GLOBAL_MANUAL, last, expanded, 2))
-        assertEquals(5, groups.itemIndex(GLOBAL_MANUAL, last, expanded, 3))
-        assertEquals(4, groups.itemIndex(GLOBAL_MANUAL, last, listOf(GLOBAL_MANUAL), 2))
-        assertEquals(1, groups.itemIndex(GLOBAL_MANUAL, last, emptyList(), 2))
+        assertEquals(3, groups.itemIndex(GLOBAL_MANUAL, last, expanded, 2))
+        assertEquals(2, groups.itemIndex(GLOBAL_MANUAL, last, expanded, 3))
+        assertEquals(0, groups.itemIndex(GLOBAL_MANUAL, last, emptyList(), 2))
+        val japanLast = pool.groups.getValue(japan).members.last()
+        assertEquals(8, groups.itemIndex(japan, japanLast, expanded + japan, 2))
+        assertEquals(6, groups.itemIndex(japan, japanLast, expanded + japan, 3))
         assertNull(groups.itemIndex("missing", null, expanded, 2))
         assertEquals(2, policyColumns(328f, 1f))
         assertEquals(3, policyColumns(660f, 1f))

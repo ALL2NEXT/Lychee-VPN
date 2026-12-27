@@ -73,19 +73,17 @@ internal data class PolicyPool(
         require(visited.size == groups.size)
     }
 
-    /** A country tap always restores automatic selection, even after a manual pick. */
+    /** Selecting a visible group always restores its automatic branch; selecting a node pins it. */
     fun path(selector: String, member: String): Map<String, String> = buildMap {
-        // A URLTest cannot be pinned. Its global node cards use the global manual selector.
-        val owner = if (selector == GLOBAL_AUTO) GLOBAL_MANUAL else selector
-        val group = groups.getValue(owner)
+        val group = groups.getValue(selector)
         require(!group.automatic && member in group.members)
-        if (owner == GLOBAL_SELECTOR) {
-            if (groups[member]?.countryCode != null) put(member, "$member-auto")
+        if (selector == GLOBAL_SELECTOR) {
+            groups[member]?.automaticBranch()?.let { put(member, it) }
             put(GLOBAL_SELECTOR, member)
         } else {
-            require(owner in groups.getValue(GLOBAL_SELECTOR).members)
-            put(owner, member)
-            put(GLOBAL_SELECTOR, owner)
+            require(selector in groups.getValue(GLOBAL_SELECTOR).members)
+            put(selector, member)
+            put(GLOBAL_SELECTOR, selector)
         }
     }
 
@@ -96,31 +94,34 @@ internal data class PolicyPool(
             require(nodes[tag]?.sameOutbound(node) == true) { "节点未加载或已变更" }
             return path(if (tag in groups.getValue(GLOBAL_SELECTOR).members) GLOBAL_SELECTOR else GLOBAL_MANUAL, tag)
         }
-        require(GLOBAL_SELECTOR in target.path)
-        target.path.forEach { (key, member) ->
+        val path = normalizePath(target.path)
+        require(GLOBAL_SELECTOR in path)
+        path.forEach { (key, member) ->
             val group = groups.getValue(key)
             require(!group.automatic && member in group.members) { "策略组成员已变更" }
         }
-        return target.path
+        return path
     }
 
     /** The list, home screen and VPN startup resolve the same preference snapshot. */
     fun initialSelectors(settings: PolicySettings, target: PolicyTarget? = null): Map<String, String> {
         val country = settings.country?.let(::countrySelector)
         val requested = when {
-            target?.reload == true -> target.path
+            target?.reload == true -> normalizePath(target.path)
             target != null && (target.node != null || target.path.isNotEmpty()) -> selection(target)
             settings.directNodeId != null -> nodes.values.firstOrNull { it.id == settings.directNodeId }
                 ?.let { selection(PolicyTarget(it)) }.orEmpty()
             country != null && country in groups -> path(GLOBAL_SELECTOR, country)
             else -> emptyMap()
         }
-        return defaults(settings.saved + requested)
+        return defaults(normalizePath(settings.saved) + requested)
     }
 
     fun defaults(saved: Map<String, String>): Map<String, String> =
-        groups.filterValues { !it.automatic }.mapValues { (tag, group) ->
-            saved[tag]?.takeIf { it in group.members } ?: group.members.first()
+        normalizePath(saved).let { normalized ->
+            groups.filterValues { !it.automatic }.mapValues { (tag, group) ->
+                normalized[tag]?.takeIf { it in group.members } ?: group.members.first()
+            }
         }
 
     fun selectedNode(tag: String, selectors: Map<String, String>, automatic: Map<String, String> = emptyMap()): Node? {
@@ -135,6 +136,25 @@ internal data class PolicyPool(
     fun sameConfiguration(other: PolicyPool): Boolean =
         groups == other.groups && nodes.size == other.nodes.size &&
             nodes.all { (tag, node) -> other.nodes[tag]?.sameOutbound(node) == true }
+
+    private fun PolicyGroup.automaticBranch(): String? =
+        members.firstOrNull()?.takeIf { groups[it]?.automatic == true }
+
+    /** Older builds selected GLOBAL_AUTO directly from the root selector. */
+    private fun normalizePath(path: Map<String, String>): Map<String, String> {
+        if (path[GLOBAL_SELECTOR] != GLOBAL_AUTO && GLOBAL_AUTO !in path) return path
+        return buildMap {
+            path.forEach { (tag, member) ->
+                if (tag == GLOBAL_AUTO || tag == GLOBAL_SELECTOR) return@forEach
+                if (tag == GLOBAL_MANUAL && path[GLOBAL_SELECTOR] == GLOBAL_AUTO) return@forEach
+                put(tag, member)
+            }
+            if (path[GLOBAL_SELECTOR] == GLOBAL_AUTO) put(GLOBAL_MANUAL, GLOBAL_AUTO)
+            path[GLOBAL_SELECTOR]?.let { root ->
+                put(GLOBAL_SELECTOR, if (root == GLOBAL_AUTO) GLOBAL_MANUAL else root)
+            }
+        }
+    }
 }
 
 private fun Node.sameOutbound(other: Node) =

@@ -34,16 +34,47 @@ class PolicyPreferencesMigrationTest {
         val policy = NodeSelectionPreferences.decodePolicy(after)
         assertEquals(mapOf("proxy" to country, country to "official-a", "policy-manual" to "node-b",
             "policy-country-DE" to "node-c"), policy.saved)
-        assertEquals(setOf("proxy", "policy-auto", country, "policy-country-DE"), policy.unfolded)
+        assertEquals(setOf("proxy", "policy-manual", country, "policy-country-DE"), policy.unfolded)
         assertEquals(setOf("subscription:a"), policy.sources)
     }
 
     @Test fun missingOrAutomaticParentFallsBackToGlobalAutoAndKeepsCountryDefaults() = runBlocking {
         for (entries in listOf(setOf("proxy=$old"), setOf("proxy=$old", "$old=$old-auto"))) {
             val after = migration.migrate(preferencesOf(POLICY_SELECTORS to entries + "$country=$country-auto"))
-            assertEquals(setOf("proxy=policy-auto", "$country=$country-auto"), after[POLICY_SELECTORS])
+            assertEquals(
+                setOf("proxy=policy-manual", "policy-manual=policy-auto", "$country=$country-auto"),
+                after[POLICY_SELECTORS]
+            )
             assertFalse(migration.shouldMigrate(after))
         }
+    }
+
+    @Test fun directGlobalAutoPathAndExpansionMoveIntoMergedGlobalGroup() = runBlocking {
+        val before = preferencesOf(
+            POLICY_SELECTORS to setOf("proxy=policy-auto", "policy-auto=stale-node",
+                "policy-country-DE=node-c"),
+            POLICY_UNFOLDED to setOf("proxy", "policy-auto", "policy-country-JP")
+        )
+        assertTrue(migration.shouldMigrate(before))
+        val after = migration.migrate(before)
+        assertEquals(
+            setOf("proxy=policy-manual", "policy-manual=policy-auto", "policy-country-DE=node-c"),
+            after[POLICY_SELECTORS]
+        )
+        assertEquals(
+            setOf("proxy", "policy-manual", "policy-country-JP"),
+            after[POLICY_UNFOLDED]
+        )
+        assertFalse(migration.shouldMigrate(after))
+    }
+
+    @Test fun existingGlobalPolicyOutboundReferencesRemainUnchanged() = runBlocking {
+        val rules = """[{"id":"1","action":"GROUP","outboundTag":"policy-auto"},
+            {"id":"2","action":"GROUP","outboundTag":"policy-manual"}]"""
+        val before = preferencesOf(SMART_ROUTING_RULES_JSON to rules, GLOBAL_ROUTING_RULES_JSON to rules)
+        assertFalse(migration.shouldMigrate(before))
+        assertEquals(rules, before[SMART_ROUTING_RULES_JSON])
+        assertEquals(rules, before[GLOBAL_ROUTING_RULES_JSON])
     }
 
     @Test fun retiredRoutingTargetsStayBlockedInBothModesWithoutAlteringOtherRules() = runBlocking {

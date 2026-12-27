@@ -10,8 +10,8 @@ class ClashEndpointTest {
     private val first = Node("a", "first", NodeType.SOCKS, "localhost", 1080, "socks://localhost:1080")
     private val second = first.copy(id = "b")
     private val pool = PolicyPool(mapOf("node-a" to first, "node-b" to second), mapOf(
-        "proxy" to PolicyGroup("proxy", "GLOBAL", listOf("policy-manual", "policy-auto")),
-        "policy-manual" to PolicyGroup("policy-manual", "手动", listOf("node-a", "node-b")),
+        "proxy" to PolicyGroup("proxy", "GLOBAL", listOf("policy-manual")),
+        "policy-manual" to PolicyGroup("policy-manual", "全球", listOf("policy-auto", "node-a", "node-b")),
         "policy-auto" to PolicyGroup("policy-auto", "自动", listOf("node-a", "node-b"), true)
     ))
     private fun snapshot(choice: String) = MockResponse().setBody("""{"proxies":{
@@ -46,17 +46,19 @@ class ClashEndpointTest {
     @Test fun countrySwitchSetsChildBeforeGlobalAndReadsBackTheAutomaticExit() {
         val country = "policy-country-JP"
         val policies = pool.copy(groups = mapOf(
-            GLOBAL_SELECTOR to PolicyGroup(GLOBAL_SELECTOR, "GLOBAL", listOf(GLOBAL_AUTO, country)),
+            GLOBAL_SELECTOR to PolicyGroup(GLOBAL_SELECTOR, "GLOBAL", listOf(GLOBAL_MANUAL, country)),
+            GLOBAL_MANUAL to pool.groups.getValue(GLOBAL_MANUAL),
             GLOBAL_AUTO to pool.groups.getValue(GLOBAL_AUTO),
             country to PolicyGroup(country, "日本", listOf("$country-auto", "node-a", "node-b")),
             "$country-auto" to PolicyGroup("$country-auto", "日本自动选择", listOf("node-a", "node-b"), true)
         ))
         fun state(root: String, child: String) = MockResponse().setBody("""{"proxies":{
-            "proxy":{"now":"$root"},"policy-auto":{"now":"node-a"},"$country":{"now":"$child"},
+            "proxy":{"now":"$root"},"policy-manual":{"now":"policy-auto"},
+            "policy-auto":{"now":"node-a"},"$country":{"now":"$child"},
             "$country-auto":{"now":"node-b"},"node-a":{"history":[]},"node-b":{"history":[]}
         }}""")
         MockWebServer().use { server ->
-            server.enqueue(state(GLOBAL_AUTO, "node-a"))
+            server.enqueue(state(GLOBAL_MANUAL, "node-a"))
             server.enqueue(MockResponse().setResponseCode(204))
             server.enqueue(MockResponse().setResponseCode(204))
             server.enqueue(state(country, "$country-auto"))
