@@ -6,6 +6,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.all2next.vpn.core.database.AppDatabase
 import io.github.all2next.vpn.modules.node.data.NodeRepository
+import io.github.all2next.vpn.modules.node.data.RegionLookupPreferences
+import io.github.all2next.vpn.modules.node.api.RegionLookupMethod
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
 import kotlinx.coroutines.*
@@ -62,7 +64,9 @@ class LocalRegionMigrationTest {
                 assertNull(migrated.country)
                 assertNull(migrated.countryName)
                 assertEquals(123, migrated.latency)
-                NodeLocationSettings(context, CoroutineScope(job), repository).observeChanges()
+                val lookupPreferences = RegionLookupPreferences(context)
+                lookupPreferences.setMethod(RegionLookupMethod.ENTRY_GEOIP)
+                NodeLocationSettings(context, CoroutineScope(job), repository, lookupPreferences).observeChanges()
                 val batch = List(30) { original.copy(id = "new-$it", server = "8.8.8.8",
                     country = null, countryName = null) }
                 db.nodeDao().insertNodes(batch)
@@ -126,7 +130,9 @@ class LocalRegionMigrationTest {
             val calls = java.util.concurrent.atomic.AtomicInteger()
             val release = CompletableDeferred<Unit>()
             db.nodeDao().insertNodes(listOf(fast, slow, slow.copy(id = "alias", port = 80)))
-            NodeLocationSettings(context, CoroutineScope(job), repo) {
+            val lookupPreferences = RegionLookupPreferences(context)
+            lookupPreferences.setMethod(RegionLookupMethod.ENTRY_GEOIP)
+            NodeLocationSettings(context, CoroutineScope(job), repo, lookupPreferences) {
                 if (it == host) {
                     calls.incrementAndGet()
                     release.await()
@@ -148,5 +154,55 @@ class LocalRegionMigrationTest {
             job.cancelAndJoin()
             db.close()
         }
+    }
+
+    @Test fun switchingLookupMethodReclassifiesExistingNodes() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val job = Job()
+        try {
+            val preferences = RegionLookupPreferences(context)
+            preferences.setMethod(RegionLookupMethod.ENTRY_GEOIP)
+            val repository = NodeRepository { db.nodeDao() }
+            db.nodeDao().insertNode(
+                Node(
+                    id = "switch",
+                    name = "日本线路",
+                    type = NodeType.VLESS,
+                    server = "8.8.8.8",
+                    port = 443,
+                    rawLink = "",
+                    country = "GB",
+                    countryName = "英国",
+                )
+            )
+            val settings = NodeLocationSettings(context, CoroutineScope(job), repository, preferences)
+            settings.observeChanges()
+            delay(300)
+
+            settings.setMethod(RegionLookupMethod.NODE_NAME)
+            withTimeout(60000) {
+                repository.all.first { rows ->
+                    rows.single().country == "JP" && rows.single().countryName == "日本"
+                }
+            }
+
+            settings.setMethod(RegionLookupMethod.ENTRY_GEOIP)
+            val geoIpCountry = withTimeout(60000) {
+                repository.all.first { rows ->
+                    val code = rows.single().country
+                    code != null && code != "JP" && code != Node.UNKNOWN_COUNTRY
+                }.single().country
+            }
+            assertNotEquals("JP", geoIpCountry)
+        } finally {
+            preferencesSetEntryGeoIp(context)
+            job.cancelAndJoin()
+            db.close()
+        }
+    }
+
+    private suspend fun preferencesSetEntryGeoIp(context: android.content.Context) {
+        RegionLookupPreferences(context).setMethod(RegionLookupMethod.ENTRY_GEOIP)
     }
 }

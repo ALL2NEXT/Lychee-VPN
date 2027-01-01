@@ -1,5 +1,6 @@
 package io.github.all2next.vpn.modules.node.location
 
+import io.github.all2next.vpn.modules.node.api.RegionLookupMethod
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
 import java.io.File
@@ -23,7 +24,7 @@ class NodeLocationResolverTest {
             Node(it.toString(), "🇭🇰 HK", NodeType.VLESS, hosts[it % hosts.size], 443, "", country = "HK")
         }
         val result = mutableListOf<Node>()
-        NodeLocationResolver.classify(nodes, { host ->
+        NodeLocationResolver.classify(nodes, RegionLookupMethod.ENTRY_GEOIP, { host ->
             dns.merge(host, 1, Int::plus)
             when (host) {
                 "missing.test" -> throw UnknownHostException()
@@ -54,7 +55,7 @@ class NodeLocationResolverTest {
             val nodes = listOf(node, node.copy(id = "2", name = "🇯🇵 JP 62ms"))
             suspend fun countries(): List<String?> {
                 val result = mutableListOf<Node>()
-                NodeLocationResolver.classify(nodes, { listOf(InetAddress.getByName(it)) },
+                NodeLocationResolver.classify(nodes, RegionLookupMethod.ENTRY_GEOIP, { listOf(InetAddress.getByName(it)) },
                     { GeoIpDatabase.lookup(geo, it) }, LocationDnsCache { 0L }) { result.addAll(it) }
                 return result.map { it.country }
             }
@@ -68,6 +69,32 @@ class NodeLocationResolverTest {
         }
     }
 
+    @Test fun nodeNameMethodUsesOnlyTheLastHopWithoutDnsOrGeoIp() = runBlocking {
+        val nodes = listOf(
+            Node("hk", "香港 IPLC 01", NodeType.VLESS, "8.8.8.8", 443, ""),
+            Node("relay", "美国入口 → 日本 东京", NodeType.VLESS, "8.8.8.8", 443, ""),
+            Node("unknown", "Tokyo 节点", NodeType.VLESS, "1.1.1.1", 443, ""),
+            Node("flag", "🇭🇰 IPLC", NodeType.VLESS, "1.1.1.1", 443, ""),
+            Node("code", "100ms US-01", NodeType.VLESS, "1.1.1.1", 443, ""),
+        )
+        val result = mutableListOf<Node>()
+        var dnsCalls = 0
+        var geoCalls = 0
+        NodeLocationResolver.classify(
+            nodes,
+            RegionLookupMethod.NODE_NAME,
+            resolve = { dnsCalls++; error("节点名模式不应解析入口地址") },
+            lookup = { geoCalls++; "GB" },
+            cache = LocationDnsCache { 0L },
+        ) { result.addAll(it) }
+        assertEquals(0, dnsCalls)
+        assertEquals(0, geoCalls)
+        assertEquals(
+            listOf("HK", "JP", Node.UNKNOWN_COUNTRY, "HK", "US"),
+            result.sortedBy { nodes.indexOfFirst { node -> node.id == it.id } }.map { it.country },
+        )
+    }
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test fun workersRefillAndFlushBeforeTimeout() = runTest {
         val nodes = List(34) { Node("$it", "test", NodeType.VLESS, "$it.test", 443, "") }
@@ -75,7 +102,7 @@ class NodeLocationResolverTest {
         var active = 0
         var peak = 0
         var cancelled = false
-        NodeLocationResolver.classify(nodes, { host ->
+        NodeLocationResolver.classify(nodes, RegionLookupMethod.ENTRY_GEOIP, { host ->
             peak = maxOf(peak, ++active)
             try {
                 when (host) {
@@ -121,6 +148,7 @@ class NodeLocationResolverTest {
         val started = kotlinx.coroutines.CompletableDeferred<Unit>()
         val job = launch {
             NodeLocationResolver.classify(listOf(Node("1", "test", NodeType.VLESS, "a.test", 443, "")),
+                RegionLookupMethod.ENTRY_GEOIP,
                 { started.complete(Unit); awaitCancellation() }, { null }, LocationDnsCache { 0L }) {
                 fail("cancelled classification wrote a result")
             }

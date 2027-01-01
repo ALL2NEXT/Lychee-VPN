@@ -378,10 +378,23 @@ internal interface NodeDao {
     @Query("UPDATE nodes SET country = :country, countryName = :countryName WHERE id = :nodeId AND server = :server AND country IS NULL")
     suspend fun updateNodeLocation(nodeId: String, server: String, country: String?, countryName: String?): Int
 
+    @Query("UPDATE nodes SET country = :country, countryName = :countryName WHERE id = :nodeId AND server = :server")
+    suspend fun replaceNodeLocation(nodeId: String, server: String, country: String?, countryName: String?): Int
+
+    @Query("UPDATE nodes SET country = NULL, countryName = NULL")
+    suspend fun clearNodeLocations()
+
     @Transaction
     suspend fun updateNodeLocations(updates: List<NodeLocationUpdate>): Int {
         return updates.sumOf { update ->
             updateNodeLocation(update.nodeId, update.server, update.country, update.countryName)
+        }
+    }
+
+    @Transaction
+    suspend fun replaceNodeLocations(updates: List<NodeLocationUpdate>): Int {
+        return updates.sumOf { update ->
+            replaceNodeLocation(update.nodeId, update.server, update.country, update.countryName)
         }
     }
 

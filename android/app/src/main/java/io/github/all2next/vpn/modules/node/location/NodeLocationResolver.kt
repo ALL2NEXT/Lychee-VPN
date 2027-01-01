@@ -1,6 +1,7 @@
 package io.github.all2next.vpn.modules.node.location
 
 import io.github.all2next.vpn.shared.model.Node
+import io.github.all2next.vpn.modules.node.api.RegionLookupMethod
 import io.github.all2next.vpn.shared.util.CountryCodeResolver
 import java.net.InetAddress
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -34,9 +35,34 @@ internal object NodeLocationResolver {
 
     suspend fun classify(
         nodes: List<Node>,
+        method: RegionLookupMethod,
         resolve: suspend (String) -> List<InetAddress>,
         lookup: (InetAddress) -> String?,
         cache: LocationDnsCache = dns,
+        write: suspend (List<Node>) -> Unit
+    ) {
+        if (method == RegionLookupMethod.NODE_NAME) {
+            nodes.chunked(256).forEach { batch ->
+                write(batch.map(::classifyByName))
+            }
+            return
+        }
+        classifyByEntryGeoIp(nodes, resolve, lookup, cache, write)
+    }
+
+    private fun classifyByName(node: Node): Node {
+        val code = CountryCodeResolver.fromNodeName(node.name)
+            ?: CountryCodeResolver.fromFlagEmoji(node.name)
+            ?: Node.UNKNOWN_COUNTRY
+        val name = CountryCodeResolver.displayName(code) ?: "未知地区"
+        return node.copy(country = code, countryName = name)
+    }
+
+    private suspend fun classifyByEntryGeoIp(
+        nodes: List<Node>,
+        resolve: suspend (String) -> List<InetAddress>,
+        lookup: (InetAddress) -> String?,
+        cache: LocationDnsCache,
         write: suspend (List<Node>) -> Unit
     ) = coroutineScope {
         val groups = nodes.groupBy { it.server.trim().removeSurrounding("[", "]").lowercase() }

@@ -7,7 +7,7 @@
 | HEV（默认） | Android TUN → `libhev.so` → 回环 SOCKS5 → `libsingbox.so` |
 | sing-tun | Android TUN → `libsingbox.so` 的 TUN 入站 |
 
-[AndroidVpnHost](../app/src/main/java/io/github/all2next/vpn/core/platform/vpn/AndroidVpnHost.kt) 固定配置 IPv4 和 IPv6 地址及默认路由。节点服务器可以是单栈地址。本机与局域网共用 DNS 和规则，分别选择直连、规则或全局模式。应用分流仅决定进入 Android VPN 的应用。规则模式使用 SRS 规则集，节点地区识别使用 GeoIP 数据。
+[AndroidVpnHost](../app/src/main/java/io/github/all2next/vpn/core/platform/vpn/AndroidVpnHost.kt) 固定配置 IPv4 和 IPv6 地址及默认路由。节点服务器可以是单栈地址。本机与局域网共用 DNS 和规则，分别选择直连、规则或全局模式。应用分流仅决定进入 Android VPN 的应用。规则模式使用 SRS 规则集，节点地区可按节点名或入口地址与本地 GeoIP 数据识别。
 
 ## 运行时切换
 

@@ -9,26 +9,34 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.all2next.vpn.R
 import io.github.all2next.vpn.app.navigation.AppRoute
+import io.github.all2next.vpn.modules.node.api.RegionLookupMethod
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
 import io.github.all2next.vpn.shared.ui.MainTabTitleStyle
+import io.github.all2next.vpn.shared.ui.components.SettingsListChoiceRow
 import io.github.all2next.vpn.shared.ui.components.SettingsListRow
 import io.github.all2next.vpn.shared.ui.components.SettingsListSectionHeader
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 internal fun SettingsScreen(
     bottomPadding: Dp,
     reselectEvents: Flow<Unit>,
     onBack: () -> Unit,
-    navigateTo: (String) -> Unit
+    navigateTo: (String) -> Unit,
+    regionLookupMethodFlow: StateFlow<RegionLookupMethod>,
+    onRegionLookupMethodChanged: (RegionLookupMethod) -> Unit,
 ) {
     val scrollState = rememberScrollState()
+    val regionLookupMethod by regionLookupMethodFlow.collectAsStateWithLifecycle()
     LaunchedEffect(reselectEvents) {
         reselectEvents.collect { scrollState.animateScrollTo(0) }
     }
@@ -55,8 +63,18 @@ internal fun SettingsScreen(
                 SettingsListRow(Icons.Outlined.Route, stringResource(R.string.routing_rules), "", onClick = { navigateTo(AppRoute.CORE_ROUTING) })
                 SettingsListRow(Icons.Outlined.Dns, stringResource(R.string.dns_settings), "", onClick = { navigateTo(AppRoute.DNS_SETTINGS) })
             }
-            SettingsListSectionHeader("测速")
+            SettingsListSectionHeader("节点")
             SettingsGroup {
+                SettingsListChoiceRow(
+                    icon = Icons.Outlined.Public,
+                    title = "地区组识别",
+                    subtitle = "当前：${regionLookupMethod.title}",
+                    options = RegionLookupMethod.entries,
+                    selected = regionLookupMethod,
+                    optionLabel = RegionLookupMethod::title,
+                    optionSubtitle = RegionLookupMethod::description,
+                    onSelected = onRegionLookupMethodChanged,
+                )
                 SettingsListRow(Icons.Outlined.FlashOn, "节点测试设置", "", onClick = { navigateTo(AppRoute.SPEED_TEST_SETTINGS) })
             }
             SettingsListSectionHeader("内核与资源")

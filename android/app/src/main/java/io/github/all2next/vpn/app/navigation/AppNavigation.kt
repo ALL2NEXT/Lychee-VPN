@@ -327,7 +327,9 @@ internal fun AppNavigation(
                                         bottomPadding = LocalHomeNavigationContentBottomPadding.current,
                                         reselectEvents = selectedTabReselectEvents,
                                         onBack = { selectedDestination = HomeDestination.HOME },
-                                        navigateTo = navigateTo
+                                        navigateTo = navigateTo,
+                                        regionLookupMethodFlow = client.regionLookup.method,
+                                        onRegionLookupMethodChanged = client.regionLookup::setMethod,
                                     )
                                 }
                             }

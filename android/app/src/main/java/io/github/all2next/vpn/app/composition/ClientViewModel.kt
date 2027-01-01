@@ -16,6 +16,7 @@ import io.github.all2next.vpn.modules.home.application.HomeDisplaySettings
 import io.github.all2next.vpn.modules.home.ui.HomeViewModel
 import io.github.all2next.vpn.modules.node.api.NodeGroups
 import io.github.all2next.vpn.modules.node.api.NodeTests
+import io.github.all2next.vpn.modules.node.api.RegionLookupSettings
 import io.github.all2next.vpn.modules.node.application.NodeCatalog
 import io.github.all2next.vpn.modules.node.data.NodeSelectionPreferences
 import io.github.all2next.vpn.modules.node.data.NodeTestPreferences
@@ -49,7 +50,8 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
     private val selection = NodeSelectionPreferences(application)
     private val catalog = NodeCatalog(viewModelScope, selection, nodeRepository, session.activeConnectionNode, session.runtime)
     val nodes: NodeGroups = catalog
-    val locations = NodeLocationSettings(application, viewModelScope, nodeRepository)
+    private val locationSettings = NodeLocationSettings(application, viewModelScope, nodeRepository)
+    val regionLookup: RegionLookupSettings = locationSettings
 
     private val testPreferences = NodeTestPreferences(application)
     private val bandwidthDuration = testPreferences.speedTestDurationMs.stateIn(
@@ -109,7 +111,7 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
     val notifications: Notifications = NotificationCenter(viewModelScope, accountAccess)
 
     init {
-        locations.observeChanges()
+        locationSettings.observeChanges()
         viewModelScope.launch {
             accountAccess.sessionStatus.collect {
                 notifications.clearClientNotifications()
