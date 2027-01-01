@@ -20,7 +20,7 @@ Android 通过邮箱和密码登录或注册。UID 表示公开账号身份，De
 | `GET /api/client`、`GET /api/subscription/<id>` | Access Token | 无正文，环境检测结果使用查询参数 |
 | `GET /api/client/notifications`、`POST /api/client/notifications/<id>/read`、`POST /api/client/notifications/read-all` | Access Token | 无 |
 | `GET /api/app/registration` | 公开 | 无，返回 `registrationEnabled` 和 `requireAdminRegistrationCode` |
-| `GET /api/app/update`、`GET /api/app/proxy-packages`、`GET /api/transport/key` | 公开 | 无 |
+| `GET /api/app/update`、`GET /api/transport/key` | 公开 | 无 |
 
 登录和注册成功时返回 `ok`、`account` 和 `session`。刷新成功时返回 `ok` 和 `session`。`expiresIn` 以秒计，两个到期时间是 ISO 8601 UTC 字符串。`expiresIn` 默认 900，接近会话上限时会缩短。
 

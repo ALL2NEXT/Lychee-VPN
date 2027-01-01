@@ -1,5 +1,5 @@
 const PUBLIC_GET_PATHS = new Set([
-  "/api/app/update", "/api/app/proxy-packages", "/api/app/registration",
+  "/api/app/update", "/api/app/registration",
 ]);
 
 export const AUTH_ENTRY_LIMITS = new Map([

@@ -26,14 +26,6 @@ Android 和后端使用 `secure-transport-v1`，通过 RSA-OAEP 封装 AES-256-G
 
 客户端上报 `BuildConfig.VERSION_NAME`，后端逐段比较订阅的最低和最高版本。更新接口 `/api/app/update` 返回管理后台配置的 `latestAppVersion` 与 `appDownloadUrl`。[版本管理文档](../docs/version-management.md)
 
-## 客户端应用名单端点
-
-```http
-GET /api/app/proxy-packages
-```
-
-Worker 固定从上游获取 Android 代理应用包名列表，业务正文为 `text/plain`；上游不可用或名单格式异常时返回 `502`。配置传输密钥后，此接口通过加密入口调用，客户端解密后读取原业务正文。
-
 ## Cloudflare 绑定
 
 两份 Wrangler 配置指向同一个 Worker，均声明 `USERS_DB` 和 `SUBSCRIPTIONS_DB`。部署前核对目标环境的现有绑定。管理入口、访问令牌和传输密钥由 `ADMIN_PATH`、`ADMIN_TOKEN`、`CLIENT_TRANSPORT_PRIVATE_KEY` Worker Secrets 提供。

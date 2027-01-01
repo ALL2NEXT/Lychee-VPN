@@ -3,7 +3,6 @@
     <string name="mode_rule">Rule</string>
     <string name="mode_global">Global</string>
     <string name="routing_rules">Routing rules</string>
-    <string name="split_settings">Split tunneling</string>
     <string name="dns_settings">DNS settings</string>
     <string name="per_app_inbound_settings">App routing</string>
     <string name="per_app_inbound_summary">Choose which apps enter the VPN. Routing mode controls their outbound traffic.</string>
@@ -29,9 +28,6 @@
     <string name="routing_rules_ok">OK</string>
     <string name="per_app_inbound_select_all">Select all</string>
     <string name="per_app_inbound_invert_selection">Invert selection</string>
-    <string name="per_app_inbound_auto_select">Load app list</string>
-    <string name="per_app_inbound_auto_select_failed">Could not download app list. Check the backend connection.</string>
-    <string name="per_app_inbound_offline_mode">App list unavailable offline</string>
     <string name="per_app_inbound_load_failed">Could not load installed apps</string>
     <string name="mode_switch">Switch to %1$s</string>
     <string name="mode_phone">Device VPN</string>

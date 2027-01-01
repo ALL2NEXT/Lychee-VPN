@@ -26,7 +26,6 @@ import java.text.Collator
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import io.github.all2next.vpn.modules.routing.data.RoutingProfilePreferences
-import io.github.all2next.vpn.modules.routing.inbound.data.downloadProxyAppList
 
 data class InstalledInboundApp(
     val label: String,
@@ -37,7 +36,6 @@ data class InstalledInboundApp(
 internal class PerAppInboundController(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val isOfflineMode: () -> Boolean,
     private val restartVpnIfConnected: () -> Unit
 ) {
     private val settings = RoutingProfilePreferences(context)
@@ -130,35 +128,6 @@ internal class PerAppInboundController(
         }
     }
 
-    fun selectProxyAppsAutomatically() {
-        if (_isLoading.value) return
-        if (isOfflineMode()) {
-            scope.launch {
-                _messages.emit(R.string.per_app_inbound_offline_mode)
-            }
-            return
-        }
-        scope.launch {
-            _isLoading.value = true
-            try {
-                val proxyList = downloadProxyAppList()
-                val packages = _allApps.value.map { it.packageName }
-                val current = settings.perAppInboundSettings.first()
-                val selected = withContext(Dispatchers.Default) {
-                    selectFromProxyList(packages, proxyList, current.bypassMode, forceGoogleApps = true)
-                }
-                updateSettings { it.copy(enabled = true, selectedPackages = selected) }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                Log.w(TAG, "Automatic per-app inbound selection failed", error)
-                _messages.emit(R.string.per_app_inbound_auto_select_failed)
-            } finally {
-                _isLoading.value = false
-            }
-        }
-    }
-
     private fun loadApps() {
         if (appsLoaded || loadJob?.isActive == true) return
         loadJob = scope.launch {
@@ -208,22 +177,6 @@ internal class PerAppInboundController(
                 settings.setPerAppInboundSettings(updated)
                 restartVpnIfConnected()
             }
-        }
-    }
-
-    private fun selectFromProxyList(
-        packageNames: Collection<String>,
-        proxyAppList: String,
-        bypassMode: Boolean,
-        forceGoogleApps: Boolean
-    ): Set<String> = buildSet(packageNames.size) {
-        packageNames.forEach { packageName ->
-            val shouldProxy = if (forceGoogleApps && packageName.startsWith("com.google")) {
-                packageName != "com.google.android.webview"
-            } else {
-                proxyAppList.contains(packageName)
-            }
-            if (if (bypassMode) !shouldProxy else shouldProxy) add(packageName)
         }
     }
 

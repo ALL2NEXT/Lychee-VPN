@@ -57,7 +57,6 @@ import io.github.all2next.vpn.modules.connection.api.ConnectionProblem
 import io.github.all2next.vpn.modules.connection.ui.HysteriaBandwidthSettingsContent
 import io.github.all2next.vpn.modules.connection.ui.LanSharingScreen
 import io.github.all2next.vpn.modules.connection.ui.VpnInboundSettingsContent
-import io.github.all2next.vpn.modules.routing.ui.SplitRoutingSettingsScreen
 import io.github.all2next.vpn.modules.settings.ui.CoreSettingsScreen
 import io.github.all2next.vpn.modules.settings.ui.NetworkSettingsScreen
 import io.github.all2next.vpn.app.navigation.settings.SettingsScreen
@@ -397,15 +396,6 @@ internal fun AppNavigation(
                                 )
                             },
                             onBack = { navController.popBackStack() }
-                        )
-                    }
-
-                    composable(AppRoute.SPLIT_ROUTING_SETTINGS) {
-                        SplitRoutingSettingsScreen(
-                            onBack = { navController.popBackStack() },
-                            onOpenPerAppInbound = { navigateTo(AppRoute.PER_APP_INBOUND) },
-                            onOpenRoutingRules = { navigateTo(AppRoute.CORE_ROUTING) },
-                            onOpenDns = { navigateTo(AppRoute.DNS_SETTINGS) }
                         )
                     }
 

@@ -7,10 +7,9 @@ import io.github.all2next.vpn.modules.routing.inbound.application.PerAppInboundC
 
 internal class PerAppInboundViewModel(
     application: Application,
-    isOfflineMode: () -> Boolean,
     restartVpnIfConnected: () -> Unit
 ) : AndroidViewModel(application) {
     val controller = PerAppInboundController(
-        application, viewModelScope, isOfflineMode, restartVpnIfConnected
+        application, viewModelScope, restartVpnIfConnected
     )
 }

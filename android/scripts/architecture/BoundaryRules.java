@@ -48,7 +48,7 @@ final class BoundaryRules {
             "node/testing/ui/PreferredConnectionSettingsScreen.kt",
             "routing/assets/ui/RoutingAssetsScreen.kt", "routing/assets/ui/RoutingAssetsViewModel.kt",
             "routing/inbound/ui/PerAppInboundScreen.kt", "routing/inbound/ui/PerAppInboundViewModel.kt",
-            "routing/ui/CoreRoutingScreen.kt", "routing/ui/RoutingConnectionSettings.kt", "routing/ui/SplitRoutingSettingsScreen.kt",
+            "routing/ui/CoreRoutingScreen.kt", "routing/ui/RoutingConnectionSettings.kt",
             "settings/ui/CoreSettingsScreen.kt", "settings/ui/NetworkSettingsScreen.kt",
             "settings/ui/RoutingConnectionSettings.kt", "settings/ui/SkinSettingsScreen.kt",
             "subscription/importer/ui/QrScannerScreen.kt", "subscription/ui/grouping/NodeGroupingDestination.kt",

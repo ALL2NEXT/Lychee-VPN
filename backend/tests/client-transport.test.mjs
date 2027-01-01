@@ -88,7 +88,7 @@ test("客户端加密传输覆盖账号、查询参数、错误响应和持久�
     const key = await mf.dispatchFetch("https://worker.test/api/transport/key");
     assert.equal(key.headers.get("content-type"), "application/pkix-key");
     assert.deepEqual(Buffer.from(await key.arrayBuffer()), generated.publicKey);
-    for (const path of ["/api/client", "/api/account/register", "/api/subscription/1", "/api/app/proxy-packages", "/api/app/update"]) {
+    for (const path of ["/api/client", "/api/account/register", "/api/subscription/1", "/api/app/update"]) {
       assert.equal((await mf.dispatchFetch("https://worker.test" + path)).status, 426);
     }
     assert.equal((await mf.dispatchFetch("https://worker.test/health")).status, 200);

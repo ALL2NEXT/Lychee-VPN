@@ -140,11 +140,6 @@ internal fun PerAppInboundScreen(
                     enabled = !isLoading && apps.isNotEmpty(),
                     onClick = { showMenu = false; viewModel.invertSelection() }
                 )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.per_app_inbound_auto_select)) },
-                    enabled = !isLoading,
-                    onClick = { showMenu = false; viewModel.selectProxyAppsAutomatically() }
-                )
             }
         },
         contentPadding = PaddingValues(0.dp),

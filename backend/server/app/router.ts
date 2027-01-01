@@ -9,7 +9,6 @@ import { handleAdmin } from "./admin-router.ts";
 import { handleManagedSubscription } from "../modules/subscription/routes.ts";
 import { handleClientConfiguration, handleAppUpdate, handleRegistrationSettings } from "./client-configuration.ts";
 import { handleClientNotifications } from "../modules/notification/routes.ts";
-import { handleProxyAppList } from "../modules/configuration/routes.ts";
 import { authenticate } from "../middleware/authenticate.ts";
 import { isProtectedClientPath } from "../shared/client-api.ts";
 import { handlePublicApkDownload } from "./download-proxy.ts";
@@ -57,10 +56,6 @@ export async function dispatchBackendRequest(request: Request, env: Env, ctx?: B
 
       if (path === "/api/app/registration" && request.method === "GET") {
         return await handleRegistrationSettings(env);
-      }
-
-      if (path === "/api/app/proxy-packages" && request.method === "GET") {
-        return await handleProxyAppList(env);
       }
 
       if (isProtectedClientPath(path)) {
