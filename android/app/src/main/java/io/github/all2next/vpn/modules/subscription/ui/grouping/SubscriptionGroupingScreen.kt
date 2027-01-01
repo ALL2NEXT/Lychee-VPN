@@ -87,7 +87,6 @@ internal fun SubscriptionGroupingScreen(
     screenTitle: String = "节点源",
     urlTest: UrlTestCardState? = null,
     onUrlTestSelected: () -> Unit = {},
-    connectionHeader: @Composable () -> Unit = {},
     onImport: (() -> Unit)? = null,
     onUpdateNode: ((Node, String, String, (String, Boolean) -> Unit) -> Unit)? = null,
     onDeleteNode: ((Node, (String, Boolean) -> Unit) -> Unit)? = null,
@@ -271,7 +270,6 @@ internal fun SubscriptionGroupingScreen(
                 if (targetNodeId != null) onTargetHandled()
                 searchQuery = it
             }
-            connectionHeader()
             testProgress?.takeIf { it.isManualGroupTest }?.let { progress ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     val count = if (progress.total > 0) "  ${progress.completed} / ${progress.total}" else ""
