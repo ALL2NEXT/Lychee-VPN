@@ -273,26 +273,19 @@ internal fun AppNavigation(
                                             screenState = grouping,
                                             reselectEvents = selectedTabReselectEvents,
                                             onGroupSelected = { group ->
-                                                grouping.onConnectionSelected(ConnectionTarget(group = group))
+                                                grouping.onConnectionSelected(ConnectionTarget(group = group, automatic = true))
                                             },
                                             onNodeSelected = { node, group ->
                                                 selectedDestination = HomeDestination.HOME
-                                                client.connection.selectAndConnectNode(node, group)
+                                                client.connection.selectAndConnect(
+                                                    ConnectionTarget(group, node.id, automatic = false)
+                                                )
                                             },
                                             onUrlTestSelected = { group ->
                                                 selectedDestination = HomeDestination.HOME
-                                                connectionActionScope.launch {
-                                                    val target = ConnectionTarget(
-                                                        group = group,
-                                                        automatic = true
-                                                    )
-                                                    if (client.connection.vpnState.value == VpnState.CONNECTED) {
-                                                        client.connection.switchConnection(target)
-                                                    } else {
-                                                        client.nodes.saveConnectionTarget(target)
-                                                        client.connection.connectDirect(null)
-                                                    }
-                                                }
+                                                client.connection.selectAndConnect(
+                                                    ConnectionTarget(group, automatic = true)
+                                                )
                                             },
                                             onDeleteSubscriptionGroup = { groupId, onComplete ->
                                                 deleteSubscriptionGroup(groupId, onComplete)

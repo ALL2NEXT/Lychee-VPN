@@ -124,6 +124,7 @@ internal fun MainScreen(
                 )
                 HomeSelectionCard(
                     groupName = policyName,
+                    automatic = runtime?.automatic ?: pool.automatic,
                     node = currentNode,
                     onGroupClick = {
                         onBottomNavigationDestinationSelected(HomeDestination.NODE_GROUPING)

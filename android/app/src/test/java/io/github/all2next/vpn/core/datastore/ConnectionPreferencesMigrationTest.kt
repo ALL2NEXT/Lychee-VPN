@@ -29,76 +29,11 @@ class ConnectionPreferencesMigrationTest {
     private val japan = NodeGroupKey.Region("JP")
     private val global = NodeGroupKey.Region(GLOBAL_REGION_CODE)
 
-    @Test fun nestedSelectorPathsBecomeIndependentPerGroupPreferences() = runBlocking {
-        val before = preferencesOf(
-            POLICY_SELECTORS to setOf(
-                "proxy=policy-country-JP",
-                "policy-country-JP=official-a",
-                "policy-manual=policy-auto",
-                "policy-country-DE=policy-country-DE-auto"
-            ),
-            POLICY_UNFOLDED to setOf("proxy", "policy-country-DE"),
-            COUNTRY_GROUPING_SOURCE_IDS to setOf("subscription:a")
-        )
-        assertTrue(migration.shouldMigrate(before))
+    @Test fun retiredSelectorsAreDiscarded() = runBlocking {
+        val before = preferencesOf(POLICY_SELECTORS to setOf("proxy=node-a"))
         val after = migration.migrate(before)
-        assertFalse(migration.shouldMigrate(after))
-        val connection = NodeSelectionPreferences.decode(after)
-        assertEquals(japan, connection.selectedGroup)
-        assertEquals("a", connection.manualNodeId(japan))
-        assertFalse(connection.isAutomatic(japan))
-        assertTrue(connection.isAutomatic(NodeGroupKey.Region("DE")))
-        assertTrue(connection.isAutomatic(global))
-        assertEquals(setOf("subscription:a"), connection.sources)
         assertNull(after[POLICY_SELECTORS])
-        assertNull(after[POLICY_UNFOLDED])
-        assertNull(after[COUNTRY_GROUPING_SOURCE_IDS])
-        assertNull(after[SELECTED_NODE_ID])
-    }
-
-    @Test fun retiredContinentRootFallsBackToSelectedRegionOrGlobal() = runBlocking {
-        val continent = "policy-continent-ASIA"
-        val selectedRegion = migration.migrate(
-            preferencesOf(
-                POLICY_SELECTORS to setOf(
-                    "proxy=$continent",
-                    "$continent=policy-country-JP",
-                    "policy-country-JP=node-a"
-                )
-            )
-        )
-        val regionConnection = NodeSelectionPreferences.decode(selectedRegion)
-        assertEquals(japan, regionConnection.selectedGroup)
-        assertEquals("a", regionConnection.manualNodeId(japan))
-
-        val fallbackGlobal = migration.migrate(
-            preferencesOf(
-                POLICY_SELECTORS to setOf(
-                    "proxy=$continent",
-                    "$continent=policy-auto",
-                    "policy-country-DE=policy-country-DE-auto"
-                )
-            )
-        )
-        val globalConnection = NodeSelectionPreferences.decode(fallbackGlobal)
-        assertEquals(global, globalConnection.selectedGroup)
-        assertTrue(globalConnection.isAutomatic(NodeGroupKey.Region("DE")))
-    }
-
-    @Test fun legacyDirectNodeMovesIntoItsSelectedGroupWhenAvailable() = runBlocking {
-        val after = migration.migrate(
-            preferencesOf(
-                SELECTED_NODE_GROUP_ID to "subscription:official-first",
-                SELECTED_NODE_ID to "node-a"
-            )
-        )
-        val connection = NodeSelectionPreferences.decode(after)
-        assertEquals(NodeGroupKey.Subscription("official-first"), connection.selectedGroup)
-        assertEquals(
-            "a",
-            connection.manualNodeId(NodeGroupKey.Subscription("official-first"))
-        )
-        assertNull(after[SELECTED_NODE_ID])
+        assertNull(NodeSelectionPreferences.decode(after).selectedNodeId)
     }
 
     @Test

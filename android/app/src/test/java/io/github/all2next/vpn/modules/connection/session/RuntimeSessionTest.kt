@@ -65,7 +65,6 @@ class RuntimeSessionTest {
                     pool = pool,
                     settings = ConnectionSettings(selectedGroup = group),
                     activeGroup = group,
-                    standaloneId = null,
                     connection = connection,
                     modes = RoutingModes(ProxyMode.RULE, ProxyMode.RULE),
                     saveModes = { saved.add(it.name) },
@@ -129,7 +128,7 @@ class RuntimeSessionTest {
                 )
                 val session = RuntimeSession(
                     id, ClashEndpoint(server.port, "test"), inventory, pool,
-                    ConnectionSettings(selectedGroup = group), group, null, connection,
+                    ConnectionSettings(selectedGroup = group), group, connection,
                     RoutingModes(ProxyMode.RULE), {}, { _, _ -> }
                 )
 
@@ -153,7 +152,7 @@ class RuntimeSessionTest {
                 )
                 assertTrue(automatic.automatic)
                 assertEquals(first, automatic.exit())
-                assertEquals(Triple(group, first.id, true), savedStates.last())
+                assertEquals(Triple(group, null, true), savedStates.last())
                 assertEquals(8, server.requestCount)
                 assertNull(connection.serviceStop.value)
                 assertEquals(VpnState.CONNECTED, connection.vpnState.value)
@@ -178,7 +177,7 @@ class RuntimeSessionTest {
                 val session = RuntimeSession(
                     id, ClashEndpoint(server.port, "test"),
                     inventory(observeFlow = observations),
-                    pool, settings, group, null, connection,
+                    pool, settings, group, connection,
                     RoutingModes(ProxyMode.RULE), {}, { _, _ -> }
                 )
                 val job = session.start(backgroundScope)
@@ -224,7 +223,7 @@ class RuntimeSessionTest {
             target: ConnectionTarget?
         ) = pool
 
-        override fun observe(group: NodeGroupKey, standaloneId: String?) =
+        override fun observe(group: NodeGroupKey) =
             observeFlow
 
         override suspend fun saveConnectionState(

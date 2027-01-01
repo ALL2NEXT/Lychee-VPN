@@ -59,7 +59,7 @@ internal fun SubscriptionGroupingDestination(
         null
     }
     val manualExitNode = when {
-        liveRuntime != null && !automatic -> liveRuntime.exit()
+        liveRuntime != null && !automatic -> liveRuntime.pool.nodes[liveRuntime.selectorTarget]
         !live && !automatic -> connectionGroup?.nodeById(settings.manualNodeId(groupKey))
         else -> null
     }

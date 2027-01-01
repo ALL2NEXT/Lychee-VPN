@@ -30,14 +30,24 @@ data class ConnectionTarget(
 
 data class ConnectionSettings(
     val selectedGroup: NodeGroupKey? = null,
-    val manualNodeIds: Map<String, String> = emptyMap(),
-    val automaticGroups: Set<String> = emptySet(),
+    val selectedNodeId: String? = null,
     val sources: Set<String>? = null,
     val test: SpeedTestSettings = SpeedTestSettings()
 ) {
-    fun manualNodeId(group: NodeGroupKey?): String? = group?.let { manualNodeIds[it.value] }
+    fun manualNodeId(group: NodeGroupKey?): String? =
+        selectedNodeId.takeIf { group != null && group == selectedGroup }
 
-    fun isAutomatic(group: NodeGroupKey?): Boolean = group != null && group.value in automaticGroups
+    fun isAutomatic(group: NodeGroupKey?) = manualNodeId(group) == null
+
+    fun withTarget(group: NodeGroupKey?, target: ConnectionTarget?): ConnectionSettings {
+        if (group == null) return this
+        val id = when {
+            target == null || (target.group == null && !target.hasExplicitSelection) -> manualNodeId(group)
+            target.automatic == true -> null
+            else -> target.nodeId
+        }
+        return copy(selectedGroup = group, selectedNodeId = id)
+    }
 }
 
 /**
@@ -69,12 +79,13 @@ data class ConnectionPool(
         ): ConnectionPool {
             val unique = nodes.distinctBy(Node::id).associateBy(Node::outboundTag)
             if (unique.isEmpty()) return EMPTY
+            val manualId = selectedNodeId?.takeIf { id -> !automatic && unique.values.any { it.id == id } }
             return ConnectionPool(
                 group = group,
                 groupName = groupName,
                 nodes = unique,
-                automatic = automatic,
-                selectedNodeId = selectedNodeId?.takeIf { id -> unique.values.any { it.id == id } }
+                automatic = manualId == null,
+                selectedNodeId = manualId
             ).also { it.validate() }
         }
     }
@@ -83,11 +94,7 @@ data class ConnectionPool(
         get() = selectedNodeId?.let { id -> nodes.entries.firstOrNull { it.value.id == id }?.key }
 
     val defaultSelectorTarget: String
-        get() = when {
-            automatic -> AUTO_OUTBOUND_TAG
-            selectedNodeTag != null -> selectedNodeTag!!
-            else -> nodes.keys.first()
-        }
+        get() = if (automatic) AUTO_OUTBOUND_TAG else selectedNodeTag ?: AUTO_OUTBOUND_TAG
 
     fun validate() {
         require(nodes.isNotEmpty()) { "连接分组没有可用节点" }
@@ -100,15 +107,13 @@ data class ConnectionPool(
         }
     }
 
-    fun resolveSelector(target: ConnectionTarget, currentExitNodeId: String? = null): String {
+    fun resolveSelector(target: ConnectionTarget): String {
         require(target.group == null || target.group == group) { "目标分组未加载" }
         return when {
             target.automatic == true -> AUTO_OUTBOUND_TAG
             target.nodeId != null -> nodes.entries.singleOrNull { it.value.id == target.nodeId }?.key
                 ?: error("节点未加载或已变更")
-            target.automatic == false -> selectedNodeTag
-                ?: currentExitNodeId?.let { id -> nodes.entries.firstOrNull { it.value.id == id }?.key }
-                ?: nodes.keys.first()
+            target.group != null -> AUTO_OUTBOUND_TAG
             else -> defaultSelectorTarget
         }
     }
@@ -146,7 +151,7 @@ internal data class ConnectionRuntime(
     /** Preserve the currently effective choice when reloading changed candidates or core settings. */
     fun rebuildTarget() = ConnectionTarget(
         group = pool.group,
-        nodeId = exit()?.id,
+        nodeId = if (automatic) null else pool.nodes[selectorTarget]?.id,
         automatic = automatic,
         reload = true
     )

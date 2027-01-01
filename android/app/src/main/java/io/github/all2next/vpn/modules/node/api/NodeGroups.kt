@@ -12,10 +12,9 @@ import kotlinx.coroutines.flow.StateFlow
 
 internal interface NodeSelection {
     val currentNode: StateFlow<Node?>
-    suspend fun selectedNodeForConnection(): Node?
+    suspend fun canConnect(target: ConnectionTarget): Boolean
     suspend fun connectionTargetForConnection(): ConnectionTarget?
     suspend fun saveConnectionTarget(target: ConnectionTarget)
-    suspend fun saveSelectedNode(nodeId: String, group: NodeGroupKey? = null)
 }
 
 internal interface NodeGroups : NodeSelection {
@@ -32,7 +31,6 @@ internal interface NodeGroups : NodeSelection {
     val subscriptionGroups: StateFlow<List<SubscriptionGroup>>
 
     fun observeNodeGroupNodes(groupId: String): Flow<List<Node>>
-    fun selectNodeGroup(group: NodeGroupKey)
     fun setRegionGroupingSourceIds(sourceIds: Set<String>, personalGroupIds: Set<String>)
     fun sortNodesByTestResults(
         nodes: List<Node>,

@@ -98,7 +98,7 @@ class ConnectionPoolTest {
         assertTrue(autoRuntime.automatic)
         assertEquals(second, autoRuntime.exit())
         assertEquals(
-            ConnectionTarget(group = group, nodeId = second.id, automatic = true, reload = true),
+            ConnectionTarget(group = group, automatic = true, reload = true),
             autoRuntime.rebuildTarget()
         )
         val manualRuntime = autoRuntime.copy(selectorTarget = first.outboundTag)
@@ -109,15 +109,31 @@ class ConnectionPoolTest {
         )
     }
 
+    @Test fun allGroupsDefaultToUrlTestEvenAfterManualSelection() {
+        val groups = listOf(
+            NodeGroupKey.Subscription("official"),
+            NodeGroupKey.Imported("personal"),
+            NodeGroupKey.Region("JP"),
+            NodeGroupKey.Region(io.github.all2next.vpn.shared.model.GLOBAL_REGION_CODE)
+        )
+        for (key in groups) {
+            val fresh = ConnectionPool.fromNodes(key, "group", listOf(first, second))
+            assertTrue(fresh.automatic)
+            assertEquals(AUTO_OUTBOUND_TAG, fresh.defaultSelectorTarget)
+            val manual = io.github.all2next.vpn.shared.model.ConnectionSettings(key, second.id)
+            val reset = manual.withTarget(key, ConnectionTarget(group = key))
+            assertTrue(reset.isAutomatic(key))
+            assertEquals(null, reset.selectedNodeId)
+            assertEquals(second.id, manual.withTarget(key, null).selectedNodeId)
+        }
+    }
+
     @Test fun selectorResolutionSwitchesBetweenManualAndAutomaticWithoutRestartingTheCore() {
         assertEquals(AUTO_OUTBOUND_TAG, pool.resolveSelector(ConnectionTarget(automatic = true)))
         assertEquals(second.outboundTag, pool.resolveSelector(
             ConnectionTarget(group = group, nodeId = second.id, automatic = false)
         ))
-        assertEquals(first.outboundTag, pool.resolveSelector(
-            ConnectionTarget(group = group, automatic = false),
-            currentExitNodeId = second.id
-        ))
+        assertEquals(AUTO_OUTBOUND_TAG, pool.resolveSelector(ConnectionTarget(group = group)))
         assertTrue(runCatching {
             pool.resolveSelector(ConnectionTarget(group = group, nodeId = "missing"))
         }.isFailure)

@@ -106,7 +106,7 @@ class ConnectionRequestsTest {
         val first = fixture.dispatched.single().first
         fixture.lifecycle.acceptStart(first)
 
-        fixture.requests.selectNode(OTHER_NODE, GROUP)
+        fixture.requests.selectAndConnect(ConnectionTarget(GROUP, OTHER_NODE.id, automatic = false))
         runCurrent()
         assertEquals(VpnState.DISCONNECTING, fixture.state)
         assertEquals(1, fixture.dispatched.size)
@@ -128,7 +128,7 @@ class ConnectionRequestsTest {
         val switched = mutableListOf<ConnectionTarget>()
         fixture.lifecycle.switch = { _, target -> switched += target }
 
-        fixture.requests.selectNode(OTHER_NODE, GROUP)
+        fixture.requests.selectAndConnect(ConnectionTarget(GROUP, OTHER_NODE.id, automatic = false))
         val manual = switched.last()
         assertEquals(GROUP, manual.group)
         assertEquals(OTHER_NODE.id, manual.nodeId)
@@ -156,7 +156,7 @@ class ConnectionRequestsTest {
         fixture.lifecycle.switch = { _, target -> switched += target }
         fixture.requests.restart()
         assertEquals(
-            ConnectionTarget(GROUP, nodeId = NODE.id, automatic = true, reload = true),
+            ConnectionTarget(GROUP, automatic = true, reload = true),
             switched.single()
         )
         assertNull(fixture.lifecycle.serviceStop.value)
@@ -178,14 +178,13 @@ class ConnectionRequestsTest {
         assertEquals(VpnState.DISCONNECTED, fixture.state)
     }
 
-    @Test fun explicitNodeConnectKeepsTheNodeIdentityWithoutFallingBack() = runTest {
+    @Test fun homeConnectDispatchesUrlTestWithoutSelectingAnExit() = runTest {
         val fixture = Fixture(this)
-        fixture.requests.connect(OTHER_NODE)
+        fixture.selection.automatic = true
+        fixture.requests.connect()
         fixture.approvePermission()
-        fixture.completeConnection()
-        val target = fixture.dispatched.single().second
-        assertEquals(OTHER_NODE.id, target.nodeId)
-        assertNull(target.group)
+        assertEquals(ConnectionTarget(GROUP, automatic = true), fixture.dispatched.single().second)
+        assertTrue(fixture.selection.saved.isEmpty())
     }
 
     private class Fixture(
@@ -224,26 +223,25 @@ class ConnectionRequestsTest {
 
     private class Selection : NodeSelection {
         override val currentNode = MutableStateFlow<Node?>(null)
+        var automatic = false
         var defaultNode: Node? = NODE
         val saved = mutableListOf<Pair<String, NodeGroupKey?>>()
 
-        override suspend fun selectedNodeForConnection() = defaultNode
+        override suspend fun canConnect(target: ConnectionTarget) = defaultNode != null
 
         override suspend fun connectionTargetForConnection() = ConnectionTarget(
             group = GROUP,
-            nodeId = defaultNode?.id,
-            automatic = false
+            nodeId = if (automatic) null else defaultNode?.id,
+            automatic = automatic
         )
 
         override suspend fun saveConnectionTarget(target: ConnectionTarget) {
             if (target.nodeId != null) {
+                saved += target.nodeId to target.group
                 defaultNode = if (target.nodeId == OTHER_NODE.id) OTHER_NODE else NODE
             }
         }
 
-        override suspend fun saveSelectedNode(nodeId: String, group: NodeGroupKey?) {
-            saved += nodeId to group
-        }
     }
 
     private companion object {

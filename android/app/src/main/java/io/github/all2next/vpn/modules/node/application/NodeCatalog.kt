@@ -67,7 +67,6 @@ internal class NodeCatalog(
             ?: sourceId?.let { NodeGroupKey.Subscription(it).value }
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
-    private val pendingSelectedNodeGroup = kotlinx.coroutines.flow.MutableStateFlow<NodeGroupKey?>(null)
 
     override val allSubscriptionNodes =
         repository.official.stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -188,14 +187,13 @@ internal class NodeCatalog(
     private val _isInitialized = kotlinx.coroutines.flow.MutableStateFlow(false)
 
     override val selectedNodeId: StateFlow<String?> = combine(
-        connectionSettings,
         selectedConnectionPool,
         _isInitialized,
         runtime
-    ) { settings, pool, initialized, state ->
+    ) { pool, initialized, state ->
         when {
-            state?.reachable == true -> state.exit()?.id
-            initialized -> pool.selectedNodeId ?: pool.nodes.values.firstOrNull()?.id
+            state != null -> state.pool.nodes[state.selectorTarget]?.id
+            initialized -> pool.selectedNodeId
             else -> null
         }
     }.stateIn(scope, SharingStarted.Lazily, null)
@@ -210,7 +208,7 @@ internal class NodeCatalog(
         selectedNodeFromDatabase,
         runtime
     ) { databaseNode, state ->
-        state?.exit() ?: databaseNode
+        if (state != null) state.exit() else databaseNode
     }.stateIn(scope, SharingStarted.Lazily, null)
 
     private fun sortNodesForList(
@@ -243,19 +241,6 @@ internal class NodeCatalog(
         }
     }
 
-    override fun selectNodeGroup(group: NodeGroupKey) {
-        pendingSelectedNodeGroup.value = group
-        scope.launch {
-            try {
-                preferences.setSelectedNodeGroup(group)
-            } finally {
-                if (pendingSelectedNodeGroup.value == group) {
-                    pendingSelectedNodeGroup.value = null
-                }
-            }
-        }
-    }
-
     override fun setRegionGroupingSourceIds(
         sourceIds: Set<String>,
         personalGroupIds: Set<String>
@@ -276,8 +261,7 @@ internal class NodeCatalog(
     suspend fun currentNodeListSnapshot(
         includePersonalWhenUngrouped: Boolean = false
     ): List<Node> = withContext(Dispatchers.Default) {
-        val group = pendingSelectedNodeGroup.value
-            ?: NodeGroupKey.parse(preferences.selectedNodeGroupId.first())
+        val group = NodeGroupKey.parse(preferences.selectedNodeGroupId.first())
             ?: activeSubscriptionSourceId.value?.let(NodeGroupKey::Subscription)
         val snapshot = when (group) {
             is NodeGroupKey.Region -> regionGroupingNodes.first().filter {
@@ -297,24 +281,17 @@ internal class NodeCatalog(
 
     override suspend fun connectionTargetForConnection(): ConnectionTarget? {
         val settings = preferences.connection.first()
-        val group = pendingSelectedNodeGroup.value
-            ?: NodeGroupKey.parse(preferences.selectedNodeGroupId.first())
+        val group = settings.selectedGroup
             ?: activeSubscriptionSourceId.value?.let(NodeGroupKey::Subscription)
             ?: return null
-        return ConnectionTarget(
-            group = group,
-            nodeId = settings.manualNodeId(group),
-            automatic = settings.isAutomatic(group)
-        )
+        return ConnectionTarget(group, settings.manualNodeId(group), settings.isAutomatic(group))
     }
 
-    override suspend fun selectedNodeForConnection(): Node? {
-        val target = connectionTargetForConnection() ?: return null
-        val nodes = currentNodeListSnapshot(includePersonalWhenUngrouped = true)
-        return nodes.firstOrNull { it.id == target.nodeId && it.isAvailable }
-            ?: selectionGroupNodes(target.group)
-                .firstOrNull { it.isAvailable && io.github.all2next.vpn.core.engine.CoreBackends.registry.supports(it) }
-    }
+    override suspend fun canConnect(target: ConnectionTarget): Boolean =
+        selectionGroupNodes(target.group).any { node ->
+            (target.nodeId == null || target.nodeId == node.id) &&
+                node.isAvailable && io.github.all2next.vpn.core.engine.CoreBackends.registry.supports(node)
+        }
 
     private suspend fun selectionGroupNodes(group: NodeGroupKey?): List<Node> = when (group) {
         is NodeGroupKey.Region -> regionGroupingNodes.first().filter {
@@ -325,23 +302,9 @@ internal class NodeCatalog(
         null -> emptyList()
     }
 
-    override suspend fun saveSelectedNode(nodeId: String, group: NodeGroupKey?) {
-        val selectedGroup = group
-            ?: NodeGroupKey.parse(preferences.selectedNodeGroupId.first())
-            ?: return
-        preferences.saveConnectionState(selectedGroup, nodeId, automatic = false)
-    }
-
     override suspend fun saveConnectionTarget(target: ConnectionTarget) {
         val group = target.group ?: return
-        val current = preferences.connection.first()
-        val automatic = target.automatic ?: current.isAutomatic(group)
-        val nodeId = if (automatic) {
-            current.manualNodeId(group) ?: target.nodeId
-        } else {
-            target.nodeId ?: current.manualNodeId(group)
-        }
-        preferences.saveConnectionState(group, nodeId, automatic)
+        preferences.saveConnectionState(group, target.nodeId, target.automatic == true || target.nodeId == null)
     }
 
     override suspend fun chooseImportedSource(groupId: String) {

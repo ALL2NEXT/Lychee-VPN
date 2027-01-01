@@ -45,7 +45,7 @@ class ConnectionGroupListTest {
     private fun show(
         settings: ConnectionSettings = ConnectionSettings(
             selectedGroup = japanKey,
-            manualNodeIds = mapOf(japanKey.value to nodes[0].id)
+            selectedNodeId = nodes[0].id
         )
     ) {
         compose.setContent {
@@ -119,8 +119,9 @@ class ConnectionGroupListTest {
         compose.runOnIdle { assertEquals(true, filterOpened) }
     }
 
-    @Test fun manualGroupWithoutSavedNodeStillPreviewsItsFirstNode() {
+    @Test fun newGroupUsesUrlTestWithoutPreviewingFirstNode() {
         show(settings = ConnectionSettings(selectedGroup = japanKey))
-        compose.onNodeWithText("线路 0").assertIsDisplayed()
+        compose.onNodeWithText("线路 0").assertDoesNotExist()
+        compose.onNode(hasText("日本") and hasText("自动选择")).assertIsDisplayed()
     }
 }

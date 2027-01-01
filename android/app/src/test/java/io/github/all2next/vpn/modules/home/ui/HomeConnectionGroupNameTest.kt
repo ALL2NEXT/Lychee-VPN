@@ -18,7 +18,7 @@ class HomeConnectionGroupNameTest {
     private val pool = ConnectionPool.fromNodes(group, "日本", listOf(node))
 
     @Test fun showsGroupAndMarksLiveUrlTestMode() {
-        assertEquals("日本", selectedConnectionGroupName(pool, null))
+        assertEquals("日本 · 自动", selectedConnectionGroupName(pool, null))
         assertEquals(
             "日本 · 自动",
             selectedConnectionGroupName(

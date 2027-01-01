@@ -3,8 +3,6 @@ package io.github.all2next.vpn.modules.connection.api
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.ConnectionRuntime
 import io.github.all2next.vpn.shared.model.ConnectionTarget
-import io.github.all2next.vpn.shared.model.Node
-import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.VpnInboundMode
 import io.github.all2next.vpn.shared.model.VpnInboundSettings
@@ -32,7 +30,7 @@ internal interface ConnectionActions {
     val connectionRevision: Long
 
     fun clearCellularWarning()
-    fun connectDirect(node: Node?)
+    fun connectCurrent()
     fun disconnect()
     fun cancelConnection()
     fun retryConnection(feedback: ConnectionFeedback)
@@ -40,7 +38,7 @@ internal interface ConnectionActions {
     fun resolveVpnPermission(id: Long, problem: ConnectionProblem?)
     fun refreshOriginalIp()
     val entryDetection: Flow<IpAddressSnapshot>
-    fun selectAndConnectNode(node: Node, group: NodeGroupKey)
+    fun selectAndConnect(target: ConnectionTarget)
     fun setProxyMode(mode: ProxyMode)
     fun setVpnInboundMode(mode: VpnInboundMode)
     fun setLanInboundEnabled(enabled: Boolean)

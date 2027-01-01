@@ -53,6 +53,7 @@ internal fun rememberConnectionButtonState(source: StateFlow<VpnState>): Mutable
 @Composable
 internal fun HomeSelectionCard(
     groupName: String,
+    automatic: Boolean,
     node: Node?,
     onGroupClick: () -> Unit,
     onNodeClick: () -> Unit,
@@ -79,7 +80,7 @@ internal fun HomeSelectionCard(
                 icon = Icons.Outlined.Link,
                 label = "线路",
                 value = node?.let { "${it.getRegionMarker()} ${it.getDisplayName()}".trim() }
-                    ?: "未选择线路",
+                    ?: if (automatic) "URLTest · 自动选择" else "未选择线路",
                 onClick = onNodeClick,
             )
         }

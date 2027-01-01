@@ -14,7 +14,6 @@ internal interface ConnectionNodeInventory {
 
     fun observe(
         group: NodeGroupKey,
-        standaloneId: String? = null
     ): Flow<Pair<ConnectionPool, ConnectionSettings>>
 
     suspend fun saveConnectionState(

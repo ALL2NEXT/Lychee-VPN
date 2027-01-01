@@ -66,17 +66,17 @@ class SelectedNodeGroupSettingsTest {
     }
 
     @Test
-    fun selectingTheSameGroupKeepsTheChosenNode() = runBlocking {
+    fun selectingTheSameGroupResetsToAutomatic() = runBlocking {
         val group = NodeGroupKey.Imported("personal-selected")
         repository.setSelectedNodeGroup(group)
         repository.setSelectedNodeId("chosen-node")
         repository.setSelectedNodeGroup(group)
 
-        assertEquals("chosen-node", repository.selectedNodeId.first())
+        assertNull(repository.selectedNodeId.first())
     }
 
     @Test
-    fun changingRegionKeepsThePreviousGroupsManualPreference() = runBlocking {
+    fun changingRegionDropsThePreviousManualPreference() = runBlocking {
         repository.setSelectedNodeGroup(NodeGroupKey.Region("US"))
         repository.setSelectedNodeId("us-node")
         repository.setSelectedNodeGroup(NodeGroupKey.Region("JP"))
@@ -84,7 +84,7 @@ class SelectedNodeGroupSettingsTest {
         assertEquals("region:JP", repository.selectedNodeGroupId.first())
         assertNull(repository.selectedNodeId.first())
         assertEquals(
-            "us-node",
+            null,
             repository.connection.first().manualNodeId(NodeGroupKey.Region("US"))
         )
     }

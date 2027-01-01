@@ -20,7 +20,6 @@ import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.ConnectionTarget
 import io.github.all2next.vpn.shared.model.Node
-import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.VpnInboundMode
 import io.github.all2next.vpn.shared.model.VpnInboundSettings
@@ -191,7 +190,7 @@ internal class ConnectionController(
 
     override fun clearCellularWarning() = ServiceManager.clearCellularWarning()
 
-    override fun connectDirect(node: Node?) = requests.connect(node)
+    override fun connectCurrent() = requests.connect()
     override fun disconnect() = requests.disconnect()
     override fun cancelConnection() = requests.cancel()
     override fun retryConnection(feedback: ConnectionFeedback) = requests.retry(feedback)
@@ -199,7 +198,7 @@ internal class ConnectionController(
     override fun resolveVpnPermission(id: Long, problem: ConnectionProblem?) = requests.permissionResolved(id, problem)
     override fun refreshOriginalIp() = ipDetection.refreshBeforeConnection()
 
-    override fun selectAndConnectNode(node: Node, group: NodeGroupKey) = requests.selectNode(node, group)
+    override fun selectAndConnect(target: ConnectionTarget) = requests.selectAndConnect(target)
 
     fun restartVpnIfNeeded() = requests.restart()
 

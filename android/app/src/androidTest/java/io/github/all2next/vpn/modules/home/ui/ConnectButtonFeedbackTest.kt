@@ -37,12 +37,28 @@ import org.junit.runner.RunWith
 class ConnectButtonFeedbackTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun automaticSelectionShowsUrlTestBeforeAnExitIsKnown() {
+        compose.setContent {
+            MaterialTheme {
+                HomeSelectionCard(
+                    groupName = "测试分组",
+                    automatic = true,
+                    node = null,
+                    onGroupClick = {},
+                    onNodeClick = {},
+                )
+            }
+        }
+        compose.onNodeWithText("URLTest · 自动选择").assertIsDisplayed()
+    }
+
     @Test fun selectionCardOnlyContainsGroupAndLineRows() {
         val actions = mutableListOf<String>()
         compose.setContent {
             MaterialTheme {
                 HomeSelectionCard(
                     groupName = "测试分组",
+                    automatic = false,
                     node = Node("test", "测试线路", NodeType.UNKNOWN, "192.0.2.1", 443, ""),
                     onGroupClick = { actions += "group" },
                     onNodeClick = { actions += "node" },

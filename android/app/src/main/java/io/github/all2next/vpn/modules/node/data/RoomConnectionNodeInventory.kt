@@ -152,16 +152,14 @@ internal class RoomConnectionNodeInventory(
 
     override fun observe(
         group: NodeGroupKey,
-        standaloneId: String?
     ): Flow<Pair<ConnectionPool, ConnectionSettings>> =
         preferences.connection.flatMapLatest { settings ->
-            val settingsForGroup = settings.withStandalone(standaloneId)
-            candidateSources(group, settingsForGroup).map { sources ->
+            candidateSources(group, settings).map { sources ->
                 groupPool(
                     group = group,
                     sources = sources,
-                    settings = settingsForGroup
-                ) to settingsForGroup
+                    settings = settings
+                ) to settings
             }
         }
 
@@ -177,27 +175,4 @@ internal class RoomConnectionNodeInventory(
         nodeId: String?,
         automatic: Boolean
     ) = preferences.saveConnectionState(group, nodeId, automatic)
-}
-
-private fun ConnectionSettings.withTarget(
-    group: NodeGroupKey,
-    target: ConnectionTarget?
-): ConnectionSettings {
-    if (target == null) return this
-    return copy(
-        selectedGroup = group,
-        manualNodeIds = target.nodeId?.let { manualNodeIds + (group.value to it) }
-            ?: manualNodeIds,
-        automaticGroups = when (target.automatic) {
-            true -> automaticGroups + group.value
-            false -> automaticGroups - group.value
-            null -> automaticGroups
-        }
-    )
-}
-
-private fun ConnectionSettings.withStandalone(standaloneId: String?): ConnectionSettings {
-    if (standaloneId == null) return this
-    val group = selectedGroup ?: return this
-    return copy(manualNodeIds = manualNodeIds + (group.value to standaloneId))
 }

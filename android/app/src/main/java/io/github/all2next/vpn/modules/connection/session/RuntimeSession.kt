@@ -34,7 +34,6 @@ internal class RuntimeSession(
     private val pool: ConnectionPool,
     private val settings: ConnectionSettings,
     private val activeGroup: NodeGroupKey,
-    private val standaloneId: String?,
     private val connection: ConnectionLifecycle,
     private var modes: RoutingModes,
     private val saveModes: suspend (RoutingModes) -> Unit,
@@ -60,15 +59,7 @@ internal class RuntimeSession(
 
     suspend fun select(target: ConnectionTarget): ConnectionRuntime = lock.withLock {
         if (pool.nodes.isEmpty()) error("当前分组没有可用节点")
-        val selector = when {
-            target.automatic == true || target.nodeId != null ->
-                pool.resolveSelector(target)
-            target.automatic == false -> {
-                val currentExit = runCatching { api.read(pool).exit()?.id }.getOrNull()
-                pool.resolveSelector(target, currentExit)
-            }
-            else -> pool.resolveSelector(target)
-        }
+        val selector = pool.resolveSelector(target)
         val state = api.select(pool, selector)
         publish(state)
         saveConfirmed(state)
@@ -104,7 +95,7 @@ internal class RuntimeSession(
             }
         }
         scope.launch {
-            inventory.observe(activeGroup, standaloneId).catch {
+            inventory.observe(activeGroup).catch {
                 lock.withLock {
                     pending = true
                     refresh()
@@ -137,7 +128,7 @@ internal class RuntimeSession(
     }
 
     private suspend fun saveConfirmed(state: ConnectionRuntime) {
-        val manualNodeId = if (state.automatic) pool.selectedNodeId else state.exit()?.id
+        val manualNodeId = state.pool.nodes[state.selectorTarget]?.id
         inventory.saveConnectionState(activeGroup, manualNodeId, state.automatic)
     }
 

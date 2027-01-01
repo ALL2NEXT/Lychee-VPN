@@ -10,5 +10,5 @@ internal fun selectedConnectionGroupName(
     val name = runtime?.pool?.groupName?.takeIf(String::isNotBlank)
         ?: pool.groupName.takeIf(String::isNotBlank)
         ?: "暂无可用分组"
-    return if (runtime?.automatic == true) "$name · 自动" else name
+    return if (runtime?.automatic ?: pool.automatic) "$name · 自动" else name
 }

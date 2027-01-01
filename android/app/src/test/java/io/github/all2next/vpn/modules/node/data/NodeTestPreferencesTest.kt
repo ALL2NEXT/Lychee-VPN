@@ -30,8 +30,8 @@ class NodeTestPreferencesTest {
         ))
         val connection = nodes.connection.first()
         assertEquals(region, connection.selectedGroup)
-        assertEquals("node-a", connection.manualNodeId(region))
-        assertEquals(setOf(region.value), connection.automaticGroups)
+        assertEquals(null, connection.manualNodeId(region))
+        assertEquals(true, connection.isAutomatic(region))
         assertEquals(setOf("subscription:a"), connection.sources)
         assertEquals("https://test.example/check", connection.test.urlTestUrl)
         assertEquals(240L, connection.test.policyIntervalSeconds)
@@ -39,7 +39,7 @@ class NodeTestPreferencesTest {
         assertEquals(70L, connection.test.policyToleranceMs)
     }
 
-    @Test fun groupModesAndManualChoicesSurviveSwitchingGroups() = runBlocking {
+    @Test fun switchingGroupsDropsManualChoices() = runBlocking {
         val store = MemoryPreferences()
         val nodes = NodeSelectionPreferences(RuntimeEnvironment.getApplication(), store)
         val hongKong = io.github.all2next.vpn.shared.model.NodeGroupKey.Region("HK")
@@ -48,9 +48,9 @@ class NodeTestPreferencesTest {
         nodes.saveConnectionState(japan, "node-a", automatic = true)
         val connection = nodes.connection.first()
         assertEquals(japan, connection.selectedGroup)
-        assertEquals("node-b", connection.manualNodeId(hongKong))
-        assertEquals("node-a", connection.manualNodeId(japan))
-        assertEquals(false, connection.isAutomatic(hongKong))
+        assertEquals(null, connection.manualNodeId(hongKong))
+        assertEquals(null, connection.manualNodeId(japan))
+        assertEquals(true, connection.isAutomatic(hongKong))
         assertEquals(true, connection.isAutomatic(japan))
     }
 

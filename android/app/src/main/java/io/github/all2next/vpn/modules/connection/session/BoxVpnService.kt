@@ -245,7 +245,6 @@ class BoxVpnService : VpnService() {
                         val runtime = RuntimeSession(
                             id, running.control, inventory, pool, settings.connection,
                             activeGroup = checkNotNull(activeGroup),
-                            standaloneId = null,
                             connection = connection,
                             modes = RoutingModes(
                                 settings.proxyMode,
@@ -441,7 +440,6 @@ class BoxVpnService : VpnService() {
                 replacementPool,
                 replacementSettings.connection,
                 resolvedGroup,
-                standaloneId = null,
                 connection = connection,
                 modes = RoutingModes(
                     replacementSettings.proxyMode,
@@ -481,7 +479,6 @@ class BoxVpnService : VpnService() {
                     currentPool,
                     currentSettings.connection,
                     currentPool.group ?: targetGroup,
-                    standaloneId = null,
                     connection = connection,
                     modes = RoutingModes(
                         currentSettings.proxyMode,
@@ -634,20 +631,4 @@ class BoxVpnService : VpnService() {
         }
         super.onDestroy()
     }
-}
-
-private fun ConnectionSettings.withTarget(
-    group: NodeGroupKey?,
-    target: ConnectionTarget?
-): ConnectionSettings {
-    if (group == null) return this
-    val automatic = target?.automatic ?: isAutomatic(group)
-    val nodeId = target?.nodeId ?: manualNodeId(group)
-    return copy(
-        selectedGroup = group,
-        manualNodeIds = nodeId?.let { manualNodeIds + (group.value to it) }
-            ?: manualNodeIds,
-        automaticGroups = if (automatic) automaticGroups + group.value
-        else automaticGroups - group.value
-    )
 }

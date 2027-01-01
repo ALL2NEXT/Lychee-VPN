@@ -159,7 +159,7 @@ internal fun ConnectionGroupingDestination(
                 sourceDialogVisible = true
             },
             onSelectGroup = { group ->
-                screenState.onConnectionSelected(ConnectionTarget(group = group.key))
+                screenState.onConnectionSelected(ConnectionTarget(group = group.key, automatic = true))
             },
             onOpenGroup = { group, nodeId ->
                 detailRegionCode = (group.key as NodeGroupKey.Region).regionCode
@@ -356,7 +356,6 @@ internal fun ConnectionGroupList(
                     liveRuntime != null -> actualExitNode?.getDisplayName() ?: "等待内核状态"
                     automatic -> "自动选择"
                     else -> actualExitNode?.getDisplayName()
-                        ?: fullGroup.nodes.firstOrNull()?.getDisplayName()
                         ?: "未选择节点"
                 }
                 item(key = key, contentType = "region-card") {

@@ -94,10 +94,6 @@ internal class HomeViewModel(
     val connectionRuntime = connection.connectionRuntime
     val selectedConnectionPool = nodes.selectedConnectionPool
 
-    private fun connectPolicy() {
-        connection.connectDirect(null)
-    }
-
     val homeTestNode = tests.homeTestNode
     val homeMetrics = combine(currentNode, tests.allNodeTestResults) { node, results ->
         node?.let { results[it.id] }
@@ -166,7 +162,7 @@ internal class HomeViewModel(
 
     fun toggleConnection() {
         when (vpnState.value) {
-            VpnState.DISCONNECTED -> connectPolicy()
+            VpnState.DISCONNECTED -> connection.connectCurrent()
             VpnState.PREPARING, VpnState.CONNECTING -> connection.cancelConnection()
             VpnState.CONNECTED -> connection.disconnect()
             VpnState.DISCONNECTING -> Unit
