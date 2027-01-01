@@ -1,5 +1,6 @@
 package io.github.all2next.vpn.modules.subscription.ui.grouping
 
+import io.github.all2next.vpn.modules.subscription.api.NodeGroupingDetailRequest
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.NodeSource

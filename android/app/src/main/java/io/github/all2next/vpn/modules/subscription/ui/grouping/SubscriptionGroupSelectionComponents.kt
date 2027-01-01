@@ -132,48 +132,41 @@ internal fun UserSubscriptionGroupCard(
     )
 }
 
-@Composable
-internal fun SubscriptionGroupActionsDialog(
-    sourceName: String,
-    onDismissRequest: () -> Unit,
-    onViewDetails: () -> Unit,
-    onRefresh: (() -> Unit)?,
-    onImport: (() -> Unit)? = null,
-    onDelete: () -> Unit,
-    deleteLabel: String = "删除",
-    onEdit: (() -> Unit)? = null
-) {
-    fun selectAction(action: () -> Unit) {
-        onDismissRequest()
-        action()
-    }
+internal data class GroupDialogAction(
+    val label: String,
+    val icon: ImageVector,
+    val enabled: Boolean = true,
+    val destructive: Boolean = false,
+    val onClick: () -> Unit
+)
 
+@Composable
+internal fun GroupActionsDialog(
+    title: String,
+    actions: List<GroupDialogAction>,
+    onDismissRequest: () -> Unit
+) {
     AppAlertDialog(
         contentScrolls = true,
         onDismissRequest = onDismissRequest,
-        title = { Text(sourceName, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        title = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                SubscriptionGroupActionRow("详情", Icons.Rounded.ChevronRight) {
-                    selectAction(onViewDetails)
-                }
-                if (onRefresh != null) SubscriptionGroupActionRow("刷新", Icons.Rounded.Refresh) {
-                    selectAction(onRefresh)
-                }
-                if (onImport != null) SubscriptionGroupActionRow("导入节点", Icons.Rounded.Folder) {
-                    selectAction(onImport)
-                }
-                if (onEdit != null) {
-                    SubscriptionGroupActionRow("编辑", Icons.Rounded.Edit) {
-                        selectAction(onEdit)
-                    }
-                }
-                SubscriptionGroupActionRow(
-                    label = deleteLabel,
-                    icon = Icons.Rounded.Delete,
-                    color = MaterialTheme.colorScheme.error
-                ) {
-                    selectAction(onDelete)
+                actions.forEach { action ->
+                    SubscriptionGroupActionRow(
+                        label = action.label,
+                        icon = action.icon,
+                        color = if (action.destructive) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        enabled = action.enabled,
+                        onClick = {
+                            onDismissRequest()
+                            action.onClick()
+                        }
+                    )
                 }
             }
         },
@@ -186,24 +179,64 @@ internal fun SubscriptionGroupActionsDialog(
 }
 
 @Composable
+internal fun SubscriptionGroupActionsDialog(
+    sourceName: String,
+    onDismissRequest: () -> Unit,
+    onViewDetails: () -> Unit,
+    onRefresh: (() -> Unit)?,
+    onImport: (() -> Unit)? = null,
+    onDelete: () -> Unit,
+    deleteLabel: String = "删除",
+    onEdit: (() -> Unit)? = null
+) {
+    val actions = buildList {
+        add(GroupDialogAction("详情", Icons.Rounded.ChevronRight, onClick = onViewDetails))
+        if (onRefresh != null) {
+            add(GroupDialogAction("刷新", Icons.Rounded.Refresh, onClick = onRefresh))
+        }
+        if (onImport != null) {
+            add(GroupDialogAction("导入节点", Icons.Rounded.Folder, onClick = onImport))
+        }
+        if (onEdit != null) {
+            add(GroupDialogAction("编辑", Icons.Rounded.Edit, onClick = onEdit))
+        }
+        add(
+            GroupDialogAction(
+                label = deleteLabel,
+                icon = Icons.Rounded.Delete,
+                destructive = true,
+                onClick = onDelete
+            )
+        )
+    }
+    GroupActionsDialog(
+        title = sourceName,
+        actions = actions,
+        onDismissRequest = onDismissRequest,
+    )
+}
+
+@Composable
 private fun SubscriptionGroupActionRow(
     label: String,
     icon: ImageVector,
     color: Color = MaterialTheme.colorScheme.onSurface,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
+    val contentColor = if (enabled) color else color.copy(alpha = 0.38f)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.small)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .heightIn(min = 48.dp)
             .padding(horizontal = 8.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = color)
-        Text(text = label, color = color, style = MaterialTheme.typography.bodyLarge)
+        Icon(imageVector = icon, contentDescription = null, tint = contentColor)
+        Text(text = label, color = contentColor, style = MaterialTheme.typography.bodyLarge)
     }
 }
 
@@ -239,15 +272,17 @@ internal fun SubscriptionImportOption(
 }
 
 @Composable
-private fun GroupCard(
+internal fun GroupCard(
     modifier: Modifier,
     name: String,
     subtitle: String,
     isRefreshing: Boolean,
     updatedAt: Long?,
     expireAt: Long? = null,
+    statusText: String? = null,
     selected: Boolean,
-    onLongClick: () -> Unit,
+    onLongClickLabel: String = "打开节点源操作菜单",
+    onLongClick: (() -> Unit)?,
     onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -266,7 +301,7 @@ private fun GroupCard(
             .semantics { this.selected = selected }
             .combinedClickable(
                 role = Role.Button,
-                onLongClickLabel = "打开节点源操作菜单",
+                onLongClickLabel = onLongClickLabel,
                 onLongClick = if (isRefreshing) null else onLongClick,
                 onClick = onClick
             )
@@ -284,12 +319,15 @@ private fun GroupCard(
             Text(subtitle, color = muted, fontSize = 13.sp, lineHeight = 18.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Crossfade(targetState = isRefreshing, label = "节点源更新") { refreshing ->
+        Crossfade(targetState = isRefreshing, label = "卡片状态") { refreshing ->
             if (refreshing) {
                 CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
             } else {
-                Text(formatRelativeUpdate(updatedAt, now), color = muted, fontSize = 13.sp,
-                    lineHeight = 18.sp, maxLines = 1)
+                val trailingText = statusText ?: formatRelativeUpdate(updatedAt, now)
+                if (trailingText.isNotEmpty()) {
+                    Text(trailingText, color = muted, fontSize = 13.sp,
+                        lineHeight = 18.sp, maxLines = 1)
+                }
             }
         }
         if (selected) {

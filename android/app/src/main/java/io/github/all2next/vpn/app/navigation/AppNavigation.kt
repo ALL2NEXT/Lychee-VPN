@@ -45,7 +45,7 @@ import io.github.all2next.vpn.modules.home.ui.LocalHomeNavigationContentBottomPa
 import io.github.all2next.vpn.modules.home.ui.HomeNavigationLayout
 import io.github.all2next.vpn.modules.home.ui.MainScreen
 import io.github.all2next.vpn.modules.subscription.ui.grouping.NodeGroupingDestination
-import io.github.all2next.vpn.modules.subscription.ui.grouping.NodeGroupingDetailRequest
+import io.github.all2next.vpn.modules.subscription.api.NodeGroupingDetailRequest
 import io.github.all2next.vpn.modules.node.testing.ui.SpeedTestSettingsScreen
 import io.github.all2next.vpn.modules.routing.assets.ui.RoutingAssetsScreen
 import io.github.all2next.vpn.modules.routing.assets.ui.RoutingAssetsViewModel

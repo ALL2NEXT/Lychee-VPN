@@ -7,6 +7,7 @@ import io.github.all2next.vpn.modules.subscription.api.SubscriptionNodeDeleteRes
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -16,7 +17,6 @@ import io.github.all2next.vpn.shared.model.NodeSource
 import io.github.all2next.vpn.shared.model.ConnectionGroup
 import io.github.all2next.vpn.shared.model.ConnectionTarget
 import io.github.all2next.vpn.shared.model.NodeGroupKey
-import io.github.all2next.vpn.shared.model.ManualGroupTestStage
 
 /** 节点源详情页面的状态绑定入口。 */
 @Composable
@@ -219,25 +219,20 @@ internal fun SubscriptionGroupingDestination(
             {
                 val selectedName = when {
                     live -> exitNode?.getDisplayName() ?: "等待内核状态"
-                    automatic -> null
+                    automatic -> "自动选择"
                     else -> exitNode?.getDisplayName() ?: sourceNodes.firstOrNull()?.getDisplayName()
                 }
-                ConnectionGroupHeader(
-                    group = connectionGroup,
-                    selectedName = selectedName,
-                    expanded = true,
-                    collapsible = false,
-                    pinned = false,
-                    testing = isTesting,
-                    canTest = !isTesting && runtime?.reachable != false,
-                    active = if (live) true else settings.selectedGroup == groupKey,
-                    onSelectGroup = {
+                GroupCard(
+                    modifier = Modifier,
+                    name = connectionGroup.name,
+                    subtitle = selectedName ?: "未选择节点",
+                    isRefreshing = isTesting,
+                    updatedAt = null,
+                    statusText = "${sourceNodes.size} 个节点",
+                    selected = if (live) true else settings.selectedGroup == groupKey,
+                    onLongClick = null,
+                    onClick = {
                         screenState.onConnectionSelected(ConnectionTarget(group = groupKey))
-                    },
-                    onToggle = {},
-                    onLocate = {},
-                    onTest = {
-                        screenState.runManualGroupTest(sourceNodes, ManualGroupTestStage.URL_TEST)
                     }
                 )
             }
