@@ -1,6 +1,6 @@
 package io.github.all2next.vpn.core.engine
 
-import io.github.all2next.vpn.shared.model.PolicyPool
+import io.github.all2next.vpn.shared.model.ConnectionPool
 import io.github.all2next.vpn.shared.model.protocol.*
 import io.github.all2next.vpn.modules.subscription.importer.toStandardUris
 import android.app.Application
@@ -10,11 +10,12 @@ import com.google.gson.JsonParser
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 import io.github.all2next.vpn.core.platform.vpn.vpnTunnelSpec
 import io.github.all2next.vpn.core.engine.singbox.SingBoxConfigGenerator
-import io.github.all2next.vpn.modules.node.grouping.domain.buildPolicyPool
 import io.github.all2next.vpn.shared.model.DnsDomainStrategy
 import io.github.all2next.vpn.shared.model.DnsSettings
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
+import io.github.all2next.vpn.shared.model.GLOBAL_REGION_CODE
+import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.RoutingRuleAction
 import io.github.all2next.vpn.shared.model.RoutingRule
@@ -45,12 +46,16 @@ class SingBoxGeneratedConfigTest {
 
     private fun node(uri: String): Node = requireNotNull(SubscriptionParser().parseNodeLink(uri))
 
+    private fun pool(nodes: List<Node>) = ConnectionPool.fromNodes(
+        NodeGroupKey.Region(GLOBAL_REGION_CODE), "测试分组", nodes
+    )
+
     private fun outbound(node: Node) = JsonParser.parseString(
         generator.generateTestConfig(node, 20800)
     ).asJsonObject.getAsJsonArray("outbounds")[0].asJsonObject
 
     private fun ruleConfig(node: Node): String = generator.generateConfig(
-        PolicyPool.single(node),
+        ConnectionPool.single(node),
         proxyMode = ProxyMode.RULE,
         internalSocksEndpoint = LocalSocksEndpoint.unauthenticated(20800),
         routingSettings = routingSettings,
@@ -61,7 +66,7 @@ class SingBoxGeneratedConfigTest {
         val directory = File("build/singbox-config-fixtures").apply { mkdirs() }
         File(directory, "$name-probe.json").writeText(generator.generateTestConfig(node, 20800))
         File(directory, "$name-vpn.json").writeText(generator.generateConfig(
-            PolicyPool.single(node), proxyMode = ProxyMode.GLOBAL,
+            ConnectionPool.single(node), proxyMode = ProxyMode.GLOBAL,
             internalSocksEndpoint = LocalSocksEndpoint.unauthenticated(20800)
         ))
         File(directory, "$name-rule-vpn.json").writeText(ruleConfig(node))
@@ -72,7 +77,7 @@ class SingBoxGeneratedConfigTest {
         val sample = node("socks://proxy.example:1080#sample")
         val url = "https://rules.example/geosite-cn.srs"
         val config = generator.generateConfig(
-            PolicyPool.single(sample), proxyMode = ProxyMode.RULE,
+            ConnectionPool.single(sample), proxyMode = ProxyMode.RULE,
             internalSocksEndpoint = LocalSocksEndpoint.unauthenticated(20800),
             routingSettings = routingSettings, ruleSetUrls = mapOf("geosite-cn" to url)
         )
@@ -119,7 +124,7 @@ class SingBoxGeneratedConfigTest {
             fakeDnsEnabled = true
         )
         val config = JsonParser.parseString(generator.generateConfig(
-            PolicyPool.single(sample),
+            ConnectionPool.single(sample),
             ProxyMode.GLOBAL,
             dnsSettings = dnsSettings,
             coreTun = vpnTunnelSpec()
@@ -151,7 +156,7 @@ class SingBoxGeneratedConfigTest {
     fun singleStackEndpointsNeverLoosenDualStackTunnelOrFallBackToDirect() {
         val ipv4Node = node("socks://192.0.2.10:1080#IPv4%20endpoint")
         val ipv6Node = node("socks://[2001:db8::10]:1080#IPv6%20endpoint")
-        val pool = buildPolicyPool(listOf(ipv4Node, ipv6Node))
+        val pool = pool(listOf(ipv4Node, ipv6Node))
         val routing = RoutingSettings(rules = listOf(
             RoutingRule(
                 "IPv4 target", "IPv4 target", RoutingRuleAction.PROXY, ips = listOf("203.0.113.0/24")
@@ -299,7 +304,7 @@ class SingBoxGeneratedConfigTest {
     fun echDnsQueriesBootstrapDirectlyBeforeProxyIsAvailable() {
         val sample = node("vless://$uuid@edge.example.com:443?security=tls&sni=inner.example.com&echEnabled=true&echQueryServerName=public.example.com")
         val json = JsonParser.parseString(generator.generateConfig(
-            PolicyPool.single(sample), ProxyMode.GLOBAL
+            ConnectionPool.single(sample), ProxyMode.GLOBAL
         )).asJsonObject
         val rule = json.getAsJsonObject("dns").getAsJsonArray("rules")[0].asJsonObject
         assertEquals("dns-direct", rule.get("server").asString)

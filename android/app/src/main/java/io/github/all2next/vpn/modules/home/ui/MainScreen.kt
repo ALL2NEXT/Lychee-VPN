@@ -22,7 +22,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.collect
 import io.github.all2next.vpn.shared.ui.MainTabTitleStyle
-import io.github.all2next.vpn.shared.model.GLOBAL_SELECTOR
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.ProxyMode
 
@@ -66,13 +65,11 @@ internal fun MainScreen(
         }
     }
 
-    val runtime by viewModel.policyRuntime.collectAsStateWithLifecycle()
-    val policy by viewModel.policySettings.collectAsStateWithLifecycle()
-    val available by viewModel.policyPool.collectAsStateWithLifecycle()
-    val pool = runtime?.pool ?: available
-    val choices = runtime?.selectors ?: remember(pool, policy) { pool.initialSelectors(policy) }
+    val runtime by viewModel.connectionRuntime.collectAsStateWithLifecycle()
+    val available by viewModel.selectedConnectionPool.collectAsStateWithLifecycle()
+    val pool = runtime?.pool?.takeIf { it.nodes.isNotEmpty() } ?: available
     val policyName = if (proxyMode == ProxyMode.DIRECT) stringResource(R.string.mode_direct) else if (runtime?.reachable == false) "等待内核状态" else {
-        selectedPolicyGroupName(pool, choices)
+        selectedConnectionGroupName(pool, runtime)
     }
     // 移动网络提醒
     val cellularWarning by viewModel.cellularWarning.collectAsStateWithLifecycle()

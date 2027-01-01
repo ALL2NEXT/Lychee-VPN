@@ -40,7 +40,7 @@ internal class SingBoxBackend : CoreBackend {
                 generator.generateConfig(
                     request.pool,
                     control = request.control,
-                    policy = settings.policy,
+                    connection = settings.connection,
                     proxyMode = settings.proxyMode,
                     internalSocksEndpoint = request.endpoint,
                     lanInbound = settings.lanInbound,

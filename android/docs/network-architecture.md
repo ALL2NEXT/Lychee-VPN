@@ -26,7 +26,7 @@
 
 - `modules/subscription/application/PersonalSources.kt` 处理私人分组的创建、编辑、导入和刷新。`PersonalGroup.kt` 定义合并规则，`data/PersonalSourceStore.kt` 保存分组及成员。
 - 普通分组按原始链接去重后追加。订阅分组刷新时按链接逐条匹配旧记录，保留重复条目并复用可匹配的节点 ID。获取失败时保留已有分组内容。
-- `modules/node/location/NodeLocationResolver.kt` 按服务器地址批量解析和查询地区。`modules/node/grouping/domain/PolicyGroups.kt` 将筛选后的节点汇总到全球和地区策略组。
+- `modules/node/location/NodeLocationResolver.kt` 按服务器地址批量解析和查询地区。`modules/node/grouping/domain/ConnectionGroups.kt` 将来源筛选后的原始节点引用动态汇总为全球和各国家与地区重构分组。
 
 ## 相关验证
 

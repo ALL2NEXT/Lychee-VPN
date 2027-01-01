@@ -27,6 +27,9 @@ internal class NodeRepository(private val openDao: suspend () -> NodeDao) : Offi
 
     suspend fun findById(nodeId: String) = openDao().getNodeById(nodeId)
 
+    suspend fun personalGroupName(groupId: String): String? =
+        openDao().getNodeGroupById(groupId)?.name
+
     override suspend fun readOfficialNodes(): List<Node> = openDao().getSubscriptionNodes().first()
 
     override suspend fun readOfficialSource(sourceId: String): List<Node> =

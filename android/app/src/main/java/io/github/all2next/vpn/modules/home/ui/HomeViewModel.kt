@@ -91,17 +91,11 @@ internal class HomeViewModel(
 
     val isHysteriaBandwidthAdapting = connection.isHysteriaBandwidthAdapting
     val currentNode = nodes.currentNode
-    val policyRuntime = connection.policyRuntime
-    val policyPool = nodes.policyPool
-    val policySettings = nodes.policySettings
+    val connectionRuntime = connection.connectionRuntime
+    val selectedConnectionPool = nodes.selectedConnectionPool
 
     private fun connectPolicy() {
-        val path = policyPool.value.initialSelectors(policySettings.value)
-        if (path.isNotEmpty()) {
-            connection.selectPolicy(path)
-        } else {
-            connection.connectDirect(currentNode.value)
-        }
+        connection.connectDirect(null)
     }
 
     val homeTestNode = tests.homeTestNode

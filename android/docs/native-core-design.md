@@ -1,6 +1,6 @@
 # Android 单内核架构
 
-客户端使用 sing-box 处理代理、DNS、策略选择和分流。每个 VPN 会话使用一个 sing-box 进程。“设置 → 核心设置”选择 Android TUN 的接入方式。
+客户端使用 sing-box 处理代理、DNS、分组连接和分流。每个 VPN 会话使用一个 sing-box 进程。“设置 → 核心设置”选择 Android TUN 的接入方式。
 
 | VPN 入站 | 数据路径 |
 | --- | --- |
@@ -13,22 +13,22 @@
 
 - sing-box 只有一个实例级 Clash Mode。未启用 LAN 或两个入口同模式时使用 Direct、Rule、Global。启用 LAN 且模式不同时使用“本机-LAN”组合名，例如 Direct-Global。路由和 DNS 的原生逻辑规则同时匹配模式与入站。
 - 会话按顺序处理首页和通知请求。读取当前组合，仅更改目标入口，PATCH 后回读确认。模式由 DataStore 持久化，运行器保留内核规则集缓存，防止缓存的模式覆盖启动快照。
-- 切换后新建连接使用新模式，已有 TCP 和 UDP 会话保留原出口。无节点启动直连时，未加载代理的入口拒绝代理流量，新增节点后需应用策略组变更。
+- 切换后新建连接使用新模式，已有 TCP 和 UDP 会话保留原出口。无节点启动直连时，未加载代理的入口拒绝代理流量，新增节点后需应用连接分组变更。
 - 原全局规则可在路由规则菜单复制备份，再按需导入。原有应用范围取交集，空白名单需要重新选择应用。每种 DNS 出口使用一个地址，旧列表继续使用首个地址。
 
 
 ## 配置与运行
 
-1. VPN 服务从同一份偏好快照读取入站、路由和策略设置。`RoomConnectionNodeInventory` 提供节点池。
-2. `SingBoxOutboundBuilder` 根据节点协议生成出站或端点。`SingBoxConfigGenerator` 组装策略组、DNS、入站和路由。`CoreCompatibility` 做静态检查，`SingBoxBackend` 调用运行器的 `--check` 解析并构建实例。
-3. `NativeCoreSession` 和 `SingBoxNativeSession` 经 `ProcessBuilder` 启动 APK 中的独立 PIE 程序，使用私有 Unix 套接字管理会话。`PolicySession` 通过本地 Clash API 切换策略并回读结果。
-4. 地区页面展示新筛选结果。已启动的内核仍使用原配置，节点池或自动选择参数变化时需要重建连接。详见[节点分组](../app/src/main/java/io/github/all2next/vpn/modules/node/grouping/README.md)。
+1. VPN 服务从同一份偏好快照读取入站、路由和分组连接设置。`RoomConnectionNodeInventory` 只解析当前连接分组中可用且兼容的节点。
+2. `SingBoxOutboundBuilder` 根据节点协议为每个实际节点生成一个出站，再生成直接引用这些节点的 `auto` URLTest 出站和统一 `proxy` Selector 出站。`SingBoxConfigGenerator` 组装 DNS、入站和路由。`CoreCompatibility` 做静态检查，`SingBoxBackend` 调用运行器的 `--check` 解析并构建实例。
+3. `NativeCoreSession` 和 `SingBoxNativeSession` 经 `ProcessBuilder` 启动 APK 中的独立 PIE 程序，使用私有 Unix 套接字管理会话。`RuntimeSession` 通过本地 Clash API 修改 `proxy` 并回读实际选择和 URLTest 出口。
+4. 同一分组内切换节点或 URLTest 不重启内核。跨分组或当前分组候选集合变化时，`BoxVpnService` 先校验替换配置，再替换 sing-box 进程并复用现有 TUN。详见[节点分组](../app/src/main/java/io/github/all2next/vpn/modules/node/grouping/README.md)。
 
 ## 测试与自动选择
 
-- **自动选择**由运行中的 URLTest 组维护，全球组直接引用筛选后的所有候选节点，地区组只引用本地区节点。
+- **自动选择**是当前连接分组的 URLTest 模式。内置 `auto` 出站直接引用该组所有候选节点，全球和地区分组各自使用同一套连接机制。
 - **手动测试**和运行中的策略选择隔离。TCPing 使用 Socket 连接节点服务器的地址与端口，测量建连耗时。204 链路测试由 `SingBoxUrlTestBatch` 共享无 TUN 的测试进程，通过 `/proxies/{tag}/delay` 发起。带宽和解锁测试使用本地代理进行探测。
-- **测试参数**在“设置 → 节点测试设置”维护。204 测试地址、测速间隔、空闲超时和延迟容差会影响运行中的自动选择配置。
+- **测试参数**在“设置 → 节点测试设置”维护。204 测试地址、测速间隔、空闲超时和延迟容差变化后，当前连接分组标记为待应用并重新加载内核配置。
 
 ## 升级与验证
 

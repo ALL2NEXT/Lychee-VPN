@@ -1,6 +1,8 @@
 package io.github.all2next.vpn.modules.connection.api
 
 import io.github.all2next.vpn.shared.model.LanInboundSettings
+import io.github.all2next.vpn.shared.model.ConnectionRuntime
+import io.github.all2next.vpn.shared.model.ConnectionTarget
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.ProxyMode
@@ -11,9 +13,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
 internal interface ConnectionActions {
-    val policyRuntime: StateFlow<io.github.all2next.vpn.shared.model.PolicyRuntime?>
-    fun selectPolicy(path: Map<String, String>)
-    fun applyPolicyChanges()
+    val connectionRuntime: StateFlow<ConnectionRuntime?>
+    fun switchConnection(target: ConnectionTarget)
+    fun applyConnectionChanges()
     val cellularWarning: StateFlow<String?>
     val vpnState: StateFlow<VpnState>
     val connectedSince: StateFlow<Long?>

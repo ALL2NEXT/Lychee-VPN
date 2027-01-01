@@ -8,7 +8,7 @@ Lychee VPN 包含 Android 客户端、TypeScript 服务 `vpn-backend` 和管理�
 | --- | --- |
 | 配置仓库、选择地区、调整节点测试 | [Android 使用说明](android/README.md#使用客户端) |
 | 本地构建 ARM64 APK | [工具链与签名](android/README.md#构建准备) · [第三方源码](third_party/README.md) |
-| 理解节点导入、策略组和 VPN 入站 | [网络与订阅](android/docs/network-architecture.md) · [单内核架构](android/docs/native-core-design.md) |
+| 理解节点导入、分组连接和 VPN 入站 | [网络与订阅](android/docs/network-architecture.md) · [单内核架构](android/docs/native-core-design.md) |
 | 运行后端和管理后台 | [后端开发说明](backend/README.md) · [存储与升级](backend/docs/storage.md) |
 | 排查登录、设备切换和官方订阅 | [客户端鉴权](backend/docs/client-auth.md) · [单账户单会话](backend/docs/device-login-sessions.md) · [官方源环境检测](android/docs/native-security.md) |
 | 核对更新和下载流程 | [版本管理](docs/version-management.md) · [对象存储](apis/README.md) |

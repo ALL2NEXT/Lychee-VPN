@@ -16,8 +16,10 @@ import io.github.all2next.vpn.modules.account.api.readAccountIdentity
 import io.github.all2next.vpn.shared.model.BackendSessionRef
 import io.github.all2next.vpn.modules.connection.traffic.TrafficReporter
 import io.github.all2next.vpn.core.platform.security.NativeSecurityDetector
-import io.github.all2next.vpn.shared.model.PolicyTarget
-import io.github.all2next.vpn.shared.model.GLOBAL_SELECTOR
+import io.github.all2next.vpn.shared.model.ConnectionPool
+import io.github.all2next.vpn.shared.model.ConnectionSettings
+import io.github.all2next.vpn.shared.model.ConnectionTarget
+import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.modules.connection.api.VpnNotificationDestination
 import io.github.all2next.vpn.modules.connection.api.ConnectionProblem
 import io.github.all2next.vpn.modules.connection.data.ConnectionPreferences
@@ -69,7 +71,11 @@ class BoxVpnService : VpnService() {
     private var foregroundActive = false
     private var trafficJob: Job? = null
     private var host: AndroidVpnHost? = null
-    private var policyJob: Job? = null
+    private var runtimeJob: Job? = null
+    private var runningSession: RunningVpnSession? = null
+    private var runtimeSession: RuntimeSession? = null
+    private var activePool: ConnectionPool? = null
+    private var activeRuntimeSettings: VpnRuntimeSettings? = null
     private var persistedUpload = 0L
     private var persistedDownload = 0L
     private var lastPersistAt = 0L
@@ -137,11 +143,12 @@ class BoxVpnService : VpnService() {
 
     private fun restart() {
         val target = connection.runtime.value?.rebuildTarget() ?: return
+        if (connection.switchLoaded(target)) return
         val id = connection.beginServiceStart(restore = false) ?: return
         startConnection(id, target, restarting = true)
     }
 
-    private fun startConnection(id: Long, target: PolicyTarget?, restarting: Boolean = false) {
+    private fun startConnection(id: Long, target: ConnectionTarget?, restarting: Boolean = false) {
         serviceRequestId = id
         try {
             val status = when {
@@ -149,7 +156,7 @@ class BoxVpnService : VpnService() {
                 restarting -> "正在重连…"
                 else -> "正在连接…"
             }
-            foreground(notificationFactory.connecting(status, target?.node?.name, id))
+            foreground(notificationFactory.connecting(status, target?.nodeId, id))
             connect(id, target)
         } catch (cancelled: CancellationException) {
             connection.stopService(id)
@@ -163,7 +170,7 @@ class BoxVpnService : VpnService() {
 
     private fun connect(
         id: Long,
-        target: PolicyTarget?
+        target: ConnectionTarget?
     ) {
         val ticket = controller.invalidate()
         ServiceManager.runtimeMonitor.stop(runtimeOwner)
@@ -190,20 +197,24 @@ class BoxVpnService : VpnService() {
                     val settingsRepo = ConnectionPreferences(applicationContext)
                     val snapshot = settingsRepo.getVpnRuntimeSettings()
                     val inventory = persistedConnectionNodes(applicationContext)
-                    val policy = snapshot.policy
-                    val directId = target?.node?.id ?: policy.directNodeId.takeIf { target?.path.isNullOrEmpty() }
-                    val pool = inventory.load(policy, directId)
+                    val connectionSettings = snapshot.connection
+                    val pool = inventory.load(connectionSettings, target)
                     problem = ConnectionProblem.NO_NODES
                     val direct = snapshot.proxyMode == ProxyMode.DIRECT
                     check(direct || pool.nodes.isNotEmpty())
-                    val missing = directId != null && pool.nodes.values.none { it.id == directId }
+                    val missing = target?.nodeId != null &&
+                        pool.nodes.values.none { it.id == target.nodeId }
                     check(direct || !missing || target?.reload == true) { "所选节点已失效" }
                     val validTarget = target.takeUnless { direct && (pool.nodes.isEmpty() || missing) }
-                    val desired = pool.initialSelectors(policy, validTarget)
                     val apps = snapshot.perAppInboundSettings
                     problem = ConnectionProblem.EMPTY_ALLOWLIST
                     check(!apps.enabled || apps.bypassMode || apps.selectedPackages.any { it != packageName })
-                    val settings = snapshot.copy(policy = policy.copy(saved = desired))
+                    val activeGroup = pool.group
+                        ?: validTarget?.group
+                        ?: connectionSettings.selectedGroup
+                    val settings = snapshot.copy(
+                        connection = connectionSettings.withTarget(activeGroup, validTarget)
+                    )
                     problem = ConnectionProblem.CORE_INIT_FAILED
                     val prepared = sessionFactory.prepare(applicationContext, pool, settings)
                     try {
@@ -230,13 +241,22 @@ class BoxVpnService : VpnService() {
                         }
                         ensureActive()
                         if (!controller.isCurrent(ticket)) throw CancellationException()
-                        val policies = PolicySession(
-                            id, checkNotNull(prepared.core.request.control), inventory, pool, settings.policy,
-                            directId?.takeIf { desired[GLOBAL_SELECTOR] in pool.nodes }, connection,
-                            RoutingModes(settings.proxyMode, settings.lanInbound.proxyMode.takeIf { settings.lanInbound.enabled }),
-                            settingsRepo::saveModes, notificationFactory::updateRoute
+                        val running = session as RunningVpnSession
+                        val runtime = RuntimeSession(
+                            id, running.control, inventory, pool, settings.connection,
+                            activeGroup = checkNotNull(activeGroup),
+                            standaloneId = null,
+                            connection = connection,
+                            modes = RoutingModes(
+                                settings.proxyMode,
+                                settings.lanInbound.proxyMode.takeIf {
+                                    settings.lanInbound.enabled
+                                }
+                            ),
+                            saveModes = settingsRepo::saveModes,
+                            onRoute = notificationFactory::updateRoute
                         )
-                        val initial = policies.initialize(validTarget?.reload != true && !validTarget?.path.isNullOrEmpty())
+                        val initial = runtime.initialize(persist = true)
 
                         trafficOwner = accountAtStart
                         uploadTotal = 0
@@ -245,6 +265,10 @@ class BoxVpnService : VpnService() {
                         persistedDownload = 0
                         lastPersistAt = 0
                         internalSocksEndpoint = session.endpoint
+                        runningSession = running
+                        runtimeSession = runtime
+                        activePool = pool
+                        activeRuntimeSettings = settings
                         withContext(Dispatchers.Main) {
                             if (!controller.isCurrent(ticket) || destroyed) throw CancellationException()
                             problem = ConnectionProblem.SERVICE_START_FAILED
@@ -255,7 +279,14 @@ class BoxVpnService : VpnService() {
                                 isRunning = false
                                 throw CancellationException()
                             }
-                            policyJob = policies.start(serviceScope)
+                            connection.switch = { revision, nextTarget ->
+                                serviceScope.launch {
+                                    handleConnectionSwitch(
+                                        id, ticket, revision, nextTarget
+                                    )
+                                }
+                            }
+                            runtimeJob = runtime.start(serviceScope)
                         }
                         TrafficReporter.reportPendingAsync(applicationContext, "vpn_connect")
                         trafficJob = serviceScope.launch {
@@ -308,6 +339,177 @@ class BoxVpnService : VpnService() {
         }
     }
 
+    private suspend fun handleConnectionSwitch(
+        id: Long,
+        ticket: Long,
+        revision: Long,
+        target: ConnectionTarget
+    ) {
+        if (!withContext(Dispatchers.Main) { connection.revision == revision }) return
+        operations.withLock {
+            if (!controller.isCurrent(ticket) || serviceRequestId != id) return
+            val currentPool = activePool ?: return
+            val currentRuntime = runtimeSession ?: return
+            if (!target.reload && target.group == currentPool.group) {
+                try {
+                    currentRuntime.select(target)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    if (withContext(Dispatchers.Main) { connection.revision == revision }) {
+                        connection.report(ConnectionProblem.SWITCH_FAILED)
+                    }
+                }
+                return
+            }
+            reloadRunningSession(id, ticket, revision, target)
+        }
+    }
+
+    private suspend fun reloadRunningSession(
+        id: Long,
+        ticket: Long,
+        revision: Long,
+        target: ConnectionTarget
+    ) {
+        val running = runningSession ?: return
+        val currentPool = activePool ?: return
+        val currentSettings = activeRuntimeSettings ?: return
+        val targetGroup = target.group ?: currentPool.group ?: return
+        if (!controller.isCurrent(ticket) || serviceRequestId != id) return
+
+        val settingsRepo = ConnectionPreferences(applicationContext)
+        val inventory = persistedConnectionNodes(applicationContext)
+        val snapshot = settingsRepo.getVpnRuntimeSettings()
+        val requestedConnection = snapshot.connection.withTarget(targetGroup, target)
+        val replacementPool = inventory.load(requestedConnection, target)
+        if (replacementPool.nodes.isEmpty()) {
+            connection.report(ConnectionProblem.NO_NODES)
+            return
+        }
+        if (target.nodeId != null && target.reload != true &&
+            replacementPool.nodes.values.none { it.id == target.nodeId }
+        ) {
+            connection.report(ConnectionProblem.SWITCH_FAILED)
+            return
+        }
+        val replacementSettings = snapshot.copy(
+            connection = requestedConnection.withTarget(
+                replacementPool.group ?: targetGroup,
+                target
+            )
+        )
+        val resolvedGroup = replacementPool.group ?: targetGroup
+
+        var replacement: PreparedVpnSession? = null
+        var fallback: PreparedVpnSession? = null
+        try {
+            replacement = sessionFactory.prepareReload(
+                applicationContext,
+                replacementPool,
+                replacementSettings,
+                running.endpoint,
+                running.control
+            )
+            fallback = sessionFactory.prepareReload(
+                applicationContext,
+                currentPool,
+                currentSettings,
+                running.endpoint,
+                running.control
+            )
+            if (!controller.isCurrent(ticket) || serviceRequestId != id ||
+                !withContext(Dispatchers.Main) { connection.revision == revision }
+            ) {
+                return
+            }
+            runtimeJob?.cancelAndJoin()
+            runtimeJob = null
+            sessionFactory.reload(
+                applicationContext,
+                serviceScope,
+                running,
+                replacement,
+                fallback,
+                checkNotNull(host),
+                { message -> Log.w(TAG, "VPN core reload callback: $message") }
+            )
+            val replacementRuntime = RuntimeSession(
+                id,
+                running.control,
+                inventory,
+                replacementPool,
+                replacementSettings.connection,
+                resolvedGroup,
+                standaloneId = null,
+                connection = connection,
+                modes = RoutingModes(
+                    replacementSettings.proxyMode,
+                    replacementSettings.lanInbound.proxyMode.takeIf {
+                        replacementSettings.lanInbound.enabled
+                    }
+                ),
+                saveModes = settingsRepo::saveModes,
+                onRoute = notificationFactory::updateRoute
+            )
+            val initial = replacementRuntime.initialize(persist = true)
+            activePool = replacementPool
+            activeRuntimeSettings = replacementSettings
+            runtimeSession = replacementRuntime
+            connection.publish(id, initial)
+            runtimeJob = replacementRuntime.start(serviceScope)
+            withContext(Dispatchers.Main) {
+                if (controller.isCurrent(ticket) && serviceRequestId == id) {
+                    foreground(
+                        notificationFactory.connected(
+                            initial.exit()?.name ?: "等待内核状态",
+                            replacementSettings.proxyMode,
+                            id
+                        )
+                    )
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            logFailure("VPN connection group reload", error)
+            if (running.usable) {
+                val restored = RuntimeSession(
+                    id,
+                    running.control,
+                    inventory,
+                    currentPool,
+                    currentSettings.connection,
+                    currentPool.group ?: targetGroup,
+                    standaloneId = null,
+                    connection = connection,
+                    modes = RoutingModes(
+                        currentSettings.proxyMode,
+                        currentSettings.lanInbound.proxyMode.takeIf {
+                            currentSettings.lanInbound.enabled
+                        }
+                    ),
+                    saveModes = settingsRepo::saveModes,
+                    onRoute = notificationFactory::updateRoute
+                )
+                val restoredState = runCatching { restored.initialize(persist = false) }.getOrNull()
+                if (restoredState != null) {
+                    runtimeSession = restored
+                    connection.publish(id, restoredState)
+                    runtimeJob = restored.start(serviceScope)
+                    connection.report(ConnectionProblem.SWITCH_FAILED)
+                } else {
+                    failConnection(id, ticket, ConnectionProblem.SWITCH_FAILED)
+                }
+            } else {
+                failConnection(id, ticket, ConnectionProblem.SWITCH_FAILED)
+            }
+        } finally {
+            replacement?.close()
+            fallback?.close()
+        }
+    }
+
 
     private fun stopVpn(id: Long) {
         val ticket = controller.invalidate()
@@ -353,8 +555,12 @@ class BoxVpnService : VpnService() {
     private suspend fun cleanup() {
         if (owner !== this) return
         ServiceManager.runtimeMonitor.stop(runtimeOwner)
-        policyJob?.cancelAndJoin()
-        policyJob = null
+        runtimeJob?.cancelAndJoin()
+        runtimeJob = null
+        runtimeSession = null
+        runningSession = null
+        activePool = null
+        activeRuntimeSettings = null
         trafficJob?.cancelAndJoin()
         trafficJob = null
         val previous = controller.current
@@ -370,6 +576,7 @@ class BoxVpnService : VpnService() {
             runCatching { host?.close() }.onFailure { logFailure("VPN interface close", it) }
             host = null
             internalSocksEndpoint = null
+            connection.switch = null
             isRunning = false
             trafficOwner = null
             TrafficReporter.reportPendingAsync(applicationContext, "vpn_disconnect")
@@ -427,4 +634,20 @@ class BoxVpnService : VpnService() {
         }
         super.onDestroy()
     }
+}
+
+private fun ConnectionSettings.withTarget(
+    group: NodeGroupKey?,
+    target: ConnectionTarget?
+): ConnectionSettings {
+    if (group == null) return this
+    val automatic = target?.automatic ?: isAutomatic(group)
+    val nodeId = target?.nodeId ?: manualNodeId(group)
+    return copy(
+        selectedGroup = group,
+        manualNodeIds = nodeId?.let { manualNodeIds + (group.value to it) }
+            ?: manualNodeIds,
+        automaticGroups = if (automatic) automaticGroups + group.value
+        else automaticGroups - group.value
+    )
 }

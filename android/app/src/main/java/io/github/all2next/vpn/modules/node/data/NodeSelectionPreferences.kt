@@ -1,17 +1,21 @@
 package io.github.all2next.vpn.modules.node.data
 
 import android.content.Context
-import io.github.all2next.vpn.shared.model.PolicySettings
 import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.*
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import io.github.all2next.vpn.core.datastore.GROUP_AUTOMATIC_MODES
+import io.github.all2next.vpn.core.datastore.GROUP_MANUAL_NODES
+import io.github.all2next.vpn.core.datastore.NODE_GROUPING_MODE
+import io.github.all2next.vpn.core.datastore.REGION_GROUPING_SOURCE_IDS
+import io.github.all2next.vpn.core.datastore.SELECTED_NODE_GROUP_ID
+import io.github.all2next.vpn.core.datastore.SELECTED_NODE_ID
+import io.github.all2next.vpn.core.datastore.SELECTED_SUBSCRIPTION_SOURCE_ID
 import io.github.all2next.vpn.core.datastore.settingsDataStore
-import io.github.all2next.vpn.core.datastore.POLICY_SELECTORS as SELECTORS
-import io.github.all2next.vpn.core.datastore.POLICY_UNFOLDED as UNFOLDED
+import io.github.all2next.vpn.shared.model.ConnectionSettings
 import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.NodeGroupingMode
-import io.github.all2next.vpn.shared.util.CountryCodeResolver
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 internal class NodeSelectionPreferences(
@@ -19,99 +23,107 @@ internal class NodeSelectionPreferences(
     private val store: DataStore<Preferences> = context.settingsDataStore
 ) {
     companion object {
-        fun decodePolicy(prefs: Preferences): PolicySettings {
-            val saved = prefs[SELECTORS].orEmpty().associate { it.substringBefore('=') to it.substringAfter('=') }
-            val legacy = NodeGroupKey.parse(prefs[SELECTED_NODE_GROUP_ID]) as? NodeGroupKey.Country
-            return PolicySettings(
-                sources = prefs[COUNTRY_GROUPING_SOURCE_IDS],
-                saved = saved,
-                directNodeId = prefs[SELECTED_NODE_ID].takeIf { saved.isEmpty() },
-                country = legacy?.countryCode.takeIf { saved.isEmpty() },
-                test = NodeTestPreferences.decode(prefs),
-                unfolded = prefs[UNFOLDED].orEmpty()
+        fun decode(preferences: Preferences): ConnectionSettings {
+            val selectedSubscription = preferences[SELECTED_SUBSCRIPTION_SOURCE_ID]
+                ?.takeIf(String::isNotBlank)
+                ?.let(NodeGroupKey::Subscription)
+            val selectedGroup = NodeGroupKey.parse(preferences[SELECTED_NODE_GROUP_ID])
+                ?: selectedSubscription
+            return ConnectionSettings(
+                selectedGroup = selectedGroup,
+                manualNodeIds = parseAssignments(preferences[GROUP_MANUAL_NODES]),
+                automaticGroups = preferences[GROUP_AUTOMATIC_MODES].orEmpty(),
+                sources = preferences[REGION_GROUPING_SOURCE_IDS]?.toSet(),
+                test = NodeTestPreferences.decode(preferences)
             )
         }
 
-        private val SELECTED_NODE_ID = stringPreferencesKey("selected_node_id")
-        private val SELECTED_SUBSCRIPTION_SOURCE_ID = stringPreferencesKey("selected_subscription_source_id")
-        private val SELECTED_COUNTRY_CODE = stringPreferencesKey("selected_country_code")
-        private val COUNTRY_GROUPING_SOURCE_IDS =
-            stringSetPreferencesKey("country_grouping_source_ids")
-        private val NODE_GROUPING_MODE = stringPreferencesKey("node_grouping_mode")
-        private val SELECTED_NODE_GROUP_ID = stringPreferencesKey("selected_node_group_id")
+        internal fun parseAssignments(entries: Set<String>?): Map<String, String> =
+            entries.orEmpty().mapNotNull { entry ->
+                val separator = entry.indexOf('=')
+                if (separator <= 0) null else entry.substring(0, separator) to entry.substring(separator + 1)
+            }.toMap()
+
+        private fun encodeAssignments(values: Map<String, String>): Set<String> =
+            values.mapTo(mutableSetOf()) { (key, value) -> "$key=$value" }
     }
 
-    val policy = store.data.map(::decodePolicy)
+    val connection: Flow<ConnectionSettings> = store.data.map(::decode)
 
-    suspend fun saveSelectors(selectors: Map<String, String>) {
-        store.edit { prefs ->
-            prefs[SELECTORS] = selectors.mapTo(mutableSetOf()) { (group, member) -> "$group=$member" }
-            prefs.remove(SELECTED_NODE_ID)
-        }
-    }
-
-    suspend fun mergeSelectors(selectors: Map<String, String>) {
-        store.edit { prefs ->
-            val merged = prefs[SELECTORS].orEmpty()
-                .associate { it.substringBefore('=') to it.substringAfter('=') } + selectors
-            prefs[SELECTORS] = merged.mapTo(mutableSetOf()) { (group, member) -> "$group=$member" }
-            prefs.remove(SELECTED_NODE_ID)
-        }
-    }
-
-    suspend fun setPolicyUnfolded(groups: Set<String>) {
-        store.edit { prefs -> prefs[UNFOLDED] = groups }
-    }
-
-    val selectedNodeId: Flow<String?> = store.data.map { preferences ->
-        preferences[SELECTED_NODE_ID]
-    }
-
-    /** 统一的当前节点组标识。 */
-    val selectedNodeGroupId: Flow<String?> = store.data.map { preferences ->
-        preferences[SELECTED_NODE_GROUP_ID]?.takeIf(String::isNotBlank)
-    }
-
-    val selectedSubscriptionSourceId: Flow<String?> = store.data.map { preferences ->
-        preferences[SELECTED_SUBSCRIPTION_SOURCE_ID]
-    }
-
-    /** 地区页选中的国家代码；存在时主页智能测试跨订阅组限定到该地区。 */
-    val selectedCountryCode: Flow<String?> = store.data.map { preferences ->
-        CountryCodeResolver.normalizeCountryCode(preferences[SELECTED_COUNTRY_CODE])
-    }
-
-    /** 策略组的仓库筛选；null 表示默认包含全部仓库。 */
-    val countryGroupingSourceIds: Flow<Set<String>?> =
-        store.data.map { preferences ->
-            preferences[COUNTRY_GROUPING_SOURCE_IDS]?.toSet()
-        }
-
-    suspend fun setCountryGroupingSourceIds(sourceIds: Set<String>?) {
+    suspend fun saveConnectionState(
+        group: NodeGroupKey,
+        nodeId: String?,
+        automatic: Boolean
+    ) {
         store.edit { preferences ->
-            if (sourceIds == null) {
-                preferences.remove(COUNTRY_GROUPING_SOURCE_IDS)
-            } else {
-                preferences[COUNTRY_GROUPING_SOURCE_IDS] = sourceIds.toSet()
+            preferences[SELECTED_NODE_GROUP_ID] = group.value
+            val manual = parseAssignments(preferences[GROUP_MANUAL_NODES]).toMutableMap()
+            if (nodeId != null) manual[group.value] = nodeId
+            preferences[GROUP_MANUAL_NODES] = encodeAssignments(manual)
+            val automaticGroups = preferences[GROUP_AUTOMATIC_MODES].orEmpty().toMutableSet()
+            if (automatic) automaticGroups += group.value else automaticGroups -= group.value
+            preferences[GROUP_AUTOMATIC_MODES] = automaticGroups
+            preferences.remove(SELECTED_NODE_ID)
+            when (group) {
+                is NodeGroupKey.Subscription -> {
+                    preferences[SELECTED_SUBSCRIPTION_SOURCE_ID] = group.sourceId
+                    preferences[NODE_GROUPING_MODE] = NodeGroupingMode.WAREHOUSE.name
+                }
+                is NodeGroupKey.Imported -> {
+                    preferences.remove(SELECTED_SUBSCRIPTION_SOURCE_ID)
+                    preferences[NODE_GROUPING_MODE] = NodeGroupingMode.WAREHOUSE.name
+                }
+                is NodeGroupKey.Region -> {
+                    preferences[NODE_GROUPING_MODE] = NodeGroupingMode.REGION.name
+                }
             }
         }
     }
 
-    val nodeGroupingMode: Flow<NodeGroupingMode> = store.data.map { preferences ->
-        when (preferences[NODE_GROUPING_MODE]) {
-            "COUNTRY", "REGION" -> NodeGroupingMode.REGION
-            "SUBSCRIPTION", "WAREHOUSE" -> NodeGroupingMode.WAREHOUSE
-            else -> NodeGroupingMode.REGION
+    suspend fun setSelectedNodeGroup(group: NodeGroupKey, nodeId: String? = null) {
+        store.edit { preferences ->
+            preferences[SELECTED_NODE_GROUP_ID] = group.value
+            if (nodeId != null) {
+                val manual = parseAssignments(preferences[GROUP_MANUAL_NODES]).toMutableMap()
+                manual[group.value] = nodeId
+                preferences[GROUP_MANUAL_NODES] = encodeAssignments(manual)
+                preferences.remove(SELECTED_NODE_ID)
+            }
+            when (group) {
+                is NodeGroupKey.Subscription -> {
+                    preferences[SELECTED_SUBSCRIPTION_SOURCE_ID] = group.sourceId
+                    preferences[NODE_GROUPING_MODE] = NodeGroupingMode.WAREHOUSE.name
+                }
+                is NodeGroupKey.Imported -> {
+                    preferences.remove(SELECTED_SUBSCRIPTION_SOURCE_ID)
+                    preferences[NODE_GROUPING_MODE] = NodeGroupingMode.WAREHOUSE.name
+                }
+                is NodeGroupKey.Region -> {
+                    preferences[NODE_GROUPING_MODE] = NodeGroupingMode.REGION.name
+                }
+            }
         }
     }
 
     suspend fun setSelectedNodeId(nodeId: String?) {
         store.edit { preferences ->
+            val group = NodeGroupKey.parse(preferences[SELECTED_NODE_GROUP_ID])
+                ?: preferences[SELECTED_SUBSCRIPTION_SOURCE_ID]
+                    ?.takeIf(String::isNotBlank)
+                    ?.let(NodeGroupKey::Subscription)
             if (nodeId == null) {
+                if (group != null) {
+                    val manual = parseAssignments(preferences[GROUP_MANUAL_NODES]).toMutableMap()
+                    manual.remove(group.value)
+                    preferences[GROUP_MANUAL_NODES] = encodeAssignments(manual)
+                }
                 preferences.remove(SELECTED_NODE_ID)
             } else {
-                preferences.remove(SELECTORS)
-                preferences[SELECTED_NODE_ID] = nodeId
+                checkNotNull(group) { "选择节点前必须先确定分组" }
+                val manual = parseAssignments(preferences[GROUP_MANUAL_NODES]).toMutableMap()
+                manual[group.value] = nodeId
+                preferences[GROUP_MANUAL_NODES] = encodeAssignments(manual)
+                preferences.remove(SELECTED_NODE_ID)
             }
         }
     }
@@ -121,65 +133,74 @@ internal class NodeSelectionPreferences(
             if (groupId.isNullOrBlank()) {
                 preferences.remove(SELECTED_NODE_GROUP_ID)
             } else {
-                preferences[SELECTED_NODE_GROUP_ID] = groupId
+                preferences[SELECTED_NODE_GROUP_ID] = NodeGroupKey.parse(groupId)?.value ?: groupId
             }
         }
     }
 
-    /** 分组和旧筛选字段一次保存，避免观察者读到混合状态。 */
-    suspend fun setSelectedNodeGroup(group: NodeGroupKey, nodeId: String? = null) {
+    suspend fun clearManualNode(nodeId: String) {
         store.edit { preferences ->
-            preferences.remove(SELECTORS)
-            if (preferences[SELECTED_NODE_GROUP_ID] != group.value) {
-                preferences.remove(SELECTED_NODE_ID)
+            val manual = parseAssignments(preferences[GROUP_MANUAL_NODES])
+                .filterValues { it != nodeId }
+            preferences[GROUP_MANUAL_NODES] = encodeAssignments(manual)
+        }
+    }
+
+    suspend fun removeGroupState(group: NodeGroupKey) {
+        store.edit { preferences ->
+            val manual = parseAssignments(preferences[GROUP_MANUAL_NODES]) - group.value
+            preferences[GROUP_MANUAL_NODES] = encodeAssignments(manual)
+            preferences[GROUP_AUTOMATIC_MODES] =
+                preferences[GROUP_AUTOMATIC_MODES].orEmpty() - group.value
+            if (preferences[SELECTED_NODE_GROUP_ID] == group.value) {
+                preferences.remove(SELECTED_NODE_GROUP_ID)
             }
-            preferences[SELECTED_NODE_GROUP_ID] = group.value
-            if (nodeId != null) {
-                preferences[SELECTED_NODE_ID] = nodeId
-            }
-            when (group) {
-                is NodeGroupKey.Subscription -> {
-                    preferences[SELECTED_SUBSCRIPTION_SOURCE_ID] = group.sourceId
-                    preferences.remove(SELECTED_COUNTRY_CODE)
-                    preferences[NODE_GROUPING_MODE] = NodeGroupingMode.WAREHOUSE.name
-                }
-                is NodeGroupKey.Imported -> {
-                    preferences.remove(SELECTED_SUBSCRIPTION_SOURCE_ID)
-                    preferences.remove(SELECTED_COUNTRY_CODE)
-                    preferences[NODE_GROUPING_MODE] = NodeGroupingMode.WAREHOUSE.name
-                }
-                is NodeGroupKey.Country -> {
-                    preferences[SELECTED_COUNTRY_CODE] = group.countryCode
-                    preferences[NODE_GROUPING_MODE] = NodeGroupingMode.REGION.name
-                }
-            }
+        }
+    }
+
+    suspend fun setRegionGroupingSourceIds(sourceIds: Set<String>?) {
+        store.edit { preferences ->
+            if (sourceIds == null) preferences.remove(REGION_GROUPING_SOURCE_IDS)
+            else preferences[REGION_GROUPING_SOURCE_IDS] = sourceIds
         }
     }
 
     suspend fun setSelectedSubscriptionSourceId(sourceId: String?) {
         store.edit { preferences ->
-            if (sourceId.isNullOrBlank()) {
-                preferences.remove(SELECTED_SUBSCRIPTION_SOURCE_ID)
-            } else {
-                preferences[SELECTED_SUBSCRIPTION_SOURCE_ID] = sourceId
-            }
-        }
-    }
-
-    suspend fun setSelectedCountryCode(countryCode: String?) {
-        val normalizedCode = CountryCodeResolver.normalizeCountryCode(countryCode)
-        store.edit { preferences ->
-            if (normalizedCode == null) {
-                preferences.remove(SELECTED_COUNTRY_CODE)
-            } else {
-                preferences[SELECTED_COUNTRY_CODE] = normalizedCode
-            }
+            if (sourceId.isNullOrBlank()) preferences.remove(SELECTED_SUBSCRIPTION_SOURCE_ID)
+            else preferences[SELECTED_SUBSCRIPTION_SOURCE_ID] = sourceId
         }
     }
 
     suspend fun setNodeGroupingMode(mode: NodeGroupingMode) {
-        store.edit { preferences ->
-            preferences[NODE_GROUPING_MODE] = mode.name
+        store.edit { preferences -> preferences[NODE_GROUPING_MODE] = mode.name }
+    }
+
+    val selectedNodeGroupId: Flow<String?> = store.data.map { preferences ->
+        NodeGroupKey.parse(preferences[SELECTED_NODE_GROUP_ID])?.value
+            ?: preferences[SELECTED_SUBSCRIPTION_SOURCE_ID]
+                ?.takeIf(String::isNotBlank)
+                ?.let { NodeGroupKey.Subscription(it).value }
+    }
+
+    val selectedNodeId: Flow<String?> = store.data.map { preferences ->
+        val settings = decode(preferences)
+        settings.manualNodeId(settings.selectedGroup)
+    }
+
+    val selectedSubscriptionSourceId: Flow<String?> = store.data.map { preferences ->
+        preferences[SELECTED_SUBSCRIPTION_SOURCE_ID]
+    }
+
+    val regionGroupingSourceIds: Flow<Set<String>?> = store.data.map { preferences ->
+        preferences[REGION_GROUPING_SOURCE_IDS]?.toSet()
+    }
+
+    val nodeGroupingMode: Flow<NodeGroupingMode> = store.data.map { preferences ->
+        when (preferences[NODE_GROUPING_MODE]) {
+            "COUNTRY", "REGION" -> NodeGroupingMode.REGION
+            "SUBSCRIPTION", "WAREHOUSE" -> NodeGroupingMode.WAREHOUSE
+            else -> NodeGroupingMode.REGION
         }
     }
 }

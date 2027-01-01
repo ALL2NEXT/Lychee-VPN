@@ -7,6 +7,8 @@ import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.core.engine.CORE_TUN_INBOUND_TAG
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 import io.github.all2next.vpn.shared.model.Node
+import io.github.all2next.vpn.shared.model.ConnectionPool
+import io.github.all2next.vpn.shared.model.ConnectionSettings
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.DnsDomainStrategy
@@ -18,8 +20,6 @@ import io.github.all2next.vpn.shared.model.effectiveOutboundTag
 import io.github.all2next.vpn.shared.model.ExitIpTestTargets
 import io.github.all2next.vpn.core.platform.vpn.TunnelSpec
 import java.io.File
-import io.github.all2next.vpn.shared.model.PolicyPool
-import io.github.all2next.vpn.shared.model.PolicySettings
 import io.github.all2next.vpn.core.engine.ClashEndpoint
 
 /**
@@ -39,9 +39,9 @@ class SingBoxConfigGenerator {
     
     /** 生成完整的 sing-box 配置。 */
     internal fun generateConfig(
-        pool: PolicyPool,
+        pool: ConnectionPool,
         proxyMode: ProxyMode,
-        policy: PolicySettings = PolicySettings(),
+        connection: ConnectionSettings = ConnectionSettings(),
         control: ClashEndpoint? = null,
         dnsSettings: DnsSettings = DnsSettings(),
         internalSocksEndpoint: LocalSocksEndpoint? = null,
@@ -54,7 +54,7 @@ class SingBoxConfigGenerator {
         coreTun: TunnelSpec? = null
     ): String {
         val hasProxy = pool.nodes.isNotEmpty()
-        if (hasProxy) pool.validate() else require(pool == PolicyPool.EMPTY && proxyMode == ProxyMode.DIRECT)
+        if (hasProxy) pool.validate() else require(pool == ConnectionPool.EMPTY && proxyMode == ProxyMode.DIRECT)
         val nodes = pool.nodes.values.toList()
         val modes = RoutingModes(proxyMode, lanInbound.proxyMode.takeIf { lanInbound.enabled })
         val scope = ModeRules(lanInbound.enabled, coreTun != null)
@@ -85,7 +85,7 @@ class SingBoxConfigGenerator {
             add(
                 "outbounds",
                 outboundBuilder.createOutbounds(
-                    pool, policy,
+                    pool, connection.test,
                     hysteriaUpMbps,
                     hysteriaDownMbps
                 )
@@ -93,7 +93,6 @@ class SingBoxConfigGenerator {
             add(
                 "route",
                 createRoute(
-                    pool.groups.keys,
                     nodeDomains,
                     nodeIPs,
                     userRules, scope, hasProxy,
@@ -493,7 +492,6 @@ class SingBoxConfigGenerator {
     }
 
     private fun createRoute(
-        groupTags: Set<String>,
         nodeDomains: List<String>,
         nodeIPs: List<String>,
         userRules: List<Pair<RoutingRule, JsonObject>>,
@@ -559,7 +557,7 @@ class SingBoxConfigGenerator {
             match.getAsJsonArray("rule_set")?.forEach { requiredRuleSetTags.add(it.asString) }
             val outbound = rule.effectiveOutboundTag
             rules.add(scope.match(ProxyMode.RULE, match).apply {
-                if (outbound == "block" || (outbound.startsWith("policy-") && outbound !in groupTags)) {
+                if (outbound == "block") {
                     addProperty("action", "reject")
                 } else {
                     addProperty("outbound", outbound)

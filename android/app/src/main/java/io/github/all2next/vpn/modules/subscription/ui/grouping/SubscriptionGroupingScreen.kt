@@ -84,6 +84,7 @@ internal fun SubscriptionGroupingScreen(
     showBackNavigation: Boolean = true,
     bottomContentPadding: Dp = 16.dp,
     screenTitle: String = "仓库",
+    connectionHeader: @Composable () -> Unit = {},
     onImport: (() -> Unit)? = null,
     onUpdateNode: ((Node, String, String, (String, Boolean) -> Unit) -> Unit)? = null,
     onDeleteNode: ((Node, (String, Boolean) -> Unit) -> Unit)? = null,
@@ -267,6 +268,7 @@ internal fun SubscriptionGroupingScreen(
                 if (targetNodeId != null) onTargetHandled()
                 searchQuery = it
             }
+            connectionHeader()
             testProgress?.takeIf { it.isManualGroupTest }?.let { progress ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     val count = if (progress.total > 0) "  ${progress.completed} / ${progress.total}" else ""

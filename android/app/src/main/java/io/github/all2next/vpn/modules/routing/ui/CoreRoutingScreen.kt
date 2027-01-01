@@ -71,6 +71,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
 import io.github.all2next.vpn.modules.routing.data.RoutingPreset
 import io.github.all2next.vpn.shared.model.RoutingRule
+import io.github.all2next.vpn.shared.model.effectiveOutboundTag
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
 import io.github.all2next.vpn.shared.ui.DialogAction
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
@@ -88,16 +89,14 @@ private enum class RoutingMenuAction(val title: String) {
 @OptIn(ExperimentalFoundationApi::class)
 internal fun CoreRoutingScreen(
     routing: RoutingSettingsController,
-    policyGroups: Map<String, io.github.all2next.vpn.shared.model.PolicyGroup>,
     onBack: () -> Unit
 ) {
-    val targets = remember(policyGroups) {
-        buildMap {
-            put("proxy", "默认代理")
-            put("direct", "直连")
-            put("block", "阻断")
-            policyGroups.values.filter { it.tag != "proxy" }.sortedBy { it.title }.forEach { put(it.tag, it.title) }
-        }
+    val targets = remember {
+        mapOf(
+            "proxy" to "当前连接分组",
+            "direct" to "直连",
+            "block" to "阻断"
+        )
     }
     val context = LocalContext.current
     val backup by routing.archivedRules.collectAsStateWithLifecycle(initialValue = null)
@@ -400,8 +399,7 @@ internal fun CoreRoutingScreen(
                 ) {
                     RoutingRuleItem(
                         rule = rule,
-                        target = targets[rule.outboundTag] ?: if (rule.action == io.github.all2next.vpn.shared.model.RoutingRuleAction.GROUP)
-                            "地区已失效 · 阻断" else "默认代理",
+                        target = targets[rule.effectiveOutboundTag] ?: "当前连接分组",
                         isDragging = draggedRuleId == rule.id,
                         onEdit = { editingRuleId = rule.id },
                         onEnabledChange = { enabled ->

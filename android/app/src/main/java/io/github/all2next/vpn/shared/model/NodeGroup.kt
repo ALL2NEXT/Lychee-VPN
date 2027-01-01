@@ -39,8 +39,8 @@ sealed interface NodeGroupKey {
         override val value: String = "subscription:$sourceId"
     }
 
-    data class Country(val countryCode: String) : NodeGroupKey {
-        override val value: String = "country:$countryCode"
+    data class Region(val regionCode: String) : NodeGroupKey {
+        override val value: String = "region:$regionCode"
     }
 
     /** 私人源继续使用既有 imported: 标识，保留本地选中状态兼容性。 */
@@ -57,10 +57,10 @@ sealed interface NodeGroupKey {
                         .takeIf(String::isNotBlank)
                         ?.let(::Subscription)
                 }
-                normalized.startsWith("country:") -> {
-                    normalized.substringAfter("country:")
+                normalized.startsWith("region:") -> {
+                    normalized.substringAfter("region:")
                         .takeIf(String::isNotBlank)
-                        ?.let(::Country)
+                        ?.let(::Region)
                 }
                 normalized.startsWith("imported:") -> {
                     normalized.substringAfter("imported:")
@@ -72,6 +72,14 @@ sealed interface NodeGroupKey {
         }
     }
 }
+
+const val GLOBAL_REGION_CODE = "GLOBAL"
+
+internal val NodeGroupKey.isPrimary: Boolean
+    get() = this is NodeGroupKey.Subscription || this is NodeGroupKey.Imported
+
+internal val NodeGroupKey.isRegion: Boolean
+    get() = this is NodeGroupKey.Region
 
 /** 供统一分组列表使用的展示摘要。 */
 data class NodeGroupSummary(

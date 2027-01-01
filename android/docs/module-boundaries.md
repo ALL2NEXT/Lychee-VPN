@@ -7,7 +7,7 @@
 | `account` | 本地账号资料、设备标识、登录会话、凭证存储和轮换、离线模式、账户和会员操作 | `AccountAccess` 提供请求归属与同步。`AccountSession` 提供账户状态和操作。应用和后台任务共用进程内会话，HTTP 层经 `BackendSessionAccess` 注入凭证。 |
 | `connection` | 前台 VPN 会话、连接与重连动作、流量、当前出口探测 | `ConnectionActions` 提供状态和连接操作。`isVpnRunning()` 供进程启动使用。`VpnNotificationDestination` 由应用提供。 |
 | `home` | 首页展示聚合、交互转发、面板和 IP 检测显示偏好 | `HomeViewModel` 和 `MainScreen` 是应用组装的首页入口。`HomeModuleSettings` 供外观页面编辑面板。 |
-| `node` | 节点索引和选择、策略组生成、测试与结果、地区查询 | `NodeGroups` 提供分组和节点选择，`NodeSourceSelection` 接收订阅变更，`OfficialNodeInventory` 管理官方节点集合，`ConnectionNodeInventory` 提供 VPN 节点池和配置变更流，`NodeTests` 提供测试操作和结果。 |
+| `node` | 节点索引和选择、重构分组生成、测试与结果、地区查询 | `NodeGroups` 提供原始/重构分组和节点选择，`NodeSourceSelection` 接收订阅变更，`OfficialNodeInventory` 管理官方节点集合，`ConnectionNodeInventory` 按当前连接分组提供 VPN 节点池和配置变更流，`NodeTests` 提供测试操作和结果。 |
 | `notification` | 公告列表、刷新、未读及已读状态 | `Notifications` 提供只读状态和已读动作。`NotificationCenter` 由应用组装，数据请求使用账户身份。 |
 | `routing` | DNS、路由规则、应用分流、规则资源 | `RoutingSettingsController` 供路由页面执行读写。`RoutingSnapshotReader` 仅在 VPN 启动组合时读取已捕获的快照。分应用入站与规则资源各有页面控制器。 |
 | `security` | 官方源环境检测及结果归一化 | `assessOfficialSourceEnvironment()` 调用 `core/platform/security` 的原生检测，订阅模块通过 `OfficialSecurityAssessment` 读取结果。 |
@@ -36,7 +36,7 @@ flowchart LR
 
 - `app/composition/ClientViewModel.kt` 可引用明确列出的业务控制器和数据层构造入口。业务对象获得显式参数，与 Activity 作用域一致。
 - `app/navigation/AppNavigation.kt` 可引用已列出的页面、页面 ViewModel 和组合状态。`app/navigation/settings/AccountSettingsScreen.kt` 组合账户、公告、应用更新和关于页面的指定组件。
-- `modules/connection/data/ConnectionPreferences.kt` 可引用 `modules/routing/assembly/RoutingSnapshotReader.kt` 和 `modules/node/assembly/PolicySnapshotReader.kt`。此入口只解码同一次启动读取的快照，避免连接读取分流、DNS 和应用范围时混用两个版本。
+- `modules/connection/data/ConnectionPreferences.kt` 可引用 `modules/routing/assembly/RoutingSnapshotReader.kt` 和 `modules/node/assembly/ConnectionSnapshotReader.kt`。此入口只解码同一次启动读取的快照，避免连接读取分流、DNS、应用范围和分组偏好时混用两个版本。
 
 每项例外按发起文件和目标文件列在[检查规则](../scripts/architecture/BoundaryRules.java)。文件依赖与模块依赖均参与循环检查。
 

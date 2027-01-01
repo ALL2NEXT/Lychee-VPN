@@ -177,7 +177,7 @@ internal class ConnectionPreferences(
             routingSettings = routing.routing,
             perAppInboundSettings = routing.perApp,
             vpnInboundSettings = engine.decodeVpnInboundSettings(preferences),
-            policy = io.github.all2next.vpn.modules.node.assembly.readPolicySnapshot(preferences)
+            connection = io.github.all2next.vpn.modules.node.assembly.readConnectionSnapshot(preferences)
         )
     }
 }

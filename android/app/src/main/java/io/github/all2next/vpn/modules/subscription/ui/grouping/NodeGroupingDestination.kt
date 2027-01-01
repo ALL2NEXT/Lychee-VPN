@@ -29,8 +29,8 @@ data class NodeGroupingDetailRequest(
             // 切换策略后，当前线路仍可能属于原来的源。
             val sourceId = node?.subscriptionSourceId?.takeIf { it.isNotBlank() }
             if (node != null && sourceId != null) {
-                val inRegion = group is NodeGroupKey.Country && countryNodes.any {
-                    it.id == node.id && it.getCountryCode() == group.countryCode
+                val inRegion = group is NodeGroupKey.Region && countryNodes.any {
+                    it.id == node.id && it.getCountryCode() == group.regionCode
                 }
                 val source = when (node.source) {
                     NodeSource.SUBSCRIPTION -> NodeGroupKey.Subscription(sourceId)
@@ -111,8 +111,14 @@ internal fun NodeGroupingDestination(
 ) {
     val allSubscriptionNodes by screenState.allSubscriptionNodes.collectAsStateWithLifecycle()
     if (groupingMode == NodeGroupingMode.REGION) {
-        PolicyGroupingDestination(screenState, reselectEvents, onBack, bottomContentPadding,
-            (detailRequest?.groupKey as? NodeGroupKey.Country)?.countryCode)
+        ConnectionGroupingDestination(
+            screenState = screenState,
+            reselectEvents = reselectEvents,
+            onNodeSelected = onNodeSelected,
+            onBack = onBack,
+            bottomContentPadding = bottomContentPadding,
+            requestedCountry = (detailRequest?.groupKey as? NodeGroupKey.Region)?.regionCode
+        )
         LaunchedEffect(detailRequest) { detailRequest?.let(onDetailRequestConsumed) }
         return
     }
@@ -142,7 +148,7 @@ internal fun NodeGroupingDestination(
         val request = detailRequest ?: return@LaunchedEffect
         pendingNodeId = request.nodeId
         detail = when (val groupKey = request.groupKey) {
-            is NodeGroupKey.Country -> null
+            is NodeGroupKey.Region -> null
             is NodeGroupKey.Subscription -> NodeGroupingDetail.Subscription(
                 sourceId = groupKey.sourceId,
                 sourceName = request.groupName
@@ -168,6 +174,8 @@ internal fun NodeGroupingDestination(
             SubscriptionGroupingDestination(
                 screenState = screenState,
                 nodesOverride = subscriptionNodes,
+                groupKey = currentDetail.toGroupKey(),
+                groupName = currentDetail.sourceName,
                 targetNodeId = pendingNodeId,
                 onTargetHandled = { pendingNodeId = null },
                 screenTitle = currentDetail.sourceName,
@@ -186,6 +194,8 @@ internal fun NodeGroupingDestination(
             SubscriptionGroupingDestination(
                 screenState = screenState,
                 nodesOverride = groupNodes,
+                groupKey = currentDetail.toGroupKey(),
+                groupName = currentDetail.groupName,
                 targetNodeId = pendingNodeId,
                 onTargetHandled = { pendingNodeId = null },
                 screenTitle = currentDetail.groupName,

@@ -30,13 +30,12 @@ class SelectedNodeGroupSettingsTest {
         repository = NodeSelectionPreferences(RuntimeEnvironment.getApplication(), store)
         repository.setSelectedNodeGroupId(null)
         repository.setSelectedNodeId(null)
-        repository.setSelectedCountryCode(null)
         repository.setSelectedSubscriptionSourceId(null)
     }
 
     @Test
     fun manualSelectionSurvivesReloadAndCanBeChanged() = runBlocking {
-        val group = NodeGroupKey.Country("JP")
+        val group = NodeGroupKey.Region("JP")
         repository.setSelectedNodeGroup(group, "manual")
         val restored = NodeSelectionPreferences(RuntimeEnvironment.getApplication(), store)
         assertEquals("manual", restored.selectedNodeId.first())
@@ -53,18 +52,16 @@ class SelectedNodeGroupSettingsTest {
         val reloaded = NodeSelectionPreferences(RuntimeEnvironment.getApplication(), store)
         assertEquals("imported:personal-selected", reloaded.selectedNodeGroupId.first())
         assertNull(reloaded.selectedSubscriptionSourceId.first())
-        assertNull(reloaded.selectedCountryCode.first())
         assertEquals(NodeGroupingMode.WAREHOUSE, reloaded.nodeGroupingMode.first())
     }
 
     @Test
-    fun countrySelectionSurvivesAStoredOfficialSource() = runBlocking {
+    fun regionSelectionSurvivesAStoredOfficialSource() = runBlocking {
         repository.setSelectedNodeGroup(NodeGroupKey.Subscription("official-first"))
-        repository.setSelectedNodeGroup(NodeGroupKey.Country("JP"))
+        repository.setSelectedNodeGroup(NodeGroupKey.Region("JP"))
         ConnectionPreferences(RuntimeEnvironment.getApplication(), store).setProxyMode(ProxyMode.RULE)
 
-        assertEquals("country:JP", repository.selectedNodeGroupId.first())
-        assertEquals("JP", repository.selectedCountryCode.first())
+        assertEquals("region:JP", repository.selectedNodeGroupId.first())
         assertEquals(NodeGroupingMode.REGION, repository.nodeGroupingMode.first())
     }
 
@@ -79,26 +76,28 @@ class SelectedNodeGroupSettingsTest {
     }
 
     @Test
-    fun changingCountryClearsThePreviousGroupsNode() = runBlocking {
-        repository.setSelectedNodeGroup(NodeGroupKey.Country("US"))
+    fun changingRegionKeepsThePreviousGroupsManualPreference() = runBlocking {
+        repository.setSelectedNodeGroup(NodeGroupKey.Region("US"))
         repository.setSelectedNodeId("us-node")
-        repository.setSelectedNodeGroup(NodeGroupKey.Country("JP"))
+        repository.setSelectedNodeGroup(NodeGroupKey.Region("JP"))
 
-        assertEquals("country:JP", repository.selectedNodeGroupId.first())
-        assertEquals("JP", repository.selectedCountryCode.first())
+        assertEquals("region:JP", repository.selectedNodeGroupId.first())
         assertNull(repository.selectedNodeId.first())
+        assertEquals(
+            "us-node",
+            repository.connection.first().manualNodeId(NodeGroupKey.Region("US"))
+        )
     }
 
     @Test
     fun explicitlySelectingAnOfficialGroupSynchronizesItsFilters() = runBlocking {
-        repository.setSelectedNodeGroup(NodeGroupKey.Country("JP"))
+        repository.setSelectedNodeGroup(NodeGroupKey.Region("JP"))
         repository.setSelectedNodeId("jp-node")
         repository.setSelectedNodeGroup(NodeGroupKey.Subscription("official-second"))
 
         assertEquals("subscription:official-second", repository.selectedNodeGroupId.first())
         assertEquals("official-second", repository.selectedSubscriptionSourceId.first())
         assertEquals(NodeGroupingMode.WAREHOUSE, repository.nodeGroupingMode.first())
-        assertNull(repository.selectedCountryCode.first())
         assertNull(repository.selectedNodeId.first())
     }
 }

@@ -13,11 +13,11 @@ public final class ArchitectureCheckTest {
     private static final String NS = BoundaryRules.NAMESPACE;
 
     public static void main(String[] args) throws IOException {
-        var policy = new BoundaryRules.Location("modules/node/assembly/PolicySnapshotReader.kt");
+        var policy = new BoundaryRules.Location("modules/node/assembly/ConnectionSnapshotReader.kt");
         var rules = new BoundaryRules();
         if (rules.dependency(new BoundaryRules.Location("modules/connection/data/ConnectionPreferences.kt"), policy, false) != null ||
             !"private-module".equals(rules.dependency(new BoundaryRules.Location("modules/connection/data/Other.kt"), policy, false))) {
-            throw new AssertionError("Policy snapshot must be scoped to VPN preferences");
+            throw new AssertionError("Connection snapshot must be scoped to VPN preferences");
         }
         acceptsPublicDependencies();
         rejectsReverseAndPrivateDependencies();

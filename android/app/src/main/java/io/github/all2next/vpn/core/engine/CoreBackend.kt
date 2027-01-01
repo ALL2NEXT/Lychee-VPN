@@ -3,7 +3,7 @@ package io.github.all2next.vpn.core.engine
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 
 import android.content.Context
-import io.github.all2next.vpn.shared.model.PolicyPool
+import io.github.all2next.vpn.shared.model.ConnectionPool
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
@@ -47,7 +47,7 @@ internal data class CoreCapabilities(
 )
 
 internal data class CoreRequest(
-    val pool: PolicyPool,
+    val pool: ConnectionPool,
     val endpoint: LocalSocksEndpoint,
     val settings: VpnRuntimeSettings? = null,
     val hysteriaUpMbps: Int = settings?.hysteriaUpMbps ?: 0,
@@ -55,7 +55,7 @@ internal data class CoreRequest(
     val control: ClashEndpoint? = null
 ) {
     constructor(node: Node, endpoint: LocalSocksEndpoint, hysteriaUpMbps: Int, hysteriaDownMbps: Int) :
-        this(PolicyPool.single(node), endpoint, null, hysteriaUpMbps, hysteriaDownMbps)
+        this(ConnectionPool.single(node), endpoint, null, hysteriaUpMbps, hysteriaDownMbps)
 
     constructor(
         node: Node,
@@ -63,7 +63,7 @@ internal data class CoreRequest(
         settings: VpnRuntimeSettings? = null,
         hysteriaUpMbps: Int = settings?.hysteriaUpMbps ?: 0,
         hysteriaDownMbps: Int = settings?.hysteriaDownMbps ?: 0
-    ) : this(PolicyPool.single(node), LocalSocksEndpoint.unauthenticated(socksPort), settings, hysteriaUpMbps, hysteriaDownMbps)
+    ) : this(ConnectionPool.single(node), LocalSocksEndpoint.unauthenticated(socksPort), settings, hysteriaUpMbps, hysteriaDownMbps)
 
     val isVpn: Boolean get() = settings != null
     val socksPort: Int get() = endpoint.port

@@ -1,6 +1,6 @@
 package io.github.all2next.vpn.core.engine
 
-import io.github.all2next.vpn.shared.model.PolicyPool
+import io.github.all2next.vpn.shared.model.ConnectionPool
 import android.app.Application
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -46,7 +46,7 @@ class CoreTunConfigTest {
         val request = CoreRequest(primary, 20800, runtime)
         val tunnel = requireNotNull(request.coreTun())
         val config = SingBoxConfigGenerator().generateConfig(
-            PolicyPool.single(primary),
+            ConnectionPool.single(primary),
             proxyMode = runtime.proxyMode,
             internalSocksEndpoint = request.endpoint,
             routingSettings = runtime.routingSettings,

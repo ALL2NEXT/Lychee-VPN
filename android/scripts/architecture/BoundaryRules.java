@@ -58,9 +58,9 @@ final class BoundaryRules {
             "account/ui/AccountSettingsContent.kt", "notification/ui/NotificationCenterContent.kt",
             "settings/ui/AboutSettingsContent.kt", "settings/update/AppUpdateChecker.kt", "settings/update/AppUpdateModels.kt"
         ),
-        // Decode routing, policy membership and URLTest from the exact same VPN startup snapshot.
+        // Decode routing and group connection preferences from the exact same VPN startup snapshot.
         "modules/connection/data/ConnectionPreferences.kt", Set.of(
-            "routing/assembly/RoutingSnapshotReader.kt", "node/assembly/PolicySnapshotReader.kt")
+            "routing/assembly/RoutingSnapshotReader.kt", "node/assembly/ConnectionSnapshotReader.kt")
     );
 
     private static final Map<String, Set<String>> DIRECTIONS = Map.of(

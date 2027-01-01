@@ -5,14 +5,13 @@ import org.json.JSONArray
 enum class RoutingRuleAction(val configTag: String) {
     DIRECT("direct"),
     PROXY("proxy"),
-    BLOCK("block"),
-    GROUP("policy-");
+    BLOCK("block");
 
     companion object {
         fun fromOutboundTag(tag: String): RoutingRuleAction = when (tag) {
             "direct" -> DIRECT
             "block" -> BLOCK
-            else -> if (tag.startsWith("policy-")) GROUP else PROXY
+            else -> PROXY
         }
     }
 }
@@ -91,7 +90,7 @@ data class RoutingRule(
 val RoutingRule.effectiveOutboundTag: String
     get() = when (outboundTag) {
         "direct", "proxy", "block" -> outboundTag
-        else -> if (outboundTag.startsWith("policy-")) outboundTag else RoutingRuleAction.PROXY.configTag
+        else -> RoutingRuleAction.PROXY.configTag
     }
 
 data class RoutingSettings(val rules: List<RoutingRule> = emptyList())

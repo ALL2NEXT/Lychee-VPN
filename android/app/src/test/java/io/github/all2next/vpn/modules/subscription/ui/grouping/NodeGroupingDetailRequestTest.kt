@@ -14,7 +14,7 @@ class NodeGroupingDetailRequestTest {
         port = 1080, rawLink = "socks://example.org:1080", country = "JP",
         subscriptionSourceId = "source", subscriptionSourceName = "Source"
     )
-    private val region = NodeGroupKey.Country("JP")
+    private val region = NodeGroupKey.Region("JP")
 
     @Test fun keepsRegionWhenItContainsTheDisplayedNode() {
         val nodes = listOf(node.copy(id = "same-name"), node)

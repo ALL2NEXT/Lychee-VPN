@@ -5,8 +5,8 @@ import io.github.all2next.vpn.modules.connection.api.ConnectionFeedback
 import io.github.all2next.vpn.modules.connection.api.ConnectionProblem
 import io.github.all2next.vpn.modules.connection.session.ConnectionLifecycle
 import io.github.all2next.vpn.modules.node.api.NodeSelection
+import io.github.all2next.vpn.shared.model.ConnectionTarget
 import io.github.all2next.vpn.shared.model.Node
-import io.github.all2next.vpn.shared.model.PolicyTarget
 import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.VpnState
@@ -31,27 +31,43 @@ internal class ConnectionRequests(
     private val networkAvailable: () -> Boolean,
     private val awaitOriginalIp: suspend () -> Unit,
     private val proxyMode: () -> ProxyMode,
-    private val startVpn: (Long, PolicyTarget) -> Unit
+    private val startVpn: (Long, ConnectionTarget) -> Unit
 ) {
 
     private var job: Job? = null
-    private var lastRequest: Pair<Long, PolicyTarget>? = null
+    private var lastRequest: Pair<Long, ConnectionTarget>? = null
     private val _permissionRequest = MutableStateFlow<Long?>(null)
     val permissionRequest = _permissionRequest.asStateFlow()
     private var permissionResult: CompletableDeferred<ConnectionProblem?>? = null
 
-    fun connect(node: Node? = null) = begin(PolicyTarget(node), allowConnected = node != null)
+    fun connect(node: Node? = null) {
+        val target = node?.let {
+            val group = it.subscriptionSourceId?.takeIf(String::isNotBlank)?.let { source ->
+                if (it.source == io.github.all2next.vpn.shared.model.NodeSource.SUBSCRIPTION) {
+                    NodeGroupKey.Subscription(source)
+                } else {
+                    NodeGroupKey.Imported(source)
+                }
+            }
+            ConnectionTarget(group, nodeId = it.id, automatic = false)
+        } ?: ConnectionTarget()
+        begin(target, allowConnected = node != null)
+    }
 
-    fun selectPolicy(path: Map<String, String>) {
-        if (path.isNotEmpty()) beginAfterStop(PolicyTarget(path = path))
+    fun switchConnection(target: ConnectionTarget) {
+        if (lifecycle.vpnState.value == VpnState.CONNECTED) {
+            if (!lifecycle.switchLoaded(target)) {
+                lifecycle.report(ConnectionProblem.SWITCH_FAILED)
+            }
+        }
     }
 
     fun selectNode(node: Node, group: NodeGroupKey) {
-        val target = PolicyTarget(node, group)
+        val target = ConnectionTarget(group, nodeId = node.id, automatic = false)
         val state = lifecycle.vpnState.value
         if (state == VpnState.PREPARING || state == VpnState.CONNECTING) {
             val previous = lastRequest?.takeIf { it.first == lifecycle.revision }?.second
-            if (previous?.node?.id == node.id && previous.group == group) return
+            if (previous?.nodeId == node.id && previous.group == group) return
             val superseded = job
             lifecycle.stopConnection()
             superseded?.cancel()
@@ -61,28 +77,28 @@ internal class ConnectionRequests(
 
     fun retry(feedback: ConnectionFeedback) {
         if (lifecycle.feedback.value != feedback) return
-        val target = lastRequest?.takeIf { it.first == feedback.requestId }?.second ?: PolicyTarget()
-        if (lifecycle.vpnState.value == VpnState.CONNECTED && target.node == null && target.path.isEmpty()) {
+        val target = lastRequest?.takeIf { it.first == feedback.requestId }?.second ?: ConnectionTarget()
+        if (lifecycle.vpnState.value == VpnState.CONNECTED && !target.hasExplicitSelection) {
             restart()
         } else {
             beginAfterStop(target)
         }
     }
 
-    private fun beginAfterStop(target: PolicyTarget) {
+    private fun beginAfterStop(target: ConnectionTarget) {
         if (lifecycle.vpnState.value == VpnState.DISCONNECTING) {
             job?.cancel()
             job = scope.launch {
                 lifecycle.vpnState.first { it != VpnState.DISCONNECTING }
                 job = null
-                begin(target, allowConnected = target.node != null || target.path.isNotEmpty())
+                begin(target, allowConnected = target.hasExplicitSelection || target.group != null)
             }
         } else {
-            begin(target, allowConnected = target.node != null || target.path.isNotEmpty())
+            begin(target, allowConnected = target.hasExplicitSelection || target.group != null)
         }
     }
 
-    private fun begin(target: PolicyTarget, allowConnected: Boolean = false) {
+    private fun begin(target: ConnectionTarget, allowConnected: Boolean = false) {
         if (allowConnected && lifecycle.switchLoaded(target)) {
             lastRequest = lifecycle.revision to target
             return
@@ -93,10 +109,16 @@ internal class ConnectionRequests(
         job?.cancel()
         job = scope.launch {
             try {
-                val node = withTimeout(ConnectionLifecycle.CONNECTION_TIMEOUT_MS) {
-                    target.node ?: if (target.path.isEmpty() && proxyMode() != ProxyMode.DIRECT) nodes.selectedNodeForConnection() else null
+                val resolvedTarget = target.takeIf { it.group != null || it.nodeId != null }
+                    ?: nodes.connectionTargetForConnection()
+                    ?: target
+                if (resolvedTarget.group != null) {
+                    nodes.saveConnectionTarget(resolvedTarget)
                 }
-                if (node == null && target.path.isEmpty() && proxyMode() != ProxyMode.DIRECT) {
+                val node = withTimeout(ConnectionLifecycle.CONNECTION_TIMEOUT_MS) {
+                    if (proxyMode() != ProxyMode.DIRECT) nodes.selectedNodeForConnection() else null
+                }
+                if (node == null && proxyMode() != ProxyMode.DIRECT) {
                     lifecycle.finishPreparation(id, ConnectionProblem.NO_NODES)
                     return@launch
                 }
@@ -111,9 +133,13 @@ internal class ConnectionRequests(
                 lifecycle.armDeadline(id) { preparation?.cancel() }
                 if (needsOriginalIp) awaitOriginalIp()
                 if (!lifecycle.isPreparing(id) || !checkNetwork(id)) return@launch
-                if (target.group != null && node != null) nodes.saveSelectedNode(node.id, target.group)
+                if (resolvedTarget.group != null && node != null &&
+                    resolvedTarget.automatic != true
+                ) {
+                    nodes.saveSelectedNode(node.id, resolvedTarget.group)
+                }
                 currentCoroutineContext().ensureActive()
-                if (lifecycle.isPreparing(id)) startVpn(id, target.copy(node = node))
+                if (lifecycle.isPreparing(id)) startVpn(id, resolvedTarget)
             } catch (_: TimeoutCancellationException) {
                 lifecycle.finishPreparation(id, ConnectionProblem.TIMED_OUT)
             } catch (cancelled: CancellationException) {
@@ -157,10 +183,7 @@ internal class ConnectionRequests(
 
     fun restart() {
         if (lifecycle.vpnState.value != VpnState.CONNECTED) return
-        val target = lifecycle.runtime.value?.rebuildTarget() ?: return
-        val id = lifecycle.beginPreparation(allowConnected = true) ?: return
-        lifecycle.armDeadline(id)
-        startVpn(id, target)
+        lifecycle.runtime.value?.rebuildTarget()?.let(lifecycle::switchLoaded)
     }
 
     fun cancel() {

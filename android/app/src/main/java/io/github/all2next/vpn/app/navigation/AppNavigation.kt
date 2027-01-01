@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
@@ -64,12 +65,14 @@ import io.github.all2next.vpn.modules.settings.ui.SkinSettingsScreen
 import io.github.all2next.vpn.modules.subscription.importer.ui.QrScannerScreen
 import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.NodeGroupingMode
+import io.github.all2next.vpn.shared.model.ConnectionTarget
 import io.github.all2next.vpn.shared.model.VpnState
 import io.github.all2next.vpn.shared.ui.theme.AppTheme
 import io.github.all2next.vpn.shared.ui.theme.MonetThemeOverlay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun AppNavigation(
@@ -79,17 +82,18 @@ internal fun AppNavigation(
     onHomeOpened: () -> Unit
 ) {
     val home: HomeViewModel = viewModel { client.createHomeViewModel() }
+    val connectionActionScope = rememberCoroutineScope()
     val grouping = remember(client) {
         NodeGroupingScreenState(
-            client.nodes, client.nodeTests, client.subscriptions, client.connection.policyRuntime,
-            { path ->
+            client.nodes, client.nodeTests, client.subscriptions, client.connection.connectionRuntime,
+            { target ->
                 if (client.connection.vpnState.value == VpnState.CONNECTED) {
-                    client.connection.selectPolicy(path)
+                    client.connection.switchConnection(target)
                 } else {
-                    client.nodes.applyPolicySelection(path)
+                    connectionActionScope.launch { client.nodes.saveConnectionTarget(target) }
                 }
             },
-            client.connection::applyPolicyChanges,
+            client.connection::applyConnectionChanges,
             client.settings.skinSettings,
         )
     }
@@ -270,7 +274,7 @@ internal fun AppNavigation(
                                             screenState = grouping,
                                             reselectEvents = selectedTabReselectEvents,
                                             onGroupSelected = { group ->
-                                                client.nodes.selectNodeGroup(group)
+                                                grouping.onConnectionSelected(ConnectionTarget(group = group))
                                             },
                                             onNodeSelected = { node, group ->
                                                 selectedDestination = HomeDestination.HOME
@@ -398,9 +402,7 @@ internal fun AppNavigation(
                     }
 
                     composable(AppRoute.CORE_ROUTING) {
-                        val pool by client.nodes.policyPool.collectAsStateWithLifecycle()
                         CoreRoutingScreen(
-                            policyGroups = pool.groups,
                             routing = client.routing,
                             onBack = { navController.popBackStack() }
                         )

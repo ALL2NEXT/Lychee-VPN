@@ -16,45 +16,42 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], manifest = Config.NONE, application = Application::class)
 class NodeTestPreferencesTest {
-    @Test fun policiesUseOnePreferencesSnapshotAndMigrateCountrySelection() = runBlocking {
+    @Test fun groupConnectionSettingsAndUrlTestUseOnePreferencesSnapshot() = runBlocking {
         val store = MemoryPreferences()
         val context = RuntimeEnvironment.getApplication()
         val nodes = NodeSelectionPreferences(context, store)
-        nodes.setSelectedNodeGroup(io.github.all2next.vpn.shared.model.NodeGroupKey.Country("HK"))
-        nodes.setCountryGroupingSourceIds(setOf("subscription:a"))
-        val old = store.data.first()
-        val path = mapOf("proxy" to "policy-country-JP", "policy-country-JP" to "policy-country-JP-auto")
-        nodes.saveSelectors(path)
-        nodes.setPolicyUnfolded(setOf("proxy", "policy-country-JP"))
+        val region = io.github.all2next.vpn.shared.model.NodeGroupKey.Region("JP")
+        nodes.setRegionGroupingSourceIds(setOf("subscription:a"))
+        nodes.saveConnectionState(region, "node-a", automatic = false)
+        nodes.saveConnectionState(region, null, automatic = true)
         NodeTestPreferences(context, store).setSpeedTestSettings(SpeedTestSettings(
             urlTestUrl = "https://test.example/check", policyIntervalSeconds = 240,
             policyToleranceMs = 70, policyIdleSeconds = 100
         ))
-        assertEquals("HK", NodeSelectionPreferences.decodePolicy(old).country)
-        val policy = nodes.policy.first()
-        assertEquals(null, policy.country)
-        assertEquals(path, policy.saved)
-        assertEquals(setOf("proxy", "policy-country-JP"), policy.unfolded)
-        assertEquals(setOf("subscription:a"), policy.sources)
-        assertEquals("https://test.example/check", policy.test.urlTestUrl)
-        assertEquals(240L, policy.test.policyIntervalSeconds)
-        assertEquals(240L, policy.test.policyIdleSeconds)
-        assertEquals(70L, policy.test.policyToleranceMs)
+        val connection = nodes.connection.first()
+        assertEquals(region, connection.selectedGroup)
+        assertEquals("node-a", connection.manualNodeId(region))
+        assertEquals(setOf(region.value), connection.automaticGroups)
+        assertEquals(setOf("subscription:a"), connection.sources)
+        assertEquals("https://test.example/check", connection.test.urlTestUrl)
+        assertEquals(240L, connection.test.policyIntervalSeconds)
+        assertEquals(240L, connection.test.policyIdleSeconds)
+        assertEquals(70L, connection.test.policyToleranceMs)
     }
 
-    @Test fun disconnectedPolicySelectionMergesWithoutClearingOtherSelectors() = runBlocking {
+    @Test fun groupModesAndManualChoicesSurviveSwitchingGroups() = runBlocking {
         val store = MemoryPreferences()
         val nodes = NodeSelectionPreferences(RuntimeEnvironment.getApplication(), store)
-        nodes.saveSelectors(mapOf("proxy" to "policy-country-HK", "policy-country-HK" to "node-b"))
-        nodes.mergeSelectors(mapOf("policy-country-JP" to "node-a", "proxy" to "policy-country-JP"))
-        assertEquals(
-            mapOf(
-                "proxy" to "policy-country-JP",
-                "policy-country-HK" to "node-b",
-                "policy-country-JP" to "node-a"
-            ),
-            nodes.policy.first().saved
-        )
+        val hongKong = io.github.all2next.vpn.shared.model.NodeGroupKey.Region("HK")
+        val japan = io.github.all2next.vpn.shared.model.NodeGroupKey.Region("JP")
+        nodes.saveConnectionState(hongKong, "node-b", automatic = false)
+        nodes.saveConnectionState(japan, "node-a", automatic = true)
+        val connection = nodes.connection.first()
+        assertEquals(japan, connection.selectedGroup)
+        assertEquals("node-b", connection.manualNodeId(hongKong))
+        assertEquals("node-a", connection.manualNodeId(japan))
+        assertEquals(false, connection.isAutomatic(hongKong))
+        assertEquals(true, connection.isAutomatic(japan))
     }
 
     @Test

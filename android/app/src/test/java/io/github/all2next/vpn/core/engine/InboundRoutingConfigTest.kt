@@ -1,6 +1,6 @@
 package io.github.all2next.vpn.core.engine
 
-import io.github.all2next.vpn.shared.model.PolicyPool
+import io.github.all2next.vpn.shared.model.ConnectionPool
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 
 import io.github.all2next.vpn.shared.model.ProxyMode
@@ -42,7 +42,7 @@ class InboundRoutingConfigTest {
 
     private fun singBox(settings: VpnRuntimeSettings): JsonObject = JsonParser.parseString(
         SingBoxConfigGenerator().generateConfig(
-            PolicyPool.single(node), settings.proxyMode, control = ClashEndpoint(20801, "mode-test"),
+            ConnectionPool.single(node), settings.proxyMode, control = ClashEndpoint(20801, "mode-test"),
             dnsSettings = settings.dnsSettings,
             internalSocksEndpoint = LocalSocksEndpoint.unauthenticated(20800),
             lanInbound = settings.lanInbound,
@@ -106,7 +106,7 @@ class InboundRoutingConfigTest {
 
     @Test fun directStartsWithoutNodesOrRemoteResources() {
         val config = SingBoxConfigGenerator().generateConfig(
-            PolicyPool.EMPTY, ProxyMode.DIRECT, control = ClashEndpoint(20801, "mode-test"),
+            ConnectionPool.EMPTY, ProxyMode.DIRECT, control = ClashEndpoint(20801, "mode-test"),
             internalSocksEndpoint = LocalSocksEndpoint.unauthenticated(20800),
             routingSettings = routing
         )

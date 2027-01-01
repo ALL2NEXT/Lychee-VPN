@@ -1,14 +1,32 @@
 # 节点分组
 
-`domain/PolicyGroups.kt` 按节点 ID 去重，复用仓库筛选和地区分类。GLOBAL 直接包含「全球」和各国家与地区策略组。没有地区信息的节点进入未知地区。每个策略组的首张卡片是原生 URLTest，其余卡片为该组节点。URLTest 只引用实际节点。根组 GLOBAL 使用 `proxy`，避免和 Clash API 的虚拟 GLOBAL 重名。
+分组分为两个层级：
 
-`PolicyPool.path` 生成从子 Selector 到 GLOBAL 的路径。点击任意策略组标题或自动选择卡片会恢复该组自动选择，点击节点会直接固定节点。全球自动选择直接引用全部筛选后节点。未连接时保存路径，连接后由 `PolicySession` 通过本地 Clash API 切换并回读确认。
+- 一级分组是仓库中的官方订阅分组和私人分组，负责节点的存储、导入、更新与管理。
+- 二级分组是 `domain/ConnectionGroups.kt` 按地区规则从所选一级分组动态生成的「全球」及各国家与地区分组。二级分组只保存节点引用，不复制节点，也不允许嵌套。
 
-## 列表与运行状态
+来源筛选、多来源混合和按节点 ID 去重沿用到二级分组。没有地区信息的节点归入未知地区。原始分组或节点发生变化时，相关二级分组通过 Flow 自动刷新。
 
-`NodeCatalog` 提供候选节点池。`RoomConnectionNodeInventory` 为 VPN 服务加载和观察同一套筛选规则。用户在仓库中单独选择了筛选范围外的节点时，`buildPolicyPool` 会把该节点加入根组，全球和地区的候选集保持原样。
+## 连接模型
 
-“地区 → 来源”保存筛选后，列表立即按新条件刷新。`PolicySession` 比较当前节点池和最新配置，包括 204 测试地址、测速间隔、空闲超时与延迟容差。待应用状态下，页面使用新候选池，旧内核继续运行，点击“重建连接并应用”后加载新配置。
+`ConnectionPool` 只包含当前连接分组中可用且被随包内核支持的节点。`SingBoxOutboundBuilder` 为每个实际节点生成一个出站，并统一生成：
+
+```text
+proxy (selector)
+├── auto (urltest)
+├── node-a
+├── node-b
+└── node-c
+```
+
+`ConnectionRuntime` 保存内核实际读回的 `proxy` 选择和 `auto` 当前出口。所有可见分组使用同一套交互：点击节点固定手动出口，URLTest 开关切换自动与手动模式。手动与自动偏好分别持久化在 `ConnectionSettings` 中，互不覆盖。
+
+## 切换与更新
+
+- 同一分组内切换节点或切换 URLTest 只通过本地 Clash API 修改 `proxy`，不会重启内核或重建 VPN 隧道。
+- `RoomConnectionNodeInventory` 按当前连接分组观察数据；非当前分组的更新不会改变运行中的配置。
+- 当前分组的候选集合或 URLTest 参数发生变化时，运行状态标记为待应用。用户应用后，`BoxVpnService` 准备并校验新配置，再替换 sing-box 进程。
+- 跨分组切换复用现有 Android TUN：HEV 模式保留 HEV 数据面和 TUN，只替换 sing-box；sing-tun 模式保留 Android TUN 文件描述符并交给新 sing-box 进程。新配置启动失败时恢复旧配置，只有回滚也失败才关闭 VPN。
 
 手动批量 204 测试使用独立内核进程，不修改运行中的选择与 URLTest 历史。
 

@@ -18,6 +18,7 @@ import io.github.all2next.vpn.modules.connection.session.VpnCommands
 import io.github.all2next.vpn.modules.node.api.NodeSelection
 import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import io.github.all2next.vpn.shared.model.LanInboundSettings
+import io.github.all2next.vpn.shared.model.ConnectionTarget
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.ProxyMode
@@ -46,9 +47,9 @@ internal class ConnectionController(
     private val lifecycle = ServiceManager.connection
     override val vpnState = lifecycle.vpnState
     override val connectedSince = lifecycle.connectedSince
-    override val policyRuntime = lifecycle.runtime
-    override fun selectPolicy(path: Map<String, String>) = requests.selectPolicy(path)
-    override fun applyPolicyChanges() = restartVpnIfNeeded()
+    override val connectionRuntime = lifecycle.runtime
+    override fun switchConnection(target: ConnectionTarget) = requests.switchConnection(target)
+    override fun applyConnectionChanges() = restartVpnIfNeeded()
     private val hysteriaBandwidthAdaptation = HysteriaBandwidthAdaptation(
         scope = scope,
         preferences = preferences,

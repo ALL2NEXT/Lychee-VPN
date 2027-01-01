@@ -13,6 +13,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.Flow
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeSource
+import io.github.all2next.vpn.shared.model.ConnectionGroup
+import io.github.all2next.vpn.shared.model.ConnectionTarget
+import io.github.all2next.vpn.shared.model.NodeGroupKey
+import io.github.all2next.vpn.shared.model.ManualGroupTestStage
 
 /** 仓库详情页面的状态绑定入口。 */
 @Composable
@@ -27,13 +31,23 @@ internal fun SubscriptionGroupingDestination(
     targetNodeId: String?,
     onTargetHandled: () -> Unit,
     screenTitle: String = "仓库",
+    groupKey: NodeGroupKey? = null,
+    groupName: String = screenTitle,
     onImport: (() -> Unit)? = null,
     personalGroupId: String? = null
 ) {
     val viewModelNodes by screenState.nodes.collectAsStateWithLifecycle()
+    val runtime by screenState.runtime.collectAsStateWithLifecycle()
+    val settings by screenState.connectionSettings.collectAsStateWithLifecycle()
     val resultSortMode by screenState.lastTestResultSortMode.collectAsStateWithLifecycle()
     val sourceNodes = nodesOverride ?: viewModelNodes
     val nodes = sourceNodes
+    val connectionGroup = groupKey?.let { ConnectionGroup(it, groupName, sourceNodes) }
+    val runtimeValue = runtime
+    val live = connectionGroup != null && runtimeValue?.pool?.group == groupKey &&
+        runtimeValue.pool.nodes.isNotEmpty()
+    val exitNode = if (live) runtimeValue?.exit()
+    else connectionGroup?.nodeById(settings.manualNodeId(groupKey)) ?: sourceNodes.firstOrNull()
     val selectedNodeId by screenState.selectedNodeId.collectAsStateWithLifecycle()
     val isTesting by screenState.isTesting.collectAsStateWithLifecycle()
     val testingNodeIds by screenState.testingNodeIds.collectAsStateWithLifecycle()
@@ -161,6 +175,43 @@ internal fun SubscriptionGroupingDestination(
         onImport = onImport,
         onUpdateNode = onUpdateLocalNode,
         onDeleteNode = onDeleteNode,
-        onDeleteNodes = onDeleteNodes
+        onDeleteNodes = onDeleteNodes,
+        connectionHeader = if (connectionGroup != null) {
+            {
+                val automatic = if (live) runtime?.automatic == true
+                else settings.isAutomatic(groupKey)
+                val selectedName = when {
+                    !live -> exitNode?.getDisplayName() ?: "暂无可用节点"
+                    automatic -> "自动选择 · ${exitNode?.getDisplayName() ?: "等待结果"}"
+                    else -> exitNode?.getDisplayName() ?: "等待内核状态"
+                }
+                ConnectionGroupHeader(
+                    group = connectionGroup,
+                    selectedName = selectedName,
+                    automatic = automatic,
+                    expanded = true,
+                    collapsible = false,
+                    pinned = false,
+                    testing = isTesting,
+                    canTest = !isTesting && runtime?.reachable != false,
+                    active = if (live) true else settings.selectedGroup == groupKey,
+                    onSelectGroup = {
+                        screenState.onConnectionSelected(ConnectionTarget(group = groupKey))
+                    },
+                    onAutomaticChange = { enabled ->
+                        screenState.onConnectionSelected(
+                            ConnectionTarget(group = groupKey, automatic = enabled)
+                        )
+                    },
+                    onToggle = {},
+                    onLocate = {},
+                    onTest = {
+                        screenState.runManualGroupTest(sourceNodes, ManualGroupTestStage.URL_TEST)
+                    }
+                )
+            }
+        } else {
+            {}
+        }
     )
 }

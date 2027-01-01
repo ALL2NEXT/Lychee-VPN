@@ -1,11 +1,12 @@
 package io.github.all2next.vpn.core.engine
 
-import io.github.all2next.vpn.shared.model.PolicyPool
+import io.github.all2next.vpn.shared.model.ConnectionPool
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 import io.github.all2next.vpn.core.network.socks.SocksCredentials
 
 import android.app.Application
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -28,13 +29,13 @@ class LocalSocksAuthenticationTest {
     @Test fun singBoxInboundUsesSessionCredentials() {
         val node = Node("test", "test", NodeType.SOCKS, "example.org", 1080, "socks://example.org:1080")
         val config = SingBoxConfigGenerator().generateConfig(
-            PolicyPool.single(node), ProxyMode.GLOBAL, internalSocksEndpoint = endpoint
+            ConnectionPool.single(node), ProxyMode.GLOBAL, internalSocksEndpoint = endpoint
         )
         val json = JsonParser.parseString(config).asJsonObject
         val inbound = json.getAsJsonArray("inbounds").single().asJsonObject
-        val proxy = json.getAsJsonArray("outbounds").first().asJsonObject
-        assertEquals("proxy", proxy.get("tag").asString)
-        assertEquals("socks", proxy.get("type").asString)
+        val proxy = json.getAsJsonArray("outbounds").map { it.asJsonObject }
+            .single { it["type"].asString == "socks" }
+        assertTrue(proxy.get("tag").asString.startsWith("node-"))
         val user = inbound.getAsJsonArray("users")[0].asJsonObject
         assertEquals("vpn", user.get("username").asString)
         assertEquals("secret", user.get("password").asString)

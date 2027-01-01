@@ -1,9 +1,21 @@
 package io.github.all2next.vpn.core.engine
 
-import io.github.all2next.vpn.shared.model.*
+import io.github.all2next.vpn.shared.model.AUTO_OUTBOUND_TAG
+import io.github.all2next.vpn.shared.model.ConnectionPool
+import io.github.all2next.vpn.shared.model.Node
+import io.github.all2next.vpn.shared.model.NodeGroupKey
+import io.github.all2next.vpn.shared.model.NodeSource
+import io.github.all2next.vpn.shared.model.NodeType
+import io.github.all2next.vpn.shared.model.PROXY_SELECTOR_TAG
+import io.github.all2next.vpn.shared.model.ProxyMode
+import io.github.all2next.vpn.shared.model.RoutingModes
+import io.github.all2next.vpn.shared.model.outboundTag
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ClashEndpointTest {
@@ -28,86 +40,88 @@ class ClashEndpointTest {
         }
     }
 
-    private val first = Node("a", "first", NodeType.SOCKS, "localhost", 1080, "socks://localhost:1080")
+    private val first = Node(
+        "a", "first", NodeType.SOCKS, "localhost", 1080, "socks://localhost:1080",
+        source = NodeSource.LOCAL_GROUP
+    )
     private val second = first.copy(id = "b")
-    private val pool = PolicyPool(mapOf("node-a" to first, "node-b" to second), mapOf(
-        "proxy" to PolicyGroup("proxy", "GLOBAL", listOf("policy-manual")),
-        "policy-manual" to PolicyGroup("policy-manual", "全球", listOf("policy-auto", "node-a", "node-b")),
-        "policy-auto" to PolicyGroup("policy-auto", "自动", listOf("node-a", "node-b"), true)
-    ))
-    private fun snapshot(choice: String) = MockResponse().setBody("""{"proxies":{
-        "GLOBAL":{"now":"proxy"},"proxy":{"now":"policy-manual"},
-        "policy-manual":{"now":"$choice"},"policy-auto":{"now":"node-b"},
-        "node-a":{"history":[]},"node-b":{"history":[{"delay":37}]}
-    }}""")
+    private val pool = ConnectionPool.fromNodes(
+        NodeGroupKey.Region("JP"), "日本", listOf(first, second),
+        automatic = false, selectedNodeId = first.id
+    )
 
-    @Test fun readBackAfterPutAndResolveActualConnectionLeaves() {
+    private fun snapshot(choice: String, autoExit: String = second.outboundTag) =
+        MockResponse().setBody("""{"proxies":{
+            "$PROXY_SELECTOR_TAG":{"now":"$choice"},
+            "$AUTO_OUTBOUND_TAG":{"now":"$autoExit"},
+            "${first.outboundTag}":{"history":[]},
+            "${second.outboundTag}":{"history":[{"delay":37}]}
+        }}""")
+
+    @Test fun selectorSwitchAndReadBackUseOnlyTheCurrentGroupLeaves() {
         MockWebServer().use { server ->
-            server.enqueue(snapshot("node-a"))
+            server.enqueue(snapshot(first.outboundTag))
             server.enqueue(MockResponse().setResponseCode(204))
-            server.enqueue(snapshot("node-b"))
-            server.enqueue(MockResponse().setBody("""{"connections":[{"chains":["node-a","policy-auto"]},
-                {"chains":["node-b","policy-manual","proxy"]},{"chains":["direct"]}]}"""))
+            server.enqueue(snapshot(second.outboundTag))
+            server.enqueue(MockResponse().setBody("""{"connections":[{"chains":["${first.outboundTag}"]},
+                {"chains":["${second.outboundTag}"]},{"chains":["direct"]}]}"""))
             val api = ClashEndpoint(server.port, "test")
-            val result = api.select(pool, pool.path(GLOBAL_MANUAL, "node-b"))
+            val result = api.select(pool, second.outboundTag)
             assertEquals(second, result.exit())
-            assertEquals(mapOf("node-b" to 37), result.delays)
-            assertEquals("node-b", result.automatic[GLOBAL_AUTO])
-            assertEquals(setOf("node-a", "node-b"), api.activeExits(pool))
+            assertEquals(second.outboundTag, result.selectorTarget)
+            assertEquals(mapOf(second.outboundTag to 37), result.delays)
+            assertEquals(setOf(first.outboundTag, second.outboundTag), api.activeExits(pool))
             assertEquals("/proxies", server.takeRequest().path)
             val change = server.takeRequest()
             assertEquals("PUT", change.method)
             assertEquals("Bearer test", change.getHeader("Authorization"))
-            assertEquals("/proxies/policy-manual", change.path)
-            assertEquals("""{"name":"node-b"}""", change.body.readUtf8())
+            assertEquals("/proxies/proxy", change.path)
+            assertEquals("""{"name":"${second.outboundTag}"}""", change.body.readUtf8())
             assertEquals("/proxies", server.takeRequest().path)
         }
     }
 
-    @Test fun countrySwitchSetsChildBeforeGlobalAndReadsBackTheAutomaticExit() {
-        val country = "policy-country-JP"
-        val policies = pool.copy(groups = mapOf(
-            GLOBAL_SELECTOR to PolicyGroup(GLOBAL_SELECTOR, "GLOBAL", listOf(GLOBAL_MANUAL, country)),
-            GLOBAL_MANUAL to pool.groups.getValue(GLOBAL_MANUAL),
-            GLOBAL_AUTO to pool.groups.getValue(GLOBAL_AUTO),
-            country to PolicyGroup(country, "日本", listOf("$country-auto", "node-a", "node-b")),
-            "$country-auto" to PolicyGroup("$country-auto", "日本自动选择", listOf("node-a", "node-b"), true)
-        ))
-        fun state(root: String, child: String) = MockResponse().setBody("""{"proxies":{
-            "proxy":{"now":"$root"},"policy-manual":{"now":"policy-auto"},
-            "policy-auto":{"now":"node-a"},"$country":{"now":"$child"},
-            "$country-auto":{"now":"node-b"},"node-a":{"history":[]},"node-b":{"history":[]}
-        }}""")
+    @Test fun automaticModeReadsTheUrlTestExitAndSwitchesOnlyTheProxySelector() {
         MockWebServer().use { server ->
-            server.enqueue(state(GLOBAL_MANUAL, "node-a"))
+            server.enqueue(snapshot(first.outboundTag))
             server.enqueue(MockResponse().setResponseCode(204))
-            server.enqueue(MockResponse().setResponseCode(204))
-            server.enqueue(state(country, "$country-auto"))
+            server.enqueue(snapshot(AUTO_OUTBOUND_TAG))
             val api = ClashEndpoint(server.port, "test")
-            val result = api.select(policies, policies.path(GLOBAL_SELECTOR, country))
+            val result = api.select(pool, AUTO_OUTBOUND_TAG)
+            assertTrue(result.automatic)
             assertEquals(second, result.exit())
-            assertEquals("/proxies", server.takeRequest().path)
+            server.takeRequest()
             val change = server.takeRequest()
-            assertEquals("PUT", change.method)
-            assertEquals("/proxies/$country", change.path)
-            assertEquals("""{"name":"$country-auto"}""", change.body.readUtf8())
-            val parent = server.takeRequest()
-            assertEquals("/proxies/proxy", parent.path)
-            assertEquals("""{"name":"$country"}""", parent.body.readUtf8())
-            assertEquals("/proxies", server.takeRequest().path)
+            assertEquals("/proxies/proxy", change.path)
+            assertEquals("""{"name":"auto"}""", change.body.readUtf8())
         }
     }
 
-    @Test fun unconfirmedSwitchRollsBackWithoutReportingRequestedMember() {
+    @Test fun unconfirmedSwitchRollsBackWithoutReportingTheRequestedTarget() {
         MockWebServer().use { server ->
-            server.enqueue(snapshot("node-a"))
+            server.enqueue(snapshot(first.outboundTag))
             server.enqueue(MockResponse().setResponseCode(204))
-            server.enqueue(snapshot("node-a"))
+            server.enqueue(snapshot(first.outboundTag))
             server.enqueue(MockResponse().setResponseCode(204))
             val api = ClashEndpoint(server.port, "test")
-            assertThrows(IllegalStateException::class.java) { api.select(pool, pool.path(GLOBAL_MANUAL, "node-b")) }
+            assertThrows(IllegalStateException::class.java) {
+                api.select(pool, second.outboundTag)
+            }
             repeat(3) { server.takeRequest() }
-            assertEquals("""{"name":"node-a"}""", server.takeRequest().body.readUtf8())
+            assertEquals(
+                """{"name":"${first.outboundTag}"}""",
+                server.takeRequest().body.readUtf8()
+            )
+        }
+    }
+
+    @Test fun emptyPoolIsNeverSentToTheRunningProxySelector() {
+        MockWebServer().use { server ->
+            val api = ClashEndpoint(server.port, "test")
+            assertNull(runCatching {
+                api.select(ConnectionPool.EMPTY, PROXY_SELECTOR_TAG)
+            }.getOrNull())
+            assertEquals(0, server.requestCount)
         }
     }
 }

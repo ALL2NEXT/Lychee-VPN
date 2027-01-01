@@ -4,11 +4,13 @@ import okio.ByteString.Companion.decodeBase64
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
+import io.github.all2next.vpn.shared.model.AUTO_OUTBOUND_TAG
+import io.github.all2next.vpn.shared.model.ConnectionPool
 import io.github.all2next.vpn.shared.model.Node
-import io.github.all2next.vpn.shared.model.PolicyPool
-import io.github.all2next.vpn.shared.model.PolicySettings
-import io.github.all2next.vpn.shared.model.outboundTag
+import io.github.all2next.vpn.shared.model.PROXY_SELECTOR_TAG
+import io.github.all2next.vpn.shared.model.SpeedTestSettings
 import io.github.all2next.vpn.shared.model.NodeType
+import io.github.all2next.vpn.shared.model.outboundTag
 import io.github.all2next.vpn.shared.model.protocol.*
 import io.github.all2next.vpn.shared.model.protocol.ProtocolOptions.*
 import io.github.all2next.vpn.core.engine.CoreCompatibility
@@ -16,33 +18,39 @@ import io.github.all2next.vpn.shared.model.ProxyCore
 
 internal class SingBoxOutboundBuilder {
     internal fun createOutbounds(
-        pool: PolicyPool,
-        policy: PolicySettings,
+        pool: ConnectionPool,
+        test: SpeedTestSettings,
         hysteriaUpMbps: Int,
         hysteriaDownMbps: Int
     ): JsonArray = JsonArray().apply {
-        val defaults = pool.defaults(policy.saved)
-        val test = policy.test
         require(test.policyIntervalSeconds in 1..test.policyIdleSeconds && test.policyToleranceMs in 1..65535)
+        if (pool.nodes.isEmpty()) {
+            add(JsonObject().apply {
+                addProperty("type", "direct")
+                addProperty("tag", "direct")
+            })
+            return@apply
+        }
+        val nodeTags = pool.nodes.keys.toList()
         pool.nodes.forEach { (tag, node) ->
             add(createNodeOutbound(node, tag, hysteriaUpMbps, hysteriaDownMbps))
         }
-        pool.groups.values.forEach { group ->
-            add(JsonObject().apply {
-                addProperty("tag", group.tag)
-                addProperty("type", if (group.automatic) "urltest" else "selector")
-                add("outbounds", array(group.members))
-                if (group.automatic) {
-                    addProperty("url", test.urlTestUrl)
-                    addProperty("interval", "${test.policyIntervalSeconds}s")
-                    addProperty("idle_timeout", "${test.policyIdleSeconds}s")
-                    addProperty("tolerance", test.policyToleranceMs)
-                } else {
-                    addProperty("default", defaults.getValue(group.tag))
-                    addProperty("interrupt_exist_connections", true)
-                }
-            })
-        }
+        add(JsonObject().apply {
+            addProperty("tag", AUTO_OUTBOUND_TAG)
+            addProperty("type", "urltest")
+            add("outbounds", array(nodeTags))
+            addProperty("url", test.urlTestUrl)
+            addProperty("interval", "${test.policyIntervalSeconds}s")
+            addProperty("idle_timeout", "${test.policyIdleSeconds}s")
+            addProperty("tolerance", test.policyToleranceMs)
+        })
+        add(JsonObject().apply {
+            addProperty("tag", PROXY_SELECTOR_TAG)
+            addProperty("type", "selector")
+            add("outbounds", array(listOf(AUTO_OUTBOUND_TAG) + nodeTags))
+            addProperty("default", pool.defaultSelectorTarget)
+            addProperty("interrupt_exist_connections", true)
+        })
         add(JsonObject().apply {
             addProperty("type", "direct")
             addProperty("tag", "direct")

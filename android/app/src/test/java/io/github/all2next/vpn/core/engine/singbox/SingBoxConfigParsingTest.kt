@@ -11,7 +11,7 @@ import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 import io.github.all2next.vpn.shared.model.DnsSettings
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
-import io.github.all2next.vpn.shared.model.PolicyPool
+import io.github.all2next.vpn.shared.model.ConnectionPool
 import io.github.all2next.vpn.shared.model.ProxyMode
 
 class SingBoxConfigParsingTest {
@@ -106,7 +106,7 @@ class SingBoxConfigParsingTest {
         )
         val dns = JsonParser.parseString(
             SingBoxConfigGenerator().generateConfig(
-                PolicyPool.single(node),
+                ConnectionPool.single(node),
                 ProxyMode.GLOBAL,
                 dnsSettings = DnsSettings()
             )

@@ -9,7 +9,7 @@ class NodeGroupKeyTest {
     fun keysRoundTripThroughStableIds() {
         val keys = listOf(
             NodeGroupKey.Subscription("source-1"),
-            NodeGroupKey.Country("JP"),
+            NodeGroupKey.Region("JP"),
             NodeGroupKey.Imported("group-1")
         )
 
