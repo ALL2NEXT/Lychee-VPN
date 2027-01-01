@@ -26,13 +26,12 @@ internal fun compatibleConnectionPool(
     group: NodeGroupKey,
     groupName: String,
     automatic: Boolean,
-    selectedNodeId: String?,
-    standalone: Node? = null
+    selectedNodeId: String?
 ): ConnectionPool {
     fun eligible(node: Node) =
         node.id.isNotBlank() && node.isAvailable && CoreBackends.registry.supports(node)
 
-    val candidates = (nodes + listOfNotNull(standalone))
+    val candidates = nodes
         .filter(::eligible)
         .distinctBy(Node::id)
     return ConnectionPool.fromNodes(
@@ -44,10 +43,45 @@ internal fun compatibleConnectionPool(
     )
 }
 
+/**
+ * Single candidate resolution path shared by one-shot VPN startup/reload and
+ * continuous runtime observation.
+ */
+internal fun resolveGroupCandidates(
+    group: NodeGroupKey,
+    settings: ConnectionSettings,
+    allNodes: List<Node>,
+    personalGroupNodes: List<Node>
+): List<Node> = when (group) {
+    is NodeGroupKey.Subscription -> allNodes.filter { node ->
+        node.source == NodeSource.SUBSCRIPTION &&
+            node.subscriptionSourceId == group.sourceId
+    }
+    is NodeGroupKey.Imported -> personalGroupNodes
+    is NodeGroupKey.Region -> {
+        val sourceFiltered = CountryGroupingSourceResolver.nodes(
+            allNodes = allNodes,
+            personalGroupNodes = personalGroupNodes,
+            sources = CountryGroupingSourceResolver.resolve(settings.sources)
+        )
+        if (group.regionCode == GLOBAL_REGION_CODE) {
+            sourceFiltered
+        } else {
+            sourceFiltered.filter { node ->
+                (node.getCountryCode() ?: Node.UNKNOWN_COUNTRY) == group.regionCode
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
-internal class RoomConnectionNodeInventory(context: Context) : ConnectionNodeInventory {
-    private val preferences = NodeSelectionPreferences(context)
-    private val repository = NodeRepository { AppDatabase.getInstance(context).nodeDao() }
+internal class RoomConnectionNodeInventory(
+    context: Context,
+    private val preferences: NodeSelectionPreferences = NodeSelectionPreferences(context),
+    private val repository: NodeRepository = NodeRepository {
+        AppDatabase.getInstance(context).nodeDao()
+    }
+) : ConnectionNodeInventory {
 
     private suspend fun resolveGroup(
         settings: ConnectionSettings,
@@ -65,12 +99,42 @@ internal class RoomConnectionNodeInventory(context: Context) : ConnectionNodeInv
             ?.let(NodeGroupKey::Imported)
     }
 
-    private suspend fun regionNodes(settings: ConnectionSettings): List<Node> {
-        val sources = CountryGroupingSourceResolver.resolve(settings.sources)
-        val all = repository.all.first()
-        val personalNodes = if (sources.personalGroupIds.isEmpty()) emptyList()
-        else repository.forPersonalGroups(sources.personalGroupIds.toList()).first()
-        return CountryGroupingSourceResolver.nodes(all, personalNodes, sources)
+    private fun candidateSources(
+        group: NodeGroupKey,
+        settings: ConnectionSettings
+    ): Flow<Pair<List<Node>, List<Node>>> = when (group) {
+        is NodeGroupKey.Subscription -> repository.forOfficialSource(group.sourceId)
+            .map { nodes -> nodes to emptyList() }
+        is NodeGroupKey.Imported -> repository.forPersonalGroup(group.groupId)
+            .map { nodes -> emptyList<Node>() to nodes }
+        is NodeGroupKey.Region -> {
+            val sources = CountryGroupingSourceResolver.resolve(settings.sources)
+            val personalFlow = if (sources.personalGroupIds.isEmpty()) flowOf(emptyList())
+            else repository.forPersonalGroups(sources.personalGroupIds.toList())
+            combine(repository.all, personalFlow) { allNodes, personalNodes ->
+                allNodes to personalNodes
+            }
+        }
+    }
+
+    private suspend fun groupPool(
+        group: NodeGroupKey,
+        sources: Pair<List<Node>, List<Node>>,
+        settings: ConnectionSettings
+    ): ConnectionPool {
+        val nodes = resolveGroupCandidates(
+            group = group,
+            settings = settings,
+            allNodes = sources.first,
+            personalGroupNodes = sources.second
+        )
+        return compatibleConnectionPool(
+            nodes = nodes,
+            group = group,
+            groupName = groupName(group, nodes),
+            automatic = settings.isAutomatic(group),
+            selectedNodeId = settings.manualNodeId(group)
+        )
     }
 
     override suspend fun load(
@@ -79,18 +143,10 @@ internal class RoomConnectionNodeInventory(context: Context) : ConnectionNodeInv
     ): ConnectionPool {
         val group = resolveGroup(settings, target) ?: return ConnectionPool.EMPTY
         val effective = settings.withTarget(group, target)
-        val nodes = when (group) {
-            is NodeGroupKey.Subscription -> repository.forOfficialSource(group.sourceId).first()
-            is NodeGroupKey.Imported -> repository.forPersonalGroup(group.groupId).first()
-            is NodeGroupKey.Region -> regionNodes(effective)
-        }
-        val name = groupName(group, nodes)
-        return compatibleConnectionPool(
-            nodes = nodes,
+        return groupPool(
             group = group,
-            groupName = name,
-            automatic = effective.isAutomatic(group),
-            selectedNodeId = effective.manualNodeId(group)
+            sources = candidateSources(group, effective).first(),
+            settings = effective
         )
     }
 
@@ -100,31 +156,11 @@ internal class RoomConnectionNodeInventory(context: Context) : ConnectionNodeInv
     ): Flow<Pair<ConnectionPool, ConnectionSettings>> =
         preferences.connection.flatMapLatest { settings ->
             val settingsForGroup = settings.withStandalone(standaloneId)
-            val nodesFlow: Flow<List<Node>> = when (group) {
-                is NodeGroupKey.Subscription -> repository.forOfficialSource(group.sourceId)
-                is NodeGroupKey.Imported -> repository.forPersonalGroup(group.groupId)
-                is NodeGroupKey.Region -> {
-                    val sources = CountryGroupingSourceResolver.resolve(settingsForGroup.sources)
-                    val personalFlow = if (sources.personalGroupIds.isEmpty()) flowOf(emptyList())
-                    else repository.forPersonalGroups(sources.personalGroupIds.toList())
-                    combine(repository.all, personalFlow) { all, personal ->
-                        CountryGroupingSourceResolver.nodes(all, personal, sources)
-                    }
-                }
-            }
-            nodesFlow.map { allNodes ->
-                val nodes = if (group is NodeGroupKey.Region && group.regionCode != GLOBAL_REGION_CODE) {
-                    allNodes.filter { it.getCountryCode() == group.regionCode }
-                } else {
-                    allNodes
-                }
-                val name = groupName(group, nodes)
-                compatibleConnectionPool(
-                    nodes = nodes,
+            candidateSources(group, settingsForGroup).map { sources ->
+                groupPool(
                     group = group,
-                    groupName = name,
-                    automatic = settingsForGroup.isAutomatic(group),
-                    selectedNodeId = settingsForGroup.manualNodeId(group)
+                    sources = sources,
+                    settings = settingsForGroup
                 ) to settingsForGroup
             }
         }

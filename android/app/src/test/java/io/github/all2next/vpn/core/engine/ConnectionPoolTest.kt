@@ -79,6 +79,7 @@ class ConnectionPoolTest {
             selector["outbounds"].asJsonArray.map { it.asString }
         )
         assertEquals(first.outboundTag, selector["default"].asString)
+        assertTrue(selector["interrupt_exist_connections"].asBoolean)
         assertTrue(outbounds.none { it["tag"].asString.startsWith("policy-") })
         assertEquals("proxy", json.getAsJsonObject("route")["final"].asString)
         assertEquals(

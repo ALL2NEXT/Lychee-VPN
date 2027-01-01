@@ -35,7 +35,7 @@ class VpnSessionReloadTest {
         }
     }
 
-    @Test fun replacingTheCoreKeepsTheDataPlaneOpenAndPreservesCounters() = runTest {
+    @Test fun hevCrossGroupReplacementKeepsTheAdapterOpenAndPreservesCounters() = runTest {
         val old = FakeCore(endpoint, CoreTraffic(10, 20)) {}
         val replacement = FakeCore(endpoint, CoreTraffic(3, 4)) {}
         val adapter = FakeAdapter()
@@ -48,6 +48,7 @@ class VpnSessionReloadTest {
         )
         assertTrue(old.closed)
         assertFalse(adapter.closed)
+        assertFalse(running.coreTun)
         assertEquals(CoreTraffic(13, 24), running.officialTraffic())
         assertSame(endpoint, running.endpoint)
         assertEquals(control, running.control)
@@ -57,7 +58,7 @@ class VpnSessionReloadTest {
         assertTrue(adapter.closed)
     }
 
-    @Test fun failedReplacementRestartsThePreviousConfigWithoutClosingTheDataPlane() = runTest {
+    @Test fun hevCrossGroupFailureRollsBackWithoutClosingTheAdapter() = runTest {
         val old = FakeCore(endpoint, CoreTraffic(1, 1)) {}
         val restored = FakeCore(endpoint, CoreTraffic(2, 2)) {}
         val adapter = FakeAdapter()
@@ -75,11 +76,63 @@ class VpnSessionReloadTest {
         assertFalse(restored.closed)
         assertFalse(adapter.closed)
         assertTrue(running.usable)
+        assertFalse(running.coreTun)
         assertEquals(CoreTraffic(3, 3), running.officialTraffic())
 
         running.close()
         assertTrue(restored.closed)
         assertTrue(adapter.closed)
+    }
+
+    @Test fun nativeTunCrossGroupReplacementKeepsTheHostTunnelOpen() = runTest {
+        var hostClosed = false
+        val old = FakeCore(endpoint, CoreTraffic(10, 20)) {}
+        val replacement = FakeCore(endpoint, CoreTraffic(3, 4)) {}
+        val running = RunningVpnSession(old, null, control) { hostClosed = true }
+
+        running.replaceCore(
+            startReplacement = { replacement },
+            startFallback = { error("fallback must not start") },
+            onFinished = {}
+        )
+        assertTrue(old.closed)
+        assertFalse(replacement.closed)
+        assertFalse(hostClosed)
+        assertTrue(running.coreTun)
+        assertTrue(running.usable)
+        assertEquals(CoreTraffic(13, 24), running.officialTraffic())
+        assertSame(endpoint, running.endpoint)
+        assertEquals(control, running.control)
+
+        running.close()
+        assertTrue(replacement.closed)
+        assertFalse(hostClosed)
+    }
+
+    @Test fun nativeTunCrossGroupFailureRollsBackWithoutClosingTheHostTunnel() = runTest {
+        var hostClosed = false
+        val old = FakeCore(endpoint, CoreTraffic(1, 1)) {}
+        val restored = FakeCore(endpoint, CoreTraffic(2, 2)) {}
+        val running = RunningVpnSession(old, null, control) { hostClosed = true }
+
+        val failure = runCatching {
+            running.replaceCore(
+                startReplacement = { error("invalid replacement") },
+                startFallback = { restored },
+                onFinished = {}
+            )
+        }.exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        assertTrue(old.closed)
+        assertFalse(restored.closed)
+        assertFalse(hostClosed)
+        assertTrue(running.coreTun)
+        assertTrue(running.usable)
+        assertEquals(CoreTraffic(3, 3), running.officialTraffic())
+
+        running.close()
+        assertTrue(restored.closed)
+        assertFalse(hostClosed)
     }
 
     @Test fun fatalRollbackFailureClosesTheDataPlane() = runTest {
@@ -96,6 +149,21 @@ class VpnSessionReloadTest {
         }
         assertTrue(adapter.closed)
         assertTrue(fatalClose)
+        assertFalse(running.usable)
+    }
+
+    @Test fun nativeTunFatalRollbackFailureClosesTheHostTunnel() = runTest {
+        var hostClosed = false
+        val old = FakeCore(endpoint, CoreTraffic(0, 0)) {}
+        val running = RunningVpnSession(old, null, control) { hostClosed = true }
+        runCatching {
+            running.replaceCore(
+                startReplacement = { error("replacement failed") },
+                startFallback = { error("rollback failed") },
+                onFinished = {}
+            )
+        }
+        assertTrue(hostClosed)
         assertFalse(running.usable)
     }
 }

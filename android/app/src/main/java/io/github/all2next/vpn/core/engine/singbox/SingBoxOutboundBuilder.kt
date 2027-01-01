@@ -49,6 +49,7 @@ internal class SingBoxOutboundBuilder {
             addProperty("type", "selector")
             add("outbounds", array(listOf(AUTO_OUTBOUND_TAG) + nodeTags))
             addProperty("default", pool.defaultSelectorTarget)
+            // Retire flows pinned to the old leaf so runtime exit state matches the selected node.
             addProperty("interrupt_exist_connections", true)
         })
         add(JsonObject().apply {

@@ -21,9 +21,12 @@ proxy (selector)
 
 `ConnectionRuntime` 保存内核实际读回的 `proxy` 选择和 `auto` 当前出口。所有可见分组使用同一套交互：点击节点固定手动出口，URLTest 开关切换自动与手动模式。手动与自动偏好分别持久化在 `ConnectionSettings` 中，互不覆盖。
 
+`RoomConnectionNodeInventory.load()` 与 `observe()` 共用同一候选解析链路。全球分组返回来源筛选后的全部可用兼容节点；具体地区按归一化国家码过滤，缺少国家码的节点归入未知地区。首次连接、跨分组重载和运行时观察不会使用不同的候选集合。
+
 ## 切换与更新
 
 - 同一分组内切换节点或切换 URLTest 只通过本地 Clash API 修改 `proxy`，不会重启内核或重建 VPN 隧道。
+- `proxy` Selector 启用 `interrupt_exist_connections`。修改手动目标时会关闭仍绑定旧节点的连接，使新连接和实际出口立即使用新目标；VPN 内核与 TUN 不被重建。
 - `RoomConnectionNodeInventory` 按当前连接分组观察数据；非当前分组的更新不会改变运行中的配置。
 - 当前分组的候选集合或 URLTest 参数发生变化时，运行状态标记为待应用。用户应用后，`BoxVpnService` 准备并校验新配置，再替换 sing-box 进程。
 - 跨分组切换复用现有 Android TUN：HEV 模式保留 HEV 数据面和 TUN，只替换 sing-box；sing-tun 模式保留 Android TUN 文件描述符并交给新 sing-box 进程。新配置启动失败时恢复旧配置，只有回滚也失败才关闭 VPN。

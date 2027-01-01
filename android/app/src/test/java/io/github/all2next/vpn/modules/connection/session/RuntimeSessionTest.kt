@@ -19,6 +19,8 @@ import io.github.all2next.vpn.shared.model.outboundTag
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -120,9 +122,11 @@ class RuntimeSessionTest {
                 val id = checkNotNull(connection.beginServiceStart(restore = true))
                 assertTrue(connection.connected(id, ConnectionRuntime(pool, first.outboundTag)))
                 val savedStates = mutableListOf<Triple<NodeGroupKey, String?, Boolean>>()
-                val inventory = inventory { group, node, automatic ->
-                    savedStates += Triple(group, node, automatic)
-                }
+                val inventory = inventory(
+                    onSave = { group, node, automatic ->
+                        savedStates += Triple(group, node, automatic)
+                    }
+                )
                 val session = RuntimeSession(
                     id, ClashEndpoint(server.port, "test"), inventory, pool,
                     ConnectionSettings(selectedGroup = group), group, null, connection,
@@ -159,8 +163,61 @@ class RuntimeSessionTest {
         }
     }
 
+    @Test
+    fun nonCurrentGroupUpdateDoesNotMarkCurrentGroupPending() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            MockWebServer().use { server ->
+                val connection = ConnectionLifecycle(backgroundScope)
+                val id = checkNotNull(connection.beginServiceStart(restore = true))
+                assertTrue(connection.connected(id, ConnectionRuntime(pool, first.outboundTag)))
+                val observations = MutableSharedFlow<Pair<ConnectionPool, ConnectionSettings>>(
+                    extraBufferCapacity = 4
+                )
+                val settings = ConnectionSettings(selectedGroup = group)
+                val session = RuntimeSession(
+                    id, ClashEndpoint(server.port, "test"),
+                    inventory(observeFlow = observations),
+                    pool, settings, group, null, connection,
+                    RoutingModes(ProxyMode.RULE), {}, { _, _ -> }
+                )
+                val job = session.start(backgroundScope)
+                runCurrent()
+
+                observations.emit(
+                    pool.copy(nodes = pool.nodes.mapValues { (_, node) ->
+                        node.copy(name = "updated outside current pool", latency = 999)
+                    }) to settings
+                )
+                runCurrent()
+                assertEquals(false, connection.runtime.value?.pending)
+                assertEquals(0, server.requestCount)
+
+                val changedPool = pool.copy(nodes = pool.nodes.mapValues { (tag, node) ->
+                    if (tag == second.outboundTag) node.copy(port = 2099) else node
+                })
+                server.enqueue(MockResponse().setBody("""{"proxies":{
+                    "proxy":{"now":"${first.outboundTag}"},
+                    "auto":{"now":"${first.outboundTag}"},
+                    "${first.outboundTag}":{"history":[]},
+                    "${second.outboundTag}":{"history":[]}
+                }}"""))
+                server.enqueue(MockResponse().setBody("""{"connections":[]}"""))
+                observations.emit(changedPool to settings)
+                runCurrent()
+                assertEquals(true, connection.runtime.value?.pending)
+                assertEquals(2, server.requestCount)
+                job.cancel()
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
     private fun inventory(
-        onSave: suspend (NodeGroupKey, String?, Boolean) -> Unit = { _, _, _ -> }
+        onSave: suspend (NodeGroupKey, String?, Boolean) -> Unit = { _, _, _ -> },
+        observeFlow: Flow<Pair<ConnectionPool, ConnectionSettings>> =
+            emptyFlow()
     ) = object : ConnectionNodeInventory {
         override suspend fun load(
             settings: ConnectionSettings,
@@ -168,7 +225,7 @@ class RuntimeSessionTest {
         ) = pool
 
         override fun observe(group: NodeGroupKey, standaloneId: String?) =
-            emptyFlow<Pair<ConnectionPool, ConnectionSettings>>()
+            observeFlow
 
         override suspend fun saveConnectionState(
             group: NodeGroupKey,
