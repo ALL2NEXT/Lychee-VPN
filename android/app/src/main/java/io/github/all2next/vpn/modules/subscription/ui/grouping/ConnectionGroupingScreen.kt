@@ -44,6 +44,7 @@ import io.github.all2next.vpn.shared.model.ConnectionTarget
 import io.github.all2next.vpn.shared.model.ManualGroupTestStage
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeGroupKey
+import io.github.all2next.vpn.shared.util.CountryCodeResolver
 import io.github.all2next.vpn.shared.model.NodeSource
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
 import io.github.all2next.vpn.shared.ui.DialogAction
@@ -354,14 +355,16 @@ internal fun ConnectionGroupList(
                 val actualExitNode = actualExitNodeFor(fullGroup)
                 val subtitle = when {
                     liveRuntime != null -> actualExitNode?.getDisplayName() ?: "等待内核状态"
-                    automatic -> "自动选择"
+                    automatic -> null
                     else -> actualExitNode?.getDisplayName()
                         ?: "未选择节点"
                 }
                 item(key = key, contentType = "region-card") {
+                    val code = (fullGroup.key as? NodeGroupKey.Region)?.regionCode
+                    val flag = CountryCodeResolver.flagEmoji(code?.takeUnless { it == Node.UNKNOWN_COUNTRY }) ?: "🌐"
                     GroupCard(
                         modifier = Modifier,
-                        name = fullGroup.name,
+                        name = "$flag ${fullGroup.name}",
                         subtitle = subtitle,
                         isRefreshing = testing && testingGroup == key,
                         updatedAt = null,

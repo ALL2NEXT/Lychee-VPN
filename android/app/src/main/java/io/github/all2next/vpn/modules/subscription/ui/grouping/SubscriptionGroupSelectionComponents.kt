@@ -275,7 +275,7 @@ internal fun SubscriptionImportOption(
 internal fun GroupCard(
     modifier: Modifier,
     name: String,
-    subtitle: String,
+    subtitle: String?,
     isRefreshing: Boolean,
     updatedAt: Long?,
     expireAt: Long? = null,
@@ -316,8 +316,10 @@ internal fun GroupCard(
     ) {
         Column(Modifier.weight(1f)) {
             SourceTitle(name, expireAt, now)
-            Text(subtitle, color = muted, fontSize = 13.sp, lineHeight = 18.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) {
+                Text(subtitle, color = muted, fontSize = 13.sp, lineHeight = 18.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         Crossfade(targetState = isRefreshing, label = "卡片状态") { refreshing ->
             if (refreshing) {

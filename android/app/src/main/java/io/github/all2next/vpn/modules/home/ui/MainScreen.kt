@@ -23,6 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.collect
 import io.github.all2next.vpn.shared.ui.MainTabTitleStyle
 import io.github.all2next.vpn.shared.model.LanInboundSettings
+import io.github.all2next.vpn.shared.model.VpnState
 import io.github.all2next.vpn.shared.model.ProxyMode
 
 import io.github.all2next.vpn.shared.ui.theme.MonetThemeOverlay
@@ -81,6 +82,23 @@ internal fun MainScreen(
         }
     }
 
+    var showNodes by remember(pool.group, vpnState) { mutableStateOf(false) }
+    if (showNodes) {
+        val results by viewModel.nodeTestResults.collectAsStateWithLifecycle()
+        HomeNodeSheet(
+            pool = pool,
+            runtime = runtime,
+            results = results,
+            testing = running,
+            onTest = { viewModel.testGroupLatency(pool) },
+            onDismiss = { showNodes = false },
+            onSelect = { target ->
+                showNodes = false
+                viewModel.selectHomeTarget(target)
+            }
+        )
+    }
+
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -131,7 +149,14 @@ internal fun MainScreen(
                         onBottomNavigationDestinationSelected(HomeDestination.NODE_GROUPING)
                     },
                     onNodeClick = {
-                        onBottomNavigationDestinationSelected(HomeDestination.NODE_GROUPING)
+                        when {
+                            pool.group == null || pool.nodes.isEmpty() ->
+                                Toast.makeText(context, "请先选择有可用节点的分组", Toast.LENGTH_SHORT).show()
+                            vpnState == VpnState.DISCONNECTED ||
+                                (vpnState == VpnState.CONNECTED && runtime?.reachable == true &&
+                                    runtime?.pool?.group == pool.group) -> showNodes = true
+                            else -> Toast.makeText(context, "请等待连接状态稳定后再选择", Toast.LENGTH_SHORT).show()
+                        }
                     },
                 )
                 HomeTestsCard(

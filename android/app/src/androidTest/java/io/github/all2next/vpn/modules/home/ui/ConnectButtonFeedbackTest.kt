@@ -12,6 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
@@ -23,6 +26,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.all2next.vpn.modules.connection.session.ConnectionLifecycle
+import io.github.all2next.vpn.shared.model.ConnectionPool
+import io.github.all2next.vpn.shared.model.ConnectionTarget
+import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
 import io.github.all2next.vpn.shared.model.VpnState
@@ -36,6 +42,36 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ConnectButtonFeedbackTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun quickPickerFiltersNodesAndKeepsAutomaticChoiceVisible() {
+        val group = NodeGroupKey.Region("JP")
+        val nodes = List(10) { Node("n$it", "Tokyo $it", NodeType.SOCKS, "192.0.2.1", 443, "", urlTestLatency = 50 + it) }
+        val pool = ConnectionPool.fromNodes(group, "日本", nodes)
+        var selected: ConnectionTarget? = null
+        var requested = false
+        compose.setContent {
+            MaterialTheme {
+                HomeNodeSheet(
+                    pool, null, emptyMap(), testing = false, onTest = { requested = true },
+                    onDismiss = {}, onSelect = { selected = it }
+                )
+            }
+        }
+        compose.onNodeWithText("URLTest").performClick()
+        compose.runOnIdle {
+            assertTrue(requested)
+            assertEquals(null, selected)
+        }
+        compose.onNodeWithText("自动选择").assertIsSelected()
+        compose.onNodeWithContentDescription("搜索节点").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("tokyo 9")
+        compose.onNodeWithText("Tokyo 0", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("59 ms").assertIsDisplayed()
+        compose.onNodeWithText("Tokyo 9", substring = true).performClick()
+        compose.runOnIdle { assertEquals(ConnectionTarget(group, "n9", false), selected) }
+        compose.onNodeWithText("自动选择").performClick()
+        compose.runOnIdle { assertEquals(ConnectionTarget(group, automatic = true), selected) }
+    }
 
     @Test fun automaticSelectionShowsModeBeforeAnExitIsKnown() {
         compose.setContent {

@@ -76,11 +76,11 @@ class ConnectionGroupListTest {
     @Test fun regionCardsReuseSourceCardTapAndLongPressActions() {
         show()
         compose.onNodeWithContentDescription("展开日本").assertDoesNotExist()
-        compose.onNode(hasText("日本") and hasClickAction()).performClick()
+        compose.onNode(hasText("🇯🇵 日本") and hasClickAction()).performClick()
         compose.runOnIdle {
             assertEquals(japanKey, selectedGroup?.key)
         }
-        compose.onNode(hasText("日本") and hasClickAction())
+        compose.onNode(hasText("🇯🇵 日本") and hasClickAction())
             .performTouchInput { longClick() }
         compose.onNodeWithText("详情").assertIsDisplayed().performClick()
         compose.runOnIdle {
@@ -92,14 +92,14 @@ class ConnectionGroupListTest {
 
     @Test fun regionActionsLocateCurrentNodeAndTestWholeGroup() {
         show()
-        compose.onNode(hasText("日本") and hasClickAction())
+        compose.onNode(hasText("🇯🇵 日本") and hasClickAction())
             .performTouchInput { longClick() }
         compose.onNodeWithText("定位当前节点").performClick()
         compose.runOnIdle {
             assertEquals(japanKey, openedGroup?.key)
             assertEquals(nodes[0].id, openedNodeId)
         }
-        compose.onNode(hasText("日本") and hasClickAction())
+        compose.onNode(hasText("🇯🇵 日本") and hasClickAction())
             .performTouchInput { longClick() }
         compose.onNodeWithText("测速").performClick()
         compose.runOnIdle {
@@ -109,12 +109,12 @@ class ConnectionGroupListTest {
 
     @Test fun sharedCardShowsSelectionAndCurrentExitLikeNodeSourceCards() {
         show()
-        compose.onNode(hasText("日本") and hasClickAction())
+        compose.onNode(hasText("🇯🇵 日本") and hasClickAction())
             .assertIsSelected()
             .assertIsDisplayed()
         compose.onNodeWithText("线路 0").assertIsDisplayed()
         compose.onNodeWithText("12 个节点").assertIsDisplayed()
-        compose.onNode(hasText("全球") and hasClickAction()).assertIsNotSelected()
+        compose.onNode(hasText("🌐 全球") and hasClickAction()).assertIsNotSelected()
         compose.onNodeWithContentDescription("来源").performClick()
         compose.runOnIdle { assertEquals(true, filterOpened) }
     }
@@ -122,6 +122,7 @@ class ConnectionGroupListTest {
     @Test fun newGroupUsesUrlTestWithoutPreviewingFirstNode() {
         show(settings = ConnectionSettings(selectedGroup = japanKey))
         compose.onNodeWithText("线路 0").assertDoesNotExist()
-        compose.onNode(hasText("日本") and hasText("自动选择")).assertIsDisplayed()
+        compose.onNodeWithText("自动选择").assertDoesNotExist()
+        compose.onNode(hasText("🇯🇵 日本") and hasClickAction()).assertIsSelected()
     }
 }

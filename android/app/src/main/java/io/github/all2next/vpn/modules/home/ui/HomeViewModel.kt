@@ -13,6 +13,9 @@ import io.github.all2next.vpn.modules.home.data.IpQualityLookup
 import io.github.all2next.vpn.modules.home.data.IpWhoLookup
 import io.github.all2next.vpn.modules.node.api.NodeGroups
 import io.github.all2next.vpn.modules.node.api.NodeTests
+import io.github.all2next.vpn.shared.model.ConnectionPool
+import io.github.all2next.vpn.shared.model.ConnectionTarget
+import io.github.all2next.vpn.shared.model.ManualGroupTestStage
 import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.SkinSettings
@@ -93,6 +96,39 @@ internal class HomeViewModel(
     val currentNode = nodes.currentNode
     val connectionRuntime = connection.connectionRuntime
     val selectedConnectionPool = nodes.selectedConnectionPool
+    val nodeTestResults = tests.allNodeTestResults
+
+    fun testGroupLatency(pool: ConnectionPool) {
+        if (isNetworkTesting.value || pool.nodes.isEmpty()) return
+        tests.runManualGroupTest(pool.nodes.values.toList(), ManualGroupTestStage.URL_TEST)
+    }
+
+    fun selectHomeTarget(target: ConnectionTarget) {
+        val state = vpnState.value
+        val runtime = connectionRuntime.value
+        val pool = when (state) {
+            VpnState.DISCONNECTED -> selectedConnectionPool.value
+            VpnState.CONNECTED -> runtime?.takeIf { it.reachable }?.pool
+            else -> null
+        }
+        if (pool == null || pool.group != target.group ||
+            (target.nodeId != null && pool.nodes.values.none { it.id == target.nodeId })
+        ) {
+            _selectionMessage.value = "连接状态已变化，请重新选择"
+            return
+        }
+        if (state == VpnState.CONNECTED) {
+            connection.switchConnection(target)
+        } else {
+            viewModelScope.launch {
+                try {
+                    nodes.saveConnectionTarget(target)
+                } catch (_: java.io.IOException) {
+                    _selectionMessage.value = "保存节点选择失败，请重试"
+                }
+            }
+        }
+    }
 
     val homeTestNode = tests.homeTestNode
     val homeMetrics = combine(currentNode, tests.allNodeTestResults) { node, results ->
