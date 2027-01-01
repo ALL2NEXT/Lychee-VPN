@@ -1,7 +1,7 @@
 package io.github.all2next.vpn.modules.connection.api
 
 internal enum class ConnectionProblem(val message: String) {
-    EMPTY_ALLOWLIST("请在分流设置的应用分流白名单中至少选择一个应用"),
+    EMPTY_ALLOWLIST("请在分应用代理白名单中至少选择一个应用"),
     MODE_FAILED("路由模式切换失败，请检查当前模式"),
     SWITCH_FAILED("策略切换失败，请检查当前配置"),
     NO_NODES("没有可用节点，请检查订阅或选择其他分组"),

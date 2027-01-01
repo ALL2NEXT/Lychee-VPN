@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreVert
 import io.github.all2next.vpn.shared.ui.AppDropdownMenu
@@ -106,6 +107,7 @@ internal fun CoreRoutingScreen(
     var addingRule by rememberSaveable { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
     var showPresets by rememberSaveable { mutableStateOf(false) }
+    var showRoutingInformation by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val hapticFeedback = LocalHapticFeedback.current
     var displayedRules by remember { mutableStateOf(routingSettings.rules) }
@@ -306,6 +308,12 @@ internal fun CoreRoutingScreen(
         onBack = onBack,
         contentPadding = PaddingValues(0.dp),
         actions = {
+            IconButton(onClick = { showRoutingInformation = true }) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = stringResource(R.string.routing_rules_information)
+                )
+            }
             IconButton(onClick = { addingRule = true }) {
                 Icon(Icons.Outlined.Add, contentDescription = "添加路由规则")
             }
@@ -491,6 +499,19 @@ internal fun CoreRoutingScreen(
             },
             confirmButton = {
                 DialogAction(onClick = { showPresets = false }) { Text("取消") }
+            }
+        )
+    }
+
+    if (showRoutingInformation) {
+        AppAlertDialog(
+            onDismissRequest = { showRoutingInformation = false },
+            title = { Text(stringResource(R.string.routing_rules_information)) },
+            text = { Text(stringResource(R.string.routing_rules_summary)) },
+            confirmButton = {
+                DialogAction(onClick = { showRoutingInformation = false }) {
+                    Text(stringResource(R.string.routing_rules_ok))
+                }
             }
         )
     }

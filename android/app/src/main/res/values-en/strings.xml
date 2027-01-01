@@ -4,7 +4,7 @@
     <string name="mode_global">Global</string>
     <string name="routing_rules">Routing rules</string>
     <string name="dns_settings">DNS settings</string>
-    <string name="per_app_inbound_settings">App routing</string>
+    <string name="per_app_inbound_settings">Per-app proxy</string>
     <string name="per_app_inbound_summary">Choose which apps enter the VPN. Routing mode controls their outbound traffic.</string>
     <string name="per_app_inbound_mode_summary">Only selected apps enter the VPN in allowlist mode. Selected apps bypass the VPN in blocklist mode.</string>
     <string name="routing_rules_summary">Only Rule mode uses these rules to choose direct, proxy, block or a policy group.</string>
@@ -21,7 +21,7 @@
     <string name="per_app_inbound_not_selected">Unselected</string>
     <string name="per_app_inbound_no_search_results">No matching apps</string>
     <string name="per_app_inbound_no_apps">No apps available</string>
-    <string name="per_app_inbound_information">About app routing</string>
+    <string name="per_app_inbound_information">About per-app proxy</string>
     <string name="per_app_inbound_ok">OK</string>
     <string name="per_app_inbound_mode_information">About app lists</string>
     <string name="routing_rules_information">About routing rules</string>

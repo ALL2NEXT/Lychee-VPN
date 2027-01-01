@@ -85,6 +85,7 @@ internal fun PerAppInboundScreen(
     var searchActive by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var showMenu by remember { mutableStateOf(false) }
+    var showInboundInformation by rememberSaveable { mutableStateOf(false) }
     var showModeInformation by remember { mutableStateOf(false) }
 
     LaunchedEffect(viewModel) {
@@ -116,6 +117,12 @@ internal fun PerAppInboundScreen(
                 )
             }
             if (!searchActive) {
+                IconButton(onClick = { showInboundInformation = true }) {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = stringResource(R.string.per_app_inbound_information)
+                    )
+                }
                 IconButton(onClick = { searchActive = true }) {
                     Icon(
                         imageVector = Icons.Outlined.Search,
@@ -231,6 +238,19 @@ internal fun PerAppInboundScreen(
                 }
             }
         }
+    }
+
+    if (showInboundInformation) {
+        AppAlertDialog(
+            onDismissRequest = { showInboundInformation = false },
+            title = { Text(stringResource(R.string.per_app_inbound_information)) },
+            text = { Text(stringResource(R.string.per_app_inbound_summary)) },
+            confirmButton = {
+                DialogAction(onClick = { showInboundInformation = false }) {
+                    Text(stringResource(R.string.per_app_inbound_ok))
+                }
+            }
+        )
     }
 
     if (showModeInformation) {

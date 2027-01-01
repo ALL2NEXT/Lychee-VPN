@@ -2,7 +2,7 @@
 <resources>
     <string name="version">版本</string>
     <string name="vpn_notification_channel">VPN服务</string>
-    <string name="per_app_inbound_settings">应用分流</string>
+    <string name="per_app_inbound_settings">分应用代理</string>
     <string name="per_app_inbound_search">搜索应用</string>
     <string name="per_app_inbound_more_actions">更多操作</string>
     <string name="per_app_inbound_search_hint">搜索应用名或包名</string>
@@ -14,7 +14,7 @@
     <string name="per_app_inbound_not_selected">未选中</string>
     <string name="per_app_inbound_no_search_results">没有找到匹配的应用</string>
     <string name="per_app_inbound_no_apps">没有可用应用</string>
-    <string name="per_app_inbound_information">应用分流说明</string>
+    <string name="per_app_inbound_information">分应用代理说明</string>
     <string name="per_app_inbound_summary">VPN 作用范围由 Android VPN（TUN）层控制，决定应用流量是否进入 VPN 隧道；它不负责隧道内的代理、直连或阻断分流。进入隧道后的流量由本机路由模式决定出站。</string>
     <string name="per_app_inbound_ok">确定</string>
     <string name="per_app_inbound_mode_information">黑白名单说明</string>

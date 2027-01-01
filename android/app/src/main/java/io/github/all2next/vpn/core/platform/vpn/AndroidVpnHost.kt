@@ -194,7 +194,7 @@ internal class AndroidVpnHost(
             val allowed = selectedPackages.count { addApplication(builder, it, allow = true) }
             check(allowed > 0) {
                 // An empty allowlist would capture every UID, including the core.
-                "请在应用分流白名单中至少选择一个已安装的应用"
+                "请在分应用代理白名单中至少选择一个已安装的应用"
             }
         }
     }
