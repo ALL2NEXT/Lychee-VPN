@@ -139,6 +139,7 @@ internal fun NodeListItem(
     isSelected: Boolean,
     enabled: Boolean,
     displaySettings: NodeDisplaySettings,
+    descriptionOverride: String? = null,
     testResult: NodeTestResult?,
     testStage: ManualGroupTestStage,
     isTestRunning: Boolean,
@@ -179,6 +180,7 @@ internal fun NodeListItem(
         displaySettings.showPort -> node.port.toString()
         else -> null
     }
+    val displayedDescription = descriptionOverride ?: serverEndpointLabel
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -318,7 +320,7 @@ internal fun NodeListItem(
                     }
                 }
 
-                serverEndpointLabel?.let { endpointLabel ->
+                displayedDescription?.let { endpointLabel ->
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = endpointLabel,

@@ -95,13 +95,10 @@ internal class ClashEndpoint(val port: Int, val secret: String) {
         val selector = checkNotNull(entries.getAsJsonObject(PROXY_SELECTOR_TAG))
             .get("now").asString
         check(selector == AUTO_OUTBOUND_TAG || selector in pool.nodes)
-        val automaticExit = if (selector == AUTO_OUTBOUND_TAG) {
-            checkNotNull(entries.getAsJsonObject(AUTO_OUTBOUND_TAG))
-                .get("now")?.asString
-                ?.takeIf { it in pool.nodes }
-        } else {
-            null
-        }
+        // URLTest keeps running while proxy selects a manual leaf; expose its live choice for UI.
+        val automaticExit = entries.getAsJsonObject(AUTO_OUTBOUND_TAG)
+            ?.get("now")?.asString
+            ?.takeIf { it in pool.nodes }
         val delays = linkedMapOf<String, Int>()
         for (tag in pool.nodes.keys) {
             val history = checkNotNull(entries.getAsJsonObject(tag))

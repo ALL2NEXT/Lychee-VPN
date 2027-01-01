@@ -60,6 +60,7 @@ internal fun ConnectionGroupingDestination(
     screenState: NodeGroupingScreenState,
     reselectEvents: Flow<Unit>,
     onNodeSelected: (Node, NodeGroupKey) -> Unit,
+    onUrlTestSelected: (NodeGroupKey) -> Unit,
     onBack: () -> Unit,
     bottomContentPadding: Dp,
     requestedCountry: String?
@@ -132,11 +133,7 @@ internal fun ConnectionGroupingDestination(
         onSelectGroup = { group ->
             screenState.onConnectionSelected(ConnectionTarget(group = group.key))
         },
-        onAutomaticChange = { group, enabled ->
-            screenState.onConnectionSelected(
-                ConnectionTarget(group = group.key, automatic = enabled)
-            )
-        },
+        onUrlTestSelected = { group -> onUrlTestSelected(group.key) },
         onNodeSelected = { group, node ->
             onNodeSelected(node, group.key)
         },
@@ -257,7 +254,7 @@ internal fun ConnectionGroupList(
     onBack: () -> Unit,
     onFilter: () -> Unit,
     onSelectGroup: (ConnectionGroup) -> Unit,
-    onAutomaticChange: (ConnectionGroup, Boolean) -> Unit,
+    onUrlTestSelected: (ConnectionGroup) -> Unit,
     onNodeSelected: (ConnectionGroup, Node) -> Unit,
     onApply: () -> Unit,
     onTest: (List<Node>) -> Unit
@@ -281,6 +278,14 @@ internal fun ConnectionGroupList(
     val visibleGroups = remember(groups, query) { groups.filterFor(query) }
     val activeKey = runtime?.pool?.takeIf { it.nodes.isNotEmpty() }?.group
         ?: settings.selectedGroup
+    fun startGroupTest(group: ConnectionGroup) {
+        if (testing || group.nodes.isEmpty()) return
+        val key = group.key.value
+        testingGroup = key
+        val now = System.currentTimeMillis()
+        if (runtime != null) group.nodes.forEach { samples[it.id] = now }
+        onTest(group.nodes)
+    }
 
     GroupListLayout(
         title = "地区",
@@ -332,17 +337,45 @@ internal fun ConnectionGroupList(
                 for (group in visibleGroups) {
                     val key = group.key.value
                     val open = key in expanded
-                    val live = runtime?.pool?.group == group.key &&
-                        runtime.pool.nodes.isNotEmpty()
-                    val automatic = if (live) runtime.automatic else settings.isAutomatic(group.key)
-                    val exitNode = if (live) runtime.exit()
-                    else group.nodeById(settings.manualNodeId(group.key)) ?: group.nodes.firstOrNull()
+                    val liveRuntime = runtime?.takeIf {
+                        it.pool.group == group.key && it.pool.nodes.isNotEmpty()
+                    }
+                    val live = liveRuntime != null
+                    val automatic = liveRuntime?.automatic ?: settings.isAutomatic(group.key)
+                    val automaticExitTag = liveRuntime?.automaticExit
+                    val automaticExitNode = if (liveRuntime != null) {
+                        automaticExitTag?.let(liveRuntime.pool.nodes::get)
+                    } else {
+                        null
+                    }
+                    val manualExitNode = when {
+                        liveRuntime != null && !automatic -> liveRuntime.exit()
+                        !live && !automatic -> group.nodeById(settings.manualNodeId(group.key))
+                        else -> null
+                    }
+                    val currentExitNode = liveRuntime?.exit() ?: manualExitNode
                     val selectedName = when {
-                        !live -> exitNode?.getDisplayName() ?: "暂无可用节点"
-                        automatic -> "自动选择 · ${exitNode?.getDisplayName() ?: "等待结果"}"
-                        else -> exitNode?.getDisplayName() ?: "等待内核状态"
+                        live -> currentExitNode?.getDisplayName() ?: "等待内核状态"
+                        automatic -> null
+                        else -> manualExitNode?.getDisplayName()
+                            ?: group.nodes.firstOrNull()?.getDisplayName()
                     }
                     val canTest = !testing && runtime?.reachable != false
+                    val urlTestState = UrlTestCardState(
+                        selected = automatic,
+                        actualNodeName = when {
+                            live && automaticExitNode != null ->
+                                "自动 · ${automaticExitNode.getDisplayName()}"
+                            live -> "等待内核选择"
+                            else -> "自动选择"
+                        },
+                        delay = if (liveRuntime != null) {
+                            liveRuntime.delayForNodeTag(automaticExitTag)
+                        } else {
+                            null
+                        },
+                        templateNode = automaticExitNode ?: manualExitNode ?: group.nodes.firstOrNull()
+                    )
                     stickyHeader(key = key, contentType = "group-header") { index ->
                         val pinned by remember(index, listState.firstVisibleItemIndex) {
                             androidx.compose.runtime.derivedStateOf {
@@ -352,7 +385,6 @@ internal fun ConnectionGroupList(
                         ConnectionGroupHeader(
                             group = group,
                             selectedName = selectedName,
-                            automatic = automatic,
                             expanded = open,
                             collapsible = true,
                             pinned = pinned,
@@ -360,27 +392,21 @@ internal fun ConnectionGroupList(
                             canTest = canTest,
                             active = activeKey == group.key,
                             onSelectGroup = { onSelectGroup(group) },
-                            onAutomaticChange = { onAutomaticChange(group, it) },
                             onToggle = {
                                 if (pinned) listState.requestScrollToItem(index)
                                 expanded = if (open) expanded - key else expanded + key
                             },
                             onLocate = {
-                                if (exitNode != null && group.nodes.none { it.id == exitNode.id }) {
+                                if (currentExitNode != null &&
+                                    group.nodes.none { it.id == currentExitNode.id }
+                                ) {
                                     query = ""
                                 }
                                 val height = listState.layoutInfo.visibleItemsInfo
                                     .firstOrNull { it.key == key }?.size
-                                locate = GroupLocation(key, exitNode?.id, height ?: 0)
+                                locate = GroupLocation(key, currentExitNode?.id, height ?: 0)
                             },
-                            onTest = {
-                                if (group.nodes.isNotEmpty()) {
-                                    testingGroup = key
-                                    val now = System.currentTimeMillis()
-                                    if (runtime != null) group.nodes.forEach { samples[it.id] = now }
-                                    onTest(group.nodes)
-                                }
-                            }
+                            onTest = { startGroupTest(group) }
                         )
                     }
                     if (!open) continue
@@ -401,28 +427,47 @@ internal fun ConnectionGroupList(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             repeat(columns) { column ->
-                                val node = group.nodes.getOrNull(row * columns + column)
-                                if (node == null) {
+                                val cardIndex = row * columns + column
+                                if (cardIndex > group.nodes.size) {
                                     Spacer(Modifier.weight(1f))
                                     return@repeat
                                 }
+                                if (cardIndex == 0) {
+                                    ConnectionNodeCard(
+                                        modifier = Modifier.weight(1f),
+                                        name = "URLTest",
+                                        type = urlTestState.actualNodeName
+                                            ?: "自动选择",
+                                        isSelected = urlTestState.selected,
+                                        delay = urlTestState.delay,
+                                        testing = testing && testingGroup == key,
+                                        canTest = canTest,
+                                        onSelect = { onUrlTestSelected(group) },
+                                        onTest = { startGroupTest(group) }
+                                    )
+                                    return@repeat
+                                }
+                                val node = group.nodes[cardIndex - 1]
                                 val result = results[node.id]
-                                val delay = when {
-                                    !live || runtime == null -> (result?.urlTestLatency ?: node.urlTestLatency)
+                                val delay = if (liveRuntime == null) {
+                                    (result?.urlTestLatency ?: node.urlTestLatency)
                                         .takeUnless { it == -1 }
-                                    !runtime.reachable -> null
-                                    result != null &&
-                                        result.lastTestStage == ManualGroupTestStage.URL_TEST.name &&
-                                        result.updatedAt >= (samples[node.id] ?: Long.MAX_VALUE) ->
-                                        result.urlTestLatency
-                                    node.outboundTag in runtime.unavailable -> -2
-                                    else -> runtime.delays[node.outboundTag]
+                                } else {
+                                    when {
+                                        !liveRuntime.reachable -> null
+                                        result != null &&
+                                            result.lastTestStage == ManualGroupTestStage.URL_TEST.name &&
+                                            result.updatedAt >= (samples[node.id] ?: Long.MAX_VALUE) ->
+                                            result.urlTestLatency
+                                        node.outboundTag in liveRuntime.unavailable -> -2
+                                        else -> liveRuntime.delays[node.outboundTag]
+                                    }
                                 }
                                 ConnectionNodeCard(
                                     modifier = Modifier.weight(1f),
                                     name = node.getDisplayName(),
                                     type = node.nodeListProtocolLabel(),
-                                    isSelected = exitNode?.id == node.id,
+                                    isSelected = !automatic && manualExitNode?.id == node.id,
                                     delay = delay,
                                     testing = node.id in testingNodes,
                                     canTest = canTest,
@@ -502,7 +547,7 @@ internal fun connectionColumns(width: Float, fontScale: Float): Int {
 }
 
 internal fun ConnectionGroup.rowCount(columns: Int): Int =
-    (nodes.size + columns - 1) / columns
+    (nodes.size + 1 + columns - 1) / columns
 
 internal fun List<ConnectionGroup>.itemIndex(
     header: String,
@@ -515,7 +560,7 @@ internal fun List<ConnectionGroup>.itemIndex(
         if (group.key.value == header) {
             val position = group.nodes.indexOfFirst { it.id == member }
             return if (position < 0 || header !in expanded) index
-            else index + 1 + position / columns
+            else index + 1 + (position + 1) / columns
         }
         index++
         if (group.key.value in expanded) index += group.rowCount(columns)

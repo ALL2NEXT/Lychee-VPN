@@ -280,6 +280,21 @@ internal fun AppNavigation(
                                                 selectedDestination = HomeDestination.HOME
                                                 client.connection.selectAndConnectNode(node, group)
                                             },
+                                            onUrlTestSelected = { group ->
+                                                selectedDestination = HomeDestination.HOME
+                                                connectionActionScope.launch {
+                                                    val target = ConnectionTarget(
+                                                        group = group,
+                                                        automatic = true
+                                                    )
+                                                    if (client.connection.vpnState.value == VpnState.CONNECTED) {
+                                                        client.connection.switchConnection(target)
+                                                    } else {
+                                                        client.nodes.saveConnectionTarget(target)
+                                                        client.connection.connectDirect(null)
+                                                    }
+                                                }
+                                            },
                                             onDeleteSubscriptionGroup = { groupId, onComplete ->
                                                 deleteSubscriptionGroup(groupId, onComplete)
                                             },

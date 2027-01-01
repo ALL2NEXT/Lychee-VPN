@@ -21,7 +21,7 @@
 
 1. VPN 服务从同一份偏好快照读取入站、路由和分组连接设置。`RoomConnectionNodeInventory` 只解析当前连接分组中可用且兼容的节点。
 2. `SingBoxOutboundBuilder` 根据节点协议为每个实际节点生成一个出站，再生成直接引用这些节点的 `auto` URLTest 出站和统一 `proxy` Selector 出站。`SingBoxConfigGenerator` 组装 DNS、入站和路由。`CoreCompatibility` 做静态检查，`SingBoxBackend` 调用运行器的 `--check` 解析并构建实例。
-3. `NativeCoreSession` 和 `SingBoxNativeSession` 经 `ProcessBuilder` 启动 APK 中的独立 PIE 程序，使用私有 Unix 套接字管理会话。`RuntimeSession` 通过本地 Clash API 修改 `proxy` 并回读实际选择和 URLTest 出口。
+3. `NativeCoreSession` 和 `SingBoxNativeSession` 经 `ProcessBuilder` 启动 APK 中的独立 PIE 程序，使用私有 Unix 套接字管理会话。`RuntimeSession` 通过本地 Clash API 修改 `proxy` 并同时回读实际选择和 `auto` 当前出口，供 URLTest 虚拟卡片展示真实自动节点与延迟。
 4. 同一分组内切换节点或 URLTest 不重启内核。跨分组或当前分组候选集合变化时，`BoxVpnService` 先校验替换配置，再替换 sing-box 进程并复用现有 TUN。详见[节点分组](../app/src/main/java/io/github/all2next/vpn/modules/node/grouping/README.md)。
 5. `proxy` Selector 固定启用 `interrupt_exist_connections`：手动切换目标会中断仍绑定旧节点的外部连接，使后续流量立即使用新节点，但不会关闭 VPN 隧道或重启 sing-box。
 

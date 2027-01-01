@@ -33,6 +33,7 @@ internal fun SubscriptionGroupingDestination(
     screenTitle: String = "仓库",
     groupKey: NodeGroupKey? = null,
     groupName: String = screenTitle,
+    onUrlTestSelected: () -> Unit = {},
     onImport: (() -> Unit)? = null,
     personalGroupId: String? = null
 ) {
@@ -44,11 +45,47 @@ internal fun SubscriptionGroupingDestination(
     val nodes = sourceNodes
     val connectionGroup = groupKey?.let { ConnectionGroup(it, groupName, sourceNodes) }
     val runtimeValue = runtime
-    val live = connectionGroup != null && runtimeValue?.pool?.group == groupKey &&
-        runtimeValue.pool.nodes.isNotEmpty()
-    val exitNode = if (live) runtimeValue?.exit()
-    else connectionGroup?.nodeById(settings.manualNodeId(groupKey)) ?: sourceNodes.firstOrNull()
+    val liveRuntime = if (connectionGroup != null) {
+        runtimeValue?.takeIf {
+            it.pool.group == groupKey && it.pool.nodes.isNotEmpty()
+        }
+    } else {
+        null
+    }
+    val live = liveRuntime != null
+    val automatic = liveRuntime?.automatic ?: settings.isAutomatic(groupKey)
+    val automaticExitTag = liveRuntime?.automaticExit
+    val automaticExitNode = if (liveRuntime != null) {
+        automaticExitTag?.let(liveRuntime.pool.nodes::get)
+    } else {
+        null
+    }
+    val manualExitNode = when {
+        liveRuntime != null && !automatic -> liveRuntime.exit()
+        !live && !automatic -> connectionGroup?.nodeById(settings.manualNodeId(groupKey))
+        else -> null
+    }
+    val exitNode = liveRuntime?.exit() ?: manualExitNode
     val selectedNodeId by screenState.selectedNodeId.collectAsStateWithLifecycle()
+    val effectiveSelectedNodeId = when {
+        connectionGroup == null -> selectedNodeId
+        automatic -> null
+        live -> manualExitNode?.id
+        else -> settings.manualNodeId(groupKey)
+    }
+    val urlTestState = connectionGroup?.takeIf { sourceNodes.isNotEmpty() }?.let {
+        UrlTestCardState(
+            selected = automatic,
+            actualNodeName = when {
+                live && automaticExitNode != null ->
+                    "自动 · ${automaticExitNode.getDisplayName()}"
+                live -> "等待内核选择"
+                else -> "自动选择"
+            },
+            delay = liveRuntime?.delayForNodeTag(automaticExitTag),
+            templateNode = automaticExitNode ?: manualExitNode ?: sourceNodes.firstOrNull()
+        )
+    }
     val isTesting by screenState.isTesting.collectAsStateWithLifecycle()
     val testingNodeIds by screenState.testingNodeIds.collectAsStateWithLifecycle()
     val speedTestProgress by screenState.speedTestProgress.collectAsStateWithLifecycle()
@@ -140,7 +177,7 @@ internal fun SubscriptionGroupingDestination(
 
     SubscriptionGroupingScreen(
         nodes = nodes,
-        selectedNodeId = selectedNodeId,
+        selectedNodeId = effectiveSelectedNodeId,
         targetNodeId = targetNodeId,
         onTargetHandled = onTargetHandled,
         isTesting = isTesting,
@@ -172,23 +209,22 @@ internal fun SubscriptionGroupingDestination(
         bottomContentPadding = bottomContentPadding,
         reselectEvents = reselectEvents,
         screenTitle = screenTitle,
+        urlTest = urlTestState,
+        onUrlTestSelected = onUrlTestSelected,
         onImport = onImport,
         onUpdateNode = onUpdateLocalNode,
         onDeleteNode = onDeleteNode,
         onDeleteNodes = onDeleteNodes,
         connectionHeader = if (connectionGroup != null) {
             {
-                val automatic = if (live) runtime?.automatic == true
-                else settings.isAutomatic(groupKey)
                 val selectedName = when {
-                    !live -> exitNode?.getDisplayName() ?: "暂无可用节点"
-                    automatic -> "自动选择 · ${exitNode?.getDisplayName() ?: "等待结果"}"
-                    else -> exitNode?.getDisplayName() ?: "等待内核状态"
+                    live -> exitNode?.getDisplayName() ?: "等待内核状态"
+                    automatic -> null
+                    else -> exitNode?.getDisplayName() ?: sourceNodes.firstOrNull()?.getDisplayName()
                 }
                 ConnectionGroupHeader(
                     group = connectionGroup,
                     selectedName = selectedName,
-                    automatic = automatic,
                     expanded = true,
                     collapsible = false,
                     pinned = false,
@@ -197,11 +233,6 @@ internal fun SubscriptionGroupingDestination(
                     active = if (live) true else settings.selectedGroup == groupKey,
                     onSelectGroup = {
                         screenState.onConnectionSelected(ConnectionTarget(group = groupKey))
-                    },
-                    onAutomaticChange = { enabled ->
-                        screenState.onConnectionSelected(
-                            ConnectionTarget(group = groupKey, automatic = enabled)
-                        )
                     },
                     onToggle = {},
                     onLocate = {},

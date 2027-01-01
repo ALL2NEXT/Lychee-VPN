@@ -97,6 +97,16 @@ class ClashEndpointTest {
         }
     }
 
+    @Test fun manualModeStillExposesTheLiveUrlTestChoiceForItsVirtualCard() {
+        MockWebServer().use { server ->
+            server.enqueue(snapshot(first.outboundTag, autoExit = second.outboundTag))
+            val result = ClashEndpoint(server.port, "test").read(pool)
+            assertEquals(first, result.exit())
+            assertEquals(second.outboundTag, result.automaticExit)
+            assertEquals(mapOf(second.outboundTag to 37), result.delays)
+        }
+    }
+
     @Test fun unconfirmedSwitchRollsBackWithoutReportingTheRequestedTarget() {
         MockWebServer().use { server ->
             server.enqueue(snapshot(first.outboundTag))

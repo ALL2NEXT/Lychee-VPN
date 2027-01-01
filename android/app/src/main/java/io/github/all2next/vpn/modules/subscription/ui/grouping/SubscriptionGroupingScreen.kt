@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeDisplaySettings
+import io.github.all2next.vpn.shared.model.NodeType
 import io.github.all2next.vpn.shared.model.ManualGroupTestStage
 import io.github.all2next.vpn.modules.node.api.NodeTestResult
 import io.github.all2next.vpn.modules.node.api.UnlockTestState
@@ -84,6 +85,8 @@ internal fun SubscriptionGroupingScreen(
     showBackNavigation: Boolean = true,
     bottomContentPadding: Dp = 16.dp,
     screenTitle: String = "仓库",
+    urlTest: UrlTestCardState? = null,
+    onUrlTestSelected: () -> Unit = {},
     connectionHeader: @Composable () -> Unit = {},
     onImport: (() -> Unit)? = null,
     onUpdateNode: ((Node, String, String, (String, Boolean) -> Unit) -> Unit)? = null,
@@ -106,7 +109,7 @@ internal fun SubscriptionGroupingScreen(
     var pendingUnqualifiedNodes by remember { mutableStateOf<List<Node>>(emptyList()) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
-    LaunchedEffect(targetNodeId, nodes, searchQuery) {
+    LaunchedEffect(targetNodeId, nodes, searchQuery, urlTest != null) {
         val id = targetNodeId ?: return@LaunchedEffect
         if (searchQuery.isNotEmpty()) {
             searchQuery = ""
@@ -114,7 +117,7 @@ internal fun SubscriptionGroupingScreen(
         }
         val index = nodes.indexOfFirst { it.id == id }
         if (index >= 0) {
-            listState.scrollToItem(index)
+            listState.scrollToItem(index + if (urlTest != null) 1 else 0)
             onTargetHandled()
         }
     }
@@ -287,6 +290,8 @@ internal fun SubscriptionGroupingScreen(
                 selectedNodeId = selectedNodeId,
                 isTesting = isTesting,
                 nodeDisplaySettings = nodeDisplaySettings,
+                urlTest = urlTest,
+                onUrlTestSelected = onUrlTestSelected,
                 onNodeSelected = handleNodeSelected,
                 onRunManualNodeTest = onRunManualNodeTest,
                 onShareNode = { node ->
@@ -514,6 +519,8 @@ private fun NodeListContent(
     selectedNodeId: String?,
     isTesting: Boolean,
     nodeDisplaySettings: NodeDisplaySettings,
+    urlTest: UrlTestCardState?,
+    onUrlTestSelected: () -> Unit,
     onNodeSelected: (Node) -> Unit,
     onRunManualNodeTest: (Node, ManualGroupTestStage) -> Unit,
     onShareNode: (Node) -> Unit,
@@ -531,6 +538,7 @@ private fun NodeListContent(
     }
 
     val normalizedSearchQuery = searchQuery.trim()
+    val virtualUrlTestNode = remember(urlTest) { urlTest?.toVirtualNode() }
     val visibleNodes = remember(nodes, normalizedSearchQuery) {
         if (normalizedSearchQuery.isEmpty()) {
             nodes
@@ -548,7 +556,7 @@ private fun NodeListContent(
 
     Column(modifier = Modifier.fillMaxSize()) {
         when {
-            visibleNodes.isEmpty() -> {
+            visibleNodes.isEmpty() && virtualUrlTestNode == null -> {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -579,12 +587,49 @@ private fun NodeListContent(
                         ),
                         verticalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
+                        val virtualOffset = if (virtualUrlTestNode != null) 1 else 0
+                        val totalItems = visibleNodes.size + virtualOffset
+                        if (virtualUrlTestNode != null && urlTest != null) {
+                            item(key = "virtual-url-test") {
+                                GroupListItem(0, totalItems, urlTest.selected) {
+                                    NodeListItem(
+                                        node = virtualUrlTestNode,
+                                        isSelected = urlTest.selected,
+                                        enabled = interactionEnabled,
+                                        displaySettings = nodeDisplaySettings,
+                                        descriptionOverride = urlTest.actualNodeName
+                                            ?: "自动选择",
+                                        testResult = null,
+                                        testStage = ManualGroupTestStage.URL_TEST,
+                                        isTestRunning = false,
+                                        canStartTest = false,
+                                        onTest = null,
+                                        onShare = null,
+                                        onEdit = null,
+                                        onDelete = null,
+                                        onClick = onUrlTestSelected
+                                    )
+                                }
+                            }
+                        }
+                        if (visibleNodes.isEmpty()) item(key = "empty-search-result") {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(32.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "没有匹配的节点",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 16.sp
+                                )
+                            }
+                        }
                         itemsIndexed(
                             items = visibleNodes,
                             key = { _, node -> node.id }
                         ) { index, node ->
                             val selected = node.id == selectedNodeId
-                            GroupListItem(index, visibleNodes.size, selected) {
+                            GroupListItem(index + virtualOffset, totalItems, selected) {
                                 NodeListItem(
                                     node = node,
                                     isSelected = selected,
@@ -631,4 +676,27 @@ private fun NodeListContent(
             )
         }
     }
+}
+
+private const val VIRTUAL_URL_TEST_NODE_ID = "__virtual_urltest__"
+
+internal fun UrlTestCardState.toVirtualNode(): Node {
+    val template = templateNode ?: Node(
+        id = VIRTUAL_URL_TEST_NODE_ID,
+        name = "URLTest",
+        type = NodeType.SOCKS,
+        server = "127.0.0.1",
+        port = 1,
+        rawLink = "socks5://127.0.0.1:1#URLTest"
+    )
+    return template.copy(
+        id = VIRTUAL_URL_TEST_NODE_ID,
+        name = "URLTest",
+        country = null,
+        countryName = null,
+        latency = -1,
+        tcpingLatency = -1,
+        urlTestLatency = delay ?: -1,
+        isAvailable = true
+    )
 }

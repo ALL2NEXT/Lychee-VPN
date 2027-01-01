@@ -28,7 +28,6 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,6 +45,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.all2next.vpn.shared.model.ConnectionGroup
+import io.github.all2next.vpn.shared.model.ConnectionRuntime
 import io.github.all2next.vpn.shared.model.GLOBAL_REGION_CODE
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeGroupKey
@@ -54,11 +54,24 @@ import io.github.all2next.vpn.shared.util.CountryCodeResolver
 private val ColorScheme.groupRaisedCard
     get() = if (surface.luminance() < 0.5f) surfaceContainerHigh else surfaceContainerLowest
 
+/** Pure UI state for the virtual URLTest card. It is never persisted as a node. */
+internal data class UrlTestCardState(
+    val selected: Boolean,
+    val actualNodeName: String?,
+    val delay: Int?,
+    val templateNode: Node?
+)
+
+internal fun ConnectionRuntime.delayForNodeTag(tag: String?): Int? = when {
+    !reachable || tag == null -> null
+    tag in unavailable -> -2
+    else -> delays[tag]
+}
+
 @Composable
 internal fun ConnectionGroupHeader(
     group: ConnectionGroup,
     selectedName: String?,
-    automatic: Boolean,
     expanded: Boolean,
     collapsible: Boolean,
     pinned: Boolean,
@@ -66,7 +79,6 @@ internal fun ConnectionGroupHeader(
     canTest: Boolean,
     active: Boolean,
     onSelectGroup: () -> Unit,
-    onAutomaticChange: (Boolean) -> Unit,
     onToggle: () -> Unit,
     onLocate: () -> Unit,
     onTest: () -> Unit
@@ -130,23 +142,6 @@ internal fun ConnectionGroupHeader(
                         )
                     }
                 }
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    "URLTest",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.onSurfaceVariant
-                )
-                Switch(
-                    checked = automatic,
-                    onCheckedChange = onAutomaticChange,
-                    modifier = Modifier.semantics {
-                        contentDescription = "切换${group.name} URLTest"
-                    }
-                )
             }
             if (collapsible && expanded) {
                 Row(Modifier.background(colors.surfaceContainerHigh, CircleShape)) {

@@ -100,6 +100,7 @@ internal fun NodeGroupingDestination(
     reselectEvents: Flow<Unit>,
     onGroupSelected: (NodeGroupKey) -> Unit,
     onNodeSelected: (Node, NodeGroupKey) -> Unit,
+    onUrlTestSelected: (NodeGroupKey) -> Unit,
     onDeleteSubscriptionGroup: (String, (Boolean) -> Unit) -> Unit,
     onScanQrCode: () -> Unit,
     scannedSubscriptionText: String?,
@@ -115,6 +116,7 @@ internal fun NodeGroupingDestination(
             screenState = screenState,
             reselectEvents = reselectEvents,
             onNodeSelected = onNodeSelected,
+            onUrlTestSelected = onUrlTestSelected,
             onBack = onBack,
             bottomContentPadding = bottomContentPadding,
             requestedCountry = (detailRequest?.groupKey as? NodeGroupKey.Region)?.regionCode
@@ -180,6 +182,7 @@ internal fun NodeGroupingDestination(
                 onTargetHandled = { pendingNodeId = null },
                 screenTitle = currentDetail.sourceName,
                 onNodeSelected = { node -> onNodeSelected(node, currentDetail.toGroupKey()) },
+                onUrlTestSelected = { onUrlTestSelected(currentDetail.toGroupKey()) },
                 onBack = closeDetail,
                 showBackNavigation = true,
                 bottomContentPadding = bottomContentPadding,
@@ -204,6 +207,7 @@ internal fun NodeGroupingDestination(
                     it.id == currentDetail.toGroupKey().value && it.subscriptionUrl.isNullOrBlank()
                 }?.let { group -> { importId = group.id } },
                 onNodeSelected = { node -> onNodeSelected(node, currentDetail.toGroupKey()) },
+                onUrlTestSelected = { onUrlTestSelected(currentDetail.toGroupKey()) },
                 onBack = closeDetail,
                 showBackNavigation = true,
                 bottomContentPadding = bottomContentPadding,
