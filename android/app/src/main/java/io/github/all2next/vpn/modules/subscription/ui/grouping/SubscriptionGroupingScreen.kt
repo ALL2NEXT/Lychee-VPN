@@ -84,7 +84,7 @@ internal fun SubscriptionGroupingScreen(
     reselectEvents: Flow<Unit>,
     showBackNavigation: Boolean = true,
     bottomContentPadding: Dp = 16.dp,
-    screenTitle: String = "仓库",
+    screenTitle: String = "节点源",
     urlTest: UrlTestCardState? = null,
     onUrlTestSelected: () -> Unit = {},
     connectionHeader: @Composable () -> Unit = {},

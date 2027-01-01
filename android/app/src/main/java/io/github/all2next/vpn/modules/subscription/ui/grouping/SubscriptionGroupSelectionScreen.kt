@@ -234,9 +234,9 @@ private fun SubscriptionGroupSelectionScreen(
     }
 
     GroupListLayout(
-        title = "仓库",
+        title = "节点源",
         query = searchQuery,
-        placeholder = "搜索仓库名称",
+        placeholder = "搜索节点源名称",
         onQueryChange = { searchQuery = it },
         onBack = onBack,
         onCreateGroup = {
@@ -334,9 +334,9 @@ private fun SubscriptionGroupSelectionScreen(
                 ) {
                     Text(
                         text = if (normalizedSearchQuery.isNotEmpty()) {
-                            "没有匹配的仓库"
+                            "没有匹配的节点源"
                         } else {
-                            "暂无仓库"
+                            "暂无节点源"
                         },
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 14.sp,

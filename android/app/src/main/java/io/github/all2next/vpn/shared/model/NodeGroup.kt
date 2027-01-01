@@ -1,12 +1,12 @@
 package io.github.all2next.vpn.shared.model
 
-/** 顶层分组只有仓库和由仓库按地区规则动态汇总的地区组。 */
+/** 顶层分组只有节点源和由节点源按地区规则动态汇总的地区组。 */
 enum class NodeGroupType {
     WAREHOUSE,
     REGION
 }
 
-/** 仓库下的两种来源分类。 */
+/** 节点源下的两种来源分类。 */
 enum class WarehouseGroupType {
     OFFICIAL,
     PERSONAL

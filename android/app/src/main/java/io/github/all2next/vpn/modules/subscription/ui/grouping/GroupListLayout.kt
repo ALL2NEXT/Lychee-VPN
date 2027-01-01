@@ -59,7 +59,7 @@ internal fun GroupListLayout(
                     contentPadding = PaddingValues(horizontal = 10.dp)
                 ) {
                     Icon(
-                        Icons.Rounded.Warehouse,
+                        Icons.Rounded.Hub,
                         contentDescription = null,
                         modifier = Modifier.size(19.dp)
                     )

@@ -12,7 +12,7 @@
 | `routing` | DNS、路由规则、应用分流、规则资源 | `RoutingSettingsController` 供路由页面执行读写。`RoutingSnapshotReader` 仅在 VPN 启动组合时读取已捕获的快照。分应用入站与规则资源各有页面控制器。 |
 | `security` | 官方源环境检测及结果归一化 | `assessOfficialSourceEnvironment()` 调用 `core/platform/security` 的原生检测，订阅模块通过 `OfficialSecurityAssessment` 读取结果。 |
 | `settings` | 全局外观、后台地址与请求超时、应用更新 | `AppSettings` 由应用组装。更新检查和外观页面作为设置入口。节点、连接、路由和首页的设置页面使用对应模块提供的参数与动作。 |
-| `subscription` | 官方和私人源的下载、缓存、解析、导入、更新及自动刷新 | `SubscriptionSources` 提供刷新及来源管理。`SubscriptionRefresh` 与 `PersonalSources` 分别管理官方来源和私人源。仓库和地区入口组合订阅与节点的只读投影。 |
+| `subscription` | 官方和私人源的下载、缓存、解析、导入、更新及自动刷新 | `SubscriptionSources` 提供刷新及来源管理。`SubscriptionRefresh` 与 `PersonalSources` 分别管理官方来源和私人源。节点源和地区入口组合订阅与节点的只读投影。 |
 
 ## 业务模块依赖
 

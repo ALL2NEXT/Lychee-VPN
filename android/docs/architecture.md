@@ -25,7 +25,7 @@ flowchart LR
 | --- | --- |
 | 底部导航与首页 | `modules/home/ui/HomeNavigation.kt` 定义标签和图标，`HomeViewModel.kt` 聚合首页状态 |
 | 地区 | `modules/subscription/ui/grouping/ConnectionGroupingScreen.kt` 组合候选分组和运行快照，`modules/node/grouping/domain/ConnectionGroups.kt` 生成地区重构分组 |
-| 仓库 | `modules/subscription/ui/grouping/SubscriptionGroupSelectionScreen.kt` 管理来源列表，`SubscriptionGroupingScreen.kt` 展示详情 |
+| 节点源 | `modules/subscription/ui/grouping/SubscriptionGroupSelectionScreen.kt` 管理来源列表，`SubscriptionGroupingScreen.kt` 展示详情 |
 | 设置 | `app/navigation/settings/SettingsScreen.kt` 组织入口，`modules/node/testing/ui/SpeedTestSettingsScreen.kt` 管理节点测试设置 |
 
 ## 状态与生命周期

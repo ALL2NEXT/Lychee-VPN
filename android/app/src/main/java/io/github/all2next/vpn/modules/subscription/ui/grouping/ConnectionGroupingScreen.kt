@@ -181,7 +181,7 @@ internal fun ConnectionGroupingDestination(
                     }
                     if (sourceOptions.isEmpty()) {
                         Text(
-                            "暂无可选来源，请先在“仓库”中添加订阅。",
+                            "暂无可选来源，请先在“节点源”中添加订阅。",
                             modifier = Modifier.padding(vertical = 12.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

@@ -7,11 +7,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Warehouse
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Warehouse
+import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -202,7 +202,7 @@ class FloatingCapsuleNavBarTest {
 
         dragAndAssertContinuousSnap(
             startLabel = "首页",
-            intermediateFromLabel = "仓库",
+            intermediateFromLabel = "节点源",
             intermediateToLabel = "我的",
             fraction = 0.82f,
             expectedSelection = 3,
@@ -272,7 +272,7 @@ class FloatingCapsuleNavBarTest {
         val testItems = listOf(
             CapsuleNavItem("首页", Icons.Rounded.Home, Icons.Outlined.Home),
             CapsuleNavItem("地区", Icons.Rounded.Public, Icons.Outlined.Public),
-            CapsuleNavItem("仓库", Icons.Rounded.Warehouse, Icons.Outlined.Warehouse),
+            CapsuleNavItem("节点源", Icons.Rounded.Hub, Icons.Outlined.Hub),
             CapsuleNavItem("我的", Icons.Rounded.Contacts, Icons.Outlined.Contacts)
         )
     }

@@ -18,7 +18,7 @@ import io.github.all2next.vpn.shared.model.ConnectionTarget
 import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.ManualGroupTestStage
 
-/** 仓库详情页面的状态绑定入口。 */
+/** 节点源详情页面的状态绑定入口。 */
 @Composable
 internal fun SubscriptionGroupingDestination(
     screenState: NodeGroupingScreenState,
@@ -30,7 +30,7 @@ internal fun SubscriptionGroupingDestination(
     nodesOverride: List<Node>? = null,
     targetNodeId: String?,
     onTargetHandled: () -> Unit,
-    screenTitle: String = "仓库",
+    screenTitle: String = "节点源",
     groupKey: NodeGroupKey? = null,
     groupName: String = screenTitle,
     onUrlTestSelected: () -> Unit = {},
