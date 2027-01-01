@@ -37,7 +37,7 @@ import org.junit.runner.RunWith
 class ConnectButtonFeedbackTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun automaticSelectionShowsUrlTestBeforeAnExitIsKnown() {
+    @Test fun automaticSelectionShowsModeBeforeAnExitIsKnown() {
         compose.setContent {
             MaterialTheme {
                 HomeSelectionCard(
@@ -49,10 +49,21 @@ class ConnectButtonFeedbackTest {
                 )
             }
         }
-        compose.onNodeWithText("URLTest · 自动选择").assertIsDisplayed()
+        compose.onNodeWithText("自动").assertIsDisplayed()
     }
 
-    @Test fun selectionCardOnlyContainsGroupAndLineRows() {
+    @Test fun automaticSelectionShowsModeWithActualExit() {
+        val exit = Node("jp", "东京", NodeType.UNKNOWN, "192.0.2.1", 443, "", country = "JP")
+        compose.setContent {
+            MaterialTheme {
+                HomeSelectionCard("日本", true, exit, {}, {})
+            }
+        }
+        compose.onNodeWithText("日本").assertIsDisplayed()
+        compose.onNodeWithText("自动 · ${exit.getRegionMarker()} 东京").assertIsDisplayed()
+    }
+
+    @Test fun selectionCardOnlyContainsGroupAndNodeRows() {
         val actions = mutableListOf<String>()
         compose.setContent {
             MaterialTheme {
@@ -66,8 +77,8 @@ class ConnectButtonFeedbackTest {
             }
         }
 
-        compose.onNodeWithText("组").performClick()
-        compose.onNodeWithText("线路").performClick()
+        compose.onNodeWithText("分组").performClick()
+        compose.onNodeWithText("节点").performClick()
         compose.runOnIdle { assertEquals(listOf("group", "node"), actions) }
     }
 

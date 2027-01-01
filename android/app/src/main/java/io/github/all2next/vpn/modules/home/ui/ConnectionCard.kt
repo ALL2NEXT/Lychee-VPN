@@ -68,7 +68,7 @@ internal fun HomeSelectionCard(
         Column {
             SelectionRow(
                 icon = Icons.Outlined.Layers,
-                label = "组",
+                label = "分组",
                 value = groupName,
                 onClick = onGroupClick,
             )
@@ -78,9 +78,12 @@ internal fun HomeSelectionCard(
             )
             SelectionRow(
                 icon = Icons.Outlined.Link,
-                label = "线路",
-                value = node?.let { "${it.getRegionMarker()} ${it.getDisplayName()}".trim() }
-                    ?: if (automatic) "URLTest · 自动选择" else "未选择线路",
+                label = "节点",
+                value = when {
+                    node == null -> if (automatic) "自动" else "未选择节点"
+                    automatic -> "自动 · ${node.getRegionMarker()} ${node.getDisplayName()}"
+                    else -> "${node.getRegionMarker()} ${node.getDisplayName()}"
+                },
                 onClick = onNodeClick,
             )
         }

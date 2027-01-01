@@ -68,6 +68,7 @@ internal fun MainScreen(
     val runtime by viewModel.connectionRuntime.collectAsStateWithLifecycle()
     val available by viewModel.selectedConnectionPool.collectAsStateWithLifecycle()
     val pool = runtime?.pool?.takeIf { it.nodes.isNotEmpty() } ?: available
+    val automatic = runtime?.automatic ?: pool.automatic
     val policyName = if (proxyMode == ProxyMode.DIRECT) stringResource(R.string.mode_direct) else if (runtime?.reachable == false) "等待内核状态" else {
         selectedConnectionGroupName(pool, runtime)
     }
@@ -124,8 +125,8 @@ internal fun MainScreen(
                 )
                 HomeSelectionCard(
                     groupName = policyName,
-                    automatic = runtime?.automatic ?: pool.automatic,
-                    node = currentNode,
+                    automatic = automatic,
+                    node = if (automatic) runtime?.exit() else currentNode,
                     onGroupClick = {
                         onBottomNavigationDestinationSelected(HomeDestination.NODE_GROUPING)
                     },

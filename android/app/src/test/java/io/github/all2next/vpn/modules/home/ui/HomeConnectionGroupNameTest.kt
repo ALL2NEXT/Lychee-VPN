@@ -17,10 +17,10 @@ class HomeConnectionGroupNameTest {
     private val group = NodeGroupKey.Region("JP")
     private val pool = ConnectionPool.fromNodes(group, "日本", listOf(node))
 
-    @Test fun showsGroupAndMarksLiveUrlTestMode() {
-        assertEquals("日本 · 自动", selectedConnectionGroupName(pool, null))
+    @Test fun showsOnlyGroupNameInAutomaticMode() {
+        assertEquals("日本", selectedConnectionGroupName(pool, null))
         assertEquals(
-            "日本 · 自动",
+            "日本",
             selectedConnectionGroupName(
                 pool,
                 ConnectionRuntime(pool, AUTO_OUTBOUND_TAG, automaticExit = pool.nodes.keys.single())
