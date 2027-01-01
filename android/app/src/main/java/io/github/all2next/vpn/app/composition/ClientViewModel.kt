@@ -135,7 +135,7 @@ internal class ClientViewModel(application: Application) : AndroidViewModel(appl
     )
 
     fun createPerAppInboundViewModel() = PerAppInboundViewModel(
-        getApplication(), accountAccess::isOfflineMode, connectionControl::applyPerAppRouting
+        getApplication(), accountAccess::isOfflineMode, connectionControl::restartVpnIfNeeded
     )
 
     override fun onCleared() {

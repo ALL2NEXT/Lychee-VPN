@@ -1,30 +1,15 @@
 package io.github.all2next.vpn.shared.model
 
 import org.json.JSONArray
-import java.util.UUID
 
-enum class SmartRoutingRuleType {
-    DOMESTIC_DOMAIN,
-    DOMESTIC_IP,
-    CUSTOM_DOMAIN,
-    CUSTOM_IP,
-    CUSTOM_RULE
-}
-
-enum class SmartRoutingDomainStrategy(val configValue: String, val title: String) {
-    AS_IS("AsIs", "AsIs"),
-    IP_IF_NON_MATCH("IPIfNonMatch", "IPIfNonMatch"),
-    IP_ON_DEMAND("IPOnDemand", "IPOnDemand")
-}
-
-enum class SmartRoutingRuleAction(val configTag: String) {
+enum class RoutingRuleAction(val configTag: String) {
     DIRECT("direct"),
     PROXY("proxy"),
     BLOCK("block"),
     GROUP("policy-");
 
     companion object {
-        fun fromOutboundTag(tag: String): SmartRoutingRuleAction = when (tag) {
+        fun fromOutboundTag(tag: String): RoutingRuleAction = when (tag) {
             "direct" -> DIRECT
             "block" -> BLOCK
             else -> if (tag.startsWith("policy-")) GROUP else PROXY
@@ -86,16 +71,14 @@ internal fun decodeRoutingRuleValues(value: String): List<String> {
         .distinct()
 }
 
-data class SmartRoutingRule(
+data class RoutingRule(
     val id: String,
     val name: String,
-    val type: SmartRoutingRuleType,
-    val action: SmartRoutingRuleAction,
-    val values: List<String> = emptyList(),
+    val action: RoutingRuleAction,
     val enabled: Boolean = true,
     val locked: Boolean = false,
-    val domains: List<String> = if (type == SmartRoutingRuleType.CUSTOM_DOMAIN) values else emptyList(),
-    val ips: List<String> = if (type == SmartRoutingRuleType.CUSTOM_IP) values else emptyList(),
+    val domains: List<String> = emptyList(),
+    val ips: List<String> = emptyList(),
     val ports: String = "",
     val network: String = "",
     val protocols: List<String> = emptyList(),
@@ -105,28 +88,10 @@ data class SmartRoutingRule(
 )
 
 /** 当前运行核心支持的出口标签；原始标签仍由规则编解码器保留。 */
-val SmartRoutingRule.effectiveOutboundTag: String
+val RoutingRule.effectiveOutboundTag: String
     get() = when (outboundTag) {
         "direct", "proxy", "block" -> outboundTag
-        else -> if (outboundTag.startsWith("policy-")) outboundTag else SmartRoutingRuleAction.PROXY.configTag
+        else -> if (outboundTag.startsWith("policy-")) outboundTag else RoutingRuleAction.PROXY.configTag
     }
 
-data class SmartRoutingSettings(
-    val rules: List<SmartRoutingRule> = emptyList(),
-    val domainStrategy: SmartRoutingDomainStrategy = SmartRoutingDomainStrategy.AS_IS
-) {
-    companion object {
-        fun custom(
-            name: String,
-            type: SmartRoutingRuleType,
-            action: SmartRoutingRuleAction,
-            values: List<String>
-        ): SmartRoutingRule = SmartRoutingRule(
-            id = UUID.randomUUID().toString(),
-            name = name,
-            type = type,
-            action = action,
-            values = values
-        )
-    }
-}
+data class RoutingSettings(val rules: List<RoutingRule> = emptyList())

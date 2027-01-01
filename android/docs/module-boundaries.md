@@ -9,7 +9,7 @@
 | `home` | 首页展示聚合、交互转发、面板和 IP 检测显示偏好 | `HomeViewModel` 和 `MainScreen` 是应用组装的首页入口。`HomeModuleSettings` 供外观页面编辑面板。 |
 | `node` | 节点索引和选择、策略组生成、测试与结果、地区查询 | `NodeGroups` 提供分组和节点选择，`NodeSourceSelection` 接收订阅变更，`OfficialNodeInventory` 管理官方节点集合，`ConnectionNodeInventory` 提供 VPN 节点池和配置变更流，`NodeTests` 提供测试操作和结果。 |
 | `notification` | 公告列表、刷新、未读及已读状态 | `Notifications` 提供只读状态和已读动作。`NotificationCenter` 由应用组装，数据请求使用账户身份。 |
-| `routing` | DNS、智能与全局规则、分应用范围、规则资源 | `RoutingSettingsController` 供路由页面执行读写。`RoutingSnapshotReader` 仅在 VPN 启动组合时读取已捕获的快照。分应用入站与规则资源各有页面控制器。 |
+| `routing` | DNS、路由规则、应用分流、规则资源 | `RoutingSettingsController` 供路由页面执行读写。`RoutingSnapshotReader` 仅在 VPN 启动组合时读取已捕获的快照。分应用入站与规则资源各有页面控制器。 |
 | `security` | 官方源环境检测及结果归一化 | `assessOfficialSourceEnvironment()` 调用 `core/platform/security` 的原生检测，订阅模块通过 `OfficialSecurityAssessment` 读取结果。 |
 | `settings` | 全局外观、后台地址与请求超时、应用更新 | `AppSettings` 由应用组装。更新检查和外观页面作为设置入口。节点、连接、路由和首页的设置页面使用对应模块提供的参数与动作。 |
 | `subscription` | 官方和私人源的下载、缓存、解析、导入、更新及自动刷新 | `SubscriptionSources` 提供刷新及来源管理。`SubscriptionRefresh` 与 `PersonalSources` 分别管理官方来源和私人源。仓库和地区入口组合订阅与节点的只读投影。 |

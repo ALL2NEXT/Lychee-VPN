@@ -61,7 +61,7 @@ class SelectedNodeGroupSettingsTest {
     fun countrySelectionSurvivesAStoredOfficialSource() = runBlocking {
         repository.setSelectedNodeGroup(NodeGroupKey.Subscription("official-first"))
         repository.setSelectedNodeGroup(NodeGroupKey.Country("JP"))
-        ConnectionPreferences(RuntimeEnvironment.getApplication(), store).setProxyMode(ProxyMode.SMART)
+        ConnectionPreferences(RuntimeEnvironment.getApplication(), store).setProxyMode(ProxyMode.RULE)
 
         assertEquals("country:JP", repository.selectedNodeGroupId.first())
         assertEquals("JP", repository.selectedCountryCode.first())

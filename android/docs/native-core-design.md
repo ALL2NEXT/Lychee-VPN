@@ -7,7 +7,15 @@
 | HEV（默认） | Android TUN → `libhev.so` → 回环 SOCKS5 → `libsingbox.so` |
 | sing-tun | Android TUN → `libsingbox.so` 的 TUN 入站 |
 
-[AndroidVpnHost](../app/src/main/java/io/github/all2next/vpn/core/platform/vpn/AndroidVpnHost.kt) 固定配置 IPv4 和 IPv6 地址及默认路由。节点服务器可以是单栈地址。DNS 策略、手机分流与局域网分流分别配置。智能分流使用 SRS 规则集，节点地区识别使用 GeoIP 数据。
+[AndroidVpnHost](../app/src/main/java/io/github/all2next/vpn/core/platform/vpn/AndroidVpnHost.kt) 固定配置 IPv4 和 IPv6 地址及默认路由。节点服务器可以是单栈地址。本机与局域网共用 DNS 和规则，分别选择直连、规则或全局模式。应用分流仅决定进入 Android VPN 的应用。规则模式使用 SRS 规则集，节点地区识别使用 GeoIP 数据。
+
+## 运行时切换
+
+- sing-box 只有一个实例级 Clash Mode。未启用 LAN 或两个入口同模式时使用 Direct、Rule、Global。启用 LAN 且模式不同时使用“本机-LAN”组合名，例如 Direct-Global。路由和 DNS 的原生逻辑规则同时匹配模式与入站。
+- 会话按顺序处理首页和通知请求。读取当前组合，仅更改目标入口，PATCH 后回读确认。模式由 DataStore 持久化，运行器保留内核规则集缓存，防止缓存的模式覆盖启动快照。
+- 切换后新建连接使用新模式，已有 TCP 和 UDP 会话保留原出口。无节点启动直连时，未加载代理的入口拒绝代理流量，新增节点后需应用策略组变更。
+- 原全局规则可在路由规则菜单复制备份，再按需导入。原有应用范围取交集，空白名单需要重新选择应用。每种 DNS 出口使用一个地址，旧列表继续使用首个地址。
+
 
 ## 配置与运行
 

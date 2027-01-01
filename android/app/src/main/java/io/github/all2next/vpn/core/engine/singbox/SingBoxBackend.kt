@@ -45,7 +45,7 @@ internal class SingBoxBackend : CoreBackend {
                     internalSocksEndpoint = request.endpoint,
                     lanInbound = settings.lanInbound,
                     dnsSettings = settings.dnsSettings,
-                    smartRoutingSettings = settings.smartRoutingSettings,
+                    routingSettings = settings.routingSettings,
                     hysteriaUpMbps = request.hysteriaUpMbps,
                     hysteriaDownMbps = request.hysteriaDownMbps,
                     ruleSetDirectory = RuleManager.ruleSetDirectory(context),

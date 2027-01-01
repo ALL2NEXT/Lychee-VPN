@@ -6,9 +6,9 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import io.github.all2next.vpn.core.engine.singbox.SingBoxConfigGenerator
 import io.github.all2next.vpn.shared.model.ProxyMode
-import io.github.all2next.vpn.shared.model.SmartRoutingRuleAction
-import io.github.all2next.vpn.shared.model.SmartRoutingRuleType
-import io.github.all2next.vpn.shared.model.SmartRoutingSettings
+import io.github.all2next.vpn.shared.model.RoutingRuleAction
+import io.github.all2next.vpn.shared.model.RoutingRule
+import io.github.all2next.vpn.shared.model.RoutingSettings
 import io.github.all2next.vpn.shared.model.VpnInboundMode
 import io.github.all2next.vpn.shared.model.VpnInboundSettings
 import io.github.all2next.vpn.core.engine.VpnRuntimeSettings
@@ -28,15 +28,14 @@ class CoreTunConfigTest {
     private val parser = SubscriptionParser()
     private val primary = requireNotNull(parser.parseNodeLink("socks5://proxy.example:1080#Primary"))
     private val settings = VpnRuntimeSettings(
-        proxyMode = ProxyMode.SMART,
+        proxyMode = ProxyMode.RULE,
         hysteriaUpMbps = 0,
         hysteriaDownMbps = 0,
-        smartRoutingSettings = SmartRoutingSettings(rules = listOf(
-            SmartRoutingSettings.custom(
-                "Blocked domains",
-                SmartRoutingRuleType.CUSTOM_DOMAIN,
-                SmartRoutingRuleAction.BLOCK,
-                listOf("blocked.example")
+        routingSettings = RoutingSettings(rules = listOf(
+            RoutingRule(
+                "blocked", "Blocked domains",
+                RoutingRuleAction.BLOCK,
+                domains = listOf("blocked.example")
             )
         ))
     )
@@ -50,7 +49,7 @@ class CoreTunConfigTest {
             PolicyPool.single(primary),
             proxyMode = runtime.proxyMode,
             internalSocksEndpoint = request.endpoint,
-            smartRoutingSettings = runtime.smartRoutingSettings,
+            routingSettings = runtime.routingSettings,
             ruleSetDirectory = File("src/main/assets/rule-sets"),
             coreTun = tunnel
         )

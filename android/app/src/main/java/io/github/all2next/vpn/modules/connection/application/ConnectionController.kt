@@ -59,8 +59,8 @@ internal class ConnectionController(
 
     override val proxyMode = preferences.proxyMode.stateIn(
         scope,
-        SharingStarted.Lazily,
-        ProxyMode.SMART
+        SharingStarted.Eagerly,
+        ProxyMode.RULE
     )
 
     private val vpnInboundModeLock = Mutex()
@@ -94,14 +94,14 @@ internal class ConnectionController(
         })
     }
 
-    private val ipDetection = ConnectionIpDetection(context, scope, ipAddressVisible)
+    private val ipDetection = ConnectionIpDetection(context, scope, ipAddressVisible, proxyMode)
     override val ipAddressDetectionState = ipDetection.state
     private val requests = ConnectionRequests(
         scope, lifecycle, nodes,
         networkAvailable = { NetworkUtils.physicalNetwork(context) != null },
         awaitOriginalIp = ipDetection::awaitBeforeConnection,
         proxyMode = { proxyMode.value },
-        startVpn = { id, node, mode -> VpnCommands.startVpn(context, id, node, mode) }
+        startVpn = { id, node -> VpnCommands.startVpn(context, id, node) }
     )
     override val feedback = lifecycle.feedback
     override val permissionRequest = requests.permissionRequest
@@ -146,13 +146,19 @@ internal class ConnectionController(
         }
     }
 
-    override fun setProxyMode(mode: ProxyMode) {
-        scope.launch {
-            preferences.setProxyMode(mode)
+    override fun setProxyMode(mode: ProxyMode) = setMode(mode, lan = false)
+    override fun setLanInboundProxyMode(mode: ProxyMode) = setMode(mode, lan = true)
 
-            requests.restart(mode)
+    private fun setMode(mode: ProxyMode, lan: Boolean) {
+        when (vpnState.value) {
+            VpnState.CONNECTED -> lifecycle.changeMode?.invoke(mode, lan)
+            VpnState.DISCONNECTED -> scope.launch {
+                if (lan) preferences.setLanInboundProxyMode(mode) else preferences.setProxyMode(mode)
+            }
+            else -> Unit
         }
     }
+
     override fun setVpnInboundMode(mode: VpnInboundMode) {
         scope.launch {
             vpnInboundModeLock.withLock {
@@ -182,18 +188,9 @@ internal class ConnectionController(
         }
     }
 
-    override fun setLanInboundProxyMode(mode: ProxyMode) {
-        scope.launch {
-            val current = preferences.lanInboundSettings.first()
-            if (current.proxyMode == mode) return@launch
-            preferences.setLanInboundProxyMode(mode)
-            if (current.enabled) restartVpnIfNeeded()
-        }
-    }
-
     override fun clearCellularWarning() = ServiceManager.clearCellularWarning()
 
-    override fun connectDirect(node: Node) = requests.connect(node)
+    override fun connectDirect(node: Node?) = requests.connect(node)
     override fun disconnect() = requests.disconnect()
     override fun cancelConnection() = requests.cancel()
     override fun retryConnection(feedback: ConnectionFeedback) = requests.retry(feedback)
@@ -203,16 +200,9 @@ internal class ConnectionController(
 
     override fun selectAndConnectNode(node: Node, group: NodeGroupKey) = requests.selectNode(node, group)
 
-    fun restartVpnIfNeeded(changedMode: ProxyMode? = null) {
-        if (changedMode == null || changedMode == proxyMode.value) requests.restart(proxyMode.value)
-    }
+    fun restartVpnIfNeeded() = requests.restart()
 
     override fun cancelHysteriaBandwidthAdaptation() = hysteriaBandwidthAdaptation.cancel()
-
-    suspend fun applyPerAppRouting(changedMode: ProxyMode) {
-        val mode = preferences.proxyMode.first()
-        if (mode == changedMode) requests.restart(mode)
-    }
 
     fun dispose() = ipDetection.dispose()
 }

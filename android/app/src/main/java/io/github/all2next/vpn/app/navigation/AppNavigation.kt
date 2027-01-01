@@ -64,7 +64,6 @@ import io.github.all2next.vpn.modules.settings.ui.SkinSettingsScreen
 import io.github.all2next.vpn.modules.subscription.importer.ui.QrScannerScreen
 import io.github.all2next.vpn.shared.model.NodeGroupKey
 import io.github.all2next.vpn.shared.model.NodeGroupingMode
-import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.VpnState
 import io.github.all2next.vpn.shared.ui.theme.AppTheme
 import io.github.all2next.vpn.shared.ui.theme.MonetThemeOverlay
@@ -217,7 +216,7 @@ internal fun AppNavigation(
                             val feedback = connectionFeedback ?: return@LaunchedEffect
                             val action = when (feedback.problem) {
                                 ConnectionProblem.NO_NODES -> "订阅管理"
-                                ConnectionProblem.CANCELLED -> null
+                                ConnectionProblem.CANCELLED, ConnectionProblem.MODE_FAILED -> null
                                 else -> "重试"
                             }
                             val result = connectionSnackbar.showSnackbar(
@@ -385,12 +384,9 @@ internal fun AppNavigation(
                     composable(AppRoute.SPLIT_ROUTING_SETTINGS) {
                         SplitRoutingSettingsScreen(
                             onBack = { navController.popBackStack() },
-                            onOpenPerAppInbound = { mode ->
-                                navigateTo(AppRoute.perAppInbound(mode.name))
-                            },
-                            onOpenRoutingRules = { mode ->
-                                navigateTo(AppRoute.coreRouting(mode.name))
-                            }
+                            onOpenPerAppInbound = { navigateTo(AppRoute.PER_APP_INBOUND) },
+                            onOpenRoutingRules = { navigateTo(AppRoute.CORE_ROUTING) },
+                            onOpenDns = { navigateTo(AppRoute.DNS_SETTINGS) }
                         )
                     }
 
@@ -401,14 +397,11 @@ internal fun AppNavigation(
                         )
                     }
 
-                    composable(AppRoute.CORE_ROUTING) { backStackEntry ->
-                        val mode = backStackEntry.arguments?.getString("mode")
-                            ?.let { runCatching { ProxyMode.valueOf(it) }.getOrNull() }
-                            ?: ProxyMode.SMART
+                    composable(AppRoute.CORE_ROUTING) {
                         val pool by client.nodes.policyPool.collectAsStateWithLifecycle()
                         CoreRoutingScreen(
-                            policyGroups = pool.groups,                            routing = client.routing,
-                            mode = mode,
+                            policyGroups = pool.groups,
+                            routing = client.routing,
                             onBack = { navController.popBackStack() }
                         )
                     }
@@ -428,13 +421,9 @@ internal fun AppNavigation(
                         )
                     }
 
-                    composable(AppRoute.PER_APP_INBOUND) { backStackEntry ->
-                        val mode = backStackEntry.arguments?.getString("mode")
-                            ?.let { runCatching { ProxyMode.valueOf(it) }.getOrNull() }
-                            ?: ProxyMode.SMART
+                    composable(AppRoute.PER_APP_INBOUND) {
                         PerAppInboundScreen(
                             viewModel = viewModel<PerAppInboundViewModel> { client.createPerAppInboundViewModel() }.controller,
-                            mode = mode,
                             onBack = { navController.popBackStack() }
                         )
                     }

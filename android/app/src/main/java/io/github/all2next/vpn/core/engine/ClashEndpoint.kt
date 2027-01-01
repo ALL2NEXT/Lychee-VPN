@@ -4,9 +4,13 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import io.github.all2next.vpn.shared.model.PolicyPool
 import io.github.all2next.vpn.shared.model.PolicyRuntime
-import java.net.HttpURLConnection
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
+import io.github.all2next.vpn.shared.model.RoutingModes
 import java.net.Proxy
-import java.net.URL
 import java.net.URLEncoder
 import kotlinx.coroutines.delay
 
@@ -14,26 +18,39 @@ import kotlinx.coroutines.delay
 internal class ClashEndpoint(val port: Int, val secret: String) {
     private fun encode(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
-    private fun request(path: String, body: JsonObject? = null, timeout: Int = 3000): JsonObject? {
-        val connection = URL("http://127.0.0.1:$port/$path").openConnection(Proxy.NO_PROXY) as HttpURLConnection
-        try {
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = 1000
-            connection.readTimeout = timeout
-            if (secret.isNotEmpty()) connection.setRequestProperty("Authorization", "Bearer $secret")
-            if (body != null) {
-                connection.requestMethod = "PUT"
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json")
-                connection.outputStream.use { it.write(body.toString().toByteArray()) }
-            }
-            val status = connection.responseCode
+    private val client = OkHttpClient.Builder()
+        .proxy(Proxy.NO_PROXY)
+        .followRedirects(false)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .connectTimeout(1, TimeUnit.SECONDS)
+        .build()
+
+    private fun request(
+        path: String, body: JsonObject? = null, timeout: Int = 3000,
+        method: String = if (body == null) "GET" else "PUT"
+    ): JsonObject? {
+        val request = Request.Builder().url("http://127.0.0.1:$port/$path")
+            .method(method, body?.toString()?.toRequestBody("application/json".toMediaType()))
+        if (secret.isNotEmpty()) request.header("Authorization", "Bearer $secret")
+        val call = client.newCall(request.build())
+        call.timeout().timeout(timeout.toLong(), TimeUnit.MILLISECONDS)
+        call.execute().use { response ->
+            val status = response.code
             if (status == 204 || ("/delay?" in path && status in listOf(503, 504))) return null
             check(status == 200) { "Clash API HTTP $status" }
-            return connection.inputStream.bufferedReader().use { JsonParser.parseReader(it).asJsonObject }
-        } finally {
-            connection.disconnect()
+            return JsonParser.parseReader(checkNotNull(response.body).charStream()).asJsonObject
         }
+    }
+
+    fun modes(withLan: Boolean): RoutingModes {
+        val name = checkNotNull(request("configs"))["mode"].asString
+        return RoutingModes.combinations(withLan).single { it.name.equals(name, ignoreCase = true) }
+    }
+
+    fun changeModes(target: RoutingModes): RoutingModes {
+        request("configs", JsonObject().apply { addProperty("mode", target.name) }, method = "PATCH")
+        // SetMode silently ignores unknown values and still returns HTTP 204.
+        return modes(target.lan != null).also { check(it == target) { "内核未应用路由模式" } }
     }
 
     suspend fun awaitReady() {

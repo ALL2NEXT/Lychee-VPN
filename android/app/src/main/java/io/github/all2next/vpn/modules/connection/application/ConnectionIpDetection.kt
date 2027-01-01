@@ -16,6 +16,7 @@ import io.github.all2next.vpn.modules.connection.session.BoxVpnService
 import io.github.all2next.vpn.modules.connection.session.ServiceManager
 import io.github.all2next.vpn.shared.model.IpAddressTestSettings
 import io.github.all2next.vpn.shared.model.VpnState
+import io.github.all2next.vpn.shared.model.ProxyMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -37,7 +38,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal class ConnectionIpDetection(
     context: Context,
     private val scope: CoroutineScope,
-    ipAddressVisible: Flow<Boolean>
+    ipAddressVisible: Flow<Boolean>,
+    proxyMode: Flow<ProxyMode>
 ) {
     private data class PhysicalLink(val network: Network, val properties: LinkProperties?, val validated: Boolean)
 
@@ -69,8 +71,9 @@ internal class ConnectionIpDetection(
                 connection.vpnState,
                 connection.runtime.map { it?.exit()?.id }.distinctUntilChanged(),
                 ServiceManager.networkRevision,
+                proxyMode,
                 ipAddressVisible
-            ) { state, _, _, enabled -> state to enabled }.collect { (state, enabled) ->
+            ) { state, _, _, _, enabled -> state to enabled }.collect { (state, enabled) ->
                 visible = enabled
                 if (enabled) refreshBeforeConnection() else before.clear()
                 if (enabled && state == VpnState.CONNECTED) {

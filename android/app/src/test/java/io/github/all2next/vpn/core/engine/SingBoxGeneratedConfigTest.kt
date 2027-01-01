@@ -16,9 +16,9 @@ import io.github.all2next.vpn.shared.model.DnsSettings
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
 import io.github.all2next.vpn.shared.model.ProxyMode
-import io.github.all2next.vpn.shared.model.SmartRoutingRuleAction
-import io.github.all2next.vpn.shared.model.SmartRoutingRuleType
-import io.github.all2next.vpn.shared.model.SmartRoutingSettings
+import io.github.all2next.vpn.shared.model.RoutingRuleAction
+import io.github.all2next.vpn.shared.model.RoutingRule
+import io.github.all2next.vpn.shared.model.RoutingSettings
 import io.github.all2next.vpn.modules.subscription.SubscriptionParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,12 +35,11 @@ class SingBoxGeneratedConfigTest {
     private val generator = SingBoxConfigGenerator()
     private val uuid = "11111111-1111-1111-1111-111111111111"
     private val echConfig = "AEn+DQBFKwAgACABWIHUGj4u+PIggYXcR5JF0gYk3dCRioBW8uJq9H4mKAAIAAEAAQABAANAEnB1YmxpYy50bHMtZWNoLmRldgAA"
-    private val smartRoutingSettings = SmartRoutingSettings(rules = listOf(
-        SmartRoutingSettings.custom(
-            name = "CN domains",
-            type = SmartRoutingRuleType.CUSTOM_DOMAIN,
-            action = SmartRoutingRuleAction.DIRECT,
-            values = listOf("geosite:cn")
+    private val routingSettings = RoutingSettings(rules = listOf(
+        RoutingRule(
+            id = "cn", name = "CN domains",
+            action = RoutingRuleAction.DIRECT,
+            domains = listOf("geosite:cn")
         )
     ))
 
@@ -50,11 +49,11 @@ class SingBoxGeneratedConfigTest {
         generator.generateTestConfig(node, 20800)
     ).asJsonObject.getAsJsonArray("outbounds")[0].asJsonObject
 
-    private fun smartConfig(node: Node): String = generator.generateConfig(
+    private fun ruleConfig(node: Node): String = generator.generateConfig(
         PolicyPool.single(node),
-        proxyMode = ProxyMode.SMART,
+        proxyMode = ProxyMode.RULE,
         internalSocksEndpoint = LocalSocksEndpoint.unauthenticated(20800),
-        smartRoutingSettings = smartRoutingSettings,
+        routingSettings = routingSettings,
         ruleSetDirectory = File("src/main/assets/rule-sets")
     )
 
@@ -65,7 +64,7 @@ class SingBoxGeneratedConfigTest {
             PolicyPool.single(node), proxyMode = ProxyMode.GLOBAL,
             internalSocksEndpoint = LocalSocksEndpoint.unauthenticated(20800)
         ))
-        File(directory, "$name-smart-vpn.json").writeText(smartConfig(node))
+        File(directory, "$name-rule-vpn.json").writeText(ruleConfig(node))
     }
 
     @Test
@@ -73,9 +72,9 @@ class SingBoxGeneratedConfigTest {
         val sample = node("socks://proxy.example:1080#sample")
         val url = "https://rules.example/geosite-cn.srs"
         val config = generator.generateConfig(
-            PolicyPool.single(sample), proxyMode = ProxyMode.SMART,
+            PolicyPool.single(sample), proxyMode = ProxyMode.RULE,
             internalSocksEndpoint = LocalSocksEndpoint.unauthenticated(20800),
-            smartRoutingSettings = smartRoutingSettings, ruleSetUrls = mapOf("geosite-cn" to url)
+            routingSettings = routingSettings, ruleSetUrls = mapOf("geosite-cn" to url)
         )
         fun ruleSet(json: String) = JsonParser.parseString(json).asJsonObject
             .getAsJsonObject("route").getAsJsonArray("rule_set").single().asJsonObject
@@ -86,18 +85,18 @@ class SingBoxGeneratedConfigTest {
         val client = remote.getAsJsonObject("http_client")
         assertEquals("dns-direct", client["domain_resolver"].asString)
         assertFalse(client.has("detour"))
-        val local = ruleSet(smartConfig(sample))
+        val local = ruleSet(ruleConfig(sample))
         assertEquals("local", local["type"].asString)
         assertFalse(local.has("http_client"))
         val directory = File("build/remote-rule-set-fixtures").apply { mkdirs() }
         File(directory, "singbox-version.txt").writeText(BuildConfig.SING_BOX_CORE_VERSION)
-        File(directory, "smart.json").writeText(config)
+        File(directory, "rule.json").writeText(config)
     }
 
     @Test
-    fun exitIpChecksPrecedeSmartDirectRules() {
+    fun exitIpChecksPrecedeRuleDirectRules() {
         val node = node("socks://proxy.example:1080#sample")
-        val config = JsonParser.parseString(smartConfig(node)).asJsonObject
+        val config = JsonParser.parseString(ruleConfig(node)).asJsonObject
         val rules = config.getAsJsonObject("route").getAsJsonArray("rules").map { it.asJsonObject }
         val index = rules.indexOfFirst { candidate ->
             candidate.getAsJsonArray("domain")?.any { it.asString == "ipwho.is" } == true
@@ -153,21 +152,19 @@ class SingBoxGeneratedConfigTest {
         val ipv4Node = node("socks://192.0.2.10:1080#IPv4%20endpoint")
         val ipv6Node = node("socks://[2001:db8::10]:1080#IPv6%20endpoint")
         val pool = buildPolicyPool(listOf(ipv4Node, ipv6Node))
-        val routing = SmartRoutingSettings(rules = listOf(
-            SmartRoutingSettings.custom(
-                "IPv4 target", SmartRoutingRuleType.CUSTOM_IP,
-                SmartRoutingRuleAction.PROXY, listOf("203.0.113.0/24")
+        val routing = RoutingSettings(rules = listOf(
+            RoutingRule(
+                "IPv4 target", "IPv4 target", RoutingRuleAction.PROXY, ips = listOf("203.0.113.0/24")
             ),
-            SmartRoutingSettings.custom(
-                "IPv6 target", SmartRoutingRuleType.CUSTOM_IP,
-                SmartRoutingRuleAction.PROXY, listOf("2001:db8:abcd::/48")
+            RoutingRule(
+                "IPv6 target", "IPv6 target", RoutingRuleAction.PROXY, ips = listOf("2001:db8:abcd::/48")
             )
         ))
         val tunnel = vpnTunnelSpec()
         val config = JsonParser.parseString(generator.generateConfig(
             pool,
             ProxyMode.GLOBAL,
-            smartRoutingSettings = routing,
+            routingSettings = routing,
             coreTun = tunnel
         )).asJsonObject
 
@@ -185,8 +182,8 @@ class SingBoxGeneratedConfigTest {
 
         val bootstrapCidrs = setOf("192.0.2.10/32", "2001:db8::10/128")
         val directRules = rules.filter { it["outbound"]?.asString == "direct" }
-        assertTrue(directRules.any { it["ip_is_private"]?.asBoolean == true })
-        for (rule in directRules.filterNot { it["ip_is_private"]?.asBoolean == true }) {
+        assertTrue(directRules.any { it["clash_mode"]?.asString == "Direct" })
+        for (rule in directRules.filterNot { it.has("clash_mode") }) {
             val cidrs = rule.stringValues("ip_cidr")
             assertTrue(cidrs.isNotEmpty() && cidrs.all(bootstrapCidrs::contains))
         }

@@ -32,16 +32,8 @@ data class DnsSettings(
         const val DEFAULT_REMOTE_DNS = "https://dns.google/dns-query"
         const val DEFAULT_DIRECT_DNS = "https://223.5.5.5/dns-query"
 
-        /** 支持一行一个 DNS 地址，兼容 NekoBox 的多服务器输入方式。 */
-        fun normalizeServerList(value: String?): String? {
-            val entries = value.orEmpty()
-                .lineSequence()
-                .map(String::trim)
-                .filter { it.isNotEmpty() && !it.startsWith("#") }
-                .toList()
-            return entries.takeIf { it.isNotEmpty() && it.all(::isValidServer) }
-                ?.joinToString("\n")
-        }
+        fun normalizeServer(value: String?): String? =
+            value?.trim()?.takeIf { it.isNotEmpty() && isValidServer(it) }
 
         private fun isValidServer(value: String): Boolean {
             if (value.any(Char::isWhitespace)) return false

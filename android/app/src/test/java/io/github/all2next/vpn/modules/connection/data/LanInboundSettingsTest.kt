@@ -71,9 +71,9 @@ class LanInboundSettingsTest {
         val repository = ConnectionPreferences(RuntimeEnvironment.getApplication(), store)
         assertEquals(ProxyMode.GLOBAL, repository.lanInboundSettings.first().proxyMode)
 
-        repository.setProxyMode(ProxyMode.SMART)
+        repository.setProxyMode(ProxyMode.RULE)
         val reloaded = ConnectionPreferences(RuntimeEnvironment.getApplication(), store)
-        assertEquals(ProxyMode.SMART, reloaded.proxyMode.first())
+        assertEquals(ProxyMode.RULE, reloaded.proxyMode.first())
         assertEquals(ProxyMode.GLOBAL, reloaded.lanInboundSettings.first().proxyMode)
         assertEquals(ProxyMode.GLOBAL, reloaded.getVpnRuntimeSettings().lanInbound.proxyMode)
     }
@@ -86,11 +86,11 @@ class LanInboundSettingsTest {
         repository.setLanInboundEnabled(true)
         repository.setLanInboundDetails(12345, "shared", "secret")
         repository.setProxyMode(ProxyMode.GLOBAL)
-        repository.setProxyMode(ProxyMode.SMART)
+        repository.setProxyMode(ProxyMode.RULE)
 
         val reloaded = ConnectionPreferences(RuntimeEnvironment.getApplication(), store)
         val lan = reloaded.lanInboundSettings.first()
-        assertEquals(ProxyMode.SMART, reloaded.proxyMode.first())
+        assertEquals(ProxyMode.RULE, reloaded.proxyMode.first())
         assertEquals(ProxyMode.GLOBAL, lan.proxyMode)
         assertEquals(true, lan.enabled)
         assertEquals(12345, lan.port)
@@ -99,10 +99,10 @@ class LanInboundSettingsTest {
     }
 
     @Test
-    fun newInstallKeepsLanSmartWhenPhoneSwitchesToGlobal() = runBlocking {
+    fun newInstallKeepsLanRuleWhenPhoneSwitchesToGlobal() = runBlocking {
         val repository = ConnectionPreferences(RuntimeEnvironment.getApplication(), MemoryPreferences())
         repository.setProxyMode(ProxyMode.GLOBAL)
-        assertEquals(ProxyMode.SMART, repository.lanInboundSettings.first().proxyMode)
+        assertEquals(ProxyMode.RULE, repository.lanInboundSettings.first().proxyMode)
         repository.setLanInboundProxyMode(ProxyMode.GLOBAL)
         assertEquals(ProxyMode.GLOBAL, repository.proxyMode.first())
         assertEquals(ProxyMode.GLOBAL, repository.lanInboundSettings.first().proxyMode)
@@ -113,7 +113,7 @@ class LanInboundSettingsTest {
         val snapshot = preferencesOf(
             stringPreferencesKey("proxy_mode") to "GLOBAL",
             stringPreferencesKey("dns_remote") to "1.1.1.1",
-            stringSetPreferencesKey("global_per_app_proxy_packages") to setOf("example.app"),
+            stringSetPreferencesKey("per_app_proxy_packages") to setOf("example.app"),
             stringPreferencesKey("sing_box_vpn_inbound_mode") to "SING_TUN"
         )
         var reads = 0

@@ -66,16 +66,29 @@ func runnerContext(ctx context.Context, directory string, checkOnly ...bool) con
 	return ctx
 }
 
+// Android persists the confirmed pair atomically. Let sing-box cache rule sets,
+// but never restore an older routing mode before the inbounds open.
+type sessionCache struct{ adapter.CacheFile }
+
+func (sessionCache) LoadMode() string       { return "" }
+func (sessionCache) StoreMode(string) error { return nil }
+
 func create(ctx context.Context, configPath string, directory string, checkOnly ...bool) (*box.Box, error) {
 	ctx = runnerContext(ctx, directory, checkOnly...)
 	options, err := loadConfig(ctx, configPath)
 	if err != nil {
 		return nil, err
 	}
-	return box.New(box.Options{
+	instance, err := box.New(box.Options{
 		Context: ctx,
 		Options: options,
 	})
+	if err == nil && options.Experimental != nil && options.Experimental.ClashAPI != nil {
+		if cache := service.FromContext[adapter.CacheFile](ctx); cache != nil {
+			service.MustRegister[adapter.CacheFile](ctx, sessionCache{cache})
+		}
+	}
+	return instance, err
 }
 
 func validate(configPath string, directory string) error {

@@ -23,6 +23,7 @@ import io.github.all2next.vpn.modules.connection.api.ConnectionProblem
 import io.github.all2next.vpn.modules.connection.data.ConnectionPreferences
 import io.github.all2next.vpn.modules.node.api.persistedConnectionNodes
 import io.github.all2next.vpn.shared.model.ProxyMode
+import io.github.all2next.vpn.shared.model.RoutingModes
 import io.github.all2next.vpn.shared.model.VpnState
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
@@ -88,14 +89,17 @@ class BoxVpnService : VpnService() {
         val id = intent?.getLongExtra(VpnServiceIntent.EXTRA_REQUEST_ID, Long.MIN_VALUE)
         when (intent?.action) {
             VpnServiceIntent.ACTION_START -> {
-                val mode = parseMode(intent.getStringExtra(VpnServiceIntent.EXTRA_PROXY_MODE)) ?: ProxyMode.SMART
                 val node = id?.let(connection::acceptStart)
-                if (node != null) startConnection(checkNotNull(id), node, mode)
+                if (node != null) startConnection(checkNotNull(id), node)
                 else acknowledgeObsoleteStart()
             }
             VpnServiceIntent.ACTION_RESTART, VpnServiceIntent.ACTION_SET_PROXY_MODE -> {
                 if (id != null && id == serviceRequestId) {
-                    restart(parseMode(intent.getStringExtra(VpnServiceIntent.EXTRA_PROXY_MODE)))
+                    if (intent.action == VpnServiceIntent.ACTION_SET_PROXY_MODE) {
+                        parseMode(intent.getStringExtra(VpnServiceIntent.EXTRA_PROXY_MODE))?.let {
+                            connection.changeMode?.invoke(it, false)
+                        }
+                    } else restart()
                 } else if (serviceRequestId == null) {
                     stopForegroundAndSelf()
                 }
@@ -106,7 +110,7 @@ class BoxVpnService : VpnService() {
             }
             null, SERVICE_INTERFACE -> {
                 val restoreId = connection.beginServiceStart(restore = true)
-                if (restoreId != null) startConnection(restoreId, null, null)
+                if (restoreId != null) startConnection(restoreId, null)
                 else if (serviceRequestId == null) acknowledgeObsoleteStart()
             }
             else -> if (serviceRequestId == null) {
@@ -131,23 +135,22 @@ class BoxVpnService : VpnService() {
         foregroundActive = true
     }
 
-    private fun restart(mode: ProxyMode?) {
+    private fun restart() {
         val target = connection.runtime.value?.rebuildTarget() ?: return
         val id = connection.beginServiceStart(restore = false) ?: return
-        startConnection(id, target, mode, restarting = true)
+        startConnection(id, target, restarting = true)
     }
 
-    private fun startConnection(id: Long, target: PolicyTarget?, mode: ProxyMode?, restarting: Boolean = false) {
+    private fun startConnection(id: Long, target: PolicyTarget?, restarting: Boolean = false) {
         serviceRequestId = id
         try {
             val status = when {
                 target == null -> "正在恢复连接…"
-                restarting && mode != null -> "正在切换分流模式…"
                 restarting -> "正在重连…"
                 else -> "正在连接…"
             }
             foreground(notificationFactory.connecting(status, target?.node?.name, id))
-            connect(id, mode, target)
+            connect(id, target)
         } catch (cancelled: CancellationException) {
             connection.stopService(id)
             throw cancelled
@@ -160,7 +163,6 @@ class BoxVpnService : VpnService() {
 
     private fun connect(
         id: Long,
-        mode: ProxyMode?,
         target: PolicyTarget?
     ) {
         val ticket = controller.invalidate()
@@ -186,18 +188,21 @@ class BoxVpnService : VpnService() {
                     NativeSecurityDetector.checkNetworkRequest()
                     val accountAtStart = readAccountIdentity(applicationContext).requestSession()
                     val settingsRepo = ConnectionPreferences(applicationContext)
-                    if (mode != null) settingsRepo.setProxyMode(mode)
                     val snapshot = settingsRepo.getVpnRuntimeSettings()
                     val inventory = persistedConnectionNodes(applicationContext)
                     val policy = snapshot.policy
                     val directId = target?.node?.id ?: policy.directNodeId.takeIf { target?.path.isNullOrEmpty() }
                     val pool = inventory.load(policy, directId)
                     problem = ConnectionProblem.NO_NODES
-                    check(pool.nodes.isNotEmpty())
-                    if (directId != null && target?.reload != true) {
-                        check(pool.nodes.values.any { it.id == directId }) { "所选节点已失效" }
-                    }
-                    val desired = pool.initialSelectors(policy, target)
+                    val direct = snapshot.proxyMode == ProxyMode.DIRECT
+                    check(direct || pool.nodes.isNotEmpty())
+                    val missing = directId != null && pool.nodes.values.none { it.id == directId }
+                    check(direct || !missing || target?.reload == true) { "所选节点已失效" }
+                    val validTarget = target.takeUnless { direct && (pool.nodes.isEmpty() || missing) }
+                    val desired = pool.initialSelectors(policy, validTarget)
+                    val apps = snapshot.perAppInboundSettings
+                    problem = ConnectionProblem.EMPTY_ALLOWLIST
+                    check(!apps.enabled || apps.bypassMode || apps.selectedPackages.any { it != packageName })
                     val settings = snapshot.copy(policy = policy.copy(saved = desired))
                     problem = ConnectionProblem.CORE_INIT_FAILED
                     val prepared = sessionFactory.prepare(applicationContext, pool, settings)
@@ -228,9 +233,10 @@ class BoxVpnService : VpnService() {
                         val policies = PolicySession(
                             id, checkNotNull(prepared.core.request.control), inventory, pool, settings.policy,
                             directId?.takeIf { desired[GLOBAL_SELECTOR] in pool.nodes }, connection,
-                            notificationFactory::updateRoute
+                            RoutingModes(settings.proxyMode, settings.lanInbound.proxyMode.takeIf { settings.lanInbound.enabled }),
+                            settingsRepo::saveModes, notificationFactory::updateRoute
                         )
-                        val initial = policies.initialize(target?.reload != true && !target?.path.isNullOrEmpty())
+                        val initial = policies.initialize(validTarget?.reload != true && !validTarget?.path.isNullOrEmpty())
 
                         trafficOwner = accountAtStart
                         uploadTotal = 0

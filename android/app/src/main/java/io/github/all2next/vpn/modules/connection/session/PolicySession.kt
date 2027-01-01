@@ -6,6 +6,7 @@ import io.github.all2next.vpn.modules.node.api.ConnectionNodeInventory
 import io.github.all2next.vpn.shared.model.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -18,7 +19,9 @@ internal class PolicySession(
     private val settings: PolicySettings,
     private val standaloneId: String?,
     private val connection: ConnectionLifecycle,
-    private val onRoute: (String) -> Unit
+    private var modes: RoutingModes,
+    private val saveModes: suspend (RoutingModes) -> Unit,
+    private val onRoute: (String, ProxyMode) -> Unit
 ) {
     private val lock = Mutex()
     private var pending = false
@@ -27,6 +30,7 @@ internal class PolicySession(
 
     suspend fun initialize(persist: Boolean): PolicyRuntime {
         api.awaitReady()
+        if (api.modes(modes.lan != null) != modes) api.changeModes(modes)
         val state = api.select(pool, settings.saved)
         previousDelays = state.delays.keys
         if (persist) inventory.saveSelectors(state.selectors)
@@ -36,6 +40,29 @@ internal class PolicySession(
     fun start(parent: CoroutineScope): Job {
         val job = SupervisorJob(parent.coroutineContext[Job])
         val scope = CoroutineScope(parent.coroutineContext + job)
+        // UI and notification actions arrive on Main. Keep their order even on a multi-thread IO dispatcher.
+        val changes = Channel<Pair<ProxyMode, Boolean>>(Channel.UNLIMITED)
+        connection.changeMode = { mode, lan -> changes.trySend(mode to lan) }
+        scope.launch {
+            for ((mode, lan) in changes) lock.withLock {
+                if (pool.nodes.isEmpty() && mode != ProxyMode.DIRECT) {
+                    withContext(Dispatchers.Main) { connection.report(ConnectionProblem.NO_NODES) }
+                    return@withLock
+                }
+                try {
+                    val before = api.modes(modes.lan != null)
+                    val desired = if (lan) before.copy(lan = mode) else before.copy(phone = mode)
+                    val actual = if (before == desired) before else api.changeModes(desired)
+                    syncModes(actual)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // A lost PATCH response can mean success. Never infer a rollback from an IO error.
+                    reconcileModes()
+                    withContext(Dispatchers.Main) { connection.report(ConnectionProblem.MODE_FAILED) }
+                }
+            }
+        }
         connection.switch = { revision, target ->
             scope.launch {
                 lock.withLock {
@@ -80,10 +107,33 @@ internal class PolicySession(
         scope.launch {
             while (isActive) {
                 delay(3000)
-                lock.withLock { refresh() }
+                lock.withLock {
+                    reconcileModes()
+                    refresh()
+                }
             }
         }
         return job
+    }
+
+    private suspend fun reconcileModes() {
+        try {
+            syncModes(api.modes(modes.lan != null))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Keep the last confirmed state until the next poll succeeds.
+        }
+    }
+
+    private suspend fun syncModes(actual: RoutingModes) {
+        if (actual == modes) return
+        currentCoroutineContext().ensureActive()
+        saveModes(actual)
+        modes = actual
+        withContext(Dispatchers.Main) {
+            onRoute(connection.runtime.value?.exit()?.name ?: "等待内核状态", actual.phone)
+        }
     }
 
     private suspend fun refresh() {
@@ -104,7 +154,7 @@ internal class PolicySession(
             unavailable = if (state.reachable) failed else emptySet())
         withContext(Dispatchers.Main) {
             connection.publish(id, result)
-            onRoute(state.exit()?.name ?: "等待内核状态")
+            onRoute(state.exit()?.name ?: "等待内核状态", modes.phone)
         }
     }
 }

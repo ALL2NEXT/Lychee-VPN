@@ -1,6 +1,8 @@
 package io.github.all2next.vpn.modules.home.ui
 
 import android.widget.Toast
+import androidx.compose.ui.res.stringResource
+import io.github.all2next.vpn.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Router
@@ -47,7 +49,7 @@ internal fun MainScreen(
     val lanInbound by viewModel.lanInboundSettings.collectAsStateWithLifecycle()
     val density = LocalDensity.current
     val windowWidth = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
-    val stackCards = windowWidth < 340.dp || density.fontScale > 1.3f
+    val stackCards = windowWidth < 440.dp || density.fontScale > 1.3f
     var vpnState by rememberConnectionButtonState(viewModel.vpnState)
     val homeModuleSettings by viewModel.homeModuleSettings.collectAsStateWithLifecycle()
     val currentNode by viewModel.currentNode.collectAsStateWithLifecycle()
@@ -69,7 +71,7 @@ internal fun MainScreen(
     val available by viewModel.policyPool.collectAsStateWithLifecycle()
     val pool = runtime?.pool ?: available
     val choices = runtime?.selectors ?: remember(pool, policy) { pool.initialSelectors(policy) }
-    val policyName = if (runtime?.reachable == false) "等待内核状态" else {
+    val policyName = if (proxyMode == ProxyMode.DIRECT) stringResource(R.string.mode_direct) else if (runtime?.reachable == false) "等待内核状态" else {
         selectedPolicyGroupName(pool, choices)
     }
     // 移动网络提醒
@@ -121,7 +123,7 @@ internal fun MainScreen(
                         viewModel.toggleConnection()
                         vpnState = viewModel.vpnState.value
                     },
-                    canConnect = pool.nodes.isNotEmpty() || currentNode != null,
+                    canConnect = proxyMode == ProxyMode.DIRECT || pool.nodes.isNotEmpty() || currentNode != null,
                 )
                 HomeSelectionCard(
                     groupName = policyName,
@@ -144,6 +146,9 @@ internal fun MainScreen(
                     proxyMode, lanInbound, stackCards,
                     viewModel::setProxyMode, viewModel::setLanInboundProxyMode
                 )
+                if (runtime?.pool?.nodes?.isEmpty() == true && lanInbound.enabled && lanInbound.proxyMode != ProxyMode.DIRECT) {
+                    Text(stringResource(R.string.lan_no_nodes), style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
     }
@@ -175,15 +180,9 @@ private fun HomeProxyModeToggle(mode: ProxyMode, onModeChange: (ProxyMode) -> Un
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(if (lan) Icons.Outlined.Router else Icons.Outlined.Smartphone, null, Modifier.size(17.dp), tint = colors.primary)
-                Text(if (lan) "局域网代理" else "本机代理", style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(if (lan) R.string.mode_lan else R.string.mode_phone), style = MaterialTheme.typography.labelLarge)
             }
-            ProxyModeToggle(
-                isGlobalMode = mode == ProxyMode.GLOBAL,
-                onModeChange = { isGlobal ->
-                    val next = if (isGlobal) ProxyMode.GLOBAL else ProxyMode.SMART
-                    if (next != mode) onModeChange(next)
-                }
-            )
+            ProxyModeToggle(mode, onModeChange)
         }
     }
 }

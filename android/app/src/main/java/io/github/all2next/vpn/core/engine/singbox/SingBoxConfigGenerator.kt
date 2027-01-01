@@ -11,12 +11,10 @@ import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.DnsDomainStrategy
 import io.github.all2next.vpn.shared.model.DnsSettings
-import io.github.all2next.vpn.shared.model.SmartRoutingRuleAction
-import io.github.all2next.vpn.shared.model.SmartRoutingRule
-import io.github.all2next.vpn.shared.model.SmartRoutingRuleType
-import io.github.all2next.vpn.shared.model.SmartRoutingSettings
+import io.github.all2next.vpn.shared.model.RoutingModes
+import io.github.all2next.vpn.shared.model.RoutingRule
+import io.github.all2next.vpn.shared.model.RoutingSettings
 import io.github.all2next.vpn.shared.model.effectiveOutboundTag
-import io.github.all2next.vpn.shared.model.decodeRoutingRuleValues
 import io.github.all2next.vpn.shared.model.ExitIpTestTargets
 import io.github.all2next.vpn.core.platform.vpn.TunnelSpec
 import java.io.File
@@ -50,26 +48,21 @@ class SingBoxConfigGenerator {
         lanInbound: LanInboundSettings = LanInboundSettings(),
         hysteriaUpMbps: Int = AppConfig.HYSTERIA_UP_MBPS,
         hysteriaDownMbps: Int = AppConfig.HYSTERIA_DOWN_MBPS,
-        smartRoutingSettings: SmartRoutingSettings = SmartRoutingSettings(),
+        routingSettings: RoutingSettings = RoutingSettings(),
         ruleSetDirectory: File? = null,
         ruleSetUrls: Map<String, String> = emptyMap(),
         coreTun: TunnelSpec? = null
     ): String {
-        pool.validate()
+        val hasProxy = pool.nodes.isNotEmpty()
+        if (hasProxy) pool.validate() else require(pool == PolicyPool.EMPTY && proxyMode == ProxyMode.DIRECT)
         val nodes = pool.nodes.values.toList()
-        val phoneInboundTags = buildList {
-            add("internal-socks-in")
-            if (coreTun != null) add(CORE_TUN_INBOUND_TAG)
-        }
-        val smartInboundTags = buildList {
-            if (proxyMode == ProxyMode.SMART) addAll(phoneInboundTags)
-            if (lanInbound.enabled && lanInbound.proxyMode == ProxyMode.SMART) add("lan-socks-in")
-        }
-        // 用户路由规则始终作用于 VPN 流量；智能 LAN 入站仅在跟随当前模式时共享规则。
-        val routingInboundTags = buildList {
-            addAll(phoneInboundTags)
-            if (lanInbound.enabled && lanInbound.proxyMode == proxyMode) add("lan-socks-in")
-        }
+        val modes = RoutingModes(proxyMode, lanInbound.proxyMode.takeIf { lanInbound.enabled })
+        val scope = ModeRules(lanInbound.enabled, coreTun != null)
+        val userRules = if (hasProxy) routingSettings.rules.filter { it.enabled }.mapNotNull { rule ->
+            val match = conditions(rule)
+            // Unsupported process-only imports must never become catch-all rules.
+            if (rule.processes.isNotEmpty() && match.size() == 0) null else rule to match
+        } else emptyList()
 
         val config = JsonObject().apply {
             // 从节点中提取唯一域名（忽略 IP 地址），以防止路由环路/DNS 死锁
@@ -83,9 +76,7 @@ class SingBoxConfigGenerator {
                 createDnsConfig(
                     nodeDomains,
                     dnsSettings,
-                    lanInbound.enabled,
-                    smartRoutingSettings,
-                    smartInboundTags
+                    scope, userRules, hasProxy
                 )
             )
             add("inbounds", createInbounds(
@@ -105,16 +96,13 @@ class SingBoxConfigGenerator {
                     pool.groups.keys,
                     nodeDomains,
                     nodeIPs,
-                    smartRoutingSettings,
-                    dnsSettings.dnsRoutingEnabled,
+                    userRules, scope, hasProxy,
                     dnsSettings.directDomainStrategy.singBoxStrategy(),
-                    smartInboundTags,
-                    routingInboundTags,
                     ruleSetDirectory,
                     ruleSetUrls
                 )
             )
-            add("experimental", createExperimental(control))
+            add("experimental", createExperimental(control, modes))
         }
         return gson.toJson(outboundBuilder.completeConfig(config, nodes))
     }
@@ -290,9 +278,9 @@ class SingBoxConfigGenerator {
     private fun createDnsConfig(
         nodeDomains: List<String>,
         dnsSettings: DnsSettings,
-        lanInboundEnabled: Boolean,
-        smartRoutingSettings: SmartRoutingSettings,
-        smartInboundTags: List<String>
+        scope: ModeRules,
+        userRules: List<Pair<RoutingRule, JsonObject>>,
+        hasProxy: Boolean
     ): JsonObject {
         val serverAddressStrategy = dnsSettings.serverDomainStrategy.singBoxStrategy()
         val servers = JsonArray().apply {
@@ -301,30 +289,10 @@ class SingBoxConfigGenerator {
                 addProperty("type", "local")
                 addProperty("tag", "dns-local")
             })
-            dnsSettings.directDns.lineSequence()
-                .map(String::trim)
-                .firstOrNull(String::isNotEmpty)
-                ?.let { address ->
-                    addDnsServer(
-                        address = address,
-                        tag = "dns-direct",
-                        detour = null,
-                        domainResolver = "dns-local",
-                        serverAddressStrategy = serverAddressStrategy
-                    )
-                }
-            dnsSettings.remoteDns.lineSequence()
-                .map(String::trim)
-                .firstOrNull(String::isNotEmpty)
-                ?.let { address ->
-                    addDnsServer(
-                        address = address,
-                        tag = "dns-remote",
-                        detour = "proxy",
-                        domainResolver = "dns-direct",
-                        serverAddressStrategy = serverAddressStrategy
-                    )
-                }
+            addDnsServer(dnsSettings.directDns, "dns-direct", null, "dns-local", serverAddressStrategy)
+            if (hasProxy) {
+                addDnsServer(dnsSettings.remoteDns, "dns-remote", "proxy", "dns-direct", serverAddressStrategy)
+            }
         }
 
         val rules = JsonArray()
@@ -337,69 +305,91 @@ class SingBoxConfigGenerator {
             })
         }
 
-        // 2. DNS 路由开启时，智能模式的国内域名使用直连 DNS。
-        if (dnsSettings.dnsRoutingEnabled && smartInboundTags.isNotEmpty()) {
-            val overriddenDomains = smartRoutingSettings.rules
-                .filter {
-                    it.enabled &&
-                        routingRuleDomains(it).isNotEmpty() &&
-                        routingRuleIps(it).isEmpty() &&
-                        it.ports.isBlank() && it.network.isBlank() && it.protocols.isEmpty() &&
-                        it.action != SmartRoutingRuleAction.DIRECT
-                }
-                .flatMap(::routingRuleDomains)
-                .filterNot { it.startsWith("geosite:", ignoreCase = true) }
-                .map(::routingDomainKey)
-                .toSet()
-            val customDirectDomains = smartRoutingSettings.rules
-                .filter {
-                    it.enabled &&
-                        routingRuleDomains(it).isNotEmpty() &&
-                        routingRuleIps(it).isEmpty() &&
-                        it.ports.isBlank() && it.network.isBlank() && it.protocols.isEmpty() &&
-                        it.action == SmartRoutingRuleAction.DIRECT
-                }
-                .flatMap(::routingRuleDomains)
-                .filterNot { it.startsWith("geosite:", ignoreCase = true) }
-                .filterNot { routingDomainKey(it) in overriddenDomains }
-                .distinct()
-            if (customDirectDomains.isNotEmpty()) {
-                rules.add(JsonObject().apply {
-                    add("inbound", JsonArray().apply { smartInboundTags.forEach(::add) })
-                    add("domain", JsonArray().apply { customDirectDomains.forEach(::add) })
-                    addProperty("server", "dns-direct")
-                })
-            }
-            rules.add(JsonObject().apply {
-                add("inbound", JsonArray().apply { smartInboundTags.forEach(::add) })
-                add("rule_set", JsonArray().apply { add("geosite-cn") })
-                addProperty("server", "dns-direct")
-            })
-        }
-
-        // FakeIP 服务器是独立的 DNS 传输，仅为来自代理入站的请求返回映射地址。
-        if (dnsSettings.fakeDnsEnabled) {
+        rules.add(scope.match(ProxyMode.DIRECT).apply { addProperty("server", "dns-direct") })
+        val fake = hasProxy && dnsSettings.fakeDnsEnabled
+        if (fake) {
             servers.add(JsonObject().apply {
                 addProperty("type", "fakeip")
                 addProperty("tag", "dns-fake")
                 addProperty("inet4_range", "198.18.0.0/15")
                 addProperty("inet6_range", "fc00::/18")
             })
-            rules.add(JsonObject().apply {
-                add("inbound", JsonArray().apply {
-                    add("internal-socks-in")
-                    if (lanInboundEnabled) add("lan-socks-in")
-                })
-                addProperty("server", "dns-fake")
-                addProperty("disable_cache", true)
-            })
         }
-
+        fun remote(mode: ProxyMode, condition: JsonObject = JsonObject()) {
+            if (fake) {
+                val address = condition.deepCopy().apply {
+                    add("query_type", JsonArray().apply { add("A"); add("AAAA") })
+                }
+                rules.add(scope.match(mode, address).apply {
+                    addProperty("server", "dns-fake")
+                    addProperty("disable_cache", true)
+                })
+            }
+            rules.add(scope.match(mode, condition).apply { addProperty("server", "dns-remote") })
+        }
+        if (hasProxy) {
+            remote(ProxyMode.GLOBAL)
+            // Only domain-only conditions can be evaluated before dialing. Preserve rule order.
+            if (dnsSettings.dnsRoutingEnabled) {
+                for ((rule, match) in userRules) {
+                    if (rule.domains.isEmpty() || rule.ips.isNotEmpty() ||
+                        rule.ports.isNotBlank() || rule.network.isNotBlank() || rule.protocols.isNotEmpty() ||
+                        match.size() == 0) continue
+                    when (rule.effectiveOutboundTag) {
+                        "direct" -> rules.add(scope.match(ProxyMode.RULE, match).apply { addProperty("server", "dns-direct") })
+                        "block" -> rules.add(scope.match(ProxyMode.RULE, match).apply { addProperty("action", "reject") })
+                        else -> remote(ProxyMode.RULE, match)
+                    }
+                }
+            }
+            remote(ProxyMode.RULE)
+        } else {
+            for (mode in listOf(ProxyMode.RULE, ProxyMode.GLOBAL)) {
+                rules.add(scope.match(mode).apply { addProperty("action", "reject") })
+            }
+        }
         return JsonObject().apply {
             add("servers", servers)
             add("rules", rules)
-            addProperty("final", "dns-remote")
+            addProperty("final", "dns-direct")
             dnsSettings.remoteDomainStrategy.singBoxStrategy()?.let { addProperty("strategy", it) }
+        }
+    }
+
+    private class ModeRules(withLan: Boolean, withTun: Boolean) {
+        private val phone = buildList {
+            add("internal-socks-in")
+            if (withTun) add(CORE_TUN_INBOUND_TAG)
+        }
+        private val guards = ProxyMode.entries.associateWith { mode ->
+            val matches = RoutingModes.combinations(withLan).filter { it.phone == mode || it.lan == mode }
+            val choices = matches.map { pair ->
+                JsonObject().apply {
+                    addProperty("clash_mode", pair.name)
+                    add("inbound", JsonArray().apply {
+                        if (pair.phone == mode) phone.forEach(::add)
+                        if (pair.lan == mode) add("lan-socks-in")
+                    })
+                }
+            }
+            choices.singleOrNull() ?: logical("or", choices)
+        }
+
+        // A single-inbound session uses ordinary clash_mode rules. With LAN, AND the
+        // original condition with the inbound/mode pairs, keeping one copy of each rule.
+        fun match(mode: ProxyMode, condition: JsonObject = JsonObject()): JsonObject {
+            val guard = guards.getValue(mode)
+            if (condition.size() == 0) return guard.deepCopy()
+            if (guard.has("clash_mode")) return condition.deepCopy().apply {
+                guard.entrySet().forEach { (key, value) -> add(key, value) }
+            }
+            return logical("and", listOf(guard, condition))
+        }
+
+        private fun logical(operator: String, items: List<JsonObject>) = JsonObject().apply {
+            addProperty("type", "logical")
+            addProperty("mode", operator)
+            add("rules", JsonArray().apply { items.forEach(::add) })
         }
     }
 
@@ -420,7 +410,7 @@ class SingBoxConfigGenerator {
             "tcp", "h2c" -> "tcp"
             else -> "udp"
         }
-        val server = uri.host ?: address.substringBefore(':')
+        val server = uri.host?.removeSurrounding("[", "]") ?: address.substringBefore(':')
         val defaultPort = when (type) {
             "https" -> 443
             "tls" -> 853
@@ -506,11 +496,10 @@ class SingBoxConfigGenerator {
         groupTags: Set<String>,
         nodeDomains: List<String>,
         nodeIPs: List<String>,
-        smartRoutingSettings: SmartRoutingSettings,
-        dnsRoutingEnabled: Boolean,
+        userRules: List<Pair<RoutingRule, JsonObject>>,
+        scope: ModeRules,
+        hasProxy: Boolean,
         directStrategy: String?,
-        smartInboundTags: List<String>,
-        routingInboundTags: List<String>,
         ruleSetDirectory: File?,
         ruleSetUrls: Map<String, String>
     ): JsonObject {
@@ -522,24 +511,12 @@ class SingBoxConfigGenerator {
             addProperty("port", 53)
             addProperty("action", "hijack-dns")
         })
-        // HEV 仅负责数据面，应用通常连接已解析的 IP；执行智能分流规则前需恢复 HTTP/TLS/QUIC 域名。
+        // HEV 仅负责数据面，应用通常连接已解析的 IP；执行分流规则前需恢复 HTTP/TLS/QUIC 域名。
         rules.add(JsonObject().apply {
             addProperty("action", "sniff")
         })
 
-        // Exit-IP checks must not measure the phone's direct IP due to a smart rule.
-        rules.add(JsonObject().apply {
-            add("domain", JsonArray().apply { ExitIpTestTargets.hosts.forEach(::add) })
-            addProperty("outbound", "proxy")
-        })
-        
-        // 2. 环回/私有 IP 地址 -> 始终直接连接，绕过局域网
-        rules.add(JsonObject().apply {
-            addProperty("ip_is_private", true)
-            addProperty("outbound", "direct")
-        })
-
-        // 3. 代理服务器域名 -> 直接连接（避免循环）
+        // 代理服务器域名 -> 直接连接（避免循环）
         if (nodeDomains.isNotEmpty()) {
             rules.add(JsonObject().apply {
                 add("domain", JsonArray().apply { nodeDomains.forEach { add(it) } })
@@ -547,7 +524,7 @@ class SingBoxConfigGenerator {
             })
         }
         
-        // 4. 代理服务器 IP -> 直接连接 (在所有模式下都需要，避免路由死循环)
+        // 代理服务器 IP -> 直接连接 (在所有模式下都需要，避免路由死循环)
         if (nodeIPs.isNotEmpty()) {
             rules.add(JsonObject().apply {
                 add("ip_cidr", JsonArray().apply {
@@ -565,112 +542,32 @@ class SingBoxConfigGenerator {
             })
         }
 
-        val requiredRuleSetTags = linkedSetOf<String>()
-        if (routingInboundTags.isNotEmpty()) {
-            smartRoutingSettings.rules.filter { it.enabled }.forEach { smartRule ->
-                when (smartRule.type) {
-                    SmartRoutingRuleType.DOMESTIC_DOMAIN,
-                    SmartRoutingRuleType.DOMESTIC_IP -> Unit
-                    SmartRoutingRuleType.CUSTOM_DOMAIN,
-                    SmartRoutingRuleType.CUSTOM_IP,
-                    SmartRoutingRuleType.CUSTOM_RULE -> {
-                        val outbound = smartRule.effectiveOutboundTag
-                        val domains = routingRuleDomains(smartRule)
-                        val ips = routingRuleIps(smartRule)
-                        val exactDomains = mutableListOf<String>()
-                        val suffixDomains = mutableListOf<String>()
-                        val keywordDomains = mutableListOf<String>()
-                        val regexpDomains = mutableListOf<String>()
-                        val ipCidrs = mutableListOf<String>()
-                        val isPrivateIp = mutableListOf<Boolean>()
-                        val ruleSetTags = mutableListOf<String>()
-
-                        domains.forEach { raw ->
-                            val value = raw.trim()
-                            when {
-                                value.startsWith("geosite:", ignoreCase = true) ->
-                                    value.substringAfter(':').toRuleSetTag("geosite-")
-                                        ?.let(ruleSetTags::add)
-                                value.startsWith("full:", ignoreCase = true) ->
-                                    exactDomains += value.substringAfter(':')
-                                value.startsWith("domain:", ignoreCase = true) ->
-                                    suffixDomains += value.substringAfter(':')
-                                value.startsWith("keyword:", ignoreCase = true) ->
-                                    keywordDomains += value.substringAfter(':')
-                                value.startsWith("regexp:", ignoreCase = true) ->
-                                    regexpDomains += value.substringAfter(':')
-                                else -> suffixDomains += value
-                            }
-                        }
-                        ips.forEach { raw ->
-                            val value = raw.trim()
-                            if (value.startsWith("geoip:", ignoreCase = true)) {
-                                val tag = value.substringAfter(':').lowercase()
-                                if (tag == "private") isPrivateIp += true
-                                else tag.toRuleSetTag("geoip-")?.let(ruleSetTags::add)
-                            } else {
-                                ipCidrs += normalizeIpCidr(value)
-                            }
-                        }
-                        requiredRuleSetTags += ruleSetTags
-
-                        val (singlePorts, portRanges) = parseRoutingPorts(smartRule.ports)
-                        val networks = smartRule.network.split(',').map(String::trim)
-                            .filter(String::isNotBlank).distinct()
-                        // 源项目在不支持 process 时移除进程条件后仍保留原规则。
-                        // 因此即使规则没有其他匹配条件，也不能静默丢弃它。
-                        rules.add(JsonObject().apply {
-                            add("inbound", JsonArray().apply { routingInboundTags.forEach(::add) })
-                            if (exactDomains.isNotEmpty()) add("domain", JsonArray().apply {
-                                exactDomains.forEach(::add)
-                            })
-                            if (suffixDomains.isNotEmpty()) add("domain_suffix", JsonArray().apply {
-                                suffixDomains.forEach(::add)
-                            })
-                            if (keywordDomains.isNotEmpty()) add("domain_keyword", JsonArray().apply {
-                                keywordDomains.forEach(::add)
-                            })
-                            if (regexpDomains.isNotEmpty()) add("domain_regex", JsonArray().apply {
-                                regexpDomains.forEach(::add)
-                            })
-                            if (ipCidrs.isNotEmpty()) add("ip_cidr", JsonArray().apply {
-                                ipCidrs.forEach(::add)
-                            })
-                            if (isPrivateIp.isNotEmpty()) addProperty("ip_is_private", true)
-                            if (ruleSetTags.isNotEmpty()) add("rule_set", JsonArray().apply {
-                                ruleSetTags.forEach(::add)
-                            })
-                            if (singlePorts.isNotEmpty()) add("port", JsonArray().apply {
-                                singlePorts.forEach(::add)
-                            })
-                            if (portRanges.isNotEmpty()) add("port_range", JsonArray().apply {
-                                portRanges.forEach(::add)
-                            })
-                            if (networks.isNotEmpty()) add("network", JsonArray().apply {
-                                networks.forEach(::add)
-                            })
-                            if (smartRule.protocols.isNotEmpty()) add("protocol", JsonArray().apply {
-                                smartRule.protocols.forEach(::add)
-                            })
-                            if (outbound == "block" || (outbound.startsWith("policy-") && outbound !in groupTags)) {
-                                // An absent named group must never fall through to a later direct rule.
-                                addProperty("action", "reject")
-                            } else {
-                                addProperty("outbound", outbound)
-                            }
-                        })
-                    }
-                }
-            }
+        // System handling ends here. Without nodes, never fall back to direct for proxy traffic.
+        rules.add(scope.match(ProxyMode.DIRECT).apply { addProperty("outbound", "direct") })
+        rules.add(scope.match(ProxyMode.GLOBAL).apply {
+            if (hasProxy) addProperty("outbound", "proxy") else addProperty("action", "reject")
+        })
+        if (hasProxy) {
+            rules.add(scope.match(ProxyMode.RULE, JsonObject().apply {
+                add("domain", JsonArray().apply { ExitIpTestTargets.hosts.forEach(::add) })
+            }).apply { addProperty("outbound", "proxy") })
+        } else {
+            rules.add(scope.match(ProxyMode.RULE).apply { addProperty("action", "reject") })
         }
-        
+        val requiredRuleSetTags = linkedSetOf<String>()
+        for ((rule, match) in userRules) {
+            match.getAsJsonArray("rule_set")?.forEach { requiredRuleSetTags.add(it.asString) }
+            val outbound = rule.effectiveOutboundTag
+            rules.add(scope.match(ProxyMode.RULE, match).apply {
+                if (outbound == "block" || (outbound.startsWith("policy-") && outbound !in groupTags)) {
+                    addProperty("action", "reject")
+                } else {
+                    addProperty("outbound", outbound)
+                }
+            })
+        }
         return JsonObject().apply {
             add("rules", rules)
-            
-            // rule_set 声明（智能分流模式需要）
-            if (smartInboundTags.isNotEmpty() && dnsRoutingEnabled) {
-                requiredRuleSetTags += "geosite-cn"
-            }
             if (requiredRuleSetTags.isNotEmpty()) {
                 add("rule_set", JsonArray().apply {
                     requiredRuleSetTags.forEach { tag ->
@@ -702,7 +599,7 @@ class SingBoxConfigGenerator {
             }
             
             // Android assigns the routes and excludes the shared app and core UID.
-            addProperty("final", "proxy")
+            addProperty("final", if (hasProxy) "proxy" else "direct")
             add("default_domain_resolver", JsonObject().apply {
                 addProperty("server", "dns-direct")
                 directStrategy?.let { addProperty("strategy", it) }
@@ -716,22 +613,82 @@ class SingBoxConfigGenerator {
         return if (normalized.contains(":")) "$normalized/128" else "$normalized/32"
     }
 
-    private fun routingDomainKey(value: String): String = value
-        .trim()
-        .removePrefix("domain:")
-        .removePrefix("full:")
-        .trimEnd('.')
-        .lowercase()
+    private fun conditions(rule: RoutingRule): JsonObject {
+        val domains = rule.domains
+        val ips = rule.ips
+        val exactDomains = mutableListOf<String>()
+        val suffixDomains = mutableListOf<String>()
+        val keywordDomains = mutableListOf<String>()
+        val regexpDomains = mutableListOf<String>()
+        val ipCidrs = mutableListOf<String>()
+        var privateIp = false
+        val ruleSetTags = mutableListOf<String>()
 
-    private fun routingRuleDomains(rule: SmartRoutingRule): List<String> =
-        (rule.domains.ifEmpty {
-            if (rule.type == SmartRoutingRuleType.CUSTOM_DOMAIN) rule.values else emptyList()
-        }).flatMap(::decodeRoutingRuleValues)
-    
-    private fun routingRuleIps(rule: SmartRoutingRule): List<String> =
-        (rule.ips.ifEmpty {
-            if (rule.type == SmartRoutingRuleType.CUSTOM_IP) rule.values else emptyList()
-        }).flatMap(::decodeRoutingRuleValues)
+        domains.forEach { raw ->
+            val value = raw.trim()
+            when {
+                value.startsWith("geosite:", ignoreCase = true) ->
+                    value.substringAfter(':').toRuleSetTag("geosite-")
+                        ?.let(ruleSetTags::add)
+                value.startsWith("full:", ignoreCase = true) ->
+                    exactDomains += value.substringAfter(':')
+                value.startsWith("domain:", ignoreCase = true) ->
+                    suffixDomains += value.substringAfter(':')
+                value.startsWith("keyword:", ignoreCase = true) ->
+                    keywordDomains += value.substringAfter(':')
+                value.startsWith("regexp:", ignoreCase = true) ->
+                    regexpDomains += value.substringAfter(':')
+                else -> suffixDomains += value
+            }
+        }
+        ips.forEach { raw ->
+            val value = raw.trim()
+            if (value.startsWith("geoip:", ignoreCase = true)) {
+                val tag = value.substringAfter(':').lowercase()
+                if (tag == "private") privateIp = true
+                else tag.toRuleSetTag("geoip-")?.let(ruleSetTags::add)
+            } else {
+                ipCidrs += normalizeIpCidr(value)
+            }
+        }
+
+        val (singlePorts, portRanges) = parseRoutingPorts(rule.ports)
+        val networks = rule.network.split(',').map(String::trim)
+            .filter(String::isNotBlank).distinct()
+        return JsonObject().apply {
+            if (exactDomains.isNotEmpty()) add("domain", JsonArray().apply {
+                exactDomains.forEach(::add)
+            })
+            if (suffixDomains.isNotEmpty()) add("domain_suffix", JsonArray().apply {
+                suffixDomains.forEach(::add)
+            })
+            if (keywordDomains.isNotEmpty()) add("domain_keyword", JsonArray().apply {
+                keywordDomains.forEach(::add)
+            })
+            if (regexpDomains.isNotEmpty()) add("domain_regex", JsonArray().apply {
+                regexpDomains.forEach(::add)
+            })
+            if (ipCidrs.isNotEmpty()) add("ip_cidr", JsonArray().apply {
+                ipCidrs.forEach(::add)
+            })
+            if (privateIp) addProperty("ip_is_private", true)
+            if (ruleSetTags.isNotEmpty()) add("rule_set", JsonArray().apply {
+                ruleSetTags.forEach(::add)
+            })
+            if (singlePorts.isNotEmpty()) add("port", JsonArray().apply {
+                singlePorts.forEach(::add)
+            })
+            if (portRanges.isNotEmpty()) add("port_range", JsonArray().apply {
+                portRanges.forEach(::add)
+            })
+            if (networks.isNotEmpty()) add("network", JsonArray().apply {
+                networks.forEach(::add)
+            })
+            if (rule.protocols.isNotEmpty()) add("protocol", JsonArray().apply {
+                rule.protocols.forEach(::add)
+            })
+        }
+    }
 
     private fun String.toRuleSetTag(prefix: String): String? {
         val name = trim().lowercase()
@@ -762,13 +719,14 @@ class SingBoxConfigGenerator {
         return ports.distinct() to ranges.distinct()
     }
     
-    private fun createExperimental(control: ClashEndpoint?): JsonObject {
-        return JsonObject().apply {
-            if (control != null) add("clash_api", JsonObject().apply {
+    private fun createExperimental(control: ClashEndpoint?, modes: RoutingModes) = JsonObject().apply {
+        add("clash_api", JsonObject().apply {
+            addProperty("default_mode", modes.name)
+            if (control != null) {
                 addProperty("external_controller", "127.0.0.1:${control.port}")
                 addProperty("secret", control.secret)
-            })
-            add("cache_file", JsonObject().apply { addProperty("enabled", true) })
-        }
+            }
+        })
+        add("cache_file", JsonObject().apply { addProperty("enabled", true) })
     }
 }

@@ -117,11 +117,16 @@ func udpEcho(t *testing.T) string {
 
 func udpViaSocks(t *testing.T, port int, target string, payload []byte) []byte {
 	t.Helper()
+	return udpAssociation(t, port, target)(payload)
+}
+
+func udpAssociation(t *testing.T, port int, target string) func([]byte) []byte {
+	t.Helper()
 	control, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 3*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer control.Close()
+	t.Cleanup(func() { control.Close() })
 	control.SetDeadline(time.Now().Add(3 * time.Second))
 	if _, err := control.Write([]byte{5, 1, 0}); err != nil {
 		t.Fatal(err)
@@ -155,27 +160,29 @@ func udpViaSocks(t *testing.T, port int, target string, payload []byte) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(3 * time.Second))
-	destination, err := net.ResolveUDPAddr("udp4", target)
-	if err != nil {
-		t.Fatal(err)
+	t.Cleanup(func() { conn.Close() })
+	return func(payload []byte) []byte {
+		conn.SetDeadline(time.Now().Add(3 * time.Second))
+		destination, err := net.ResolveUDPAddr("udp4", target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		packet := append([]byte{0, 0, 0, 1}, destination.IP.To4()...)
+		packet = binary.BigEndian.AppendUint16(packet, uint16(destination.Port))
+		packet = append(packet, payload...)
+		if _, err := conn.Write(packet); err != nil {
+			t.Fatal(err)
+		}
+		reply := make([]byte, 2048)
+		n, err := conn.Read(reply)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n < 10 || reply[3] != 1 {
+			t.Fatalf("unexpected UDP payload %v", reply[:n])
+		}
+		return reply[10:n]
 	}
-	packet := append([]byte{0, 0, 0, 1}, destination.IP.To4()...)
-	packet = binary.BigEndian.AppendUint16(packet, uint16(destination.Port))
-	packet = append(packet, payload...)
-	if _, err := conn.Write(packet); err != nil {
-		t.Fatal(err)
-	}
-	reply := make([]byte, 2048)
-	n, err := conn.Read(reply)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n < 10 || reply[3] != 1 {
-		t.Fatalf("unexpected UDP payload %v", reply[:n])
-	}
-	return reply[10:n]
 }
 
 func waitTraffic(t *testing.T, read func() (int64, int64), minUp, minDown int64) (int64, int64) {

@@ -126,9 +126,9 @@ class PolicyPoolTest {
 
     @Test fun exportNativeTwoExitSession() {
         val pool = buildPolicyPool(listOf(jp, hk))
-        fun rule(domain: String, group: String) = SmartRoutingRule(
-            domain, domain, SmartRoutingRuleType.CUSTOM_DOMAIN, SmartRoutingRuleAction.GROUP,
-            values = listOf(domain), outboundTag = group
+        fun rule(domain: String, group: String) = RoutingRule(
+            domain, domain, RoutingRuleAction.GROUP,
+            domains = listOf(domain), outboundTag = group
         )
         val settings = PolicySettings(
             saved = pool.path(japan, jp.outboundTag),
@@ -136,9 +136,9 @@ class PolicyPoolTest {
                 policyToleranceMs = 15, policyIdleSeconds = 300)
         )
         val result = SingBoxConfigGenerator().generateConfig(
-            pool, ProxyMode.GLOBAL, policy = settings, control = ClashEndpoint(20100, "test-secret"),
+            pool, ProxyMode.RULE, policy = settings, control = ClashEndpoint(20100, "test-secret"),
             internalSocksEndpoint = LocalSocksEndpoint.unauthenticated(20103),
-            smartRoutingSettings = SmartRoutingSettings(listOf(rule("jp.example", japan),
+            routingSettings = RoutingSettings(listOf(rule("jp.example", japan),
                 rule("hk.example", hongKong), rule("missing.example", "policy-gone")))
         )
         val json = JsonParser.parseString(result).asJsonObject

@@ -31,6 +31,18 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConnectionRequestsTest {
+    @Test fun directStillRequestsPermissionAndDispatchesWithoutANode() = runTest {
+        val fixture = Fixture(this)
+        fixture.mode = ProxyMode.DIRECT
+        fixture.selection.defaultNode = null
+        fixture.requests.connect()
+        fixture.approvePermission()
+        val (id, node) = fixture.dispatched.single()
+        assertNull(node)
+        assertNotNull(fixture.lifecycle.acceptStart(id))
+        assertEquals(VpnState.CONNECTING, fixture.state)
+    }
+
     @Test fun firstConnectionPreparesImmediatelyAndWaitsForServiceReadiness() = runTest {
         val fixture = Fixture(this)
         fixture.requests.connect()
@@ -330,11 +342,12 @@ class ConnectionRequestsTest {
         val state get() = lifecycle.vpnState.value
         val problem get() = lifecycle.feedback.value?.problem
         val selection = Selection()
-        val dispatched = mutableListOf<Pair<Long, Node>>()
+        val dispatched = mutableListOf<Pair<Long, Node?>>()
         var online = true
+        var mode = ProxyMode.RULE
         val requests = ConnectionRequests(
-            scope.backgroundScope, lifecycle, selection, { online }, beforeIp, { ProxyMode.SMART }
-        ) { id, node, _ -> if (lifecycle.dispatchStart(id, node)) dispatched.add(id to checkNotNull(node.node)) }
+            scope.backgroundScope, lifecycle, selection, { online }, beforeIp, { mode }
+        ) { id, node -> if (lifecycle.dispatchStart(id, node)) dispatched.add(id to node.node) }
 
         fun approvePermission() {
             scope.runCurrent()
@@ -346,7 +359,7 @@ class ConnectionRequestsTest {
             val (id, node) = dispatched.last()
             assertEquals(node, lifecycle.acceptStart(id)?.node)
             assertNull(lifecycle.acceptStart(id)?.node)
-            assertTrue(lifecycle.connected(id, runtime(node)))
+            assertTrue(lifecycle.connected(id, runtime(checkNotNull(node))))
             return id
         }
     }

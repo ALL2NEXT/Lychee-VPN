@@ -179,7 +179,7 @@ internal class AndroidVpnHost(
         val selectedPackages = perAppInboundSettings.selectedPackages
             .filterNot { it == service.packageName }
 
-        if (!perAppInboundSettings.enabled || selectedPackages.isEmpty()) {
+        if (!perAppInboundSettings.enabled) {
             // The core process shares this UID, so keep it outside the TUN to avoid a VPN loop.
             builder.addDisallowedApplication(service.packageName)
             return
@@ -194,7 +194,7 @@ internal class AndroidVpnHost(
             val allowed = selectedPackages.count { addApplication(builder, it, allow = true) }
             check(allowed > 0) {
                 // An empty allowlist would capture every UID, including the core.
-                "分应用入站选中的应用均未安装"
+                "请在应用分流白名单中至少选择一个已安装的应用"
             }
         }
     }

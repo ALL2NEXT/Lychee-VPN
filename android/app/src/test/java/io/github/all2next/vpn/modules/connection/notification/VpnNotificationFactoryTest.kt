@@ -37,14 +37,14 @@ class VpnNotificationFactoryTest {
     }
 
     @Test fun collapsedShowsSpeedsAndExpandedSeparatesSessionTotals() {
-        val notice = factory.connected("Tokyo", ProxyMode.SMART, 1)
+        val notice = factory.connected("Tokyo", ProxyMode.RULE, 1)
         assertTrue(notice.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
-        assertEquals(listOf("切换全局", "重连", "断开"), notice.actions.map { it.title })
+        assertEquals(listOf(app.getString(R.string.mode_switch, app.getString(R.string.mode_global)), "重连", "断开"), notice.actions.map { it.title })
         factory.updateTraffic(RuntimeTrafficSnapshot(RuntimeTrafficRate(50.0, 2048.0), CoreTraffic(300, 4096)))
         val updated = latest()
         val compact = updated.contentView.apply(app, FrameLayout(app))
         assertEquals("Tokyo", compact.text(R.id.vpn_route))
-        assertEquals("已连接", compact.text(R.id.vpn_state))
+        assertEquals(app.getString(R.string.vpn_connected), compact.text(R.id.vpn_state))
         assertEquals(View.GONE, compact.findViewById<View>(R.id.vpn_metrics).visibility)
         assertTrue(compact.text(R.id.vpn_rates).contains("↓  2.00 KB/s"))
         val expanded = updated.bigContentView.apply(app, FrameLayout(app))
@@ -57,7 +57,7 @@ class VpnNotificationFactoryTest {
     @Test @Config(qualifiers = "night")
     fun trafficUpdatesKeepTimerInNightMode() {
         val notice = factory.connected("Tokyo", ProxyMode.GLOBAL, 2)
-        assertEquals("切换智能", notice.actions.first().title)
+        assertEquals(app.getString(R.string.mode_switch, app.getString(R.string.mode_direct)), notice.actions.first().title)
         factory.updateTraffic(RuntimeTrafficSnapshot(RuntimeTrafficRate(25.0, 35.0), CoreTraffic(200, 300)))
         val updated = latest()
         val view = updated.bigContentView.apply(app, FrameLayout(app))

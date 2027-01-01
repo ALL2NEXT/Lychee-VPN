@@ -29,7 +29,7 @@ data class LanInboundSettings(
     val port: Int = DEFAULT_PORT,
     val username: String = DEFAULT_USERNAME,
     val password: String = "",
-    val proxyMode: ProxyMode = ProxyMode.SMART
+    val proxyMode: ProxyMode = ProxyMode.RULE
 ) {
     companion object {
         const val DEFAULT_PORT = 10808

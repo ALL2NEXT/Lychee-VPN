@@ -27,30 +27,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDropDown
-import io.github.all2next.vpn.shared.model.SmartRoutingRule
-import io.github.all2next.vpn.shared.model.SmartRoutingRuleAction
-import io.github.all2next.vpn.shared.model.SmartRoutingRuleType
+import io.github.all2next.vpn.shared.model.RoutingRule
+import io.github.all2next.vpn.shared.model.RoutingRuleAction
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
 import io.github.all2next.vpn.shared.ui.DialogAction
 import java.util.UUID
 
 @Composable
-internal fun SmartRoutingRuleEditorDialog(
-    initialRule: SmartRoutingRule?,
+internal fun RoutingRuleEditorDialog(
+    initialRule: RoutingRule?,
     targets: Map<String, String>,
     onDismiss: () -> Unit,
-    onSave: (SmartRoutingRule) -> Unit,
+    onSave: (RoutingRule) -> Unit,
     onDelete: (String) -> Unit
 ) {
     var name by rememberSaveable(initialRule?.id) { mutableStateOf(initialRule?.name.orEmpty()) }
     var domainsText by rememberSaveable(initialRule?.id) {
-        mutableStateOf(initialRule?.effectiveDomains()?.joinToString("\n").orEmpty())
+        mutableStateOf(initialRule?.domains?.joinToString("\n").orEmpty())
     }
     var ipsText by rememberSaveable(initialRule?.id) {
-        mutableStateOf(initialRule?.effectiveIps()?.joinToString("\n").orEmpty())
-    }
-    var processesText by rememberSaveable(initialRule?.id) {
-        mutableStateOf(initialRule?.processes?.joinToString("\n").orEmpty())
+        mutableStateOf(initialRule?.ips?.joinToString("\n").orEmpty())
     }
     var ports by rememberSaveable(initialRule?.id) { mutableStateOf(initialRule?.ports.orEmpty()) }
     var network by rememberSaveable(initialRule?.id) { mutableStateOf(initialRule?.network.orEmpty()) }
@@ -58,23 +54,21 @@ internal fun SmartRoutingRuleEditorDialog(
         mutableStateOf(initialRule?.protocols?.joinToString("\n").orEmpty())
     }
     var outboundTag by rememberSaveable(initialRule?.id) {
-        mutableStateOf(initialRule?.outboundTag ?: SmartRoutingRuleAction.PROXY.configTag)
+        mutableStateOf(initialRule?.outboundTag ?: RoutingRuleAction.PROXY.configTag)
     }
     var locked by rememberSaveable(initialRule?.id) { mutableStateOf(initialRule?.locked ?: false) }
     var outboundMenuExpanded by remember { mutableStateOf(false) }
     var networkMenuExpanded by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
 
-    fun buildRule(): SmartRoutingRule {
+    fun buildRule(): RoutingRule {
         val domains = parseRuleValues(domainsText)
         val ips = parseRuleValues(ipsText)
-        return SmartRoutingRule(
+        return RoutingRule(
             id = initialRule?.id ?: UUID.randomUUID().toString(),
             name = name.trim(),
-            type = SmartRoutingRuleType.CUSTOM_RULE,
-            action = SmartRoutingRuleAction.fromOutboundTag(outboundTag.trim()),
-            outboundTag = outboundTag.trim().ifBlank { SmartRoutingRuleAction.PROXY.configTag },
-            values = domains.ifEmpty { ips },
+            action = RoutingRuleAction.fromOutboundTag(outboundTag.trim()),
+            outboundTag = outboundTag.trim().ifBlank { RoutingRuleAction.PROXY.configTag },
             enabled = initialRule?.enabled ?: true,
             locked = locked,
             domains = domains,
@@ -82,7 +76,7 @@ internal fun SmartRoutingRuleEditorDialog(
             ports = ports.trim(),
             network = network.trim(),
             protocols = parseRuleValues(protocolsText),
-            processes = parseRuleValues(processesText)
+            processes = initialRule?.processes.orEmpty()
         )
     }
 
@@ -130,17 +124,9 @@ internal fun SmartRoutingRuleEditorDialog(
                     supportingText = { Text("支持 geoip: 标签；第三方规则集标签见“资源文件”") },
                     minLines = 2
                 )
-                OutlinedTextField(
-                    value = processesText,
-                    onValueChange = { processesText = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("进程 / 应用包名") },
-                    enabled = false,
-                    supportingText = {
-                        Text("HEV TUN 模式不支持按应用进程匹配；导入导出会保留此字段")
-                    },
-                    minLines = 1
-                )
+                if (!initialRule?.processes.isNullOrEmpty()) {
+                    Text("内核不匹配进程条件，仅保留该字段供导出。只有进程条件的规则不会生效。")
+                }
                 OutlinedTextField(
                     value = ports,
                     onValueChange = { ports = it },
@@ -228,11 +214,3 @@ private fun parseRuleValues(value: String): List<String> = value
     .map(String::trim)
     .filter(String::isNotBlank)
     .distinct()
-
-private fun SmartRoutingRule.effectiveDomains(): List<String> = domains.ifEmpty {
-    if (type == SmartRoutingRuleType.CUSTOM_DOMAIN) values else emptyList()
-}
-
-private fun SmartRoutingRule.effectiveIps(): List<String> = ips.ifEmpty {
-    if (type == SmartRoutingRuleType.CUSTOM_IP) values else emptyList()
-}

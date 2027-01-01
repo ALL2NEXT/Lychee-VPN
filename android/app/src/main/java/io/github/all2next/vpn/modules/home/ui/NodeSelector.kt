@@ -10,14 +10,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import io.github.all2next.vpn.shared.model.ProxyMode
+import io.github.all2next.vpn.R
 
 @Composable
-internal fun ProxyModeToggle(isGlobalMode: Boolean, onModeChange: (Boolean) -> Unit) {
+internal fun ProxyModeToggle(mode: ProxyMode, onModeChange: (ProxyMode) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(shape = CircleShape, color = colors.surface.copy(alpha = 0.48f)) {
         Row(Modifier.fillMaxWidth().selectableGroup().padding(3.dp)) {
-            listOf(false, true).forEach { global ->
-                val selected = global == isGlobalMode
+            ProxyMode.entries.forEach { option ->
+                val selected = option == mode
                 Surface(
                     modifier = Modifier.weight(1f),
                     shape = CircleShape,
@@ -25,10 +28,14 @@ internal fun ProxyModeToggle(isGlobalMode: Boolean, onModeChange: (Boolean) -> U
                 ) {
                     Box(
                         Modifier.fillMaxWidth().heightIn(min = 30.dp)
-                            .selectable(selected, role = Role.RadioButton) { onModeChange(global) },
+                            .selectable(selected, role = Role.RadioButton) { onModeChange(option) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(if (global) "全局" else "智能", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(when (option) {
+                            ProxyMode.DIRECT -> R.string.mode_direct
+                            ProxyMode.RULE -> R.string.mode_rule
+                            ProxyMode.GLOBAL -> R.string.mode_global
+                        }), style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }

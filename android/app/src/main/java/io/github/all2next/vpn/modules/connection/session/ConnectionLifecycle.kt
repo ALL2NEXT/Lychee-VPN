@@ -4,6 +4,7 @@ import io.github.all2next.vpn.modules.connection.api.ConnectionFeedback
 import io.github.all2next.vpn.modules.connection.api.ConnectionProblem
 import io.github.all2next.vpn.shared.model.PolicyRuntime
 import io.github.all2next.vpn.shared.model.PolicyTarget
+import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.model.VpnState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -20,6 +21,7 @@ internal class ConnectionLifecycle(private val scope: CoroutineScope) {
     val runtime = _runtime.asStateFlow()
     private val _connectedSince = MutableStateFlow<Long?>(null)
     val connectedSince = _connectedSince.asStateFlow()
+    var changeMode: ((ProxyMode, Boolean) -> Unit)? = null
     var switch: ((Long, PolicyTarget) -> Unit)? = null
     private val _feedback = MutableStateFlow<ConnectionFeedback?>(null)
     val feedback = _feedback.asStateFlow()
@@ -95,6 +97,7 @@ internal class ConnectionLifecycle(private val scope: CoroutineScope) {
         readyRequest = null
         _runtime.value = null
         switch = null
+        changeMode = null
     }
 
     fun switchLoaded(target: PolicyTarget): Boolean {
@@ -161,6 +164,7 @@ internal class ConnectionLifecycle(private val scope: CoroutineScope) {
         _runtime.value = null
         _connectedSince.value = null
         switch = null
+        changeMode = null
         if (_serviceStop.value == id) {
             _serviceStop.value = null
             restoreState(ConnectionProblem.UNKNOWN.takeIf { cleanupFailed && feedback.value == null })

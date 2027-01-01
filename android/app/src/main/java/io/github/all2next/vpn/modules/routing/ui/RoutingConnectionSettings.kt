@@ -58,7 +58,7 @@ internal fun DnsSettingsScreen(
     val dnsSettings by routing.dnsSettings.collectAsStateWithLifecycle()
 
     AppScreenScaffold(
-        title = "DNS 设置",
+        title = androidx.compose.ui.res.stringResource(io.github.all2next.vpn.R.string.dns_settings),
         onBack = onBack,
         contentPadding = PaddingValues(0.dp)
     ) {
@@ -114,7 +114,7 @@ internal fun DnsSettingsScreen(
             SettingsListSwitchRow(
                 icon = Icons.Outlined.Route,
                 title = "启用 DNS 路由",
-                subtitle = "使用直连 DNS 解析绕过路由中的 domains。注意潜在的 DNS 泄漏。",
+                subtitle = "规则模式按纯域名规则选择 DNS。直连模式始终使用直连 DNS。",
                 checked = dnsSettings.dnsRoutingEnabled,
                 onCheckedChange = routing::setDnsRoutingEnabled
             )
@@ -169,7 +169,7 @@ private fun DnsEndpointEditDialog(
     onSave: (String) -> Unit
 ) {
     var input by rememberSaveable(value) { mutableStateOf(value) }
-    val normalizedValue = DnsSettings.normalizeServerList(input)
+    val normalizedValue = DnsSettings.normalizeServer(input)
 
     AppAlertDialog(
         onDismissRequest = onDismiss,
@@ -177,7 +177,7 @@ private fun DnsEndpointEditDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "支持 UDP、TCP、TLS 或 HTTPS 地址；多个 DNS 地址可分行填写。",
+                    text = "填写一个 UDP、TCP、TLS 或 HTTPS 地址。",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp
                 )
@@ -191,13 +191,12 @@ private fun DnsEndpointEditDialog(
                             if (normalizedValue == null) {
                                 "请填写有效的 DNS 地址和端口。"
                             } else {
-                                "每行一个地址，# 开头的行为注释。"
+                                "格式示例 https://dns.google/dns-query"
                             }
                         )
                     },
                     isError = normalizedValue == null,
-                    minLines = 2,
-                    maxLines = 5,
+                    singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
                 )
             }

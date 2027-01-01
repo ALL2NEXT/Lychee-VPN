@@ -2,6 +2,8 @@ package io.github.all2next.vpn.modules.routing.ui
 
 import io.github.all2next.vpn.modules.routing.application.RoutingSettingsController
 import android.content.ClipData
+import androidx.compose.ui.res.stringResource
+import io.github.all2next.vpn.R
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
@@ -67,11 +69,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import io.github.all2next.vpn.core.platform.configuration.AppConfig
-import io.github.all2next.vpn.shared.model.SmartRoutingDomainStrategy
-import io.github.all2next.vpn.modules.routing.data.SmartRoutingPreset
-import io.github.all2next.vpn.shared.model.SmartRoutingRule
-import io.github.all2next.vpn.shared.model.SmartRoutingRuleType
-import io.github.all2next.vpn.shared.model.ProxyMode
+import io.github.all2next.vpn.modules.routing.data.RoutingPreset
+import io.github.all2next.vpn.shared.model.RoutingRule
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
 import io.github.all2next.vpn.shared.ui.DialogAction
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
@@ -80,6 +79,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private enum class RoutingMenuAction(val title: String) {
     PRESETS("导入预设"),
+    IMPORT("从剪贴板导入并替换未锁定规则"),
+    BACKUP("复制旧版全局规则备份"),
     EXPORT_CLIPBOARD("复制到剪贴板")
 }
 
@@ -88,7 +89,6 @@ private enum class RoutingMenuAction(val title: String) {
 internal fun CoreRoutingScreen(
     routing: RoutingSettingsController,
     policyGroups: Map<String, io.github.all2next.vpn.shared.model.PolicyGroup>,
-    mode: ProxyMode,
     onBack: () -> Unit
 ) {
     val targets = remember(policyGroups) {
@@ -100,12 +100,12 @@ internal fun CoreRoutingScreen(
         }
     }
     val context = LocalContext.current
-    val settingsFlow = remember(routing, mode) { routing.routingSettings(mode) }
+    val backup by routing.archivedRules.collectAsStateWithLifecycle(initialValue = null)
+    val settingsFlow = routing.routingSettings
     val routingSettings by settingsFlow.collectAsStateWithLifecycle()
     var editingRuleId by rememberSaveable { mutableStateOf<String?>(null) }
     var addingRule by rememberSaveable { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
-    var strategyMenuExpanded by remember { mutableStateOf(false) }
     var showPresets by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val hapticFeedback = LocalHapticFeedback.current
@@ -133,8 +133,8 @@ internal fun CoreRoutingScreen(
             displayedRules = latestRules
         } else {
             // 拖动期间保留当前排序，同时同步规则内容的外部更新。
-            val latestById = latestRules.associateBy(SmartRoutingRule::id)
-            val displayedIds = displayedRules.map(SmartRoutingRule::id).toSet()
+            val latestById = latestRules.associateBy(RoutingRule::id)
+            val displayedIds = displayedRules.map(RoutingRule::id).toSet()
             displayedRules = displayedRules.mapNotNull { latestById[it.id] } +
                 latestRules.filterNot { it.id in displayedIds }
         }
@@ -240,10 +240,10 @@ internal fun CoreRoutingScreen(
                     settlingRuleId = activeRuleId
                 }
             }
-            val orderedIds = displayedRules.map(SmartRoutingRule::id)
-            if (orderedIds != routingSettings.rules.map(SmartRoutingRule::id)) {
+            val orderedIds = displayedRules.map(RoutingRule::id)
+            if (orderedIds != routingSettings.rules.map(RoutingRule::id)) {
                 // 松手后一次性保存顺序，避免拖动经过每条规则时都重启代理。
-                routing.reorderSmartRoutingRules(orderedIds, mode)
+                routing.reorderRoutingRules(orderedIds)
             }
             draggedRuleId = null
             isMoveLayoutPending = false
@@ -292,8 +292,8 @@ internal fun CoreRoutingScreen(
         if (settlingRuleId == ruleId) settlingRuleId = null
     }
 
-    fun applyPreset(preset: SmartRoutingPreset) {
-        routing.applyPreset(preset, mode) { success ->
+    fun applyPreset(preset: RoutingPreset) {
+        routing.applyPreset(preset) { success ->
             Toast.makeText(
                 context,
                 if (success) "路由规则已导入" else "导入失败，请检查规则 JSON",
@@ -303,7 +303,7 @@ internal fun CoreRoutingScreen(
     }
 
     AppScreenScaffold(
-        title = if (mode == ProxyMode.GLOBAL) "全局路由规则" else "智能路由规则",
+        title = stringResource(R.string.routing_rules),
         onBack = onBack,
         contentPadding = PaddingValues(0.dp),
         actions = {
@@ -317,20 +317,27 @@ internal fun CoreRoutingScreen(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false }
             ) {
-                RoutingMenuAction.entries.forEach { action ->
+                RoutingMenuAction.entries.filter { it != RoutingMenuAction.BACKUP || backup != null }.forEach { action ->
                     DropdownMenuItem(
                         text = { Text(action.title) },
                         onClick = {
                             menuExpanded = false
                             when (action) {
                                 RoutingMenuAction.PRESETS -> showPresets = true
-                                RoutingMenuAction.EXPORT_CLIPBOARD -> {
+                                RoutingMenuAction.IMPORT -> {
+                                    val clipboard = context.getSystemService(ClipboardManager::class.java)
+                                    val json = clipboard?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+                                    routing.importRules(json) {
+                                        Toast.makeText(context, if (it) "已导入规则" else "无有效规则", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                                RoutingMenuAction.BACKUP, RoutingMenuAction.EXPORT_CLIPBOARD -> {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
                                         as? ClipboardManager
                                     clipboard?.setPrimaryClip(
                                         ClipData.newPlainText(
                                             "${AppConfig.BRAND_NAME} 路由规则",
-                                            routing.exportRoutingRules(routingSettings.rules)
+                                            if (action == RoutingMenuAction.BACKUP) backup else routing.exportRoutingRules(routingSettings.rules)
                                         )
                                     )
                                     Toast.makeText(context, "路由规则已复制", Toast.LENGTH_SHORT).show()
@@ -347,41 +354,6 @@ internal fun CoreRoutingScreen(
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(bottom = 20.dp)
         ) {
-            item(key = "domain_strategy") {
-                androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { strategyMenuExpanded = true }
-                            .padding(16.dp)
-                    ) {
-                        Text(
-                            text = "域名策略",
-                            style = MaterialTheme.typography.bodyLarge
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = routingSettings.domainStrategy.title,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    AppDropdownMenu(
-                        expanded = strategyMenuExpanded,
-                        onDismissRequest = { strategyMenuExpanded = false }
-                    ) {
-                        SmartRoutingDomainStrategy.entries.forEach { strategy ->
-                            DropdownMenuItem(
-                                text = { Text(strategy.title) },
-                                onClick = {
-                                    strategyMenuExpanded = false
-                                    routing.setSmartRoutingDomainStrategy(strategy, mode)
-                                }
-                            )
-                        }
-                    }
-                }
-            }
             item(key = "routing_rules_title") {
                 Text(
                     text = "路由规则设置",
@@ -428,12 +400,12 @@ internal fun CoreRoutingScreen(
                 ) {
                     RoutingRuleItem(
                         rule = rule,
-                        target = targets[rule.outboundTag] ?: if (rule.action == io.github.all2next.vpn.shared.model.SmartRoutingRuleAction.GROUP)
+                        target = targets[rule.outboundTag] ?: if (rule.action == io.github.all2next.vpn.shared.model.RoutingRuleAction.GROUP)
                             "地区已失效 · 阻断" else "默认代理",
                         isDragging = draggedRuleId == rule.id,
                         onEdit = { editingRuleId = rule.id },
                         onEnabledChange = { enabled ->
-                            routing.setSmartRoutingRuleEnabled(rule.id, enabled, mode)
+                            routing.setRoutingRuleEnabled(rule.id, enabled)
                         },
                         // 整行作为长按拖动区域，保持与 v2rayNG 路由列表一致的操作方式。
                         dragModifier = Modifier.pointerInput(rule.id) {
@@ -480,7 +452,7 @@ internal fun CoreRoutingScreen(
     }
 
     if (addingRule || editingRule != null) {
-        SmartRoutingRuleEditorDialog(
+        RoutingRuleEditorDialog(
             initialRule = editingRule,
             targets = targets,
             onDismiss = {
@@ -488,12 +460,12 @@ internal fun CoreRoutingScreen(
                 editingRuleId = null
             },
             onSave = { rule ->
-                routing.saveSmartRoutingRule(rule, mode)
+                routing.saveRoutingRule(rule)
                 addingRule = false
                 editingRuleId = null
             },
             onDelete = { ruleId ->
-                routing.deleteSmartRoutingRule(ruleId, mode)
+                routing.deleteRoutingRule(ruleId)
                 addingRule = false
                 editingRuleId = null
             }
@@ -506,7 +478,7 @@ internal fun CoreRoutingScreen(
             title = { Text("选择路由预设") },
             text = {
                 Column {
-                    SmartRoutingPreset.entries.forEach { preset ->
+                    RoutingPreset.entries.forEach { preset ->
                         TextButton(
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
@@ -529,7 +501,7 @@ internal fun CoreRoutingScreen(
 
 @Composable
 private fun RoutingRuleItem(
-    rule: SmartRoutingRule,
+    rule: RoutingRule,
     target: String,
     isDragging: Boolean,
     onEdit: () -> Unit,
@@ -612,19 +584,12 @@ private fun RoutingRuleItem(
     }
 }
 
-private fun SmartRoutingRule.listDisplaySummary(): String {
-    val ruleDomains = domains.ifEmpty {
-        if (type == SmartRoutingRuleType.CUSTOM_DOMAIN) values else emptyList()
-    }
-    val ruleIps = ips.ifEmpty {
-        if (type == SmartRoutingRuleType.CUSTOM_IP) values else emptyList()
-    }
+private fun RoutingRule.listDisplaySummary(): String {
     return when {
-        ruleDomains.isNotEmpty() -> ruleDomains.toString()
-        ruleIps.isNotEmpty() -> ruleIps.toString()
+        domains.isNotEmpty() -> domains.toString()
+        ips.isNotEmpty() -> ips.toString()
         processes.isNotEmpty() -> processes.toString()
         ports.isNotBlank() -> ports
-        values.isNotEmpty() -> values.toString()
         else -> ""
     }
 }

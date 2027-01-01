@@ -84,8 +84,8 @@ internal class VpnNotificationFactory(
         return render(content)
     }
 
-    fun updateRoute(route: String) {
-        last?.let { publish(it.copy(route = route)) }
+    fun updateRoute(route: String, mode: ProxyMode) {
+        last?.let { publish(it.copy(route = route, mode = mode)) }
     }
 
     fun updateTraffic(traffic: RuntimeTrafficSnapshot) {
@@ -108,7 +108,7 @@ internal class VpnNotificationFactory(
     }
 
     private fun render(content: Content): Notification {
-        val target = content.mode.opposite()
+        val target = ProxyMode.entries[(content.mode.ordinal + 1) % ProxyMode.entries.size]
         val id = content.requestId
         val switch = serviceAction(3, VpnServiceIntent.ACTION_SET_PROXY_MODE, id) {
             putExtra(VpnServiceIntent.EXTRA_PROXY_MODE, target.name)
@@ -117,13 +117,13 @@ internal class VpnNotificationFactory(
         return builder()
             .setWhen(System.currentTimeMillis() - elapsed)
             .setUsesChronometer(true)
-            .setSubText(if (content.mode == ProxyMode.SMART) "智能分流" else "全局代理")
-            .setContentTitle(content.route)
+            .setSubText(content.mode.notificationLabel())
+            .setContentTitle(content.displayRoute)
             .setContentText(content.speeds)
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             .setCustomContentView(views(content, expanded = false))
             .setCustomBigContentView(views(content, expanded = true))
-            .addAction(R.drawable.ic_vpn_key, "切换${target.notificationLabel()}", switch)
+            .addAction(R.drawable.ic_vpn_key, service.getString(R.string.mode_switch, target.notificationLabel()), switch)
             .addAction(R.drawable.ic_vpn_key, "重连", serviceAction(2, VpnServiceIntent.ACTION_RESTART, id))
             .addAction(R.drawable.ic_vpn_key, "断开", serviceAction(1, VpnServiceIntent.ACTION_STOP, id))
             .build()
@@ -131,7 +131,7 @@ internal class VpnNotificationFactory(
 
     private fun views(content: Content, expanded: Boolean) =
         RemoteViews(service.packageName, R.layout.vpn_notification).apply {
-            setTextViewText(R.id.vpn_route, content.route)
+            setTextViewText(R.id.vpn_route, content.displayRoute)
             setViewVisibility(R.id.vpn_rates, if (expanded) View.GONE else View.VISIBLE)
             setViewVisibility(R.id.vpn_metrics, if (expanded) View.VISIBLE else View.GONE)
             if (expanded) {
@@ -164,13 +164,12 @@ internal class VpnNotificationFactory(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-    private fun ProxyMode.opposite(): ProxyMode = when (this) {
-        ProxyMode.GLOBAL -> ProxyMode.SMART
-        ProxyMode.SMART -> ProxyMode.GLOBAL
-    }
+    private val Content.displayRoute: String
+        get() = if (mode == ProxyMode.DIRECT) mode.notificationLabel() else route
 
-    private fun ProxyMode.notificationLabel(): String = when (this) {
-        ProxyMode.GLOBAL -> "全局"
-        ProxyMode.SMART -> "智能"
-    }
+    private fun ProxyMode.notificationLabel() = service.getString(when (this) {
+        ProxyMode.DIRECT -> R.string.mode_direct
+        ProxyMode.RULE -> R.string.mode_rule
+        ProxyMode.GLOBAL -> R.string.mode_global
+    })
 }

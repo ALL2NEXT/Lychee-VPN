@@ -6,7 +6,7 @@ import io.github.all2next.vpn.shared.model.COUNTRY_PREFIX
 import io.github.all2next.vpn.shared.model.GLOBAL_AUTO
 import io.github.all2next.vpn.shared.model.GLOBAL_MANUAL
 import io.github.all2next.vpn.shared.model.GLOBAL_SELECTOR
-import io.github.all2next.vpn.shared.model.SmartRoutingRuleAction
+import io.github.all2next.vpn.shared.model.RoutingRuleAction
 import org.json.JSONArray
 
 internal val POLICY_SELECTORS = stringSetPreferencesKey("policy_selectors")
@@ -81,8 +81,8 @@ internal object PolicyPreferencesMigration : DataMigration<Preferences> {
                 val rule = rules.optJSONObject(index) ?: continue
                 if (!rule.optString("outboundTag").startsWith(REMOVED_PREFIX)) continue
                 // Missing policy targets already reject traffic. Preserve that behavior explicitly.
-                rule.put("outboundTag", SmartRoutingRuleAction.BLOCK.configTag)
-                rule.put("action", SmartRoutingRuleAction.BLOCK.name)
+                rule.put("outboundTag", RoutingRuleAction.BLOCK.configTag)
+                rule.put("action", RoutingRuleAction.BLOCK.name)
                 changed = true
             }
             if (changed) this[key] = rules.toString()

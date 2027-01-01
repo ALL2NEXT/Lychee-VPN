@@ -10,6 +10,9 @@ import io.github.all2next.vpn.modules.routing.assembly.RoutingSnapshotReader
 import kotlinx.coroutines.flow.first
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.ProxyMode
+import io.github.all2next.vpn.shared.model.RoutingModes
+import io.github.all2next.vpn.core.datastore.PROXY_MODE
+import io.github.all2next.vpn.core.datastore.LAN_INBOUND_PROXY_MODE
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -19,24 +22,17 @@ internal class ConnectionPreferences(
     private val store: DataStore<Preferences> = context.settingsDataStore
 ) {
     companion object {
-        private val PROXY_MODE = stringPreferencesKey("proxy_mode")
         private val LAN_INBOUND_ENABLED = booleanPreferencesKey("lan_inbound_enabled")
         private val LAN_INBOUND_PORT = intPreferencesKey("lan_inbound_port")
         private val LAN_INBOUND_USERNAME = stringPreferencesKey("lan_inbound_username")
         private val LAN_INBOUND_PASSWORD = stringPreferencesKey("lan_inbound_password")
-        private val LAN_INBOUND_PROXY_MODE = stringPreferencesKey("lan_inbound_proxy_mode")
         private val HYSTERIA_BANDWIDTH_ENABLED = booleanPreferencesKey("hysteria_bandwidth_enabled")
         private val HYSTERIA_UP_MBPS = intPreferencesKey("hysteria_up_mbps")
         private val HYSTERIA_DOWN_MBPS = intPreferencesKey("hysteria_down_mbps")
     }
 
     val proxyMode: Flow<ProxyMode> = store.data.map { preferences ->
-        val mode = preferences[PROXY_MODE] ?: ProxyMode.SMART.name
-        try {
-            ProxyMode.valueOf(mode)
-        } catch (e: Exception) {
-            ProxyMode.SMART
-        }
+        enumValueOrDefault(preferences[PROXY_MODE], ProxyMode.RULE)
     }
 
     /** 局域网入站设置默认关闭，避免意外暴露代理端口。 */
@@ -57,7 +53,7 @@ internal class ConnectionPreferences(
             // 旧版本两个入口共用模式，首次独立设置前保留原有行为。
             proxyMode = enumValueOrDefault(
                 preferences[LAN_INBOUND_PROXY_MODE],
-                enumValueOrDefault(preferences[PROXY_MODE], ProxyMode.SMART)
+                enumValueOrDefault(preferences[PROXY_MODE], ProxyMode.RULE)
             )
         )
 
@@ -66,16 +62,17 @@ internal class ConnectionPreferences(
         default: T
     ): T = runCatching { enumValueOf<T>(value ?: default.name) }.getOrDefault(default)
 
-    suspend fun setProxyMode(mode: ProxyMode) {
+    suspend fun saveModes(modes: RoutingModes) {
         store.edit { preferences ->
-            if (preferences[LAN_INBOUND_PROXY_MODE] == null) {
-                // 修改本机模式前固定旧的共享模式，之后两个入口互不联动。
-                preferences[LAN_INBOUND_PROXY_MODE] =
-                    enumValueOrDefault(preferences[PROXY_MODE], ProxyMode.SMART).name
+            if (modes.lan != null) preferences[LAN_INBOUND_PROXY_MODE] = modes.lan.name
+            else if (preferences[LAN_INBOUND_PROXY_MODE] == null) {
+                preferences[LAN_INBOUND_PROXY_MODE] = enumValueOrDefault(preferences[PROXY_MODE], ProxyMode.RULE).name
             }
-            preferences[PROXY_MODE] = mode.name
+            preferences[PROXY_MODE] = modes.phone.name
         }
     }
+
+    suspend fun setProxyMode(mode: ProxyMode) = saveModes(RoutingModes(mode))
 
     suspend fun setLanInboundProxyMode(mode: ProxyMode) {
         store.edit { preferences ->
@@ -154,10 +151,10 @@ internal class ConnectionPreferences(
 
     suspend fun getVpnRuntimeSettings(): VpnRuntimeSettings {
         val preferences = store.data.first()
-        val mode = enumValueOrDefault(preferences[PROXY_MODE], ProxyMode.SMART)
+        val mode = enumValueOrDefault(preferences[PROXY_MODE], ProxyMode.RULE)
         val hysteriaBandwidthEnabled = preferences[HYSTERIA_BANDWIDTH_ENABLED]
             ?: AppConfig.HYSTERIA_BANDWIDTH_ENABLED
-        val routing = RoutingSnapshotReader(context).read(preferences, mode)
+        val routing = RoutingSnapshotReader(context).read(preferences)
         val engine = EnginePreferences(context)
         return VpnRuntimeSettings(
             proxyMode = mode,
@@ -176,8 +173,8 @@ internal class ConnectionPreferences(
             },
             lanInbound = decodeLanInboundSettings(preferences),
             dnsSettings = routing.dns,
-            // VPN 启动时原子读取当前模式对应的规则与应用范围。
-            smartRoutingSettings = routing.routing,
+            // VPN 启动时原子读取统一的规则与应用范围。
+            routingSettings = routing.routing,
             perAppInboundSettings = routing.perApp,
             vpnInboundSettings = engine.decodeVpnInboundSettings(preferences),
             policy = io.github.all2next.vpn.modules.node.assembly.readPolicySnapshot(preferences)

@@ -31,7 +31,7 @@ internal class ConnectionRequests(
     private val networkAvailable: () -> Boolean,
     private val awaitOriginalIp: suspend () -> Unit,
     private val proxyMode: () -> ProxyMode,
-    private val startVpn: (Long, PolicyTarget, ProxyMode) -> Unit
+    private val startVpn: (Long, PolicyTarget) -> Unit
 ) {
 
     private var job: Job? = null
@@ -63,7 +63,7 @@ internal class ConnectionRequests(
         if (lifecycle.feedback.value != feedback) return
         val target = lastRequest?.takeIf { it.first == feedback.requestId }?.second ?: PolicyTarget()
         if (lifecycle.vpnState.value == VpnState.CONNECTED && target.node == null && target.path.isEmpty()) {
-            restart(proxyMode())
+            restart()
         } else {
             beginAfterStop(target)
         }
@@ -94,9 +94,9 @@ internal class ConnectionRequests(
         job = scope.launch {
             try {
                 val node = withTimeout(ConnectionLifecycle.CONNECTION_TIMEOUT_MS) {
-                    target.node ?: if (target.path.isEmpty()) nodes.selectedNodeForConnection() else null
+                    target.node ?: if (target.path.isEmpty() && proxyMode() != ProxyMode.DIRECT) nodes.selectedNodeForConnection() else null
                 }
-                if (node == null && target.path.isEmpty()) {
+                if (node == null && target.path.isEmpty() && proxyMode() != ProxyMode.DIRECT) {
                     lifecycle.finishPreparation(id, ConnectionProblem.NO_NODES)
                     return@launch
                 }
@@ -113,7 +113,7 @@ internal class ConnectionRequests(
                 if (!lifecycle.isPreparing(id) || !checkNetwork(id)) return@launch
                 if (target.group != null && node != null) nodes.saveSelectedNode(node.id, target.group)
                 currentCoroutineContext().ensureActive()
-                if (lifecycle.isPreparing(id)) startVpn(id, target.copy(node = node), proxyMode())
+                if (lifecycle.isPreparing(id)) startVpn(id, target.copy(node = node))
             } catch (_: TimeoutCancellationException) {
                 lifecycle.finishPreparation(id, ConnectionProblem.TIMED_OUT)
             } catch (cancelled: CancellationException) {
@@ -155,12 +155,12 @@ internal class ConnectionRequests(
         result?.complete(problem)
     }
 
-    fun restart(mode: ProxyMode) {
+    fun restart() {
         if (lifecycle.vpnState.value != VpnState.CONNECTED) return
         val target = lifecycle.runtime.value?.rebuildTarget() ?: return
         val id = lifecycle.beginPreparation(allowConnected = true) ?: return
         lifecycle.armDeadline(id)
-        startVpn(id, target, mode)
+        startVpn(id, target)
     }
 
     fun cancel() {

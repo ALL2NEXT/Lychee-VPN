@@ -100,7 +100,7 @@ internal class HomeViewModel(
         if (path.isNotEmpty()) {
             connection.selectPolicy(path)
         } else {
-            currentNode.value?.let(connection::connectDirect)
+            connection.connectDirect(currentNode.value)
         }
     }
 

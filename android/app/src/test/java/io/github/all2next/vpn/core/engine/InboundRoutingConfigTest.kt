@@ -4,12 +4,13 @@ import io.github.all2next.vpn.shared.model.PolicyPool
 import io.github.all2next.vpn.core.network.socks.LocalSocksEndpoint
 
 import io.github.all2next.vpn.shared.model.ProxyMode
+import io.github.all2next.vpn.shared.model.RoutingModes
 import io.github.all2next.vpn.shared.model.LanInboundSettings
 import io.github.all2next.vpn.shared.model.Node
 import io.github.all2next.vpn.shared.model.NodeType
-import io.github.all2next.vpn.shared.model.SmartRoutingRuleAction
-import io.github.all2next.vpn.shared.model.SmartRoutingRuleType
-import io.github.all2next.vpn.shared.model.SmartRoutingSettings
+import io.github.all2next.vpn.shared.model.RoutingRuleAction
+import io.github.all2next.vpn.shared.model.RoutingRule
+import io.github.all2next.vpn.shared.model.RoutingSettings
 import android.app.Application
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -27,90 +28,91 @@ import java.io.File
 @Config(sdk = [28], manifest = Config.NONE, application = Application::class)
 class InboundRoutingConfigTest {
     private val node = Node("sample", "sample", NodeType.SOCKS, "127.0.0.1", 34567, "socks://127.0.0.1:34567")
-    private val routing = SmartRoutingSettings(listOf(
-        SmartRoutingSettings.custom("Legacy domain", SmartRoutingRuleType.DOMESTIC_DOMAIN,
-            SmartRoutingRuleAction.DIRECT, listOf("unused.example")),
-        SmartRoutingSettings.custom("Legacy IP", SmartRoutingRuleType.DOMESTIC_IP,
-            SmartRoutingRuleAction.DIRECT, listOf("192.0.2.1/32")),
-        SmartRoutingSettings.custom("Block", SmartRoutingRuleType.CUSTOM_DOMAIN,
-            SmartRoutingRuleAction.BLOCK, listOf("blocked.example")),
-        SmartRoutingSettings.custom("Direct", SmartRoutingRuleType.CUSTOM_DOMAIN,
-            SmartRoutingRuleAction.DIRECT, listOf("direct.example")),
-        SmartRoutingSettings.custom("Proxy", SmartRoutingRuleType.CUSTOM_DOMAIN,
-            SmartRoutingRuleAction.PROXY, listOf("proxy.example")),
-        SmartRoutingSettings.custom("IP", SmartRoutingRuleType.CUSTOM_IP,
-            SmartRoutingRuleAction.DIRECT, listOf("203.0.113.8/32"))
+    private val routing = RoutingSettings(listOf(
+        RoutingRule("Block", "Block", RoutingRuleAction.BLOCK, domains = listOf("blocked.example")),
+        RoutingRule("Direct", "Direct", RoutingRuleAction.DIRECT, domains = listOf("direct.example")),
+        RoutingRule("Proxy", "Proxy", RoutingRuleAction.PROXY, domains = listOf("proxy.example")),
+        RoutingRule("IP", "IP", RoutingRuleAction.DIRECT, ips = listOf("203.0.113.8/32"))
     ))
 
     private fun settings(local: ProxyMode, lan: ProxyMode, enabled: Boolean = true) =
         VpnRuntimeSettings(local, 0, 0,
-            lanInbound = LanInboundSettings(enabled = enabled, password = "", proxyMode = lan),
-            smartRoutingSettings = routing)
+            lanInbound = LanInboundSettings(port = 20802, enabled = enabled, password = "", proxyMode = lan),
+            routingSettings = routing)
 
     private fun singBox(settings: VpnRuntimeSettings): JsonObject = JsonParser.parseString(
         SingBoxConfigGenerator().generateConfig(
-            PolicyPool.single(node), settings.proxyMode,
+            PolicyPool.single(node), settings.proxyMode, control = ClashEndpoint(20801, "mode-test"),
             dnsSettings = settings.dnsSettings,
             internalSocksEndpoint = LocalSocksEndpoint.unauthenticated(20800),
             lanInbound = settings.lanInbound,
-            smartRoutingSettings = settings.smartRoutingSettings
+            routingSettings = settings.routingSettings
         )
     ).asJsonObject
 
     @Test
-    fun singBoxAppliesTheSelectedProfileToTheMatchingInbounds() {
-        ProxyMode.entries.forEach { local ->
-            ProxyMode.entries.forEach { lan ->
-                val config = singBox(settings(local, lan))
-                val expected = expectedProfileInbounds(local, lan)
-                val route = config.getAsJsonObject("route")
-                val rules = route.getAsJsonArray("rules").map { it.asJsonObject }
-                val scopedRules = rules.filter {
-                    it.has("rule_set") || it.hasValue("domain_suffix", "blocked.example") ||
-                        it.hasValue("domain_suffix", "direct.example") ||
-                        it.hasValue("domain_suffix", "proxy.example") ||
-                        it.hasValue("ip_cidr", "203.0.113.8/32")
-                }
-                assertEquals(4, scopedRules.size)
-                scopedRules.forEach { assertEquals(expected, it.values("inbound")) }
-                assertEquals("proxy", route.get("final").asString)
-                val dnsRuleSets = if (local == ProxyMode.SMART || lan == ProxyMode.SMART) listOf("geosite-cn") else emptyList()
-                assertEquals(dnsRuleSets, route.ruleSetTags())
-                assertFalse(rules.any { it.hasValue("domain_suffix", "unused.example") || it.hasValue("ip_cidr", "192.0.2.1/32") })
+    fun everyPairUsesOneIdenticalRuleSetAndOnlyChangesDefaultMode() {
+        val baseline = singBox(settings(ProxyMode.RULE, ProxyMode.RULE))
+        for (phone in ProxyMode.entries) for (lan in ProxyMode.entries) {
+            val config = singBox(settings(phone, lan))
+            val api = config.getAsJsonObject("experimental").getAsJsonObject("clash_api")
+            assertEquals(RoutingModes(phone, lan).name, api["default_mode"].asString)
+            export("singbox", phone, lan, config)
+            api.addProperty("default_mode", "Rule")
+            assertEquals(baseline, config)
+        }
+        val route = baseline.getAsJsonObject("route")
+        val blocked = route.getAsJsonArray("rules").map { it.asJsonObject }
+            .single { "blocked.example" in it.toString() }
+        assertEquals("reject", blocked["action"].asString)
+        assertEquals("and", blocked["mode"].asString)
+        val guard = blocked.getAsJsonArray("rules")[0].asJsonObject
+        val pairs = guard.getAsJsonArray("rules").map { it.asJsonObject }
+        for (pair in RoutingModes.combinations(true)) {
+            val tags = pairs.filter { it["clash_mode"].asString == pair.name }.flatMap { it.values("inbound") }
+            assertEquals(pair.phone == ProxyMode.RULE, "internal-socks-in" in tags)
+            assertEquals(pair.lan == ProxyMode.RULE, "lan-socks-in" in tags)
+        }
+        assertEquals("proxy", route["final"].asString)
+    }
 
-                val dnsRules = config.getAsJsonObject("dns").getAsJsonArray("rules")
-                    .map { it.asJsonObject }
-                    .filter { it.has("rule_set") }
-                assertEquals(dnsRuleSets, dnsRules.flatMap { it.values("rule_set") })
-                export("singbox", local, lan, config)
-            }
+    @Test fun phoneOnlyUsesStandardNamesAndScopesDnsAndRoutes() {
+        val config = singBox(settings(ProxyMode.GLOBAL, ProxyMode.RULE, enabled = false))
+        assertFalse("lan-socks-in" in config.toString())
+        for (section in listOf("route", "dns")) {
+            val rules = config.getAsJsonObject(section).getAsJsonArray("rules").map { it.asJsonObject }
+            assertEquals("Rule", rules.single { it.hasValue("domain_suffix", "blocked.example") }["clash_mode"].asString)
+            assertEquals(setOf("Rule", "Direct", "Global"), rules.mapNotNull { it["clash_mode"]?.asString }.toSet())
         }
     }
 
-    @Test
-    fun disabledLanKeepsCustomRulesScopedToThePhone() {
-        val settings = settings(ProxyMode.GLOBAL, ProxyMode.SMART, enabled = false)
-        val singBox = singBox(settings)
-        assertEquals(1, singBox.getAsJsonArray("inbounds").size())
-        assertFalse(singBox.getAsJsonObject("route").has("rule_set"))
-        val singRule = singBox.getAsJsonObject("route").getAsJsonArray("rules")
-            .map { it.asJsonObject }.single { it.hasValue("domain_suffix", "blocked.example") }
-        assertEquals(listOf("internal-socks-in"), singRule.values("inbound"))
+    @Test fun disabledFakeIpAndDisabledDnsRoutingDoNotDisableRouteRules() {
+        val config = singBox(settings(ProxyMode.DIRECT, ProxyMode.GLOBAL, false).copy(
+            dnsSettings = io.github.all2next.vpn.shared.model.DnsSettings(
+                directDns = "udp://[2001:db8::1]:5353", fakeDnsEnabled = false, dnsRoutingEnabled = false
+            )
+        ))
+        val dns = config.getAsJsonObject("dns")
+        assertFalse("dns-fake" in dns.toString())
+        assertFalse("direct.example" in dns.toString())
+        assertTrue("direct.example" in config.getAsJsonObject("route").toString())
+        val server = dns.getAsJsonArray("servers").map { it.asJsonObject }.single { it["tag"].asString == "dns-direct" }
+        assertEquals("2001:db8::1", server["server"].asString)
+        assertFalse(server.has("detour"))
+        val targets = dns.getAsJsonArray("rules").map { it.asJsonObject }
+            .associate { it["clash_mode"].asString to it["server"].asString }
+        assertEquals(mapOf("Direct" to "dns-direct", "Rule" to "dns-remote", "Global" to "dns-remote"), targets)
     }
 
-    @Test
-    fun smartModeGeneratesEmptyRuleProfile() {
-        val settings = settings(ProxyMode.SMART, ProxyMode.SMART).copy(smartRoutingSettings = SmartRoutingSettings())
-        assertEquals(listOf("geosite-cn"), singBox(settings).getAsJsonObject("route").ruleSetTags())
+    @Test fun directStartsWithoutNodesOrRemoteResources() {
+        val config = SingBoxConfigGenerator().generateConfig(
+            PolicyPool.EMPTY, ProxyMode.DIRECT, control = ClashEndpoint(20801, "mode-test"),
+            internalSocksEndpoint = LocalSocksEndpoint.unauthenticated(20800),
+            routingSettings = routing
+        )
+        assertFalse("dns-remote" in config || "rule_set" in config || "\"proxy\"" in config)
+        File("build/inbound-routing-fixtures/direct.json").apply { parentFile!!.mkdirs() }.writeText(config)
     }
-
-    private fun expectedProfileInbounds(local: ProxyMode, lan: ProxyMode) = buildList {
-        add("internal-socks-in")
-        if (lan == local) add("lan-socks-in")
-    }
-
-    private fun JsonObject.ruleSetTags(): List<String> =
-        getAsJsonArray("rule_set")?.map { it.asJsonObject.get("tag").asString }.orEmpty()
 
     private fun JsonObject.values(key: String) = getAsJsonArray(key)?.map { it.asString }.orEmpty()
     private fun JsonObject.hasValue(key: String, value: String) = value in values(key)

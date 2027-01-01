@@ -10,7 +10,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -23,7 +22,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import io.github.all2next.vpn.R
 import io.github.all2next.vpn.shared.model.PerAppInboundSettings
-import io.github.all2next.vpn.shared.model.ProxyMode
 import java.text.Collator
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
@@ -40,7 +38,7 @@ internal class PerAppInboundController(
     private val context: Context,
     private val scope: CoroutineScope,
     private val isOfflineMode: () -> Boolean,
-    private val restartVpnIfConnected: suspend (ProxyMode) -> Unit
+    private val restartVpnIfConnected: () -> Unit
 ) {
     private val settings = RoutingProfilePreferences(context)
     private val settingsMutex = Mutex()
@@ -51,31 +49,14 @@ internal class PerAppInboundController(
     private var loadJob: Job? = null
     private var appsLoaded = false
 
-    private val smartSettings = settings.perAppInboundSettings(ProxyMode.SMART).stateIn(
-        scope,
-        SharingStarted.WhileSubscribed(5_000),
-        PerAppInboundSettings()
-    )
-    private val globalSettings = settings.perAppInboundSettings(ProxyMode.GLOBAL).stateIn(
+    val inboundSettings = settings.perAppInboundSettings.stateIn(
         scope,
         SharingStarted.WhileSubscribed(5_000),
         PerAppInboundSettings()
     )
     val isLoading = _isLoading.asStateFlow()
     val messages = _messages.asSharedFlow()
-    private val smartDisplayedApps = createDisplayedApps(smartSettings)
-    private val globalDisplayedApps = createDisplayedApps(globalSettings)
-
-    fun settings(mode: ProxyMode): StateFlow<PerAppInboundSettings> =
-        if (mode == ProxyMode.GLOBAL) globalSettings else smartSettings
-
-    fun displayedApps(mode: ProxyMode): StateFlow<List<InstalledInboundApp>> =
-        if (mode == ProxyMode.GLOBAL) globalDisplayedApps else smartDisplayedApps
-
-    private fun createDisplayedApps(
-        selectedSettings: StateFlow<PerAppInboundSettings>
-    ): StateFlow<List<InstalledInboundApp>> = combine(_allApps, _query, selectedSettings) {
-            apps, query, perAppSettings ->
+    val displayedApps = combine(_allApps, _query, inboundSettings) { apps, query, perAppSettings ->
         val collator = Collator.getInstance()
         apps.asSequence()
             .filter {
@@ -108,26 +89,26 @@ internal class PerAppInboundController(
         _query.value = query
     }
 
-    fun setPerAppInboundEnabled(enabled: Boolean, mode: ProxyMode) {
-        updateSettings(mode) { it.copy(enabled = enabled) }
+    fun setPerAppInboundEnabled(enabled: Boolean) {
+        updateSettings { it.copy(enabled = enabled) }
     }
 
-    fun setBypassMode(enabled: Boolean, mode: ProxyMode) {
-        updateSettings(mode) { it.copy(bypassMode = enabled) }
+    fun setBypassMode(enabled: Boolean) {
+        updateSettings { it.copy(bypassMode = enabled) }
     }
 
-    fun toggle(packageName: String, mode: ProxyMode) {
-        updateSettings(mode) { current ->
+    fun toggle(packageName: String) {
+        updateSettings { current ->
             val selected = current.selectedPackages.toMutableSet()
             if (!selected.add(packageName)) selected.remove(packageName)
             current.copy(selectedPackages = selected)
         }
     }
 
-    fun selectAll(mode: ProxyMode) {
-        val packageNames = displayedApps(mode).value.map { it.packageName }
+    fun selectAll() {
+        val packageNames = displayedApps.value.map { it.packageName }
         if (packageNames.isEmpty()) return
-        updateSettings(mode) { current ->
+        updateSettings { current ->
             val allSelected = packageNames.all { it in current.selectedPackages }
             val selected = current.selectedPackages.toMutableSet()
             packageNames.forEach { packageName ->
@@ -137,10 +118,10 @@ internal class PerAppInboundController(
         }
     }
 
-    fun invertSelection(mode: ProxyMode) {
-        val packageNames = displayedApps(mode).value.map { it.packageName }
+    fun invertSelection() {
+        val packageNames = displayedApps.value.map { it.packageName }
         if (packageNames.isEmpty()) return
-        updateSettings(mode) { current ->
+        updateSettings { current ->
             val selected = current.selectedPackages.toMutableSet()
             packageNames.forEach { packageName ->
                 if (!selected.add(packageName)) selected.remove(packageName)
@@ -149,7 +130,7 @@ internal class PerAppInboundController(
         }
     }
 
-    fun selectProxyAppsAutomatically(mode: ProxyMode) {
+    fun selectProxyAppsAutomatically() {
         if (_isLoading.value) return
         if (isOfflineMode()) {
             scope.launch {
@@ -162,11 +143,11 @@ internal class PerAppInboundController(
             try {
                 val proxyList = downloadProxyAppList()
                 val packages = _allApps.value.map { it.packageName }
-                val current = settings.perAppInboundSettings(mode).first()
+                val current = settings.perAppInboundSettings.first()
                 val selected = withContext(Dispatchers.Default) {
                     selectFromProxyList(packages, proxyList, current.bypassMode, forceGoogleApps = true)
                 }
-                updateSettings(mode) { it.copy(enabled = true, selectedPackages = selected) }
+                updateSettings { it.copy(enabled = true, selectedPackages = selected) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -217,16 +198,15 @@ internal class PerAppInboundController(
     }
 
     private fun updateSettings(
-        mode: ProxyMode,
         transform: (PerAppInboundSettings) -> PerAppInboundSettings
     ) {
         scope.launch {
             settingsMutex.withLock {
-                val current = settings.perAppInboundSettings(mode).first()
+                val current = settings.perAppInboundSettings.first()
                 val updated = transform(current)
                 if (updated == current) return@withLock
-                settings.setPerAppInboundSettings(updated, mode)
-                restartVpnIfConnected(mode)
+                settings.setPerAppInboundSettings(updated)
+                restartVpnIfConnected()
             }
         }
     }

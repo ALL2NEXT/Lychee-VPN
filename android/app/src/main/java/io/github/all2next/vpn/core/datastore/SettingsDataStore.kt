@@ -7,5 +7,5 @@ import androidx.datastore.preferences.preferencesDataStore
 
 internal val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "settings",
-    produceMigrations = { listOf(PolicyPreferencesMigration, IpFamilyPreferencesMigration) }
+    produceMigrations = { listOf(PolicyPreferencesMigration, RoutingMigration, IpFamilyPreferencesMigration) }
 )

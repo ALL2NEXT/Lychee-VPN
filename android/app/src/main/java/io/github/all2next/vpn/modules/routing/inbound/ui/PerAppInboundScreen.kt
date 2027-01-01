@@ -67,7 +67,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 import io.github.all2next.vpn.R
-import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.ui.SegmentedToggle
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
 
@@ -75,12 +74,11 @@ import io.github.all2next.vpn.shared.ui.AppScreenScaffold
 @Composable
 internal fun PerAppInboundScreen(
     viewModel: PerAppInboundController,
-    mode: ProxyMode,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    val settingsFlow = remember(viewModel, mode) { viewModel.settings(mode) }
-    val appsFlow = remember(viewModel, mode) { viewModel.displayedApps(mode) }
+    val settingsFlow = viewModel.inboundSettings
+    val appsFlow = viewModel.displayedApps
     val settings by settingsFlow.collectAsStateWithLifecycle()
     val apps by appsFlow.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
@@ -96,7 +94,7 @@ internal fun PerAppInboundScreen(
     }
 
     AppScreenScaffold(
-        title = "${if (mode == ProxyMode.GLOBAL) "全局" else "智能"} VPN 作用范围",
+        title = stringResource(R.string.per_app_inbound_settings),
         onBack = onBack,
         isSearchActive = searchActive,
         searchQuery = searchQuery,
@@ -135,17 +133,17 @@ internal fun PerAppInboundScreen(
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.per_app_inbound_select_all)) },
                     enabled = !isLoading && apps.isNotEmpty(),
-                    onClick = { showMenu = false; viewModel.selectAll(mode) }
+                    onClick = { showMenu = false; viewModel.selectAll() }
                 )
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.per_app_inbound_invert_selection)) },
                     enabled = !isLoading && apps.isNotEmpty(),
-                    onClick = { showMenu = false; viewModel.invertSelection(mode) }
+                    onClick = { showMenu = false; viewModel.invertSelection() }
                 )
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.per_app_inbound_auto_select)) },
                     enabled = !isLoading,
-                    onClick = { showMenu = false; viewModel.selectProxyAppsAutomatically(mode) }
+                    onClick = { showMenu = false; viewModel.selectProxyAppsAutomatically() }
                 )
             }
         },
@@ -176,7 +174,7 @@ internal fun PerAppInboundScreen(
                     Switch(
                         checked = settings.enabled,
                         modifier = Modifier.scale(0.72f),
-                        onCheckedChange = { viewModel.setPerAppInboundEnabled(it, mode) },
+                        onCheckedChange = { viewModel.setPerAppInboundEnabled(it) },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = MaterialTheme.colorScheme.onSecondary,
                             checkedTrackColor = MaterialTheme.colorScheme.secondary
@@ -194,7 +192,7 @@ internal fun PerAppInboundScreen(
                     secondLabel = stringResource(R.string.per_app_inbound_blacklist_option),
                     selectedFirst = !settings.bypassMode,
                     onSelectionChange = { isWhitelist ->
-                        viewModel.setBypassMode(!isWhitelist, mode)
+                        viewModel.setBypassMode(!isWhitelist)
                     }
                 )
                 IconButton(onClick = { showModeInformation = true }) {
@@ -232,7 +230,7 @@ internal fun PerAppInboundScreen(
                         checked = checked,
                         selectedLabel = stringResource(R.string.per_app_inbound_selected),
                         notSelectedLabel = stringResource(R.string.per_app_inbound_not_selected),
-                        onClick = { viewModel.toggle(app.packageName, mode) }
+                        onClick = { viewModel.toggle(app.packageName) }
                     )
                     Divider(modifier = Modifier.padding(horizontal = 16.dp))
                 }

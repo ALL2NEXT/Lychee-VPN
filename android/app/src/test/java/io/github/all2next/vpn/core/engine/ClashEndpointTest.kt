@@ -7,6 +7,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ClashEndpointTest {
+    @Test fun patchUsesBearerAndChecksTheRealModeEvenAfterNoContent() {
+        MockWebServer().use { server ->
+            val api = ClashEndpoint(server.port, "mode-secret")
+            val pair = RoutingModes(ProxyMode.DIRECT, ProxyMode.GLOBAL)
+            server.enqueue(MockResponse().setResponseCode(204))
+            server.enqueue(MockResponse().setBody("""{"mode":"Direct-Global"}"""))
+            assertEquals(pair, api.changeModes(pair))
+            val patch = server.takeRequest()
+            assertEquals("PATCH", patch.method)
+            assertEquals("/configs", patch.path)
+            assertEquals("Bearer mode-secret", patch.getHeader("Authorization"))
+            assertEquals("""{"mode":"Direct-Global"}""", patch.body.readUtf8())
+            assertEquals("GET", server.takeRequest().method)
+            server.enqueue(MockResponse().setResponseCode(204))
+            server.enqueue(MockResponse().setBody("""{"mode":"Rule"}"""))
+            assertTrue(runCatching { api.changeModes(pair) }.isFailure)
+            server.enqueue(MockResponse().setResponseCode(500))
+            assertTrue(runCatching { api.changeModes(pair) }.isFailure)
+        }
+    }
+
     private val first = Node("a", "first", NodeType.SOCKS, "localhost", 1080, "socks://localhost:1080")
     private val second = first.copy(id = "b")
     private val pool = PolicyPool(mapOf("node-a" to first, "node-b" to second), mapOf(

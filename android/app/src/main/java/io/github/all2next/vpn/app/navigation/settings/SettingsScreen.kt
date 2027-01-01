@@ -45,8 +45,7 @@ internal fun SettingsScreen(
             SettingsListSectionHeader("网络与连接")
             SettingsGroup {
                 SettingsListRow(Icons.Outlined.Settings, "网络设置", "", onClick = { navigateTo(AppRoute.NETWORK_SETTINGS) })
-                SettingsListRow(Icons.Outlined.Route, "分流设置", "", onClick = { navigateTo(AppRoute.SPLIT_ROUTING_SETTINGS) })
-                SettingsListRow(Icons.Outlined.Dns, "DNS 设置", "", onClick = { navigateTo(AppRoute.DNS_SETTINGS) })
+                SettingsListRow(Icons.Outlined.Route, androidx.compose.ui.res.stringResource(io.github.all2next.vpn.R.string.split_settings), "", onClick = { navigateTo(AppRoute.SPLIT_ROUTING_SETTINGS) })
                 SettingsListRow(Icons.Outlined.Lan, "局域网共享", "", onClick = { navigateTo(AppRoute.LAN_SHARING) })
             }
             SettingsListSectionHeader("测速")

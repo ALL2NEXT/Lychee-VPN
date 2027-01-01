@@ -6,12 +6,11 @@ import io.github.all2next.vpn.modules.routing.data.RoutingPreferences
 import io.github.all2next.vpn.modules.routing.data.RoutingProfilePreferences
 import io.github.all2next.vpn.shared.model.DnsSettings
 import io.github.all2next.vpn.shared.model.PerAppInboundSettings
-import io.github.all2next.vpn.shared.model.ProxyMode
-import io.github.all2next.vpn.shared.model.SmartRoutingSettings
+import io.github.all2next.vpn.shared.model.RoutingSettings
 
 internal data class RoutingRuntimeSettings(
     val dns: DnsSettings,
-    val routing: SmartRoutingSettings,
+    val routing: RoutingSettings,
     val perApp: PerAppInboundSettings
 )
 
@@ -20,9 +19,9 @@ internal class RoutingSnapshotReader(context: Context) {
     private val rules = RoutingPreferences(context)
     private val profiles = RoutingProfilePreferences(context)
 
-    fun read(snapshot: Preferences, mode: ProxyMode) = RoutingRuntimeSettings(
+    fun read(snapshot: Preferences) = RoutingRuntimeSettings(
         dns = rules.decodeDnsSettings(snapshot),
-        routing = rules.decodeSmartRoutingSettings(snapshot, mode),
-        perApp = profiles.decodePerAppInboundSettings(snapshot, mode)
+        routing = rules.decodeRoutingSettings(snapshot),
+        perApp = profiles.decodePerAppInboundSettings(snapshot)
     )
 }

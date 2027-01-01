@@ -33,10 +33,13 @@ func TestKotlinConfigurationFixtures(t *testing.T) {
 	// Use the runner's --check path without opening a TUN or downloading rules.
 	checks := []string{
 		"../../app/build/core-tun-config-fixtures/sing-tun.json",
-		"../../app/build/remote-rule-set-fixtures/smart.json",
+		"../../app/build/remote-rule-set-fixtures/rule.json",
 	}
-	for _, modes := range []string{"GLOBAL-GLOBAL", "GLOBAL-SMART", "SMART-GLOBAL", "SMART-SMART"} {
-		checks = append(checks, "../../app/build/inbound-routing-fixtures/singbox-"+modes+".json")
+	checks = append(checks, "../../app/build/inbound-routing-fixtures/direct.json")
+	for _, local := range []string{"DIRECT", "RULE", "GLOBAL"} {
+		for _, lan := range []string{"DIRECT", "RULE", "GLOBAL"} {
+			checks = append(checks, "../../app/build/inbound-routing-fixtures/singbox-"+local+"-"+lan+".json")
+		}
 	}
 	for _, path := range checks {
 		t.Run(filepath.Base(path), func(t *testing.T) {

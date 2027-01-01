@@ -1,6 +1,5 @@
 package io.github.all2next.vpn.modules.routing.ui
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,106 +9,57 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Android
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Route
-import androidx.compose.material3.Divider
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.all2next.vpn.R
-import io.github.all2next.vpn.shared.model.ProxyMode
 import io.github.all2next.vpn.shared.ui.AppAlertDialog
 import io.github.all2next.vpn.shared.ui.DialogAction
 import io.github.all2next.vpn.shared.ui.AppScreenScaffold
-import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SplitRoutingSettingsScreen(
     onBack: () -> Unit,
-    onOpenPerAppInbound: (ProxyMode) -> Unit,
-    onOpenRoutingRules: (ProxyMode) -> Unit
+    onOpenPerAppInbound: () -> Unit,
+    onOpenRoutingRules: () -> Unit,
+    onOpenDns: () -> Unit
 ) {
-    val modes = listOf(ProxyMode.GLOBAL, ProxyMode.SMART)
-    val pagerState = rememberPagerState(pageCount = { modes.size })
-    val coroutineScope = rememberCoroutineScope()
     var showPerAppInformation by remember { mutableStateOf(false) }
     var showRoutingInformation by remember { mutableStateOf(false) }
 
     AppScreenScaffold(
-        title = "分流设置",
+        title = stringResource(R.string.split_settings),
         onBack = onBack,
         contentPadding = PaddingValues(0.dp)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            TabRow(selectedTabIndex = pagerState.currentPage) {
-                modes.forEachIndexed { index, mode ->
-                    Tab(
-                        selected = pagerState.currentPage == index,
-                        onClick = {
-                            coroutineScope.launch { pagerState.animateScrollToPage(index) }
-                        },
-                        text = {
-                            Text(
-                                text = mode.title,
-                                maxLines = 1
-                            )
-                        }
-                    )
-                }
-            }
-
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxWidth().weight(1f)
-            ) { page ->
-                val mode = modes[page]
-                Column(
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    Text(
-                        text = "以下设置仅作用于${mode.title}。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp)
-                    )
-                    SplitRoutingEntry(
-                        title = "VPN 作用范围",
-                        icon = Icons.Outlined.Android,
-                        infoContentDescription = stringResource(R.string.per_app_inbound_information),
-                        onClick = { onOpenPerAppInbound(mode) },
-                        onInfoClick = { showPerAppInformation = true }
-                    )
-                    Divider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant
-                    )
-                    SplitRoutingEntry(
-                        title = "路由规则",
-                        icon = Icons.Outlined.Route,
-                        infoContentDescription = stringResource(R.string.routing_rules_information),
-                        onClick = { onOpenRoutingRules(mode) },
-                        onInfoClick = { showRoutingInformation = true }
-                    )
-                }
-            }
+            SplitRoutingEntry(
+                stringResource(R.string.routing_rules), Icons.Outlined.Route,
+                stringResource(R.string.routing_rules_information), onOpenRoutingRules
+            ) { showRoutingInformation = true }
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+            SplitRoutingEntry(
+                stringResource(R.string.per_app_inbound_settings), Icons.Outlined.Android,
+                stringResource(R.string.per_app_inbound_information), onOpenPerAppInbound
+            ) { showPerAppInformation = true }
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+            SplitRoutingEntry(stringResource(R.string.dns_settings), Icons.Outlined.Dns, null, onOpenDns)
         }
     }
 
@@ -140,19 +90,13 @@ fun SplitRoutingSettingsScreen(
     }
 }
 
-private val ProxyMode.title: String
-    get() = when (this) {
-        ProxyMode.GLOBAL -> "全局模式设定"
-        ProxyMode.SMART -> "智能模式设定"
-    }
-
 @Composable
 private fun SplitRoutingEntry(
     title: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
-    infoContentDescription: String,
+    infoContentDescription: String?,
     onClick: () -> Unit,
-    onInfoClick: () -> Unit
+    onInfoClick: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -183,7 +127,7 @@ private fun SplitRoutingEntry(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        IconButton(onClick = onInfoClick) {
+        if (onInfoClick != null) IconButton(onClick = onInfoClick) {
             Icon(
                 imageVector = Icons.Outlined.Info,
                 contentDescription = infoContentDescription,
