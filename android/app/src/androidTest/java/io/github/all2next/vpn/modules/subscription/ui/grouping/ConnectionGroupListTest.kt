@@ -67,7 +67,6 @@ class ConnectionGroupListTest {
                         openedGroup = group
                         openedNodeId = nodeId
                     },
-                    onApply = {},
                     onTest = { testedNodes = it }
                 )
             }

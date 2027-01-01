@@ -166,7 +166,6 @@ internal fun ConnectionGroupingDestination(
                 detailGroupName = group.name
                 pendingNodeId = nodeId
             },
-            onApply = screenState.applyChanges,
             onTest = { nodes ->
                 screenState.runManualGroupTest(nodes, ManualGroupTestStage.URL_TEST)
             }
@@ -280,7 +279,6 @@ internal fun ConnectionGroupList(
     onFilter: () -> Unit,
     onSelectGroup: (ConnectionGroup) -> Unit,
     onOpenGroup: (ConnectionGroup, String?) -> Unit,
-    onApply: () -> Unit,
     onTest: (List<Node>) -> Unit
 ) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -334,9 +332,6 @@ internal fun ConnectionGroupList(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = bottomContentPadding + 8.dp)
         ) {
-            if (runtime != null) item(key = "runtime-status") {
-                ConnectionRuntimeStatus(runtime, onApply)
-            }
             if (visibleGroups.isEmpty()) item {
                 Box(
                     Modifier.fillMaxWidth().padding(vertical = 48.dp),
@@ -408,38 +403,6 @@ internal fun ConnectionGroupList(
             ),
             onDismissRequest = { actionGroupKey = null }
         )
-    }
-}
-
-@Composable
-private fun ConnectionRuntimeStatus(runtime: ConnectionRuntime, onApply: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)) {
-        Text(
-            if (!runtime.reachable) "暂时无法读取内核状态"
-            else "当前出口  ${runtime.exit()?.getDisplayName() ?: "等待内核选择"}",
-            style = MaterialTheme.typography.titleSmall
-        )
-        if (runtime.activeExits.isNotEmpty()) {
-            val names = runtime.activeExits.mapNotNull {
-                runtime.pool.nodes[it]?.getDisplayName()
-            }
-            Text(
-                "活跃出口  ${names.joinToString("、")}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        if (runtime.pending) {
-            Text(
-                "当前分组候选节点或测试参数已变化，需要重新加载内核配置。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            TextButton(
-                onClick = onApply,
-                enabled = runtime.pool.nodes.isNotEmpty()
-            ) { Text("应用新配置") }
-        }
     }
 }
 
